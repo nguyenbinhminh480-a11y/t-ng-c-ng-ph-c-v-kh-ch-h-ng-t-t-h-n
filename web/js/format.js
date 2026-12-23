@@ -14,9 +14,19 @@ export const clock = ms => LT.format(ms);
 export const zone = () => { const m = -new Date().getTimezoneOffset(); return `UTC${m < 0 ? '−' : '+'}${Math.floor(Math.abs(m) / 60)}${m % 60 ? ':' + String(Math.abs(m) % 60).padStart(2, '0') : ''}`; };
 const P2 = new Intl.NumberFormat('vi-VN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const N0 = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 0 }), N1 = new Intl.NumberFormat('vi-VN', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
-export const usd = cents => P2.format(cents / 100);
+const P4 = new Intl.NumberFormat('vi-VN', { minimumFractionDigits: 2, maximumFractionDigits: 4 });
+// v là số nguyên của 10^-digits USD
+export const price = (v, digits) => (digits > 2 ? P4 : P2).format(v / 10 ** digits);
 export const int = v => N0.format(v);
+// Chỉ ghi khi chữ thật sự đổi, để trình đọc màn hình không đọc đi đọc lại phần cập nhật liên tục.
+export const put = (el, text) => { if (el.textContent !== text) el.textContent = text; };
+// Hàng chip trượt ngang trên điện thoại: cuộn cho chip đang chọn hiện ra nếu nó đang khuất.
+export const reveal = box => {
+  const b = box.querySelector('[aria-pressed=true]'), at = b?.offsetLeft - box.offsetLeft;
+  if (b && (at < box.scrollLeft || at + b.offsetWidth > box.scrollLeft + box.clientWidth)) box.scrollLeft = at - (box.clientWidth - b.offsetWidth) / 2;
+};
 export const dec = v => N1.format(v);
 export const pct = v => `${v > 0 ? '+' : v < 0 ? '−' : ''}${(Math.abs(v) < 10 ? P2 : N1).format(Math.abs(v))}%`;
+export const whole = v => `${Math.floor(Math.min(1, Math.max(0, v)) * 100)}%`;
 export const score = v => `${N1.format(Math.min(100, Math.max(0, Math.floor(v * 1000) / 10)))}%`;
 export const mb = b => `${b < 1e6 ? P2.format(b / 1e6) : N1.format(b / 1e6)} MB`;

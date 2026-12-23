@@ -6,16 +6,36 @@ const srv = http.createServer((q, r) => {
   const f = path.join(WEB, decodeURIComponent(q.url.split('?')[0]).replace(/\/$/, '/index.html'));
   fs.readFile(f, (e, b) => { r.statusCode = e ? 404 : 200; r.setHeader('content-type', mime[path.extname(f)] || 'application/octet-stream'); r.end(b); });
 });
-// Chặn Binance để kiểm thử không phụ thuộc mạng.
-const offline = p => p.route('https://data-api.binance.vision/**', r => r.abort());
+const MAN = JSON.parse(fs.readFileSync(path.join(WEB, 'data/manifest.json'))).assets, API = 'https://data-api.binance.vision/**', M = 60000;
+// Không bài nào gọi Binance thật: hoặc chặn hẳn, hoặc trả lời bằng sàn giả.
+const offline = p => p.route(API, r => r.abort());
+// n nến của kho, từ nến chứa thời điểm iso. -> { at, px }
+async function cut(asset, tf, iso, n) {
+  const { decode } = await import('../web/js/codec.js'), m = MAN[asset].tf[tf], at = Math.floor((Date.parse(iso) - m.start) / m.step), b = m.blocks[Math.floor(at / 262144)], o = at % 262144;
+  const { px } = await decode(new Blob([fs.readFileSync(path.join(WEB, 'data', b.file))]), b.unit);
+  return { at, px: [...px.subarray(4 * o, 4 * (o + n))].map(v => v / 10 ** MAN[asset].digits) };
+}
+// Sàn giả: giờ sàn dừng ở 100 giây trước khi nến 5 phút (và 15 phút) đóng, còn đồng hồ máy người xem chạy nhanh 7 phút.
+async function market() {
+  const { FakeBinance } = await import('./fake-binance.js'), t0 = Date.now(), end = Math.ceil(Math.max(...Object.values(MAN).map(a => a.tf['1m'].end)) / (15 * M)) * 15 * M + 15 * M - 100000;
+  const x = new FakeBinance({ assets: MAN }, () => end + x.skip + Date.now() - t0);
+  Object.assign(x, { skip: 0, down: false, clock: end + 7 * M });
+  x.attach = async p => {
+    await p.clock.install({ time: x.clock });
+    await p.route(API, r => { if (x.down) return r.abort(); const { status, body } = x.reply(new URL(r.request().url())); return r.fulfill({ status, json: body, headers: { 'access-control-allow-origin': '*' } }); });
+  };
+  x.forward = async (p, ms) => { x.skip += ms; await p.clock.fastForward(ms); }; // cả sàn lẫn máy người xem cùng nhảy tới
+  return x;
+}
 
-async function open(br, name, opt) {
+async function open(br, name, opt, site) {
   const ctx = await br.newContext({ locale: 'vi-VN', timezoneId: 'Asia/Ho_Chi_Minh', ...opt }), p = await ctx.newPage();
   p.setDefaultTimeout(12000);
   p.errors = [];
   p.on('pageerror', e => p.errors.push(e.message));
   await p.route(/fonts\.(googleapis|gstatic)\.com/, r => r.abort());
-  await offline(p);
+  p.bins = 0; p.on('request', q => { if (/\.bin\?/.test(q.url())) p.bins++; });
+  await (site ? site.attach(p) : offline(p));
   await p.goto(`http://127.0.0.1:${srv.address().port}/`);
   await p.waitForSelector('#hits li');
   p.snap = s => OUT && p.screenshot({ path: `${OUT}/${name}-${s}.png` });
@@ -25,6 +45,7 @@ async function open(br, name, opt) {
 }
 const upload = async (p, f) => { await p.setInputFiles('#file', path.join(FX, f)); await p.waitForFunction(() => document.getElementById('shot-wait').hidden); };
 const noSideScroll = async p => assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'trang bị tràn ngang');
+const inView = (p, sel) => p.$eval(sel, b => { const r = b.getBoundingClientRect(), box = b.parentElement.getBoundingClientRect(); return r.width > 0 && b.getAttribute('aria-pressed') === 'true' && r.left >= box.left - 1 && r.right <= Math.min(box.right, innerWidth) + 1; });
 const text = (p, s) => p.textContent(s);
 
 const only = process.argv[3];
@@ -35,10 +56,10 @@ const tests = {
     for (const f of ['59', '44']) {
       const fx = JSON.parse(fs.readFileSync(path.join(FX, `${f}.json`)));
       await upload(p, `${f}.png`);
-      await p.click('#tf-sets button:nth-child(3)');
+      await p.click('#tf-sets button:nth-child(4)');
       const t = Date.now();
       await p.click('#find'); await p.waitForSelector('#progress', { state: 'visible' }); await p.waitForSelector('#find', { state: 'visible', timeout: 90000 });
-      const m = JSON.parse(fs.readFileSync(path.join(WEB, 'data/manifest.json'))).tf, tf = fx.block.split('-')[0], at = m[tf].start + (fx.index + (+fx.block.split('-')[1]) * 262144) * m[tf].step;
+      const m = MAN.BTC.tf, tf = fx.block.split('-')[0], at = m[tf].start + (fx.index + (+fx.block.split('-')[1]) * 262144) * m[tf].step;
       const got = await p.evaluate(() => [...document.querySelectorAll('#hits li')].slice(0, 1).map(li => li.querySelector('.where').innerText + '|' + li.querySelector('.score').innerText)[0]);
       const want = new Intl.DateTimeFormat('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Asia/Ho_Chi_Minh' }).format(at);
       console.log(`   ảnh ${f}: ${Date.now() - t} ms, hạng 1 = ${got.replace(/\n/g, ' ')} | thật: ${tf} ${want}`);
@@ -81,15 +102,15 @@ const tests = {
     await p.waitForFunction(() => /Không thấy hai màu/.test(document.getElementById('error').textContent)); assert.ok(await p.isDisabled('#find') || await p.isHidden('#find'));
     await p.evaluate(async () => { const b = await (await fetch('sample.png')).blob(), d = new DataTransfer(); d.items.add(new File([b], 'x.png', { type: 'image/png' })); dispatchEvent(new ClipboardEvent('paste', { clipboardData: d })); });
     await p.waitForFunction(() => /64 nến/.test(document.getElementById('read-count').textContent)); assert.ok(await p.isHidden('#error'));
-    await p.click('#tf-chips [data-tf="5m"]'); for (const t of await p.$$('#tf-chips [aria-pressed=true]')) await t.evaluate(b => b.dataset.tf).then(k => p.click(`#tf-chips [data-tf="${k}"]`));
-    await p.click('#find'); assert.match(await text(p, '#error'), /ít nhất một khung/);
+    for (const k of await p.$$eval('#as-chips [aria-pressed=true]', l => l.map(b => b.dataset.asset))) await p.click(`#as-chips [data-asset="${k}"]`);
+    assert.match(await text(p, '#tf-text'), /chưa chọn/); await p.click('#find'); assert.match(await text(p, '#error'), /ít nhất một đồng/);
     await p.done();
   },
   async 'máy tính: đổi ảnh thì kết quả của ảnh cũ biến mất, kể cả khi đang tìm'(br) {
     const p = await open(br, 'doianh', { viewport: { width: 1360, height: 860 } });
     await upload(p, '44.png');
     assert.equal(await p.locator('#hits li').count(), 0); assert.match(await text(p, '#sum-title'), /Chưa có kết quả/);
-    await p.click('#tf-sets button:nth-child(3)'); await p.click('#find');
+    await p.click('#tf-sets button:nth-child(4)'); await p.click('#find');
     await upload(p, '59.png');
     await p.waitForSelector('#find', { state: 'visible' }); await p.waitForTimeout(1500);
     assert.equal(await p.locator('#hits li').count(), 0); assert.ok(await p.isHidden('#error')); assert.ok(await p.isEnabled('#find'));
@@ -99,7 +120,7 @@ const tests = {
   },
   async 'máy tính: bấm Dừng khi Binance không trả lời thì dừng ngay'(br) {
     const p = await open(br, 'dung', { viewport: { width: 1360, height: 860 } });
-    await p.unroute('https://data-api.binance.vision/**'); await p.route('https://data-api.binance.vision/**', () => {}); // treo
+    await p.unroute(API); await p.route(API, () => {}); // treo
     await p.click('#find'); await p.waitForSelector('#stop', { state: 'visible' });
     await p.click('#stop'); await p.waitForSelector('#find', { state: 'visible', timeout: 1500 });
     assert.ok(await p.isHidden('#error')); await p.done();
@@ -111,10 +132,75 @@ const tests = {
     await p.tap('#ar-tfs [data-tf="4h"]'); await p.fill('#ar-date', '2017-12-17'); await p.tap('#ar-go button');
     await p.waitForFunction(() => /17\/12\/2017/.test(document.getElementById('candle').textContent));
     assert.match(await text(p, '#candle'), /Binance BTC\/USDT/); await p.waitForTimeout(300); await p.snap('kho'); await noSideScroll(p);
-    await p.tap('#ar-tfs [data-tf="1m"]'); await p.waitForFunction(() => /Khung 1 phút/.test(document.getElementById('ar-info').textContent));
+    await p.tap('#ar-tfs [data-tf="1m"]'); await p.waitForFunction(() => /khung 1 phút/.test(document.getElementById('ar-info').textContent));
     await p.fill('#ar-date', '2012-03-01'); await p.tap('#ar-go button'); await p.waitForFunction(() => /01\/03\/2012/.test(document.getElementById('candle').textContent));
     assert.match(await text(p, '#candle'), /Bitstamp/);
     await p.done();
+  },
+  async 'máy tính: mẫu nến trực tiếp tìm ra đoạn cũ giống hệt, nến đóng thì tự tìm lại'(br) {
+    // 41 nến ETH 5 phút gần nhất (kể cả nến đang chạy) có hình y hệt BTC 4 giờ từ 14/04/2021.
+    const site = await market(), old = await cut('BTC', '4h', '2021-04-14', 41), last = site.slot('ETH', '5m', site.now());
+    site.paint['ETH/5m'] = { from: last - 40, px: old.px.map(v => v / 40) };
+    const p = await open(br, 'tructiep', { viewport: { width: 1360, height: 860 } }, site), at = k => new Date(MAN.BTC.tf['4h'].start + (old.at + k) * 240 * M + 7 * 60 * M).toISOString();
+    const top = k => new RegExp(`BTC 4 giờ${at(k).slice(8, 10)}/${at(k).slice(5, 7)}/2021 ${at(k).slice(11, 16)}`), hit = () => p.textContent('#hits li:first-child .where');
+    await p.click('#src-live'); await p.click('#lv-assets [data-asset="ETH"]');
+    await p.waitForFunction(() => document.getElementById('lv-state').textContent === 'Trực tiếp' && /USDT/.test(document.getElementById('lv-price').textContent));
+    assert.equal(await p.locator('#hits li').count(), 0); assert.match(await text(p, '#lv-left'), /đóng nến sau 01:\d\d/); assert.match(await text(p, '#lv-len-text'), /40 nến đã đóng/);
+    await p.click('#tf-sets button:nth-child(1)'); assert.match(await text(p, '#find'), /^Tìm đoạn giống tải \d+,\d MB$/); await p.click('#find'); await p.waitForSelector('#hits li');
+    await p.waitForSelector('#find', { state: 'visible' }); assert.equal(await text(p, '#find'), 'Tìm đoạn giống'); // đã có sẵn trên máy
+    assert.match(await hit(), top(0)); assert.match(await text(p, '#hits li:first-child .score'), /^(99,9|100,0)%$/);
+    const from = await text(p, '#sum-from'), bins = p.bins; assert.match(from, /40 nến ETH 5 phút/); await p.snap('truoc');
+    await site.forward(p, 102000);
+    await p.waitForFunction(t => document.getElementById('sum-from').textContent !== t, from);
+    assert.match(await hit(), top(1)); assert.match(await text(p, '#hits li:first-child .score'), /^(99,9|100,0)%$/);
+    assert.equal(p.bins, bins, 'tự tìm lại không được tải lại dữ liệu nến');
+    await p.uncheck('#lv-auto'); const still = await text(p, '#sum-from'); await site.forward(p, 5 * M); await p.waitForTimeout(1500);
+    assert.equal(await text(p, '#sum-from'), still, 'đã tắt tự tìm thì giữ nguyên kết quả');
+    await p.fill('#lv-len', '60'); assert.equal(await p.locator('#hits li').count(), 0); assert.match(await text(p, '#lv-len-text'), /60 nến/);
+    await p.reload(); await p.waitForFunction(() => /USDT/.test(document.getElementById('lv-price').textContent)); // nhớ lựa chọn lần trước
+    assert.equal(await p.getAttribute('#lv-assets [data-asset="ETH"]', 'aria-pressed'), 'true'); assert.equal(await p.inputValue('#lv-len'), '60');
+    await noSideScroll(p); await p.done();
+  },
+  async 'máy tính: ảnh giống nến SOL 15 phút đang chạy thì bảng chỉ đúng ô, bấm vào mở đúng đoạn'(br) {
+    const site = await market(), old = await cut('BTC', '4h', '2024-10-27', 64), last = site.slot('SOL', '15m', site.now()); // đoạn trong ảnh mẫu
+    site.paint['SOL/15m'] = { from: last - 63, px: old.px.map(v => v / 1000) };
+    const p = await open(br, 'bang', { viewport: { width: 1360, height: 860 } }, site), cell = '#radar-grid [data-key="SOL/15m"]';
+    await p.waitForSelector(`${cell}.hot`); assert.match(await text(p, cell), /9\d%/); assert.match(await text(p, '#radar-note'), /SOL 15 phút đang giống mẫu nhất/);
+    assert.equal(await p.locator('#radar-grid button').count(), 20); await p.snap('bang');
+    await p.focus(cell); await p.keyboard.press('Enter'); await p.waitForSelector('#candle h2'); // dùng bàn phím: chuột nằm trên biểu đồ thì trang tả nến dưới chuột
+    await p.waitForFunction(() => /SOL 15 phút/.test(document.getElementById('candle').textContent));
+    const d = new Date(site.open('SOL', '15m', last - 63) + 7 * 60 * M).toISOString();
+    assert.ok((await text(p, '#candle h2')).startsWith(`${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)} ${d.slice(11, 16)}`), await text(p, '#candle h2'));
+    await p.waitForTimeout(400); await p.snap('kho'); await p.done();
+  },
+  async 'máy tính: mất kết nối rồi có lại; mở trang khi không gọi được Binance'(br) {
+    const site = await market(), p = await open(br, 'matmang', { viewport: { width: 1200, height: 800 } }, site), state = t => p.waitForFunction(t => document.getElementById('lv-state').textContent.startsWith(t), t);
+    await p.click('#src-live'); await state('Trực tiếp');
+    site.down = true; await state('Mất kết nối'); const price = await text(p, '#lv-price'); assert.match(price, /USDT/);
+    site.down = false; await state('Trực tiếp');
+    site.down = true; await p.reload(); await state('Không gọi được Binance');
+    assert.match(await text(p, '#radar-note'), /không gọi được Binance/); assert.ok(await p.isHidden('#radar-grid'));
+    await p.click('#tf-sets button:nth-child(1)'); await p.click('#find'); await p.waitForSelector('#hits li', { timeout: 20000 });
+    await p.snap('kho'); await p.done();
+  },
+  async 'điện thoại: kho nến nhiều đồng, nến cuối chạy theo sàn, đổi đồng vẫn ở đúng ngày'(br) {
+    const { defaultBrowserType, ...iphone } = devices['iPhone 13'], site = await market(), p = await open(br, 'dongkhac', iphone, site), has = t => p.waitForFunction(t => document.getElementById('candle').textContent.includes(t), t);
+    await p.tap('#tab-archive'); await p.waitForSelector('#candle h2'); assert.ok(await inView(p, '#ar-tfs [data-tf="1d"]'), 'thấy được khung đang xem');
+    await p.tap('#ar-assets [data-asset="LINK"]'); await p.tap('#ar-tfs [data-tf="1m"]'); await has('LINK 1 phút'); await has('đang chạy');
+    const before = await text(p, '#candle'); await p.waitForFunction(t => document.getElementById('candle').textContent !== t, before);
+    await site.forward(p, 61500); await p.waitForFunction(t => !document.getElementById('candle').textContent.startsWith(t), before.slice(0, 16)); await has('đang chạy'); await p.snap('cuoi');
+    await p.fill('#ar-date', '2021-05-10'); await p.tap('#ar-tfs [data-tf="1d"]'); await has('LINK 1 ngày'); await p.tap('#ar-go button'); await has('10/05/2021'); await has('53,00');
+    await p.tap('#ar-assets [data-asset="ETH"]'); await has('ETH 1 ngày'); assert.match(await text(p, '#candle'), /2021/); assert.match(await text(p, '#ar-info'), /Nến Binance ETH\/USDT từ ngày niêm yết/);
+    await p.fill('#ar-date', '2017-08-20'); await p.tap('#ar-go button'); await has('20/08/2017'); await noSideScroll(p); await p.done();
+  },
+  async 'điện thoại: chọn nến trực tiếp, tìm, giao diện tối'(br) {
+    const { defaultBrowserType, ...iphone } = devices['iPhone 13'], site = await market(), p = await open(br, 'dttructiep', { ...iphone, colorScheme: 'dark' }, site);
+    await p.tap('#src-live'); await p.tap('#lv-assets [data-asset="LINK"]'); await p.tap('#lv-tfs [data-tf="15m"]'); await p.tap('#lv-lens [data-len="60"]');
+    await p.waitForFunction(() => document.getElementById('lv-state').textContent === 'Trực tiếp' && !document.getElementById('find').disabled);
+    await p.tap('#tf-sets button:nth-child(1)'); await p.tap('#find'); await p.waitForSelector('#hits li'); assert.match(await text(p, '#sum-from'), /60 nến LINK 15 phút/);
+    await p.waitForTimeout(700); await p.snap('ketqua'); await noSideScroll(p); await p.evaluate(() => scrollTo(0, 0)); await p.waitForTimeout(200); await p.snap('chon');
+    await p.tap('#lv-tfs [data-tf="1w"]'); await p.reload(); await p.waitForFunction(() => /USDT/.test(document.getElementById('lv-price').textContent)); assert.ok(await inView(p, '#lv-tfs [data-tf="1w"]'), 'thấy được khung đã nhớ');
+    await p.tap('#tab-archive'); await p.waitForSelector('#candle h2'); await p.tap('#tab-match'); await p.waitForSelector('#lv-tfs', { state: 'visible' }); assert.ok(await inView(p, '#lv-tfs [data-tf="1w"]')); await p.done();
   },
   async 'điện thoại: chạm để sửa, giao diện tối, đổi số nến xem tiếp'(br) {
     const { defaultBrowserType, ...iphone } = devices['iPhone 13'], p = await open(br, 'toi', { ...iphone, colorScheme: 'dark' });
