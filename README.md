@@ -1,12 +1,16 @@
 # t-ng-c-ng-ph-c-v-kh-ch-h-ng-t-t-h-n
 Tập trung vào nhiệm vụ phục vụ khách hàng chủ động
 
-## Soi nến BTC
+## Soi nến
 
-Trang web lưu hình dáng chính xác của mọi nến BTC từ 18/08/2011 đến nay ở 15 khung thời gian, và tìm những đoạn lịch sử giống với ảnh chart bạn đưa vào. Chạy trên cả máy tính lẫn điện thoại, không cần máy chủ: ảnh được xử lý ngay trên máy người xem và không gửi đi đâu.
+Trang web lưu hình dáng chính xác của mọi nến BTC, ETH, BNB, SOL và LINK ở 15 khung thời gian, từ ngày đầu có dữ liệu đến nay, và tìm những đoạn lịch sử giống với mẫu của bạn. Mẫu là ảnh chart, hoặc chính những nến đang chạy trên sàn. Dùng được trên cả máy tính lẫn điện thoại, không cần máy chủ: ảnh được xử lý ngay trên máy người xem và không gửi đi đâu.
 
-- **Đối chiếu ảnh:** dán, chọn hoặc kéo thả ảnh chart. Trang đọc từng nến và vẽ đè lên ảnh để bạn kiểm tra, sửa. Bấm "Tìm đoạn giống" để xem 20 đoạn giống nhất kèm ngày giờ, khung, độ giống và diễn biến sau đó.
-- **Kho nến:** xem lại mọi nến của mọi khung: mở, cao, thấp, đóng, tỷ lệ thân và râu, nguồn dữ liệu.
+- **Đối chiếu ảnh**
+  - *Ảnh chart:* dán, chọn hoặc kéo thả ảnh. Trang đọc từng nến và vẽ đè lên ảnh để bạn kiểm tra, sửa.
+  - *Nến trực tiếp:* chọn đồng, khung (5 phút, 15 phút hay bất kỳ khung nào) và số nến. Mẫu là những nến vừa đóng trên Binance; mỗi khi có nến mới đóng, trang tự tìm lại.
+  - "Tìm đoạn giống" cho ra 20 đoạn giống nhất trong lịch sử của các đồng và khung đã chọn, kèm ngày giờ, độ giống và diễn biến sau đó.
+  - "Giống mẫu ngay lúc này" so mẫu với nến hiện tại của cả 5 đồng ở khung 5 phút, 15 phút, 1 giờ và 4 giờ, cập nhật liên tục.
+- **Kho nến:** xem lại mọi nến của mọi đồng, mọi khung: mở, cao, thấp, đóng, tỷ lệ thân và râu, nguồn dữ liệu. Nến cuối chạy theo sàn.
 
 Số liệu "sau đó tăng/giảm" là thống kê quá khứ, không phải dự báo.
 
@@ -16,48 +20,67 @@ Số liệu "sau đó tăng/giảm" là thống kê quá khứ, không phải d�
 python3 -m http.server 8000 -d web      # rồi mở http://localhost:8000
 ```
 
+### Nến trực tiếp
+
+- Trình duyệt hỏi thẳng Binance 2 giây một lần, bằng nhịp sàn đẩy nến, không qua máy chủ nào khác. Mạng của bạn phải mở được `data-api.binance.vision`.
+- Chỉ chạy khi trang đang hiện trên màn hình. Chuyển sang tab khác thì trang nghỉ, quay lại thì lấy bù ngay những nến đã lỡ. Trang không gửi được thông báo khi đã đóng.
+- Mất mạng thì trang tự thử lại. Nếu không gọi được Binance ngay từ đầu, mẫu lấy từ nến mới nhất trong kho và trang ghi rõ điều đó.
+- Mẫu chỉ gồm nến đã đóng, và không bao giờ được so với chính nó.
+- Ô đậm trong bảng là mức giống hiếm khi trùng hợp: từ 0,56 + 0,72/√n với mẫu n nến, tức 68% với mẫu 40 nến. Đo trên các đoạn ngẫu nhiên của BTC 5 phút và 4 giờ, cả bảng 20 ô chỉ khoảng 5% khả năng tình cờ có một ô chạm mức này. Năm đồng hay chạy cùng nhau, nên các ô cùng khung với mẫu thường đậm cùng lúc.
+
 ### Dữ liệu
 
-| Giai đoạn | Nguồn |
-|---|---|
-| 18/08/2011 12:37 UTC đến 17/08/2017 03:59 UTC | Bitstamp BTC/USD, nến 1 phút, gộp lên các khung lớn |
-| Từ 17/08/2017 04:00 UTC | Binance BTC/USDT, lấy nến gốc của từng khung |
+| Đồng | Từ (giờ UTC) | Nguồn | Số nến | Dung lượng |
+|---|---|---|---|---|
+| BTC | 18/08/2011 12:37 | Bitstamp BTC/USD đến 17/08/2017 03:59 UTC, sau đó Binance BTC/USDT | 13,48 triệu | 52,7 MB |
+| ETH | 17/08/2017 04:00 | Binance ETH/USDT | 8,21 triệu | 29,0 MB |
+| BNB | 06/11/2017 03:54 | Binance BNB/USDT | 8,02 triệu | 25,2 MB |
+| SOL | 11/08/2020 06:00 | Binance SOL/USDT | 5,59 triệu | 14,2 MB |
+| LINK | 16/01/2019 10:00 | Binance LINK/USDT | 6,97 triệu | 16,8 MB |
+| **Cả 5** | | | **42,27 triệu** | **138 MB** |
 
-Khung: 1, 3, 5, 15, 30 phút; 1, 2, 4, 6, 8, 12 giờ; 1 và 3 ngày; tuần; tháng. Tổng cộng khoảng 13,5 triệu nến, nén còn 52,7 MB trong `web/data/`. Khi mở, trang tự gọi Binance để nối nến mới; nếu không gọi được, dòng trạng thái ghi rõ dữ liệu dừng ở đâu.
+Khung: 1, 3, 5, 15, 30 phút; 1, 2, 4, 6, 8, 12 giờ; 1 và 3 ngày; tuần; tháng. Nến Binance là nến gốc của từng khung, không phải gộp lại. Nến Bitstamp là nến 1 phút, gộp lên các khung lớn.
+
+Trang chỉ tải những khối cần dùng và giữ lại cho lần sau: tìm trên cả 5 đồng từ khung 1 giờ cần 5,1 MB, từ 15 phút 16,4 MB, từ 5 phút 35,2 MB. Khi mở, trang tự gọi Binance để nối nến mới; nếu không gọi được, dòng trạng thái ghi rõ dữ liệu dừng ở đâu.
 
 Những điều cần biết về độ chính xác:
 
-- Không có dữ liệu trước 18/08/2011. Giá mỗi sàn hơi khác nhau, nên ảnh chụp từ sàn khác có thể lệch chút ít so với kho.
-- Lấy mẫu 148.715 nến để so với API của sàn: 148.713 nến khớp tuyệt đối. Hai nến lệch (1 giờ ngày 24/12/2021 04:00 UTC và 6 giờ ngày 13/04/2022 00:00 UTC) là do tệp lưu trữ và API của chính Binance khác nhau, tối đa 0,06 USD.
-- Có 54 nến khung lớn (2017–2021) không khớp với nến 1 phút gộp lại, ngay trong tệp gốc của Binance. Kho giữ nguyên số của Binance cho từng khung.
-- Giá lưu đến cent. Cả lịch sử chỉ có một nến lẻ hơn cent (1 phút, 04/12/2018 14:13 UTC) và đã được làm tròn.
-- Phút không có giao dịch được đánh dấu riêng. Đoạn có hơn 25% nến như vậy không được đem ra so.
+- BTC không có dữ liệu trước 18/08/2011, bốn đồng còn lại bắt đầu từ ngày niêm yết trên Binance. Giá mỗi sàn hơi khác nhau, nên ảnh chụp từ sàn khác có thể lệch chút ít so với kho.
+- Đã so toàn bộ 37 triệu nến Binance trong kho với API của sàn (23/12/2026): không lệch nến nào. Gộp nến 1 phút lên cũng ra đúng cả 14,8 triệu nến khung lớn của sàn.
+- Phần Bitstamp được kiểm bằng mẫu ngẫu nhiên 77.086 nến: mọi nến có giao dịch đều khớp.
+- Tệp lưu trữ theo tháng của Binance thiếu giao dịch trong 66 ngày của các năm 2017–2022, làm sai 1.781 nến. Kho lấy những ngày đó từ API; danh sách nằm trong `tools/build.py`.
+- Giá lưu đến 2 số lẻ với BTC và ETH, 4 số lẻ với BNB, SOL và LINK. Chỉ hai nến 1 phút ngày 04/12/2018 có giá lẻ hơn (BTC 14:13 và BNB 14:07 UTC) và đã được làm tròn.
+- Binance đếm nến 3 ngày từ ngày niêm yết, nên nến 3 ngày của SOL và LINK không mở cùng ngày với ba đồng kia.
+- Nến không có giao dịch được đánh dấu riêng. Đoạn có hơn 25% nến như vậy không được đem ra so.
 
 ### Độ giống được tính thế nào
 
-Một nửa điểm là tương quan của đường giá mở, cao, thấp, đóng sau khi bỏ mức giá và biên độ. Nửa còn lại là độ khớp của thân, râu trên và râu dưới từng nến. Mẫu dài từ 5 đến 300 nến.
+Một nửa điểm là tương quan của đường giá mở, cao, thấp, đóng sau khi bỏ mức giá và biên độ. Nửa còn lại là độ khớp của thân, râu trên và râu dưới từng nến. Nhờ vậy nến của đồng này so được với đồng khác. Mẫu dài từ 5 đến 300 nến.
 
 ### Bộ đọc ảnh chính xác đến đâu
 
 Đo trên 240 ảnh chart vẽ từ nến thật, theo kiểu TradingView và Binance: nền sáng và tối, có đường trung bình, khối lượng, ảnh nén mờ.
 
-- 236/240 ảnh tìm lại đúng đoạn gốc ở hạng 1, xét trong khối dữ liệu chứa đoạn đó (tối đa 262.144 nến).
-- 124/240 ảnh có ít nhất 95% số nến được đọc đúng. Nến lệch thường chỉ sai vài điểm ảnh.
-- Cả 4 ảnh hỏng đều là nến rỗng (chỉ có viền). Với loại này, hãy khoanh sát vùng nến hoặc dùng "Tự chỉ màu nến".
+- 237/240 ảnh tìm lại đúng đoạn gốc ở hạng 1, xét trong khối dữ liệu chứa đoạn đó (tối đa 262.144 nến). Dịch bộ ảnh đi một nến thì con số này dao động từ 234 đến 237.
+- 134/240 ảnh có ít nhất 95% số nến được đọc đúng. Nến lệch thường chỉ sai vài điểm ảnh.
+- Cả 3 ảnh hỏng đều là nến rỗng (chỉ có viền). Với loại này, hãy khoanh sát vùng nến hoặc dùng "Tự chỉ màu nến".
 
 80 ảnh trong số đó đã được dùng để tinh chỉnh bộ đọc, 160 ảnh còn lại được xem khi sửa lỗi, nên ảnh chụp thật có thể cho kết quả kém hơn. Chưa đo trên ảnh chụp màn hình thật của người dùng.
 
 ### Dành cho người phát triển
 
 ```sh
-npm test                                        # kiểm thử dữ liệu, so khớp, đọc ảnh
-node tests/e2e.cjs [thư mục ảnh] [lọc tên]      # thao tác thật trong trình duyệt (cần Playwright)
-node tests/bench/run.mjs 80                     # đo bộ đọc ảnh (cần Playwright và klinecharts@9)
+npm test                                        # kiểm thử dữ liệu, so khớp, đọc ảnh, nến trực tiếp
+node tests/e2e.cjs [thư mục ảnh] [lọc tên]      # thao tác thật trong trình duyệt, với sàn giả lập (cần Playwright)
+SEED=1 node tests/bench/run.mjs 80              # đo bộ đọc ảnh, SEED từ 1 đến 3 (cần Playwright và klinecharts@9)
 python3 tools/build.py update                   # nối nến mới vào web/data
-python3 tools/fetch.py && python3 tools/build.py  # dựng lại kho từ đầu (tải khoảng 550 MB)
-python3 tools/verify.py                         # so mẫu ngẫu nhiên với API của sàn
+python3 tools/fetch.py && python3 tools/build.py  # dựng lại kho từ đầu (tải khoảng 2 GB)
+python3 tools/verify.py                         # so mẫu ngẫu nhiên với API của sàn, khoảng nửa phút
+python3 tools/verify.py all                     # so mọi nến Binance với API của sàn, khoảng 20 phút
 ```
 
-`.github/workflows/pages.yml` đưa `web/` lên GitHub Pages và nối nến mới mỗi tuần. Nó tự bỏ qua cho đến khi bạn bật Pages (Settings → Pages → Source: GitHub Actions).
+Muốn thêm một đồng có cặp USDT trên Binance: thêm tên và số lẻ của giá vào `ASSETS` trong `tools/fetch.py`, rồi chạy `python3 tools/fetch.py TÊN && python3 tools/build.py TÊN`. Trang web tự nhận ra đồng mới.
+
+`.github/workflows/pages.yml` đưa `web/` lên GitHub Pages và nối nến mới mỗi tuần. Nó tự bỏ qua cho đến khi bạn bật Pages (Settings → Pages → Source: GitHub Actions). GitHub tự tắt lịch chạy của repo công khai sau 60 ngày không có hoạt động; khi đó trang vẫn chạy và tự lấy nến mới lúc mở, chỉ chậm dần, cho đến khi bạn bật lại lịch trong tab Actions.
 
 Biểu đồ dùng [Lightweight Charts](https://github.com/tradingview/lightweight-charts) của TradingView, giấy phép Apache-2.0.

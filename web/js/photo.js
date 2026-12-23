@@ -5,8 +5,8 @@ const $ = id => document.getElementById(id);
 const MARK = '#d400d4', GUESS = '#ff8a00', MAX_SIDE = 2400;
 
 export class Photo {
-  constructor(pool, onChange) {
-    this.pool = pool; this.onChange = onChange;
+  constructor(pool, onChange, onWait) {
+    this.pool = pool; this.onChange = onChange; this.onWait = onWait;
     this.job = 0; this.canvas = $('shot'); this.loupe = $('loupe');
     this.reset();
     this.canvas.addEventListener('pointerdown', e => this.#down(e));
@@ -34,7 +34,7 @@ export class Photo {
   reset() { Object.assign(this, { image: null, crop: null, candles: [], sel: -1, undo: [], colors: null, fixed: false, mode: null, picks: [] }); }
 
   // Trong lúc đọc: báo cho người dùng và khoá nút tìm, để không tìm nhầm bằng nến của ảnh cũ.
-  #wait(on) { this.reading = on; $('shot-wait').hidden = !on; $('find').disabled = on || !this.candles.length; }
+  #wait(on) { this.reading = on; $('shot-wait').hidden = !on; this.onWait(); }
 
   async open(blob) {
     const turn = this.turn = {};

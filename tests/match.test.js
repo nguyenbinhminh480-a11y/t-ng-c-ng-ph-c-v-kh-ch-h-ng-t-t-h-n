@@ -57,9 +57,10 @@ test('mẫu không hợp lệ bị từ chối rõ ràng', () => {
   assert.throws(() => prepare(new Array(40).fill(3)), /phẳng/);
 });
 
-test('gộp kết quả giữa các khối và các khung', () => {
-  const m = merge([{ tf: '1h', i: 10, score: 0.8 }, { tf: '1h', i: 14, score: 0.9 }, { tf: '4h', i: 10, score: 0.7 }], 20);
-  assert.deepEqual(m.map(h => [h.tf, h.i]), [['1h', 14], ['4h', 10]]);
+test('gộp kết quả giữa các khối, các khung và các đồng', () => {
+  const btc = {}, eth = {};
+  const m = merge([{ store: btc, tf: '1h', i: 10, score: 0.8 }, { store: btc, tf: '1h', i: 14, score: 0.9 }, { store: btc, tf: '4h', i: 10, score: 0.7 }, { store: eth, tf: '1h', i: 14, score: 0.6 }], 20);
+  assert.deepEqual(m.map(h => [h.store === btc ? 'BTC' : 'ETH', h.tf, h.i]), [['BTC', '1h', 14], ['BTC', '4h', 10], ['ETH', '1h', 14]]);
 });
 
 test('diễn biến sau: chưa có nến thì trả về null', () => {
