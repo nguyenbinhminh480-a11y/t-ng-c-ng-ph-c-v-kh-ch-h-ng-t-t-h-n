@@ -10,7 +10,7 @@ export class Pool {
       if (!job) return;
       this.wait.delete(data.id);
       this.idle.push(w);
-      if (data.error) job.reject(new Error(data.error)); else job.resolve(data.ok);
+      if (data.error) job.reject(Object.assign(new Error(data.error), { code: data.code })); else job.resolve(data.ok);
       this.#pump();
     };
     w.onerror = e => { // tệp worker không nạp được
