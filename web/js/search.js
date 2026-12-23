@@ -1,6 +1,5 @@
 import { merge } from './match.js';
-
-const late = (p, ms) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error('hết giờ')), ms))]);
+import { late } from './net.js';
 
 // Tìm trong các dãy nến đã chọn: list = [{ store, tf }]. onProgress(đã quét, tổng số nến).
 // before: chỉ lấy những đoạn kết thúc trước mốc thời gian này (ms).

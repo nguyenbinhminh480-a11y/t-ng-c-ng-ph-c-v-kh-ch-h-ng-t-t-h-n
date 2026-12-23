@@ -2,6 +2,12 @@
 const STALL = 20000, REST = 1000;
 const wait = ms => new Promise(ok => setTimeout(ok, ms));
 
+// Chờ p tối đa ms mili giây, quá thì báo lỗi. Xong sớm thì dọn luôn hẹn giờ.
+export function late(p, ms) {
+  let timer;
+  return Promise.race([p, new Promise((_, no) => { timer = setTimeout(() => no(new Error('hết giờ')), ms); })]).finally(() => clearTimeout(timer));
+}
+
 // Lỗi có mã 'stale': tệp trên máy chủ không khớp danh mục đang giữ, thường vì kho vừa có bản mới.
 export const stale = () => Object.assign(new Error('Kho nến trên máy chủ đang được cập nhật. Hãy thử lại sau vài phút.'), { code: 'stale' });
 

@@ -7,8 +7,8 @@ from unittest import mock
 import numpy as np
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent.parent / "tools"))
-import build  # noqa: E402
-import codec  # noqa: E402
+import build
+import codec
 
 
 def random_candles(n, seed=1):
@@ -137,7 +137,7 @@ class Assets(unittest.TestCase):
                 want = build.write("SOL", tf, start, full, quiet, 0)
                 files = {b["file"]: (build.OUT / b["file"]).read_bytes() for b in want["blocks"]}
                 old = build.write("SOL", tf, start, ohlc[:have], idle[:have], 0)
-                with mock.patch.object(build, "api_klines", lambda *a: (t[new], ohlc[new], idle[new])):
+                with mock.patch.object(build, "api_klines", return_value=(t[new], ohlc[new], idle[new])):
                     _, _, got, _ = build.update("SOL", tf, old)
                 self.assertEqual(got, want, (tf, have))
                 self.assertEqual({b["file"]: (build.OUT / b["file"]).read_bytes() for b in got["blocks"]}, files)

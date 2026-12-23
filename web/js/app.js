@@ -280,7 +280,7 @@ function drawStatus() {
 }
 
 /* ---------- khởi động ---------- */
-started();
+window.started();
 try {
   stores = await Store.open(new URL('../data/', import.meta.url));
   assets = Object.keys(stores).filter(a => assets?.includes(a) ?? true);
