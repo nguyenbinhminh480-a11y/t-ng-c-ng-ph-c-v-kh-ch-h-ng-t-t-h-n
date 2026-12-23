@@ -28,8 +28,8 @@ const KNOWN = {
 };
 
 test('mốc thời gian và nến đầu tiên của kho', async () => {
-  const all = await open(), s = all.BTC;
-  assert.deepEqual(Object.keys(all), ['BTC', 'ETH', 'BNB', 'SOL', 'LINK']);
+  const all = await open(), s = all.BTC, [, listed] = (await readFile(path.join(dir, '../../tools/fetch.py'), 'utf8')).match(/^ASSETS = (\{.*\})$/m);
+  assert.deepEqual(Object.fromEntries(Object.values(all).map(x => [x.asset, x.digits])), JSON.parse(listed), 'kho phải có đúng những đồng khai báo trong tools/fetch.py');
   for (const x of Object.values(all)) assert.equal(Object.keys(x.tf).length, 15);
   assert.equal(new Date(s.timeOf('1m', 0)).toISOString(), '2011-08-18T12:37:00.000Z');
   assert.deepEqual([...(await s.range('1m', 0, 1)).px], [1090, 1090, 1090, 1090]);

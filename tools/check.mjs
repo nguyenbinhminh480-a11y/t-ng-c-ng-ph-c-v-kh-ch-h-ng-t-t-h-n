@@ -18,7 +18,7 @@ const STEPS = {
   web: { what: 'thao tác thật trong trình duyệt', run: ['node', 'tests/e2e.cjs'], proof: /([1-9]\d*) kịch bản đạt/, need: `${NPM} && ${PW}`, heavy: true },
   anh: { what: 'bộ đọc ảnh trên 240 ảnh', run: ['node', 'tests/bench/run.mjs', 'moc'], proof: /tìm lại đúng ở hạng 1: (\d+)/, need: `${NPM} && ${PW}`, heavy: true },
 };
-const NOISE = /^\s*(?:✔|ok |ℹ (?!fail)|at .*\(node:internal)|^\s*$/, SKIPPED = /\b(?:skipped|todo|cancelled)[ =][1-9]/, MISSING = /Cannot find (?:module|package)|No module named|Executable doesn't exist|ENOENT/;
+const NOISE = /^\s*(?:✔|ok |\(node:\d+\) Experimental|\(Use `node --trace|ℹ (?!fail)|at .*\(node:internal)|^\s*$/, SKIPPED = /\b(?:skipped|todo|cancelled)[ =][1-9]/, MISSING = /Cannot find (?:module|package)|No module named|Executable doesn't exist|ENOENT/;
 
 const secs = ms => `${(ms / 1000).toFixed(1).replace('.', ',')} giây`;
 function step(name) {

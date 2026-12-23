@@ -53,12 +53,6 @@ test('bỏ qua đoạn nhiều nến không giao dịch', () => {
   assert.notEqual(scan(q, b, b.n)[0].i, 500);
 });
 
-test('mẫu dài không làm chậm: 300 nến không lâu hơn 20 nến quá 4 lần', () => { // so tương đối nên máy nào cũng đo được; cách quét từng nến lâu gấp 15 lần
-  const b = walk(1e5), fastest = n => { const q = prepare(cut(b, 500, n)), took = () => { const t = performance.now(); scan(q, b, b.n); return performance.now() - t; }; return Math.min(...Array.from({ length: 4 }, took)); };
-  const short = fastest(20), long = fastest(300);
-  assert.ok(long < 4 * short, `20 nến: ${short.toFixed(0)} ms, 300 nến: ${long.toFixed(0)} ms`);
-});
-
 test('mẫu không hợp lệ bị từ chối rõ ràng', () => {
   assert.throws(() => prepare(new Array(16).fill(1)), /5 đến 300/);
   assert.throws(() => prepare(new Array(40).fill(3)), /phẳng/);

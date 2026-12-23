@@ -256,7 +256,7 @@ const tests = {
     site.paint['SOL/15m'] = { from: last - 63, px: old.px.map(v => v / 1000) };
     const p = await open(br, 'bang', { viewport: { width: 1360, height: 860 } }, site), cell = '#radar-grid [data-key="SOL/15m"]';
     await p.waitForSelector(`${cell}.hot`); assert.match(await text(p, cell), /9\d%/); assert.match(await text(p, '#radar-note'), /SOL 15 phút đang giống mẫu nhất/);
-    assert.equal(await p.locator('#radar-grid button').count(), 20); await p.snap('bang');
+    assert.equal(await p.locator('#radar-grid button').count(), 4 * Object.keys(MAN).length); await p.snap('bang');
     await p.focus(cell); await p.keyboard.press('Enter'); await p.waitForSelector('#candle h2'); // dùng bàn phím: chuột nằm trên biểu đồ thì trang tả nến dưới chuột
     await p.waitForFunction(() => /SOL 15 phút/.test(document.getElementById('candle').textContent));
     const d = new Date(site.open('SOL', '15m', last - 63) + 7 * 60 * M).toISOString();
