@@ -1,0 +1,169 @@
+// Nến trực tiếp: giờ sàn, nến đang chạy, nến vừa đóng, sàn ngừng, máy ngủ, mất mạng, bị sàn bảo chậm lại.
+import test, { mock } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { pathToFileURL } from 'node:url';
+import path from 'node:path';
+import { FakeBinance } from './fake-binance.js';
+
+const dir = path.resolve(import.meta.dirname, '../web/data') + '/', man = JSON.parse(await readFile(dir + 'manifest.json'));
+const M = 60000, END = Math.max(...Object.values(man.assets).map(a => a.tf['1m'].end)); // giờ sàn lúc bắt đầu: ngay sau khi kho được dựng
+let lead = 0; // đồng hồ máy chạy nhanh hơn sàn bao nhiêu
+mock.timers.enable({ apis: ['setTimeout', 'Date'], now: END });
+const site = new FakeBinance(man, () => Date.now() - lead);
+let offline = false;
+globalThis.fetch = async u => {
+  u = String(u);
+  if (u.startsWith('file:')) return new Response(await readFile(new URL(u.split('?')[0])));
+  if (offline) throw new TypeError('Failed to fetch');
+  const { status, body } = site.reply(new URL(u));
+  return Response.json(body, { status });
+};
+const page = { hidden: false, on: {} };
+globalThis.document = { get hidden() { return page.hidden; }, addEventListener: (k, f) => { page.on[k] = f; } };
+globalThis.addEventListener = (k, f) => { page.on[k] = f; };
+
+const { Store } = await import('../web/js/store.js');
+const { Feed, Live, quick } = await import('../web/js/live.js');
+const { search } = await import('../web/js/search.js');
+const { hot } = await import('../web/js/radar.js');
+const { run } = await import('../web/js/worker.js');
+const stores = await Store.open(pathToFileURL(dir));
+const rest = async () => { for (let i = 0; i < 30; i++) await new Promise(setImmediate); }; // chờ mọi lời hứa đang treo
+const tidy = (feed, step) => { for (let k = 1; k < feed.rows.length; k++) assert.equal(feed.rows[k].t - feed.rows[k - 1].t, step, `hổng ở nến ${k}`); };
+
+test('đồng hồ máy chạy sai vẫn phân biệt đúng nến đã đóng và nến đang chạy', async () => {
+  lead = 13 * M; mock.timers.tick(2 * 36e5); // máy chạy nhanh 13 phút; quá một giờ nên trang tự so lại giờ
+  const f = new Feed(stores.ETH, '5m');
+  await f.poll();
+  const real = site.now(), run = site.open('ETH', '5m', site.slot('ETH', '5m', real));
+  assert.equal(f.rows.length, 320);
+  assert.equal(f.form.t, run); assert.equal(f.rows.at(-1).t, run - 5 * M);
+  tidy(f, 5 * M);
+});
+
+test('nến đang chạy đóng lại thì vào mẫu đúng một lần, số được sàn sửa sau giờ đóng cũng được lấy lại', async () => {
+  const f = new Feed(stores.SOL, '5m'), i = site.slot('SOL', '5m', site.now());
+  await f.poll();
+  const run = f.form.t, next = site.open('SOL', '5m', i + 1);
+  mock.timers.tick(next - site.now() + 400); await f.poll();
+  assert.equal(f.form.t, run, 'trong giây đầu sau giờ đóng, số có thể chưa chốt nên chưa tính là đã đóng');
+  mock.timers.tick(2000); await f.poll();
+  assert.equal(f.rows.at(-1).t, run); assert.equal(f.form.t, next); tidy(f, 5 * M);
+  site.paint['SOL/5m'] = { from: i, px: [59, 60, 58, 59.5] }; // sàn sửa nến vừa đóng
+  mock.timers.tick(2000); await f.poll();
+  assert.deepEqual(f.rows.at(-1).px, [590000, 600000, 580000, 595000]); assert.equal(f.rows.filter(r => r.t === run).length, 1); tidy(f, 5 * M);
+  delete site.paint['SOL/5m'];
+});
+
+test('sàn ngừng giao dịch: chỗ hổng thành nến phẳng như trong kho', async () => {
+  const i = site.slot('BNB', '15m', site.now()), f = new Feed(stores.BNB, '15m');
+  site.holes['BNB/15m'] = new Set([i - 4, i - 3]);
+  await f.poll();
+  tidy(f, 15 * M);
+  const flat = f.rows.filter(r => r.idle), prev = f.rows[f.rows.indexOf(flat[0]) - 1];
+  assert.equal(flat.length, 2);
+  for (const r of flat) assert.deepEqual(r.px, Array(4).fill(prev.px[3]));
+  delete site.holes['BNB/15m'];
+});
+
+test('máy ngủ vài ngày hay vài tháng rồi dậy: dãy nến vẫn liền', async () => {
+  const f = new Feed(stores.BTC, '5m'), m = new Feed(stores.BTC, '1M');
+  await f.poll(); await m.poll();
+  for (const days of [2, 40]) {
+    mock.timers.tick(days * 1440 * M); await f.poll(); await m.poll();
+    assert.equal(f.rows.length, 320); tidy(f, 5 * M);
+    assert.equal(f.form.t, site.open('BTC', '5m', site.slot('BTC', '5m', site.now())));
+    assert.equal(m.form.t, site.open('BTC', '1M', site.slot('BTC', '1M', site.now())));
+    assert.equal(new Set(m.rows.map(r => r.t)).size, m.rows.length);
+  }
+});
+
+test('không gọi được Binance: dùng nến mới nhất trong kho, có mạng lại thì thay bằng nến thật', async () => {
+  const f = new Feed(stores.LINK, '1h');
+  offline = true;
+  await assert.rejects(f.poll()); await f.stored();
+  assert.equal(f.rows.length, 320); assert.equal(f.live, false); tidy(f, 60 * M);
+  assert.equal(f.rows.at(-1).px[3], man.assets.LINK.tf['1h'].close);
+  offline = false; await f.poll();
+  assert.ok(f.live); tidy(f, 60 * M); assert.equal(f.form.t, site.open('LINK', '1h', site.slot('LINK', '1h', site.now())));
+});
+
+test('ô trong bảng "ngay lúc này" lấy đoạn tốt hơn giữa hai đoạn mới nhất', async () => {
+  const f = new Feed(stores.ETH, '15m');
+  await f.poll();
+  const all = [...f.rows, f.form], px = a => a.flatMap(r => r.px);
+  for (const [cut, from] of [[all.slice(-40), all.length - 40], [f.rows.slice(-40), all.length - 41]]) {
+    const m = f.match(quick(px(cut)));
+    assert.ok(m.score > 0.999999); assert.equal(m.t, all[from].t);
+  }
+  assert.equal(quick([]), null); assert.equal(quick(Array(40).fill(5)), null);
+  assert.ok(hot(5) > 0.87 && hot(40) < 0.68 && hot(300) > 0.59);
+});
+
+test('nhịp hỏi: đều 2 giây, nghỉ khi ẩn tab, giãn ra khi mất mạng, nghỉ hẳn khi sàn bảo chậm lại', async () => {
+  let beats = 0;
+  const live = new Live(() => { beats++; }), poller = () => ({ n: 0, live: false, async poll() { this.n++; if (offline) throw new TypeError('offline'); if (site.status !== 200) throw Object.assign(new Error(), { status: site.status }); this.live = true; } });
+  const focus = poller(), ring = Array.from({ length: 10 }, poller);
+  live.set(focus, ring); await rest();
+  assert.equal(focus.n, 1); assert.ok(ring.every(f => f.n === 1), 'lần đầu lấy đủ cả bảng'); assert.equal(live.ok, true);
+  for (let i = 0; i < 5; i++) { mock.timers.tick(2000); await rest(); }
+  assert.equal(focus.n, 6); assert.deepEqual(ring.map(f => f.n), Array(10).fill(3)); assert.equal(beats, 6);
+  live.set(focus, ring); await rest(); assert.equal(focus.n, 6, 'gọi lại với cùng lựa chọn thì không hỏi thêm');
+
+  page.hidden = true; mock.timers.tick(2000); await rest(); mock.timers.tick(36e5); await rest();
+  assert.equal(focus.n, 6);
+  page.hidden = false; page.on.visibilitychange(); await rest();
+  assert.equal(focus.n, 7, 'quay lại tab thì hỏi ngay');
+
+  offline = true;
+  const at = [];
+  for (let s = 0; s < 200; s++) { const n = focus.n; mock.timers.tick(1000); await rest(); if (focus.n > n) at.push(s + 1); }
+  assert.deepEqual(at, [2, 6, 14, 30, 62, 122, 182]); assert.equal(live.ok, false);
+  offline = false; page.on.online(); await rest();
+  assert.equal(live.ok, true, 'có mạng lại thì hỏi ngay');
+
+  site.status = 429; mock.timers.tick(2000); await rest();
+  const n = focus.n; site.status = 200;
+  live.wake(); await rest(); mock.timers.tick(59000); await rest(); assert.equal(focus.n, n, 'đang bị phạt thì bấm gì cũng không hỏi');
+  mock.timers.tick(1500); await rest(); assert.equal(focus.n, n + 1);
+  live.set(null, []); await rest(); mock.timers.tick(1e6); await rest(); assert.equal(focus.n, n + 1);
+});
+
+test('kho nến: nến đang chạy nằm cuối, không lẫn vào nến đã đóng; lịch sử liền với kho', async () => {
+  for (const [a, tf] of [['ETH', '30m'], ['LINK', '3d'], ['SOL', '1w'], ['BNB', '1M']]) {
+    const s = stores[a], fixed = s.tf[tf].count;
+    await s.refresh(tf);
+    const last = site.slot(a, tf, site.now());
+    assert.equal(s.count(tf), last, `${a} ${tf}`); assert.equal(s.size(tf), last + 1); assert.equal(s.timeOf(tf, last), site.open(a, tf, last));
+    const r = await s.range(tf, fixed - 2, 1e6), k = 10 ** s.digits, want = site.candle(a, tf, last).slice(1, 5).map(v => Math.round(v * k));
+    assert.equal(r.n, last + 1 - (fixed - 2)); assert.deepEqual([...r.px.subarray(-4)], want);
+    assert.equal(s.jobs(tf).at(-1).tail.idle.length, last + 1 - fixed);
+    site.paint[`${a}/${tf}`] = { from: last - 1, px: [2, 4, 1, 3, 3, 3, 3, 3] }; // sàn sửa nến vừa đóng
+    await s.refresh(tf);
+    assert.equal(s.count(tf), last); assert.deepEqual([...(await s.range(tf, last - 1, 2)).px], [2, 4, 1, 3, 3, 3, 3, 3].map(v => v * k));
+    delete site.paint[`${a}/${tf}`];
+  }
+});
+
+test('tìm bằng mẫu trực tiếp: ra đúng đoạn lịch sử giống hệt, không ra chính mẫu', async () => {
+  // Cho nến ETH 5 phút vừa rồi có hình y hệt một đoạn BTC 4 giờ năm 2021, chỉ khác mức giá.
+  const B = stores.BTC, at = B.indexOf('4h', Date.UTC(2021, 3, 14)), src = await B.range('4h', at, 40), last = site.slot('ETH', '5m', site.now());
+  site.paint['ETH/5m'] = { from: last - 40, px: [...src.px].map(v => v / 4000) };
+  const f = new Feed(stores.ETH, '5m'); await f.poll();
+  const sample = f.rows.slice(-40).flatMap(r => r.px), before = f.rows.at(-40).t;
+  const pool = { run: async (op, args) => run({ op, args: args() }), stop() {} };
+  const list = [{ store: B, tf: '4h' }, { store: stores.ETH, tf: '5m' }, { store: stores.SOL, tf: '15m' }];
+  const { hits, stale } = await search(list, pool, sample, () => {}, undefined, { before });
+  assert.equal(stale, 0); assert.equal(hits.length, 20);
+  assert.equal(hits[0].store.asset, 'BTC'); assert.equal(hits[0].i, at); assert.ok(hits[0].score > 0.9999);
+  for (const h of hits) assert.ok(h.store.timeOf(h.tf, h.i + 40) <= before, 'không lấy đoạn trùng thời gian với mẫu');
+  const free = await search(list, pool, sample, () => {});
+  assert.ok(free.hits.some(h => h.store === stores.ETH && h.tf === '5m' && h.i === last - 40), 'không giới hạn thì thấy cả đoạn hiện tại');
+  delete site.paint['ETH/5m'];
+  // Dãy nến ngắn hơn mẫu vẫn phải được tải, nếu không nhãn "cần tải" không bao giờ về 0.
+  const S = stores.SOL, day = await B.range('1d', 3000, 100); S.saved = new Set();
+  assert.ok(S.count('1M') < 100 && S.left('1M') > 0);
+  const none = await search([{ store: S, tf: '1M' }], pool, day.px, () => {}, undefined, { before });
+  assert.equal(none.hits.length, 0); assert.equal(S.left('1M'), 0); delete S.saved;
+});
