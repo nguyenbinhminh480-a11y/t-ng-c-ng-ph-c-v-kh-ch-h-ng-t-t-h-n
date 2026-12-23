@@ -2,6 +2,7 @@
 //
 // Điểm = 0,5 × tương quan chuỗi o/h/l/c (bỏ mức giá, bỏ biên độ)
 //      + 0,5 × độ khớp thân / râu trên / râu dưới của từng nến.
+import { SIZE, MIRROR, forward, inverse } from './fft.js';
 
 export const MIN_LEN = 5, MAX_LEN = 300;
 const MAX_IDLE = 0.25;
@@ -32,14 +33,81 @@ export function prepare(px) {
   return { n, path, shape };
 }
 
-// Quét mọi đoạn bắt đầu trong [0, starts). Trả về tối đa keep đoạn, đã gộp các đoạn chồng quá nửa.
-export function scan(q, { px, idle, n: total }, starts, keep = 40, floor = 0) {
-  const { n, path, shape } = q, m = 4 * n;
-  const last = Math.min(starts, total - n + 1);
-  const maxIdle = Math.floor(n * MAX_IDLE), apart = Math.ceil(n / 2);
+// Điểm của đoạn bắt đầu ở nến i, tính thẳng theo định nghĩa. Giá không đổi suốt đoạn thì không có hình dạng để so.
+function score({ n, path, shape }, px, i) {
+  const m = 4 * n, base = 4 * i, x0 = px[base];
+  let s = 0, ss = 0, d = 0, e = 0, ee = 0;
+  for (let j = 0; j < m; j++) { const v = px[base + j] - x0; s += v; ss += v * v; d += path[j] * v; }
+  const spread = ss - s * s / m;
+  if (spread <= 0) return -Infinity;
+  for (let j = base, k = 0; k < 3 * n; j += 4, k += 3) {
+    const o = px[j], c = px[j + 3], body = c - o;
+    const up = px[j + 1] - (body > 0 ? c : o), down = (body > 0 ? o : c) - px[j + 2];
+    e += shape[k] * body + shape[k + 1] * up + shape[k + 2] * down;
+    ee += body * body + up * up + down * down;
+  }
+  return 0.5 * d / Math.sqrt(spread) + (ee > 0 ? 0.5 * e / Math.sqrt(ee) : 0); // ee = 0: mọi nến đều phẳng, không có thân hay râu để so
+}
+
+/* Tính thẳng cho mọi đoạn thì tốn 4n phép nhân mỗi đoạn. Tích của mẫu với mọi đoạn chính là một phép tích chập, nên
+   biến đổi Fourier cho ra 1024 - n + 1 đoạn một lượt với chi phí gần như không phụ thuộc n. Kết quả đó sai không quá
+   vài phần tỷ, đủ để loại những đoạn chắc chắn không lọt danh sách; đoạn còn lại vẫn được tính thẳng.
+
+   Thân = đóng - mở, râu trên = cao - đỉnh thân, râu dưới = mở + đóng - đỉnh thân - thấp, đều là tổ hợp của năm cột mở,
+   cao, thấp, đóng, đỉnh thân. Hai cột thực ghép thành một dãy số phức. Tích với đường giá nằm ở phần thực, tích với
+   thân và râu ở phần ảo. */
+const pair = () => [new Float64Array(SIZE), new Float64Array(SIZE)];
+function kernel({ n, path, shape }) {
+  const cols = Array.from({ length: 5 }, pair);
+  for (let k = 0; k < n; k++) {
+    const body = shape[3 * k], up = shape[3 * k + 1], down = shape[3 * k + 2];
+    [down - body, up, -down, body + down, -up - down].forEach((v, j) => {
+      cols[j][0][k] = j < 4 ? path[4 * k + j] / SIZE : 0;
+      cols[j][1][k] = -v / SIZE;
+    });
+  }
+  for (const [re, im] of cols) { forward(re, im); for (let f = 0; f < SIZE; f++) im[f] = -im[f]; }
+  const mix = ([ar, ai], [br, bi]) => [ar.map((v, f) => (v + bi[f]) / 2), ai.map((v, f) => (v - br[f]) / 2), ar.map((v, f) => (v - bi[f]) / 2), ai.map((v, f) => (v + br[f]) / 2)];
+  return [...mix(cols[0], cols[1]), ...mix(cols[2], cols[3]), ...cols[4]];
+}
+const [Or, Hi] = pair(), [Lr, Ci] = pair(), [Tr, Ti] = pair(), [Zr, Zi] = pair(); // mở + i cao, thấp + i đóng, đỉnh thân, kết quả
+const SUM = new Float64Array(SIZE + 1), SQ = new Float64Array(SIZE + 1), EN = new Float64Array(SIZE + 1), QUIET = new Int32Array(SIZE + 1); // tổng dồn
+
+// Nạp tối đa SIZE nến từ nến from và cộng dồn: tổng giá, tổng bình phương giá, bình phương thân và râu, số nến im.
+// Giá tính từ giá mở của nến đầu, nên các tổng là số nguyên đúng tuyệt đối với mọi mức giá đã từng có.
+function fill({ px, idle }, from, size) {
+  const ref = px[4 * from];
+  for (let k = 0, j = 4 * from; k < size; k++, j += 4) {
+    const o = px[j] - ref, h = px[j + 1] - ref, l = px[j + 2] - ref, c = px[j + 3] - ref, top = o > c ? o : c, body = c - o, up = h - top, down = o + c - top - l;
+    Or[k] = o; Hi[k] = h; Lr[k] = l; Ci[k] = c; Tr[k] = top;
+    SUM[k + 1] = SUM[k] + (o + h + l + c);
+    SQ[k + 1] = SQ[k] + (o * o + h * h + l * l + c * c);
+    EN[k + 1] = EN[k] + (body * body + up * up + down * down);
+    QUIET[k + 1] = QUIET[k] + idle[from + k];
+  }
+  for (const a of [Or, Hi, Lr, Ci, Tr]) a.fill(0, size);
+  Ti.fill(0);
+}
+
+function convolve([aur, aui, avr, avi, bur, bui, bvr, bvi, tr, ti]) {
+  forward(Or, Hi); forward(Lr, Ci); forward(Tr, Ti);
+  for (let f = 0; f < SIZE; f++) {
+    const g = MIRROR[f], ar = Or[f], ai = Hi[f], ur = Or[g], ui = -Hi[g], br = Lr[f], bi = Ci[f], vr = Lr[g], vi = -Ci[g], cr = Tr[f], ci = Ti[f];
+    Zr[f] = ar * aur[f] - ai * aui[f] + ur * avr[f] - ui * avi[f] + br * bur[f] - bi * bui[f] + vr * bvr[f] - vi * bvi[f] + cr * tr[f] - ci * ti[f];
+    Zi[f] = ar * aui[f] + ai * aur[f] + ur * avi[f] + ui * avr[f] + br * bui[f] + bi * bur[f] + vr * bvi[f] + vi * bvr[f] + cr * ti[f] + ci * tr[f];
+  }
+  inverse(Zr, Zi);
+}
+
+const SLACK = 1e-6; // cộng thêm vào điểm ước lượng để thành chặn trên, lớn hơn sai số của phép biến đổi hàng trăm lần
+const FEW = 32; // ít đoạn thì tính thẳng nhanh hơn
+
+// Quét mọi đoạn bắt đầu trong [0, starts). Trả về tối đa keep đoạn tốt nhất có điểm trên floor, không đoạn nào chồng quá nửa đoạn khác.
+export function scan(q, block, starts, keep = 40, floor = 0) {
+  const { px, n: total } = block, { n } = q, m = 4 * n, last = Math.min(starts, total - n + 1);
+  const maxIdle = Math.floor(n * MAX_IDLE), apart = Math.ceil(n / 2), step = SIZE - n + 1;
   const top = []; // sắp giảm dần theo điểm
-  let cut = floor, best = null, quiet = 0;
-  for (let i = 0; i < n - 1 && i < total; i++) quiet += idle[i];
+  let cut = floor, near = []; // near: những đoạn sát nhau có thể lọt danh sách, most là chặn trên của điểm
 
   const push = hit => {
     if (top.length === keep && hit.score <= top[keep - 1].score) return;
@@ -49,33 +117,46 @@ export function scan(q, { px, idle, n: total }, starts, keep = 40, floor = 0) {
     if (top.length > keep) top.pop();
     if (top.length === keep) cut = Math.max(floor, top[keep - 1].score);
   };
-
-  for (let i = 0; i < last; i++) {
-    quiet += idle[i + n - 1];
-    const skip = quiet > maxIdle;
-    quiet -= idle[i];
-    if (skip) continue;
-    const base = 4 * i, x0 = px[base];
-    let s = 0, ss = 0, d = 0;
-    for (let j = 0; j < m; j++) { const v = px[base + j] - x0; s += v; ss += v * v; d += path[j] * v; }
-    const spread = ss - s * s / m;
-    if (spread <= 0) continue;
-    const corr = d / Math.sqrt(spread);
-    if (0.5 * corr + 0.5 <= cut) continue;
-    let e = 0, ee = 0;
-    for (let j = base, k = 0; k < 3 * n; j += 4, k += 3) {
-      const o = px[j], c = px[j + 3], body = c - o;
-      const up = px[j + 1] - (body > 0 ? c : o), down = (body > 0 ? o : c) - px[j + 2];
-      e += shape[k] * body + shape[k + 1] * up + shape[k + 2] * down;
-      ee += body * body + up * up + down * down;
+  // Lấy dần từ cao xuống, mỗi lần bỏ những đoạn cách đoạn vừa lấy chưa tới nửa mẫu.
+  // Chỉ phải tính đúng điểm của những đoạn có chặn trên không thua đoạn cao nhất đã biết.
+  const settle = () => {
+    near.sort((a, b) => b.most - a.most);
+    while (near.length) {
+      let best = null;
+      for (const h of near) {
+        if (best && h.most < best.score) break;
+        h.score ??= score(q, px, h.i);
+        if (!best || h.score > best.score || (h.score === best.score && h.i < best.i)) best = h;
+      }
+      if (!(best.score > cut)) break;
+      push({ i: best.i, score: best.score });
+      near = near.filter(h => Math.abs(h.i - best.i) >= apart);
     }
-    const score = 0.5 * corr + (ee > 0 ? 0.5 * e / Math.sqrt(ee) : 0); // ee = 0: mọi nến đều phẳng, không có thân hay râu để so
-    if (score <= cut) continue;
-    if (best && i - best.i < apart) { if (score > best.score) best = { i, score }; continue; }
-    if (best) push(best);
-    best = { i, score };
+    near = [];
+  };
+
+  const plan = last > FEW ? kernel(q) : null;
+  for (let from = 0; from < last; from += step) {
+    const size = Math.min(SIZE, total - from), end = Math.min(step, last - from);
+    fill(block, from, size);
+    if (QUIET[size] > size - end + maxIdle) { // đủ nhiều nến im để cả khúc có thể bị bỏ
+      let w = 0;
+      while (w < end && QUIET[w + n] - QUIET[w] > maxIdle) w++;
+      if (w === end) continue;
+    }
+    if (plan) convolve(plan);
+    const dust = 1e-14 * SQ[size]; // dưới mức này thì sai số làm tròn không còn nhỏ so với chính con số
+    for (let w = 0; w < end; w++) {
+      if (QUIET[w + n] - QUIET[w] > maxIdle) continue;
+      const i = from + w, sum = SUM[w + n] - SUM[w], sq = SQ[w + n] - SQ[w], spread = sq - sum * sum / m, all = EN[w + n] - EN[w];
+      const rough = plan && spread > dust && spread > 1e-9 * sq && all > dust;
+      const most = rough ? 0.5 * Zr[w] / Math.sqrt(spread) + 0.5 * Zi[w] / Math.sqrt(all) + SLACK : score(q, px, i);
+      if (!(most > cut)) continue;
+      if (near.length && i - near.at(-1).i >= apart) { settle(); if (!(most > cut)) continue; } // xa mọi đoạn đang chờ nên không đụng nhau
+      near.push({ i, most, score: rough ? undefined : most });
+    }
   }
-  if (best) push(best);
+  settle();
   return top;
 }
 

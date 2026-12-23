@@ -17,21 +17,22 @@ Nguyên tắc chọn việc: **chỉ làm điều đã tái hiện hoặc đo đ
 
 Tốt: 45/45 bài đơn vị và 12/12 kịch bản trình duyệt đạt; bộ đọc ảnh tìm lại đúng đoạn gốc ở 237/240 ảnh, đúng như README ghi.
 
+Nhưng không bài nào trong số đó bắt được các vấn đề sau:
+
 | Vấn đề | Bằng chứng |
 |---|---|
+| Danh sách "20 đoạn giống nhất" bị sót khi chỉ chọn một đồng ở khung lớn, có khi sót cả hạng 3 | So với vét cạn trên dữ liệu thật: sai 21/75 danh sách ở khung ngày, 42/75 ở 3 ngày, 44/63 ở tuần, 26/30 ở tháng. Chọn nhiều đồng, nhiều khung thì chưa gặp |
 | Danh mục mới, tệp nến cũ: trang hiện nến giá 0, không báo lỗi | Dựng lại được |
 | Trang mở từ trước, kho vừa cập nhật: đoạn tìm thấy bị ghi lệch 500 nến, không báo lỗi | Dựng lại được |
 | BTC vượt 167.772,16 USD: nến mới bị làm tròn 1 cent, và bước dựng kho dừng hẳn | Giới hạn của Float32; đỉnh hiện tại 126.199,63 |
-| Cài đặt lưu trong trình duyệt bị hỏng: trang đứng im ở "Đang mở kho nến…" | 3/7 kiểu hỏng |
+| Cài đặt lưu trong trình duyệt bị hỏng: trang không mở được | 4/7 kiểu hỏng; thêm 1 kiểu mở được nhưng đứng ở "Đang lấy nến…" |
 | Mạng nghẽn giữa chừng khi tải nến: chờ mãi, không báo | Dựng lại được |
 | Tìm bằng mẫu dài rất chậm: 300 nến mất 28,5 giây, 20 nến mất 3,8 giây | Máy 4 lõi, cả kho 42,27 triệu nến |
 | Sửa nến, khoanh vùng, chỉ màu chỉ dùng được bằng chuột hoặc ngón tay | Đọc mã; WCAG 2.1.1 |
 | 2 loại lỗi tiếp cận: tên nút khác chữ trên nút, chữ trắng trên nền đỏ thiếu tương phản | axe-core |
-| "13 tăng / 7 giảm" đứng một mình, không có mốc để so | Đọc mã; thiết kế gốc dặn không biến thống kê thành lời khuyên |
+| "13 tăng / 7 giảm" đứng một mình, không có mốc để so, dễ bị hiểu là dự báo | Thử ở 1.495 thời điểm trong quá khứ, chỉ dùng dữ liệu có trước thời điểm đó: đi theo đa số của 20 đoạn đúng 48,3% (khoảng tin cậy 95%: 45,6–51,1%), ngang tung đồng xu |
 | Trang hứa ảnh không gửi đi đâu nhưng vẫn gọi máy chủ phông chữ của Google | Đọc mã |
 | Không có bài kiểm thử nào chạy tự động trên GitHub, kể cả trước khi đăng web | `pages.yml` |
-
-Đã nghi mà không đúng: `scan()` làm sót đoạn. So với vét cạn: 960/960 đoạn trùng. Cách gộp vẫn hở về lý thuyết nên được vá luôn khi viết lại.
 
 ## Phạm vi
 
@@ -49,8 +50,8 @@ Tốt: 45/45 bài đơn vị và 12/12 kịch bản trình duyệt đạt; bộ 
 ## Các hướng đã cân nhắc
 
 **Tìm nhanh hơn**
-1. Tỉa bằng chặn trên Cauchy–Schwarz: đã thử, chỉ nhanh 1,1–2,5 lần vì điểm thân và râu của mẫu dài gần như ngẫu nhiên.
-2. **Tích chập bằng FFT rồi tính lại chính xác những đoạn có thể lọt danh sách (đã chọn):** nhanh 2,7 lần ở 30 nến, 12,5 lần ở 300 nến, điểm giống bản cũ từng bit.
+1. Tỉa bằng chặn trên Cauchy–Schwarz: đã thử, chỉ nhanh 0,5–2,8 lần vì điểm thân và râu của mẫu dài gần như ngẫu nhiên.
+2. **Tích chập bằng FFT rồi tính lại chính xác những đoạn có thể lọt danh sách (đã chọn):** trên một khối 262.144 nến, nhanh 2,5 lần ở mẫu 30 nến và 19 lần ở 300 nến; mẫu 5 nến thì chậm hơn tới 2 lần. Điểm giống bản cũ từng bit.
 3. WebAssembly SIMD: có thể nhanh hơn nữa, nhưng thêm bước dựng và mã khó sửa.
 
 **Tệp nến và danh mục lệch nhau**
@@ -74,12 +75,13 @@ Tốt: 45/45 bài đơn vị và 12/12 kịch bản trình duyệt đạt; bộ 
 
 ### Tìm nhanh, vẫn chính xác
 - `match.js`: ước lượng điểm mọi đoạn bằng FFT 1024 điểm (sai số dưới 1e-6), đoạn nào có thể vượt ngưỡng thì tính lại bằng đúng công thức cũ.
-- Bài kiểm thử so với lời giải vét cạn viết độc lập, trên cả dữ liệu cố tình gây khó.
+- Cách gộp đoạn chồng nhau được viết lại cho đúng định nghĩa: lấy từ cao xuống, bỏ đoạn cách đoạn đã lấy chưa tới nửa mẫu. Bản cũ bỏ luôn những đoạn nằm giữa hai đỉnh.
+- Bài kiểm thử so với lời giải vét cạn viết độc lập, trên dữ liệu cố tình gây khó và trên kho thật.
 
 ### Thống kê trung thực
 - Bên dưới thanh tăng/giảm có mốc so sánh: lấy bừa 20 đoạn cùng đồng, cùng khung thì thường bao nhiêu đoạn tăng.
 - Đếm số thời điểm khác nhau, vì năm đồng hay chạy cùng lúc.
-- Đo trên quá khứ xem đa số của 20 đoạn đoán hướng đúng bao nhiêu phần trăm, ghi kết quả vào README và vào dòng lưu ý trên trang.
+- Kết quả phép thử khả năng dự báo (48,3%) ghi thẳng vào dòng lưu ý trên trang và vào README, kèm tập lệnh để đo lại.
 
 ### Dùng được cho mọi người
 - Con trỏ bàn phím trên ảnh: phím mũi tên để di chuyển, Enter thay cho chạm. Một cơ chế dùng chung cho chọn nến, khoanh vùng và chỉ màu.
@@ -119,7 +121,7 @@ Tốt: 45/45 bài đơn vị và 12/12 kịch bản trình duyệt đạt; bộ 
 ## Tiêu chuẩn nghiệm thu
 
 1. Mỗi lỗi trong bảng hiện trạng có bài kiểm thử đỏ trước khi vá, xanh sau khi vá.
-2. Kết quả tìm giống hệt bản cũ trên dữ liệu thật; mẫu 300 nến nhanh hơn ít nhất 5 lần trong trình duyệt.
+2. Kết quả tìm trùng với lời giải vét cạn; mẫu 300 nến nhanh hơn ít nhất 5 lần trong trình duyệt.
 3. Bộ đọc ảnh không kém đi: 237/240 và 134/240.
 4. axe-core: 0 lỗi ở mọi màn chính, sáng và tối, máy tính và điện thoại.
 5. Trang không gọi nơi nào ngoài chính nó và `data-api.binance.vision`.
