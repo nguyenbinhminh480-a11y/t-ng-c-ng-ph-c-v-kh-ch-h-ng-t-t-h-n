@@ -81,6 +81,7 @@ Chưa đo trên ảnh chụp màn hình thật của người dùng; kết quả
 
 ```sh
 npm ci && pip install -r tools/requirements.txt   # cài một lần: bộ soát mã, numpy
+npm run browser                                   # cài một lần: trình duyệt để chạy thử trang
 npm test                                          # khoảng 5 giây, chạy sau mỗi lần sửa
 npm run check                                     # khoảng 2 phút: thêm soát mã, thao tác thật trong trình duyệt, đo bộ đọc ảnh
 node tests/e2e.cjs [thư mục ảnh] [lọc tên]        # chỉ vài kịch bản trình duyệt, lưu cả ảnh chụp màn hình

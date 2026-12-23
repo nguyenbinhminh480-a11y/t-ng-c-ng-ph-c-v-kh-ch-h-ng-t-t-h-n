@@ -3,11 +3,10 @@
   "type": "module",
   "scripts": {
     "test": "node tools/check.mjs js py",
-    "check": "node tools/check.mjs"
+    "check": "node tools/check.mjs",
+    "browser": "npm i --no-save --ignore-scripts playwright@1.63.0 && playwright install --with-deps chromium"
   },
   "engines": { "node": ">=22" },
-  "peerDependencies": { "playwright": "1.63.0" },
-  "peerDependenciesMeta": { "playwright": { "optional": true } },
   "devDependencies": {
     "axe-core": "^4.14.1",
     "klinecharts": "^9.8.12",
