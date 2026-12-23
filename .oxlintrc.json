@@ -1,0 +1,13 @@
+{
+  "ignorePatterns": ["web/vendor/**"],
+  "env": { "browser": true, "worker": true, "node": true, "es2024": true },
+  "categories": { "correctness": "error" },
+  "rules": {
+    "no-undef": "error",
+    "no-unused-vars": ["error", { "ignoreRestSiblings": true }],
+    "no-unused-expressions": ["error", { "allowTernary": true, "allowShortCircuit": true }],
+    "unicorn/no-new-array": "off",
+    "unicorn/no-thenable": "off"
+  },
+  "overrides": [{ "files": ["tests/e2e.cjs"], "globals": { "axe": "readonly", "trail": "readonly" } }]
+}

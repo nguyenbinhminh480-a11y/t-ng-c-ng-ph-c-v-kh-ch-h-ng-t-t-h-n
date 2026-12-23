@@ -7,5 +7,5 @@ function broken(e) {
   box.textContent = 'Trang chưa nạp đủ, có thể do mạng yếu hoặc trang vừa có bản mới. Hãy tải lại trang.';
   box.hidden = false;
 }
-function started() { removeEventListener('error', broken, true); }
+window.started = () => removeEventListener('error', broken, true);
 addEventListener('error', broken, true);

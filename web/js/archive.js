@@ -1,6 +1,7 @@
 // Màn Kho nến: xem mọi nến của mọi đồng, mọi khung. Tải dần khi kéo, nến cuối chạy theo sàn.
 import * as LWC from '../vendor/lightweight-charts-5.4.0.mjs';
 import { ink } from './draw.js';
+import { late } from './net.js';
 import { TF_NAME, TF_CHIPS, when, price, dec, int, mb, zone, day, reveal, chips } from './format.js';
 
 const $ = id => document.getElementById(id), STEP = 1500;
@@ -59,7 +60,7 @@ export class Archive {
     $('ar-date').min = new Date(store.timeOf('1m', 0)).toISOString().slice(0, 10);
     try {
       let fresh = true;
-      await Promise.race([store.refresh(tf), new Promise((_, no) => setTimeout(no, 6000))]).catch(() => { fresh = false; });
+      await late(store.refresh(tf), 6000).catch(() => { fresh = false; });
       if (job !== this.job) return;
       const size = store.size(tf), at = ms === Infinity ? size - 1 : store.indexOf(tf, ms);
       const from = Math.max(0, at - STEP), r = await store.range(tf, from, Math.min(size, at + STEP) - from);

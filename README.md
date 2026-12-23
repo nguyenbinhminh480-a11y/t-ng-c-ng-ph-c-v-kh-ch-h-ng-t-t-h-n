@@ -57,12 +57,18 @@ Những điều cần biết về độ chính xác:
 
 Một nửa điểm là tương quan của đường giá mở, cao, thấp, đóng sau khi bỏ mức giá và biên độ. Nửa còn lại là độ khớp của thân, râu trên và râu dưới từng nến. Nhờ vậy nến của đồng này so được với đồng khác. Mẫu dài từ 5 đến 300 nến.
 
+### Đoạn giống có báo trước được giá không
+
+Không, theo phép đo của chính dự án. Thử ở 1.494 thời điểm bất kỳ từ 2021 đến 2026, đi theo số đông của 20 đoạn đúng 51% số lần (khoảng tin cậy 95%: 48 đến 54%), ngang tung đồng xu. Những lần có từ 14 đoạn trở lên cùng chiều cũng chỉ đúng 52%. Mỗi lần thử chỉ dùng những nến đã có trước thời điểm đó.
+
+Vì vậy cạnh số đoạn tăng, giảm, trang luôn ghi mốc để so: chọn bừa 20 đoạn cùng đồng, cùng khung thì thường có bao nhiêu đoạn tăng, và kết quả đang thấy có nằm ngoài mức thường đó không.
+
 ### Bộ đọc ảnh chính xác đến đâu
 
 Đo trên 240 ảnh chart vẽ từ nến thật, theo kiểu TradingView và Binance: nền sáng và tối, có đường trung bình, khối lượng, ảnh nén mờ.
 
 - 237/240 ảnh tìm lại đúng đoạn gốc ở hạng 1, xét trong khối dữ liệu chứa đoạn đó (tối đa 262.144 nến). Dịch bộ ảnh đi một nến thì con số này dao động từ 234 đến 237.
-- 134/240 ảnh có ít nhất 95% số nến được đọc đúng. Nến lệch thường chỉ sai vài điểm ảnh.
+- 137/240 ảnh có ít nhất 95% số nến được đọc đúng. Nến lệch thường chỉ sai vài điểm ảnh.
 - Cả 3 ảnh hỏng đều là nến rỗng (chỉ có viền). Với loại này, hãy khoanh sát vùng nến hoặc dùng "Tự chỉ màu nến".
 
 80 ảnh trong số đó đã được dùng để tinh chỉnh bộ đọc, 160 ảnh còn lại được xem khi sửa lỗi, nên ảnh chụp thật có thể cho kết quả kém hơn. Chưa đo trên ảnh chụp màn hình thật của người dùng.

@@ -2,11 +2,15 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test tests/*.test.js && python3 -m unittest -q tests/test_build.py",
-    "e2e": "node tests/e2e.cjs"
+    "test": "node tools/check.mjs js py",
+    "check": "node tools/check.mjs"
   },
+  "engines": { "node": ">=22" },
+  "peerDependencies": { "playwright": "1.63.0" },
+  "peerDependenciesMeta": { "playwright": { "optional": true } },
   "devDependencies": {
     "axe-core": "^4.14.1",
-    "klinecharts": "^9.8.12"
+    "klinecharts": "^9.8.12",
+    "oxlint": "^1.99.0"
   }
 }

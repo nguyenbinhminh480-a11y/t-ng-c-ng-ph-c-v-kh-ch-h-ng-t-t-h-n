@@ -321,12 +321,13 @@ for (const prefs of [{ tfs: '1h' }, { tfs: { a: 1 }, assets: 'BTC' }, { tfs: ['c
 // Mỗi nhân một kịch bản một lúc: mở hết cùng lúc thì trang nào cũng chậm và bài thử hỏng oan.
 srv.listen(0, async () => {
   ({ lock } = await import('../tools/csp.mjs'));
-  const br = await chromium.launch(), queue = Object.entries(tests).filter(([n]) => !only || n.includes(only)); let bad = 0;
+  const br = await chromium.launch(), queue = Object.entries(tests).filter(([n]) => !only || n.includes(only)), total = queue.length; let bad = 0;
   await Promise.all(Array.from({ length: Math.max(2, os.availableParallelism()) }, async () => {
     for (let next; (next = queue.shift());) {
       const [name, f] = next, t = Date.now(), took = () => `${((Date.now() - t) / 1000).toFixed(1)} s`;
       try { await f(br); console.log(`ok ${took()} ${name}`); } catch (e) { bad++; console.log(`HỎNG ${took()} ${name}\n${e.stack.split('\n').slice(0, 6).join('\n')}`); }
     }
   }));
-  await br.close(); srv.close(); process.exitCode = bad ? 1 : 0;
+  await br.close(); srv.close(); process.exitCode = bad || !total ? 1 : 0;
+  console.log(total ? `${total - bad} kịch bản đạt, ${bad} hỏng` : `không có kịch bản nào tên có "${only}"`);
 });
