@@ -47,7 +47,8 @@ export class Pool {
     }
   }
 
-  run(op, args) { return new Promise((resolve, reject) => { this.queue.push({ op, args, resolve, reject }); this.#pump(); }); }
+  // soon: làm trước những việc đang đợi.
+  run(op, args, soon) { return new Promise((resolve, reject) => { this.queue[soon ? 'unshift' : 'push']({ op, args, resolve, reject }); this.#pump(); }); }
 
   stop() {
     for (const w of this.all) w.terminate();

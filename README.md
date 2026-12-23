@@ -34,32 +34,51 @@ python3 -m http.server 8000 -d web      # rồi mở http://localhost:8000
 
 | Đồng | Từ (giờ UTC) | Nguồn | Số nến | Dung lượng |
 |---|---|---|---|---|
-| BTC | 18/08/2011 12:37 | Bitstamp BTC/USD đến 17/08/2017 03:59 UTC, sau đó Binance BTC/USDT | 13,48 triệu | 52,7 MB |
-| ETH | 17/08/2017 04:00 | Binance ETH/USDT | 8,21 triệu | 29,0 MB |
-| BNB | 06/11/2017 03:54 | Binance BNB/USDT | 8,02 triệu | 25,2 MB |
-| SOL | 11/08/2020 06:00 | Binance SOL/USDT | 5,59 triệu | 14,2 MB |
-| LINK | 16/01/2019 10:00 | Binance LINK/USDT | 6,97 triệu | 16,8 MB |
-| **Cả 5** | | | **42,27 triệu** | **138 MB** |
+| BTC | 18/08/2011 12:37 | Bitstamp BTC/USD đến 17/08/2017 03:59 UTC, sau đó Binance BTC/USDT | 13,48 triệu | 45,1 MB |
+| ETH | 17/08/2017 04:00 | Binance ETH/USDT | 8,21 triệu | 24,8 MB |
+| BNB | 06/11/2017 03:54 | Binance BNB/USDT | 8,02 triệu | 20,7 MB |
+| SOL | 11/08/2020 06:00 | Binance SOL/USDT | 5,59 triệu | 11,5 MB |
+| LINK | 16/01/2019 10:00 | Binance LINK/USDT | 6,97 triệu | 13,7 MB |
+| **Cả 5** | | | **42,27 triệu** | **116 MB** |
 
-Khung: 1, 3, 5, 15, 30 phút; 1, 2, 4, 6, 8, 12 giờ; 1 và 3 ngày; tuần; tháng. Nến Binance là nến gốc của từng khung, không phải gộp lại. Nến Bitstamp là nến 1 phút, gộp lên các khung lớn.
+Khung: 1, 3, 5, 15, 30 phút; 1, 2, 4, 6, 8, 12 giờ; 1 và 3 ngày; tuần; tháng. Nến Binance trong kho là nến gốc của từng khung, lấy thẳng từ sàn. Nến Bitstamp là nến 1 phút, gộp lên các khung lớn.
 
-Trang chỉ tải những khối cần dùng và giữ lại cho lần sau: tìm trên cả 5 đồng từ khung 1 giờ cần 5,1 MB, từ 15 phút 16,4 MB, từ 5 phút 35,2 MB. Khi mở, trang tự gọi Binance để nối nến mới; nếu không gọi được, dòng trạng thái ghi rõ dữ liệu dừng ở đâu.
+Trang chỉ tải những khối cần dùng và giữ lại cho lần sau. Tìm nhiều khung một lúc thì chỉ phải tải khung nhỏ nhất: khung lớn được gộp ngay trên máy người xem, đúng bằng nến gốc tới từng số. Nhờ vậy tìm trên cả 5 đồng từ khung 1 giờ cần 1,7 MB, từ 15 phút 6,0 MB, từ 5 phút 15,9 MB, cả 15 khung 62,1 MB. Khi mở, trang tự gọi Binance để nối nến mới; nếu không gọi được, dòng trạng thái ghi rõ dữ liệu dừng ở đâu.
 
 Những điều cần biết về độ chính xác:
 
 - BTC không có dữ liệu trước 18/08/2011, bốn đồng còn lại bắt đầu từ ngày niêm yết trên Binance. Giá mỗi sàn hơi khác nhau, nên ảnh chụp từ sàn khác có thể lệch chút ít so với kho.
-- Đã so toàn bộ 37 triệu nến Binance trong kho với API của sàn (23/12/2026): không lệch nến nào. Gộp nến 1 phút lên cũng ra đúng cả 14,8 triệu nến khung lớn của sàn.
+- Đã so toàn bộ 37 triệu nến Binance trong kho với API của sàn (23/12/2026): không lệch nến nào. Gộp nến 1 phút lên cũng ra đúng mọi nến khung lớn; `npm test` gộp lại cả kho để kiểm điều này mỗi lần chạy. Ngoại lệ duy nhất là 7 nến BTC chứa lúc đổi từ Bitstamp sang Binance, giá của chúng được ghi riêng trong danh mục.
 - Phần Bitstamp được kiểm bằng mẫu ngẫu nhiên 77.086 nến: mọi nến có giao dịch đều khớp.
 - Tệp lưu trữ theo tháng của Binance thiếu giao dịch trong 66 ngày của các năm 2017–2022, làm sai 1.781 nến. Kho lấy những ngày đó từ API; danh sách nằm trong `tools/build.py`.
 - Giá lưu đến 2 số lẻ với BTC và ETH, 4 số lẻ với BNB, SOL và LINK. Chỉ hai nến 1 phút ngày 04/12/2018 có giá lẻ hơn (BTC 14:13 và BNB 14:07 UTC) và đã được làm tròn.
 - Binance đếm nến 3 ngày từ ngày niêm yết, nên nến 3 ngày của SOL và LINK không mở cùng ngày với ba đồng kia.
 - Nến không có giao dịch được đánh dấu riêng. Đoạn có hơn 25% nến như vậy không được đem ra so.
 
+### Nến được nén thế nào
+
+Mỗi nến tốn 22 bit, chưa tới 3 byte cho cả bốn mức giá, và giải ra đúng từng số. Cách nén viết riêng cho nến: mỗi số chỉ ghi phần chưa đoán được từ những nến trước, tuỳ theo thị trường lúc đó đang lặng hay đang dữ dội. Mô tả đầy đủ ở đầu `web/js/codec.js`.
+
+| Cách nén | Cả kho |
+|---|---|
+| gzip 9, trang từng dùng | 138,0 MB |
+| zstd 22 | 133,3 MB |
+| xz 9e | 121,9 MB |
+| pcodec 1.1.0, mức cao nhất | 121,1 MB |
+| OpenZL 0.3.0 của Meta, cách gọn nhất trong năm cách cho từng cột | 120,5 MB |
+| brotli 11 | 120,0 MB |
+| **Đang dùng** | **115,8 MB** |
+
+- Các bộ nén kia được đưa đúng bốn cột số đã tách sẵn mà trang từng dùng với gzip. pcodec và OpenZL còn chưa tính chỗ ghi nến không giao dịch.
+- Khó nhỏ hơn được nhiều nữa: một thước đo dựng riêng, chậm hơn khoảng 900 lần, cũng chỉ gọn hơn 2,5% trên tám khối mẫu.
+- Giải nén trong Chromium được 18,6 triệu nến mỗi giây trên một nhân, tính cả việc kiểm tệp; cách cũ với gzip có sẵn của trình duyệt được 15,9. Nhân JavaScript của Chrome, Safari và Firefox giải cả kho ra cùng từng bit.
+- Tệp nào cũng mang mã kiểm 64 bit: sai một bit là trang biết và tải lại, chứ không hiện nến sai.
+
 ### Độ giống được tính thế nào
 
 Một nửa điểm là tương quan của đường giá mở, cao, thấp, đóng sau khi bỏ mức giá và biên độ. Nửa còn lại là độ khớp của thân, râu trên và râu dưới từng nến. Nhờ vậy nến của đồng này so được với đồng khác. Mẫu dài từ 5 đến 300 nến.
 
-Mẫu được so với mọi đoạn trong những đồng và khung bạn chọn. Danh sách 20 đoạn đúng như khi so lần lượt từng đoạn một: bài kiểm thử đối chiếu hai cách trên cả nến thật. Các đoạn cách nhau chưa tới nửa mẫu chỉ giữ lại đoạn giống nhất. Tìm trong cả 42 triệu nến mất 3 đến 4 giây trên máy 4 nhân, dù mẫu 20 hay 300 nến; điện thoại lâu hơn.
+Mẫu được so với mọi đoạn trong những đồng và khung bạn chọn. Danh sách 20 đoạn đúng như khi so lần lượt từng đoạn một: bài kiểm thử đối chiếu hai cách trên cả nến thật. Các đoạn cách nhau chưa tới nửa mẫu chỉ giữ lại đoạn giống nhất. Tìm trong cả 42 triệu nến mất khoảng 3 giây trên máy 4 nhân, dù mẫu 20 hay 300 nến; điện thoại lâu hơn.
 
 ### Đoạn giống có báo trước được giá không
 
@@ -83,7 +102,7 @@ Chưa đo trên ảnh chụp màn hình thật của người dùng; kết quả
 ```sh
 npm ci && pip install -r tools/requirements.txt   # cài một lần: bộ soát mã, numpy
 npm run browser                                   # cài một lần: trình duyệt để chạy thử trang
-npm test                                          # khoảng 5 giây, chạy sau mỗi lần sửa
+npm test                                          # khoảng 10 giây, chạy sau mỗi lần sửa
 npm run check                                     # khoảng 1 phút: thêm soát mã, thao tác thật trong trình duyệt, đo bộ đọc ảnh
 node tests/e2e.cjs [thư mục ảnh] [lọc tên]        # chỉ vài kịch bản trình duyệt, lưu cả ảnh chụp màn hình
 node tests/bench/run.mjs moc                      # đo bộ đọc ảnh trên 240 ảnh cất sẵn, khoảng nửa phút
