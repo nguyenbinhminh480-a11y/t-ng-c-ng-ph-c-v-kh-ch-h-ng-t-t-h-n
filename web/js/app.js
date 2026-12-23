@@ -145,7 +145,7 @@ function drawRadar() {
 
 /* ---------- phạm vi tìm ---------- */
 const scope = () => TFS.filter(t => tfs.includes(t)).flatMap(tf => assets.map(a => ({ store: stores[a], tf })));
-const scopeBytes = () => scope().reduce((s, x) => s + x.store.left(x.tf), 0);
+const scopeBytes = () => assets.reduce((s, a) => s + stores[a].left(tfs), 0);
 function drawScope() {
   const same = a => a.length === tfs.length && a.every(x => tfs.includes(x)), n = scope().reduce((s, x) => s + x.store.count(x.tf), 0), left = scopeBytes();
   chips($('as-chips'), 'asset', Object.keys(stores).map(a => [a, a]), a => assets.includes(a));

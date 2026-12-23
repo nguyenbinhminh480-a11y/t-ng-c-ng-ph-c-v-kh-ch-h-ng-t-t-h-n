@@ -20,7 +20,7 @@ globalThis.fetch = async (u, init = {}) => {
   return f ? how(f, init) : new Response('', { status: 404 });
 };
 const { Store } = await import('../web/js/store.js');
-const { decodeRaw, gunzip } = await import('../web/js/codec.js');
+const { decode } = await import('../web/js/codec.js');
 const { Pool } = await import('../web/js/pool.js');
 const { search } = await import('../web/js/search.js');
 const { run } = await import('../web/js/worker.js');
@@ -140,9 +140,8 @@ test('đang tải thì mạng nghẽn: bỏ sau 20 giây im lặng rồi thử l
 test('giá vượt sức chứa của Float32 (BTC trên 167.772 USD): đúng từng cent trong tệp, phần nối và lúc tìm', async () => {
   const rows = candles(1100, 17_000_001), s = await visit(rows, 1000);
   assert.ok(rows.flat().some(v => v > 2 ** 24 && v % 2), 'dữ liệu thử phải có giá lẻ trên 2^24');
-  const raw = decodeRaw(await gunzip(pack(rows)));
-  assert.deepEqual([...raw.px], rows.flat());
-  assert.ok(decodeRaw(await gunzip(pack(candles(100, 6e6)))).px instanceof Float32Array, 'giá vừa thì vẫn dùng loại gọn');
+  assert.deepEqual([...decode(pack(rows)).px], rows.flat());
+  assert.ok(decode(pack(candles(100, 6e6))).px instanceof Float32Array, 'giá vừa thì vẫn dùng loại gọn');
   await s.refresh('1h');
   assert.deepEqual([...(await s.range('1h', 0, 1100)).px], rows.flat());
   const { hits } = await search([{ store: s, tf: '1h' }], pool, flat(rows, 990, 1010), () => {});
