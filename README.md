@@ -67,18 +67,18 @@ Vì vậy cạnh số đoạn tăng, giảm, trang luôn ghi mốc để so: ch�
 
 Đo trên 240 ảnh chart vẽ từ nến thật, theo kiểu TradingView và Binance: nền sáng và tối, có đường trung bình, khối lượng, ảnh nén mờ.
 
-- 237/240 ảnh tìm lại đúng đoạn gốc ở hạng 1, xét trong khối dữ liệu chứa đoạn đó (tối đa 262.144 nến). Dịch bộ ảnh đi một nến thì con số này dao động từ 234 đến 237.
-- 137/240 ảnh có ít nhất 95% số nến được đọc đúng. Nến lệch thường chỉ sai vài điểm ảnh.
-- Cả 3 ảnh hỏng đều là nến rỗng (chỉ có viền). Với loại này, hãy khoanh sát vùng nến hoặc dùng "Tự chỉ màu nến".
+- 239/240 ảnh tìm lại đúng đoạn gốc ở hạng 1, xét trong khối dữ liệu chứa đoạn đó (tối đa 262.144 nến). Vì 240 ảnh này đã được xem đi xem lại khi chỉnh bộ đọc, con số đáng tin hơn là trên 400 ảnh chưa từng xem: 394 ảnh tìm lại đúng.
+- 137/240 ảnh có ít nhất 95% số nến được đọc đúng (400 ảnh kia: 227). Nến lệch thường chỉ sai vài điểm ảnh.
+- Khó nhất là nến rỗng (chỉ có viền): 87 ảnh thì 77 ảnh tìm lại đúng. Với loại này, hãy khoanh sát vùng nến hoặc dùng "Tự chỉ màu nến".
 
-80 ảnh trong số đó đã được dùng để tinh chỉnh bộ đọc, 160 ảnh còn lại được xem khi sửa lỗi, nên ảnh chụp thật có thể cho kết quả kém hơn. Chưa đo trên ảnh chụp màn hình thật của người dùng.
+Chưa đo trên ảnh chụp màn hình thật của người dùng; kết quả ở đó có thể kém hơn.
 
 ### Dành cho người phát triển
 
 ```sh
 npm test                                        # kiểm thử dữ liệu, so khớp, đọc ảnh, nến trực tiếp
 node tests/e2e.cjs [thư mục ảnh] [lọc tên]      # thao tác thật trong trình duyệt, với sàn giả lập (cần Playwright)
-SEED=1 node tests/bench/run.mjs 80              # đo bộ đọc ảnh, SEED từ 1 đến 3 (cần Playwright và klinecharts@9)
+node tests/bench/run.mjs moc                    # đo bộ đọc ảnh (cần Playwright và `npm ci`)
 python3 tools/build.py update                   # nối nến mới vào web/data
 python3 tools/fetch.py && python3 tools/build.py  # dựng lại kho từ đầu (tải khoảng 2 GB)
 python3 tools/verify.py                         # so mẫu ngẫu nhiên với API của sàn, khoảng nửa phút
