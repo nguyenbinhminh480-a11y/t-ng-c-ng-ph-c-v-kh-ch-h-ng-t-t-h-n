@@ -130,6 +130,14 @@ test('nhịp hỏi: đều 2 giây, nghỉ khi ẩn tab, giãn ra khi mất mạ
   live.set(null, []); await rest(); mock.timers.tick(1e6); await rest(); assert.equal(focus.n, n + 1);
 });
 
+test('vẽ chậm hay treo thì vẫn hỏi sàn đều', async () => {
+  const live = new Live(() => new Promise(() => {})), focus = { n: 0, live: true, async poll() { this.n++; } }; // ví dụ: đang chờ tải một khối nến
+  live.set(focus, []); await rest();
+  for (let i = 0; i < 3; i++) { mock.timers.tick(2000); await rest(); }
+  assert.equal(focus.n, 4);
+  live.set(null, []); await rest();
+});
+
 test('kho nến: nến đang chạy nằm cuối, không lẫn vào nến đã đóng; lịch sử liền với kho', async () => {
   for (const [a, tf] of [['ETH', '30m'], ['LINK', '3d'], ['SOL', '1w'], ['BNB', '1M']]) {
     const s = stores[a], fixed = s.tf[tf].count;

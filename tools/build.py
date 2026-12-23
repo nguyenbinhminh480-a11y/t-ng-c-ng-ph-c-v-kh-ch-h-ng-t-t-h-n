@@ -16,8 +16,8 @@ import zipfile
 import numpy as np
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
-import codec  # noqa: E402
-from fetch import ASSETS, CACHE, ROOT, ask, save  # noqa: E402
+import codec
+from fetch import ASSETS, CACHE, ROOT, ask, save
 
 OUT = ROOT / "web" / "data"
 MIN = 60_000
@@ -165,7 +165,7 @@ def series(asset, tf):
     asks += [(0, slot_time(tf, s[0], at)), (slot_time(tf, s[-1] + 1, at), None)]  # nến đầu tiên cũng có thể vắt qua hai tháng
     with cf.ThreadPoolExecutor(6) as ex:
         parts = [(t, px, idle), *ex.map(lambda a: api_klines(asset, tf, *a), asks)]
-    t, px, idle = (np.concatenate(x) for x in zip(*parts))
+    t, px, idle = (np.concatenate(x) for x in zip(*parts, strict=True))
     order = np.argsort(t, kind="stable")
     s, px, idle = slot(tf, t[order], at), px[order], idle[order]
     if asset != "BTC":
@@ -184,7 +184,7 @@ def series(asset, tf):
 
 
 def write(asset, tf, start, ohlc, idle, switch, keep_blocks=0, old_blocks=()):
-    assert (ohlc.astype(np.float32).astype(np.int64) == ohlc).all(), "trình duyệt giữ giá bằng Float32, giá này không vừa"
+    assert ohlc.max() < 2**31, "giá vượt sức chứa của định dạng tệp (codec.py lưu giá mở đầu bằng số nguyên 32 bit)"
     blocks = list(old_blocks[:keep_blocks])
     for b in range(keep_blocks, -(-len(ohlc) // BLOCK)):
         part = slice(b * BLOCK, b * BLOCK + BLOCK + OVERLAP)
@@ -202,7 +202,7 @@ def write(asset, tf, start, ohlc, idle, switch, keep_blocks=0, old_blocks=()):
 def read(blocks):
     """Các khối liên tiếp -> (ohlc, idle), đã bỏ phần chồng."""
     parts = [codec.decode((OUT / b["file"]).read_bytes()) for b in blocks]
-    ohlc = np.concatenate([p[0][:BLOCK] * b.get("unit", 1) for p, b in zip(parts, blocks)])
+    ohlc = np.concatenate([p[0][:BLOCK] * b.get("unit", 1) for p, b in zip(parts, blocks, strict=True)])
     return ohlc, np.concatenate([p[1][:BLOCK] for p in parts])
 
 

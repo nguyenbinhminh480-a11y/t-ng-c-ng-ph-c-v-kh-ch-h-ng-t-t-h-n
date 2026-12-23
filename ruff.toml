@@ -1,0 +1,11 @@
+# Luật soát mã Python. Ghi rõ ra đây để ruff bản nào, trên máy nào cũng soát như nhau.
+target-version = "py312"
+
+[lint]
+select = ["E", "F", "B", "UP", "RUF", "SIM"]
+ignore = [
+  "E402",                        # các tệp trong tools/ nạp lẫn nhau sau khi thêm chính thư mục đó vào sys.path
+  "E501", "E731", "E741",        # trình bày: dòng dài, hàm một dòng, biến tên l (giá thấp nhất)
+  "RUF001", "RUF002", "RUF003",  # chữ có dấu trong chuỗi và lời chú không phải là gõ nhầm
+  "SIM905",                      # BAD_DAYS viết thành cột cho dễ đối chiếu
+]

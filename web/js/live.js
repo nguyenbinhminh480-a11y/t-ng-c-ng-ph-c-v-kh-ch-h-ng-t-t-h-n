@@ -69,7 +69,7 @@ export class Live {
     this.ok = focus ? res[0].status === 'fulfilled' : res.some(r => r.status === 'fulfilled');
     this.fails = res.some(r => r.status === 'fulfilled') ? 0 : this.fails + 1;
     if (res.some(r => [418, 429].includes(r.reason?.status))) this.rest = Date.now() + REST; // sàn bảo hỏi chậm lại
-    try { await this.onBeat(); } catch (e) { console.error(e); }
+    (async () => this.onBeat())().catch(e => console.error(e)); // không chờ: phần vẽ có thể đang đợi tải một khối nến
     this.busy = false;
     clearTimeout(this.timer);
     this.timer = setTimeout(() => this.#beat(), this.soon ? 0 : Math.min(REST, BEAT * 2 ** this.fails));

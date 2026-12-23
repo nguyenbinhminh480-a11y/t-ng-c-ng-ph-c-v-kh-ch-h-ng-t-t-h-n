@@ -20,6 +20,14 @@ export const price = (v, digits) => (digits > 2 ? P4 : P2).format(v / 10 ** digi
 export const int = v => N0.format(v);
 // Chỉ ghi khi chữ thật sự đổi, để trình đọc màn hình không đọc đi đọc lại phần cập nhật liên tục.
 export const put = (el, text) => { if (el.textContent !== text) el.textContent = text; };
+// Nhóm nút bật tắt. list: [[giá trị, chữ trên nút, tên đầy đủ]]; on(giá trị): nút có đang bật không.
+// Chỉ dựng lại khi danh sách đổi: thay nút đang được chọn bằng nút mới thì người dùng bàn phím mất chỗ đang đứng.
+export const chips = (box, key, list, on) => {
+  const html = list.map(([v, text, name]) => `<button data-${key}="${v}"${name ? ` aria-label="${text}, ${name}"` : ''}>${text}</button>`).join('');
+  if (box.drawn !== html) box.innerHTML = box.drawn = html;
+  for (const b of box.children) b.setAttribute('aria-pressed', on(b.dataset[key]));
+};
+export const TF_CHIPS = Object.entries(TF_NAME).map(([k, name]) => [k, k, name]);
 // Hàng chip trượt ngang trên điện thoại: cuộn cho chip đang chọn hiện ra nếu nó đang khuất.
 export const reveal = box => {
   const b = box.querySelector('[aria-pressed=true]'), at = b?.offsetLeft - box.offsetLeft;

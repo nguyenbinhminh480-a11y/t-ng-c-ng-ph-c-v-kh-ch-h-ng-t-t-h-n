@@ -6,6 +6,7 @@
 """
 import collections
 import concurrent.futures as cf
+import itertools
 import json
 import pathlib
 import random
@@ -14,17 +15,17 @@ import sys
 import numpy as np
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
-import codec  # noqa: E402
-from build import API, BLOCK, GRID, OUT, slot, slot_time, units  # noqa: E402
-from fetch import ASSETS, ask  # noqa: E402
+import codec
+from build import API, BLOCK, GRID, OUT, slot, slot_time, units
+from fetch import ASSETS, ask
 
 BITSTAMP = {"1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "12h", "1d"}
 
 
 def load(asset, tf, meta):
     parts = [codec.decode((OUT / b["file"]).read_bytes()) for b in meta["blocks"]]
-    parts = [(o * b.get("unit", 1), i) for (o, i), b in zip(parts, meta["blocks"])]
-    for (a, _), (b, _) in zip(parts, parts[1:]):
+    parts = [(o * b.get("unit", 1), i) for (o, i), b in zip(parts, meta["blocks"], strict=True)]
+    for (a, _), (b, _) in itertools.pairwise(parts):
         k = min(len(a) - BLOCK, len(b))
         assert k > 0 and (a[BLOCK : BLOCK + k] == b[:k]).all(), f"{asset} {tf}: phần chồng giữa hai khối lệch"
     ohlc = np.concatenate([p[0][:BLOCK] for p in parts])
@@ -59,7 +60,7 @@ def compare(asset, tf, meta, ohlc, idle, i, src):
         seen[k - i] = True
         # Bitstamp ghi nến không giao dịch theo cách khác, nên chỉ so những nến có giao dịch.
         if (volume > 0 or src == "binance") and ((ohlc[k] != want).any() or (src == "binance" and idle[k] != (volume == 0))):
-            bad.append((when(k), ohlc[k].tolist() + [bool(idle[k])], want.tolist() + [volume == 0]))
+            bad.append((when(k), [*ohlc[k].tolist(), bool(idle[k])], [*want.tolist(), volume == 0]))
     bad += [(when(i + int(k)), ohlc[i + k].tolist(), "sàn không có nến này") for k in np.flatnonzero(~seen & ~idle[i:stop])]
     return asset, src, tf, int(seen.sum()), bad
 
@@ -72,7 +73,7 @@ def main():
     man = {(a, tf): m for a, v in json.loads((OUT / "manifest.json").read_text())["assets"].items() if a in names for tf, m in v["tf"].items()}
     total, days = {}, collections.Counter()
     with cf.ThreadPoolExecutor(16) as ex:
-        data = dict(zip(man, ex.map(lambda k: load(*k, man[k]), man)))
+        data = dict(zip(man, ex.map(lambda k: load(*k, man[k]), man), strict=True))
         jobs = []
         for (a, tf), m in man.items():
             s, n = m["binanceFrom"], m["count"]

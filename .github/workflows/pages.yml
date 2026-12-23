@@ -1,31 +1,42 @@
 name: GitHub Pages
 on:
-  push: { branches: [main], paths: ['web/**', '.github/workflows/pages.yml'] }
+  push: { branches: [main] }
   schedule: [{ cron: '23 3 * * 1' }]
   workflow_dispatch:
-permissions: { contents: read, pages: write, id-token: write }
+permissions: { contents: read }
 concurrency: { group: pages, cancel-in-progress: false }
 jobs:
-  check: # bỏ qua khi chủ repo chưa bật Pages
+  live: # chủ repo đã bật Pages chưa
     runs-on: ubuntu-latest
-    outputs: { live: '${{ steps.p.outputs.live }}' }
+    permissions: { contents: read, pages: read }
+    outputs: { yes: '${{ steps.p.outputs.yes }}' }
     steps:
       - id: p
         env: { GH_TOKEN: '${{ github.token }}' }
-        run: if gh api "repos/$GITHUB_REPOSITORY/pages" --silent; then echo live=yes; else echo live=no; fi >> "$GITHUB_OUTPUT"
+        run: if gh api "repos/$GITHUB_REPOSITORY/pages" --silent; then echo yes=1; fi >> "$GITHUB_OUTPUT"
+  check: # nhánh chính luôn được kiểm, dù có đăng trang hay không
+    needs: live
+    if: needs.live.outputs.yes || github.event_name != 'schedule'
+    uses: ./.github/workflows/check.yml
   deploy:
-    needs: check
-    if: needs.check.outputs.live == 'yes'
+    needs: [live, check]
+    if: needs.live.outputs.yes
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions: { contents: read, pages: write, id-token: write }
     environment: { name: github-pages, url: '${{ steps.d.outputs.page_url }}' }
     steps:
       - uses: actions/checkout@v5
+      - uses: actions/setup-node@v6
+        with: { node-version: 24 }
       - uses: actions/setup-python@v6
-        with: { python-version: '3.12' }
-      - run: pip install numpy
-      - name: Nối nến mới (hỏng thì vẫn đăng bản đang có, trang tự lấy nến mới khi mở)
+        with: { python-version: '3.13' }
+      - name: Nối nến mới rồi so với sàn (hỏng thì đăng bản đang có, trang tự lấy nến mới khi mở)
         continue-on-error: true
-        run: python3 tools/build.py update || { git checkout -- web/data; git clean -fdq web/data; exit 1; }
+        run: |
+          pip install -r tools/requirements.txt
+          python3 tools/build.py update && node --test tests/data.test.js && python3 tools/verify.py || { git checkout -- web/data; git clean -fdq web/data; exit 1; }
+      - run: node tools/csp.mjs web/index.html
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v4
         with: { path: web }
