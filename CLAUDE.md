@@ -7,7 +7,7 @@ Người dùng đọc tiếng Việt: trả lời bằng tiếng Việt, kết q
 ## Lệnh
 
 ```sh
-npm test                               # 5 giây, chạy sau mỗi lần sửa
+npm test                               # 10 giây, chạy sau mỗi lần sửa
 npm run check                          # 1 phút, mọi thứ. Đạt mới được nói là xong
 node tests/e2e.cjs "" "bàn phím"        # chỉ những kịch bản trình duyệt có tên chứa chữ này
 python3 -m http.server 8000 -d web     # mở trang
@@ -19,7 +19,8 @@ python3 -m http.server 8000 -d web     # mở trang
 |---|---|
 | So và chấm điểm | `web/js/match.js`, `web/js/fft.js`; lời giải vét cạn để đối chiếu là `tests/oracle.js` |
 | Đọc nến từ ảnh | `web/js/reader.js` |
-| Kho nến: tải, kiểm, nối nến mới, tự lành khi lệch bản | `web/js/store.js`, `web/js/codec.js`, `web/js/net.js`, `web/js/binance.js` |
+| Kho nến: tải, nối nến mới, tự lành khi lệch bản | `web/js/store.js`, `web/js/net.js`, `web/js/binance.js` |
+| Nén nến (đọc và mô tả định dạng; nén); gộp khung nhỏ thành khung lớn | `web/js/codec.js`, `tools/codec.mjs`; `web/js/frame.js` |
 | Một lượt tìm | `web/js/search.js` → `web/js/pool.js` → `web/js/worker.js` |
 | Mốc "chọn bừa", số thời điểm khác nhau | `web/js/stats.js` |
 | Nến đang chạy, bảng "ngay lúc này" | `web/js/live.js`, `web/js/live-sample.js`, `web/js/radar.js` |

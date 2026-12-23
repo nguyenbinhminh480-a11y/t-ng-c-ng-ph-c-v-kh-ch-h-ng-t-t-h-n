@@ -24,7 +24,6 @@ BITSTAMP = {"1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "12h", "1d"}
 
 def load(asset, tf, meta):
     parts = [codec.decode((OUT / b["file"]).read_bytes()) for b in meta["blocks"]]
-    parts = [(o * b.get("unit", 1), i) for (o, i), b in zip(parts, meta["blocks"], strict=True)]
     for (a, _), (b, _) in itertools.pairwise(parts):
         k = min(len(a) - BLOCK, len(b))
         assert k > 0 and (a[BLOCK : BLOCK + k] == b[:k]).all(), f"{asset} {tf}: phần chồng giữa hai khối lệch"

@@ -12,12 +12,19 @@ import codec
 
 
 def random_candles(n, seed=1):
+    """Nến ngẫu nhiên; nến không giao dịch thì phẳng ở giá đóng trước đó, như trên sàn."""
     r = np.random.default_rng(seed)
     o = 5_000_000 + np.cumsum(r.integers(-900_000, 900_000, n) // 100)
     c = o + r.integers(-30_000, 30_000, n)
     h = np.maximum(o, c) + r.integers(0, 20_000, n)
     l = np.minimum(o, c) - r.integers(0, 20_000, n)
-    return np.stack([o, h, l, c], 1), r.random(n) < 0.1
+    return hush(np.stack([o, h, l, c], 1), r.random(n) < 0.1)
+
+
+def hush(ohlc, idle):
+    idle[0] = False
+    ohlc[idle] = ohlc[np.maximum.accumulate(np.where(idle, 0, np.arange(len(idle)))), 3][idle, None]
+    return ohlc, idle
 
 
 class Codec(unittest.TestCase):
@@ -33,8 +40,17 @@ class Codec(unittest.TestCase):
         np.testing.assert_array_equal(a, ohlc)
 
     def test_rejects_impossible_candle(self):
-        with self.assertRaises(AssertionError):
+        with self.assertRaisesRegex(ValueError, "bao trùm"):
             codec.encode(np.array([[10, 9, 8, 10]]), np.array([False]))
+        with self.assertRaisesRegex(AssertionError, "sức chứa"):  # số này mà bị cắt còn 32 bit thì lại thành giá hợp lệ
+            codec.encode(np.array([[10, 10, 10, 10]]) + 2**32, np.array([False]))
+
+    def test_broken_file(self):
+        ohlc, idle = random_candles(50)
+        data = bytearray(codec.encode(ohlc, idle))
+        data[40] ^= 1
+        with self.assertRaisesRegex(ValueError, "hỏng"):
+            codec.decode(bytes(data))
 
 
 class Resample(unittest.TestCase):
@@ -83,12 +99,15 @@ class Assets(unittest.TestCase):
         with self.assertRaises(AssertionError):  # nhiều giá lẻ hơn mức khai báo: phải dừng, không làm tròn lặng lẽ
             build.units("BTC", np.array([[1.001, 1.002, 1.003]]))
 
-    def test_tick_size_is_per_block(self):
+    def test_tick_size_saves_space(self):
+        """Bước giá đổi ở đâu cũng được, kể cả giữa khối: phần sau đó phải nhẹ đi."""
         ohlc, idle = random_candles(1500)
-        ohlc[1100:] = ohlc[1100:] // 100 * 100  # sàn tăng bước giá trong khối thứ hai
-        ohlc[1000:1100] = ohlc[1100:1200]
+        ohlc = ohlc // np.where(np.arange(1500) < 700, 1, 100)[:, None] * np.where(np.arange(1500) < 700, 1, 100)[:, None]  # sàn tăng bước giá ở nến 700
+        ohlc, idle = hush(ohlc, idle)
+        fine = build.write("SOL", "5m", 1597104000000, *random_candles(1500), 0)
         meta = build.write("SOL", "5m", 1597104000000, ohlc, idle, 0)
-        self.assertEqual([b.get("unit", 1) for b in meta["blocks"]], [1, 100])
+        self.assertLess(meta["blocks"][0]["bytes"], 0.93 * fine["blocks"][0]["bytes"])
+        self.assertLess(meta["blocks"][1]["bytes"], 0.7 * fine["blocks"][1]["bytes"])
         a, b = build.read(meta["blocks"])
         np.testing.assert_array_equal(a, ohlc)
         np.testing.assert_array_equal(b, idle)
@@ -105,6 +124,24 @@ class Assets(unittest.TestCase):
         with self.assertRaises(AssertionError):
             build.write("BTC", "1h", 0, ohlc + 2**31, idle, 0)
 
+    def test_seam_candle_is_noted(self):
+        """Nến BTC chứa lúc đổi từ Bitstamp sang Binance không gộp được từ nến nhỏ hơn, nên danh mục phải ghi lại nó."""
+        for tf, seam in (("4h", False), ("1h", False), ("6h", True), ("1d", True), ("1w", True), ("1M", True)):
+            k = 30 if tf != "1M" else 5
+            at = int(build.slot(tf, build.SWITCH - 1))  # ô cuối cùng còn nến Bitstamp
+            ohlc, idle = random_candles(k + 40)
+            meta = build.write("BTC", tf, build.slot_time(tf, at - k + 1), ohlc, idle, k)
+            self.assertEqual(meta.get("seam"), ohlc[k - 1].tolist() if seam else None, tf)
+
+    def test_every_timeframe_stops_at_the_same_moment(self):
+        """Hỏi 15 khung mất vài chục giây; nếu khung nào cũng lấy tới lúc được hỏi thì khung lớn dài hơn khung nhỏ và không gộp được từ đó."""
+        now = 1798049113000
+        rows = lambda step: [[t, "1", "1", "1", "1", "1", t + step - 1] for t in range(now // step * step - 5 * step, now + 3 * step, step)]
+        for step in (60000, 300000, 3600000):
+            with mock.patch.object(build, "ask", return_value=rows(step)):
+                t, _, _ = build.api_klines("ETH", "1m", 0, until=now)
+            self.assertEqual(int(t[-1]) + step, (now - build.MIN) // step * step)
+
     def test_bad_archive_days_come_from_api(self):
         """Tệp lưu trữ có một ngày sai, một nến thiếu và một nến lệch lưới: lấy lại đúng những chỗ đó từ API."""
         t = build.slot_time("1h", build.slot("1h", 1608422400000)) + np.arange(96) * 60 * build.MIN  # 20-23/12/2020
@@ -113,7 +150,7 @@ class Assets(unittest.TestCase):
         wrong[24:48], at[60] = 1, t[60] + 7000
         have = np.arange(96) != 70
 
-        def api(asset, tf, a, b=None):
+        def api(asset, tf, a, b=None, until=None):
             asked.append((a, b))
             k = (t >= a) & (t < (b or 0))
             return t[k], right[k], idle[k]
@@ -133,11 +170,12 @@ class Assets(unittest.TestCase):
             for have in (940, 1950):  # nối sang khối thứ hai, rồi sang khối thứ ba
                 new = np.r_[have + 1 : 2100]  # sàn không có nến ở ô đầu tiên sau kho
                 full, quiet = ohlc.copy(), idle.copy()
-                full[have], quiet[have] = ohlc[have - 1, 3], True
+                quiet[have] = True
+                hush(full, quiet)
                 want = build.write("SOL", tf, start, full, quiet, 0)
                 files = {b["file"]: (build.OUT / b["file"]).read_bytes() for b in want["blocks"]}
                 old = build.write("SOL", tf, start, ohlc[:have], idle[:have], 0)
-                with mock.patch.object(build, "api_klines", return_value=(t[new], ohlc[new], idle[new])):
+                with mock.patch.object(build, "api_klines", return_value=(t[new], full[new], idle[new])):
                     _, _, got, _ = build.update("SOL", tf, old)
                 self.assertEqual(got, want, (tf, have))
                 self.assertEqual({b["file"]: (build.OUT / b["file"]).read_bytes() for b in got["blocks"]}, files)
