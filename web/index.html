@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Soi nến BTC</title>
+<meta name="claude:search" content="Kho nến Bitcoin (BTC) 15 khung thời gian từ 08/2011 đến nay và công cụ đối chiếu theo ảnh chart. Người dùng dán ảnh chụp biểu đồ nến, trang đọc từng nến, tìm những đoạn lịch sử có hình nến giống nhất và cho xem giá đi tiếp ra sao. Còn gọi là tìm mẫu hình nến, chart pattern matching, candlestick similarity search.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Kho nến BTC đầy đủ từ 2011 và công cụ tìm đoạn lịch sử giống ảnh chart của bạn.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4.5 1v14M11.5 1v14' stroke='%23888'/%3E%3Cpath d='M2.5 5h4v7h-4z' fill='%2300806a'/%3E%3Cpath d='M9.5 3h4v6h-4z' fill='%23e8251a'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600&family=Inter:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>Soi nến BTC</h1>
+  <nav aria-label="Màn hình"><a href="#doi-chieu" id="tab-match">Đối chiếu ảnh</a><a href="#kho-nen" id="tab-archive">Kho nến</a></nav>
+  <p id="status" role="status">Đang mở kho nến…</p>
+</header>
+
+<main id="view-match">
+  <section class="bench" aria-label="Ảnh của bạn">
+    <div class="shot" id="drop">
+      <canvas id="shot" aria-label="Ảnh chart và các nến đọc được. Chạm vào một nến để sửa."></canvas>
+      <p id="shot-wait" hidden>Đang đọc nến trong ảnh…</p>
+    </div>
+    <div class="row">
+      <label class="button main" for="file">Chọn ảnh chart</label>
+      <input type="file" id="file" accept="image/*">
+      <button id="crop" aria-pressed="false">Khoanh vùng nến</button>
+      <button id="whole" hidden>Bỏ khoanh vùng</button>
+    </div>
+    <p class="hint" id="hint">Có thể dán (Ctrl+V) hoặc kéo thả ảnh vào đây. Ảnh được xử lý ngay trên máy bạn, không gửi đi đâu.</p>
+
+    <div id="after-read" hidden>
+      <div class="readout"><strong id="read-count"></strong><span id="read-note"></span></div>
+      <div class="row small">
+        <label class="check"><input type="checkbox" id="show-marks" checked> Vẽ nến đọc được lên ảnh</label>
+        <span class="swatches"><i id="sw-up"></i> tăng <i id="sw-down"></i> giảm</span>
+        <button id="swap" class="quiet">Đổi chỗ hai màu</button>
+        <button id="pick" class="quiet" aria-pressed="false">Tự chỉ màu nến</button>
+      </div>
+
+      <div id="editor" hidden>
+        <canvas id="loupe" aria-label="Phóng to nến đang chọn. Kéo các vạch để chỉnh cao, thân, thấp."></canvas>
+        <div class="row small">
+          <button id="ed-prev" aria-label="Nến trước">◀</button><b id="ed-name"></b><button id="ed-next" aria-label="Nến sau">▶</button>
+          <button id="ed-flip">Đổi tăng/giảm</button><button id="ed-add">Thêm nến sau</button><button id="ed-del">Xoá nến</button>
+          <button id="ed-undo">Hoàn tác</button><button id="ed-done">Xong</button>
+        </div>
+      </div>
+
+      <fieldset class="span">
+        <legend>Dùng nến nào làm mẫu: <b id="span-text"></b></legend>
+        <label>Từ <input type="range" id="from" min="1" value="1"></label>
+        <label>Đến <input type="range" id="to" min="1" value="1"></label>
+        <div class="row small" id="lasts"></div>
+      </fieldset>
+
+      <fieldset class="tfs">
+        <legend>Tìm trong khung: <b id="tf-text"></b></legend>
+        <div class="row small" id="tf-sets"></div>
+        <div class="chips" id="tf-chips"></div>
+      </fieldset>
+
+      <button id="find" class="main big">Tìm đoạn giống</button>
+      <div id="progress" hidden><progress id="bar" max="1" value="0"></progress><p><span id="bar-text"></span> <button id="stop" class="quiet">Dừng</button></p></div>
+    </div>
+    <p id="error" role="alert" hidden></p>
+  </section>
+
+  <section class="found" aria-label="Kết quả">
+    <div id="summary">
+      <h2 id="sum-title">Chưa có kết quả</h2>
+      <p id="sum-text">Đưa ảnh vào, kiểm tra các nến đọc được rồi bấm “Tìm đoạn giống”.</p>
+      <div id="sum-bar" hidden></div>
+      <label id="ahead-row" hidden>Xem tiếp <select id="ahead"><option value="0">số nến bằng mẫu</option><option value="10">10 nến</option><option value="20">20 nến</option><option value="50">50 nến</option><option value="100">100 nến</option></select> sau đoạn giống</label>
+    </div>
+    <ol id="hits"></ol>
+    <p class="hint" id="caveat" hidden>Đây là thống kê quá khứ của các đoạn có hình dạng tương tự, không phải dự báo hay lời khuyên mua bán.</p>
+  </section>
+</main>
+
+<main id="view-archive" hidden>
+  <div class="bar">
+    <div class="chips" id="ar-tfs" role="group" aria-label="Khung thời gian"></div>
+    <form id="ar-go"><label>Đến ngày <input type="date" id="ar-date" min="2011-08-18"></label><button>Xem</button><button type="button" id="ar-last">Mới nhất</button></form>
+  </div>
+  <div id="chart"></div>
+  <section id="candle" aria-live="polite"></section>
+  <p class="hint" id="ar-info"></p>
+</main>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

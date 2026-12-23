@@ -1,0 +1,54 @@
+<!doctype html><meta charset=utf-8><style>body{margin:0}#c{position:absolute;left:0;top:0}</style><div id=c></div>
+<script src="/npm/klinecharts/dist/umd/klinecharts.min.js"></script>
+<script type=module>
+import * as L from '/web/vendor/lightweight-charts-5.4.0.mjs';
+import {readChart} from '/web/js/reader.js';
+const el=document.getElementById('c');
+const THEMES={
+ tvLight:{bg:'#ffffff',grid:'#f0f3fa',text:'#131722',up:'#089981',down:'#f23645'},
+ tvDark:{bg:'#131722',grid:'#1e222d',text:'#d1d4dc',up:'#26a69a',down:'#ef5350'},
+ bnDark:{bg:'#181a20',grid:'#22262d',text:'#848e9c',up:'#0ecb81',down:'#f6465d'},
+ bnLight:{bg:'#ffffff',grid:'#eaecef',text:'#707a8a',up:'#2ebd85',down:'#f6465d'},
+ blueRed:{bg:'#ffffff',grid:'#eeeeee',text:'#333333',up:'#2962ff',down:'#e91e63'},
+ whiteBlue:{bg:'#0c0e15',grid:'#1a1d26',text:'#aaaaaa',up:'#ffffff',down:'#2962ff'},
+};
+const ma=(bars,n)=>bars.map((b,i)=>i<n-1?null:{time:b.time,value:bars.slice(i-n+1,i+1).reduce((a,x)=>a+x.close,0)/n}).filter(Boolean);
+let dispose=()=>{};
+window.draw=async c=>{
+  dispose(); el.innerHTML=''; el.style.width=c.w+'px'; el.style.height=c.h+'px';
+  const t=THEMES[c.theme], bars=c.bars;
+  if(c.lib==='lwc'){
+    const ch=L.createChart(el,{width:c.w,height:c.h,layout:{background:{color:t.bg},textColor:t.text},grid:{vertLines:{color:t.grid},horzLines:{color:t.grid}},timeScale:{timeVisible:true},rightPriceScale:{mode:0}});
+    const s=ch.addSeries(L.CandlestickSeries,{upColor:c.hollow?t.bg:t.up,downColor:t.down,borderUpColor:t.up,borderDownColor:t.down,borderVisible:!!c.hollow,wickUpColor:t.up,wickDownColor:t.down,priceLineVisible:c.line,lastValueVisible:c.line});
+    s.setData(bars);
+    if(c.vol){const v=ch.addSeries(L.HistogramSeries,{priceScaleId:'',priceFormat:{type:'volume'},priceLineVisible:false,lastValueVisible:false});v.priceScale().applyOptions({scaleMargins:{top:.8,bottom:0}});v.setData(bars.map(b=>({time:b.time,value:b.volume,color:(b.close>=b.open?t.up:t.down)+'80'})))}
+    if(c.ma){ch.addSeries(L.LineSeries,{color:'#f7a600',lineWidth:1,priceLineVisible:false,lastValueVisible:false}).setData(ma(bars,7));ch.addSeries(L.LineSeries,{color:'#9c27b0',lineWidth:2,priceLineVisible:false,lastValueVisible:false}).setData(ma(bars,20))}
+    ch.timeScale().fitContent();
+    await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+    const y=p=>s.priceToCoordinate(p);
+    window.truth=bars.map(b=>({x:ch.timeScale().timeToCoordinate(b.time),o:-y(b.open),h:-y(b.high),l:-y(b.low),c:-y(b.close)}));
+    dispose=()=>ch.remove();
+  }else{
+    const ch=klinecharts.init(el,{styles:{grid:{horizontal:{color:t.grid},vertical:{color:t.grid}},candle:{bar:{upColor:t.up,downColor:t.down,upBorderColor:t.up,downBorderColor:t.down,upWickColor:t.up,downWickColor:t.down},priceMark:{last:{upColor:t.up,downColor:t.down,show:c.line},high:{color:t.text},low:{color:t.text}}},indicator:{bars:[{upColor:t.up,downColor:t.down,noChangeColor:'#888'}]},xAxis:{tickText:{color:t.text}},yAxis:{tickText:{color:t.text}}}});
+    el.style.background=t.bg;
+    if(c.ma)ch.createIndicator('MA',false,{id:'candle_pane'}); if(c.vol)ch.createIndicator('VOL');
+    ch.setOffsetRightDistance(20); ch.setBarSpace((c.w-90)/bars.length);
+    ch.applyNewData(bars.map(b=>({timestamp:b.time*1000,open:b.open,high:b.high,low:b.low,close:b.close,volume:b.volume})));
+    await new Promise(r=>setTimeout(r,120));
+    const q=(b,p)=>ch.convertToPixel({timestamp:b.time*1000,value:p},{paneId:'candle_pane'});
+    window.truth=bars.map(b=>({x:q(b,b.open).x,o:-q(b,b.open).y,h:-q(b,b.high).y,l:-q(b,b.low).y,c:-q(b,b.close).y}));
+    dispose=()=>klinecharts.dispose(el);
+  }
+  return true;
+};
+window.read=async(url,scale,q,out)=>{
+  let bmp=await createImageBitmap(await(await fetch(url)).blob());
+  const cv=document.createElement('canvas');
+  const put=(b,k)=>{cv.width=Math.round(b.width*k);cv.height=Math.round(b.height*k);const g=cv.getContext('2d',{willReadFrequently:true});g.imageSmoothingQuality='high';g.drawImage(b,0,0,cv.width,cv.height);return g};
+  let g=put(bmp,scale);
+  if(q){const b=await new Promise(r=>cv.toBlob(r,'image/jpeg',q));g=put(await createImageBitmap(b),1)}
+  const id=g.getImageData(0,0,cv.width,cv.height);const t0=performance.now();
+  try{const r=readChart(id);return{...r,ms:performance.now()-t0,url:out?cv.toDataURL():null}}catch(e){return{error:e.message,stack:e.stack,ms:performance.now()-t0,url:out?cv.toDataURL():null}}
+};
+window.ready=1;
+</script>
