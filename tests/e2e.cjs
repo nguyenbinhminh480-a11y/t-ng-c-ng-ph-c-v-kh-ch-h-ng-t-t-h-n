@@ -21,8 +21,8 @@ async function market() {
   const { FakeBinance } = await import('./fake-binance.js'), t0 = Date.now(), end = Math.ceil(Math.max(...Object.values(MAN).map(a => a.tf['1m'].end)) / (15 * M)) * 15 * M + 15 * M - 100000;
   const x = new FakeBinance({ assets: MAN }, () => end + x.skip + Date.now() - t0);
   Object.assign(x, { skip: 0, down: false, clock: end + 7 * M });
-  x.attach = async p => {
-    await p.clock.install({ time: x.clock });
+  x.attach = async p => { await p.clock.install({ time: x.clock }); await x.serve(p); };
+  x.serve = async p => {
     await p.route(API, r => { if (x.down) return r.abort(); const { status, body } = x.reply(new URL(r.request().url())); return r.fulfill({ status, json: body, headers: { 'access-control-allow-origin': '*' } }); });
   };
   x.forward = async (p, ms) => { x.skip += ms; await p.clock.fastForward(ms); }; // cả sàn lẫn máy người xem cùng nhảy tới
@@ -215,7 +215,7 @@ const tests = {
   async 'máy tính: kho có bản mới trong lúc trang đang mở thì tự đọc lại, không ghi lệch ngày'(br) {
     // Danh mục của bản trước: mỗi dãy ngắn hơn 100 nến, tệp cuối có mã băm khác.
     const old = JSON.parse(fs.readFileSync(path.join(WEB, 'data/manifest.json')));
-    old.built = 1; for (const a of Object.values(old.assets)) for (const t of Object.values(a.tf)) { t.count -= 100; t.blocks.at(-1).hash = '0000000000'; }
+    old.built = 1; for (const a of Object.values(old.assets)) for (const t of Object.values(a.tf)) { t.count -= Math.min(100, t.count - 1); t.binanceFrom = Math.min(t.binanceFrom, t.count); t.blocks.at(-1).hash = '0000000000'; }
     let times = 0;
     const p = await open(br, 'banmoi', { viewport: { width: 1200, height: 800 } }, null, p => p.route('**/manifest.json', r => times++ ? r.continue() : r.fulfill({ json: old })));
     await p.waitForSelector('#hits li'); assert.equal(times, 2); assert.ok(await p.isHidden('#error'));
@@ -281,6 +281,55 @@ const tests = {
     assert.match(await text(p, '#radar-note'), /không gọi được Binance/); assert.ok(await p.isHidden('#radar-grid'));
     await p.click('#tf-sets button:nth-child(1)'); await p.click('#find'); await p.waitForSelector('#hits li', { timeout: 20000 });
     await p.snap('kho'); await p.done();
+  },
+  async 'máy tính: hai tab cùng xem nến trực tiếp chỉ hỏi sàn như một tab'(br) {
+    const site = await market(), p = await open(br, 'haitab', {}, site), polls = async page => { const from = site.calls.length; for (let k = 0; k < 20; k++) { await site.forward(page, 1000); await page.waitForTimeout(60); } return site.calls.length - from; };
+    await p.click('#src-live'); await says(p, '#lv-state', /^Trực tiếp$/); await p.waitForTimeout(500);
+    const alone = await polls(p), q = await p.context().newPage(); await site.serve(q); await q.goto(p.url());
+    await says(q, '#lv-state', /^Trực tiếp$/); await q.waitForTimeout(500); // tab mới nhớ lựa chọn nên cũng đang xem nến trực tiếp
+    const both = await polls(p), price = await text(q, '#lv-price');
+    assert.ok(alone >= 30 && both <= 1.25 * alone, `một tab ${alone} lần, hai tab ${both} lần trong 20 giây`);
+    console.log(`   hỏi sàn trong 20 giây: một tab ${alone} lần, hai tab ${both} lần`);
+    await q.waitForFunction(t => document.getElementById('lv-price').textContent !== t, price); // tab nào cũng thấy giá chạy
+    await p.close(); await says(q, '#lv-state', /^Trực tiếp$/); assert.ok(await polls(q) >= 0.7 * alone, 'tab kia đóng thì tab này tự hỏi');
+    await q.context().close();
+  },
+  async 'máy tính: hai tab cùng tìm thì mỗi tệp nến chỉ tải một lần, tab nào cũng biết là đã có sẵn'(br) {
+    const p = await open(br, 'haitabtim', {}), q = await p.context().newPage(), bins = []; await offline(q); await q.goto(p.url()); await q.waitForSelector('#hits li');
+    for (const t of [p, q]) { await t.waitForSelector('#find', { state: 'visible' }); t.on('request', r => { if (/\.bin\?/.test(r.url())) bins.push(r.url()); }); await t.click('#tf-sets button:nth-child(2)'); }
+    await Promise.all([p, q].map(t => t.click('#find'))); for (const t of [p, q]) await t.waitForSelector('#find', { state: 'visible', timeout: 20000 });
+    assert.ok(bins.length > 20); assert.equal(bins.length, new Set(bins).size, 'không tệp nào bị tải hai lần');
+    await p.click('#tf-sets button:nth-child(3)'); await p.click('#find'); await p.waitForSelector('#find', { state: 'visible', timeout: 20000 });
+    await q.click('#tf-sets button:nth-child(3)'); await says(q, '#tf-text', /đã có sẵn trên máy/); await p.done();
+  },
+  async 'máy tính: máy hết chỗ thì không nhận là đã có sẵn, tìm vẫn đúng'(br) {
+    const p = await open(br, 'hetcho', {}, null, p => p.addInitScript(() => { Cache.prototype.put = () => Promise.reject(new DOMException('đầy', 'QuotaExceededError')); }));
+    await p.waitForSelector('#hits li'); await p.waitForSelector('#find', { state: 'visible' });
+    // Worker có Cache riêng nên phải chặn cả ở đó.
+    await p.route('**/js/worker.js', async r => { const res = await r.fetch(); await r.fulfill({ response: res, body: `Cache.prototype.put = () => Promise.reject(new DOMException('đầy', 'QuotaExceededError'));\n${await res.text()}` }); });
+    await p.reload(); await p.waitForSelector('#hits li'); await p.waitForSelector('#find', { state: 'visible' });
+    await p.click('#tf-sets button:nth-child(2)'); await p.click('#find'); await p.waitForSelector('#find', { state: 'visible', timeout: 20000 });
+    await says(p, '#tf-text', /phải tải \d+,\d MB mỗi lần tìm vì máy hết chỗ giữ/); assert.equal(await p.locator('#hits li').count(), 20); assert.ok(await p.isHidden('#error')); await p.done();
+  },
+  async 'máy tính: sàn bảo trì thì nói rõ từ lúc nào, mở lại trang lúc mất mạng vẫn còn nến đã nối'(br) {
+    const site = await market(), p = await open(br, 'baotri', {}, site), day = ms => new Date(ms + 7 * 60 * M).toISOString();
+    await p.click('#tab-archive'); await p.click('#ar-tfs [data-tf="1m"]'); await p.waitForFunction(() => /đang chạy.*BTC 1 phút/.test(document.getElementById('candle').textContent));
+    const last = await text(p, '#candle h2'); // nến phút đang chạy, mới hơn tệp nến
+    site.halt = site.now(); await site.forward(p, 45 * M); await p.waitForFunction(() => !/đang chạy/.test(document.getElementById('candle').textContent)); await p.waitForTimeout(300);
+    await p.click('#tab-match'); await p.click('#src-live'); const at = day(site.open('BTC', '5m', site.slot('BTC', '5m', site.halt) + 1));
+    await says(p, '#lv-state', new RegExp(`Sàn chưa ra nến mới từ ${at.slice(11, 16)} ${at.slice(8, 10)}/${at.slice(5, 7)}/${at.slice(0, 4)}`)); assert.equal(await text(p, '#lv-left'), ''); await p.snap('ngung');
+    site.down = true; await p.reload(); await p.click('#tab-archive'); await p.click('#ar-tfs [data-tf="1m"]'); await p.waitForFunction(() => /BTC 1 phút/.test(document.getElementById('candle').textContent));
+    await p.click('#ar-last'); await p.waitForFunction(t => document.getElementById('candle').textContent.startsWith(t), last.slice(0, 16)); await p.done();
+  },
+  async 'máy tính: worker chết giữa chừng thì trang giao lại việc, vẫn ra đủ kết quả'(br) {
+    const site = await market(), p = await open(br, 'worker', {}, site), gate = {}; gate.open = new Promise(ok => { gate.go = ok; });
+    await p.waitForSelector('#hits li'); await p.waitForSelector('#find', { state: 'visible' });
+    await p.route('**/*.bin?*', async r => { await gate.open; await r.continue(); });
+    await p.click('#tf-sets button:nth-child(2)'); await p.click('#find'); await p.waitForSelector('#progress', { state: 'visible' }); await p.waitForTimeout(500);
+    for (const w of p.workers()) await w.evaluate(() => self.close()).catch(() => {}); // như khi điện thoại hết bộ nhớ: worker biến mất, không báo gì
+    gate.go();
+    for (let k = 0; k < 6; k++) { await p.clock.fastForward(5100); await p.waitForTimeout(50); }
+    await p.waitForSelector('#find', { state: 'visible', timeout: 20000 }); assert.equal(await p.locator('#hits li').count(), 20); assert.ok(await p.isHidden('#error')); await p.done();
   },
   async 'điện thoại: kho nến nhiều đồng, nến cuối chạy theo sàn, đổi đồng vẫn ở đúng ngày'(br) {
     const { defaultBrowserType, ...iphone } = devices['iPhone 13'], site = await market(), p = await open(br, 'dongkhac', iphone, site), has = t => p.waitForFunction(t => document.getElementById('candle').textContent.includes(t), t);

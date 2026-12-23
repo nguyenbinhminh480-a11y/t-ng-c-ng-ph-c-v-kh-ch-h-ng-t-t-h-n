@@ -1,5 +1,6 @@
 // Khối nến: tải, kiểm mã băm, giải nén, và giữ lại trong Cache Storage cho lần sau.
 import { pull, stale } from './net.js';
+import { after } from './tabs.js';
 import { decodeRaw } from '../core/candles.js';
 
 export async function gunzip(buf) {
@@ -15,31 +16,39 @@ async function genuine(buf, hash) {
   return [...sum.subarray(0, hash.length / 2)].map(b => b.toString(16).padStart(2, '0')).join('') === hash;
 }
 
-// Tải và giải một khối. Địa chỉ khối có mã băm nên nội dung không bao giờ cũ: giữ trong Cache Storage để các lần
-// tìm sau (nhất là khi tự tìm lại theo nến trực tiếp) khỏi tải lại. Khung nào cấm lưu trữ thì tải thẳng.
-// n: số nến phải có. Tệp thiếu nến mà vẫn dùng thì nến thiếu thành giá 0, thừa nến thì các đoạn bị ghi lệch ngày.
 const box = (async () => { try { return await caches.open('nen'); } catch { return null; } })();
-export async function block({ url, unit, hash, n }) {
-  const c = await box, hit = await c?.match(url).catch(() => null);
-  if (hit) {
-    const out = await decode(await hit.arrayBuffer(), unit).catch(() => null);
-    if (out?.n === n) return out;
-    await c.delete(url); // bản lưu hỏng thì tải lại
-  }
+// Địa chỉ khối có mã băm nên nội dung không bao giờ cũ: giữ lại để các lần tìm sau (nhất là khi tự tìm lại theo nến trực tiếp) khỏi tải.
+async function kept(c, { url, unit, n }) {
+  const hit = await c?.match(url).catch(() => null);
+  if (!hit) return null;
+  const out = await decode(await hit.arrayBuffer(), unit).catch(() => null);
+  if (out?.n === n) return { ...out, kept: true };
+  await c.delete(url); // bản lưu hỏng thì tải lại
+  return null;
+}
+const keep = (c, url, buf) => c ? c.put(url, new Response(buf)).then(() => true, e => e.name === 'QuotaExceededError' ? 'full' : false) : false;
+
+// n: số nến phải có. Tệp thiếu nến mà vẫn dùng thì nến thiếu thành giá 0, thừa nến thì các đoạn bị ghi lệch ngày.
+// -> { px, idle, n, kept }, kept: đã giữ được trên máy chưa (true), hay máy hết chỗ ('full'), hay trình duyệt không cho lưu (false).
+export async function block(part) {
+  const c = await box;
+  return await kept(c, part) ?? after(part.url, 30000, async () => await kept(c, part) ?? fresh(c, part)); // tab khác đang tải đúng khối này thì chờ dùng chung
+}
+async function fresh(c, { url, unit, hash, n }) {
   for (const cache of ['default', 'reload']) { // reload: phòng khi trình duyệt hay trạm trung chuyển còn giữ bản cũ
     const buf = await pull(url, { cache });
     if (!await genuine(buf, hash)) continue;
     const out = await decode(buf, unit).catch(() => null);
-    if (out?.n !== n) continue;
-    c?.put(url, new Response(buf)).catch(() => {}); // hết chỗ thì thôi
-    return out;
+    if (out?.n === n) return { ...out, kept: await keep(c, url, buf) };
   }
   throw stale();
 }
-// Bỏ các bản lưu không còn trong danh mục hiện tại; trả về tập địa chỉ đang có sẵn.
-export async function prune(urls) {
-  const c = await box, keep = new Set(urls), have = new Set();
+
+// Những khối của kho đặt tại base đang có trên máy; khối nào không còn trong urls thì bỏ luôn. -> tập địa chỉ, null khi trình duyệt không cho lưu.
+export async function prune(urls, base) {
+  const c = await box, want = new Set(urls), have = new Set();
   if (!c) return null;
-  for (const r of await c.keys()) if (keep.has(r.url)) have.add(r.url); else c.delete(r);
+  for (const r of await c.keys()) if (want.has(r.url)) have.add(r.url); else if (r.url.startsWith(base)) await c.delete(r);
   return have;
 }
+export async function drop(urls) { const c = await box; for (const u of urls) await c?.delete(u); }

@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import path from 'node:path';
+import './fake-browser.js';
 import { Store } from '../web/js/service/store.js';
 import { decode } from '../web/js/io/blocks.js';
 import { prepare, scan } from '../web/js/core/match.js';

@@ -2,7 +2,7 @@
 import { drawLive } from './draw.js';
 import { $, put, reveal, chips } from './dom.js';
 import { MIN_LEN, MAX_LEN } from '../core/match.js';
-import { TF_NAME, TF_CHIPS, price, pct, when } from './format.js';
+import { TF_NAME, TF_CHIPS, price, pct, when, clock, day } from './format.js';
 
 const LENS = [20, 30, 40, 60, 100, 150];
 
@@ -59,10 +59,13 @@ export class LiveSample {
     drawLive(canvas, rows.slice(-n - more, -n || undefined).flatMap(r => r.px), this.px, form?.px);
     canvas.setAttribute('aria-label', `Biểu đồ ${asset} ${TF_NAME[tf]}, ${n} nến gần nhất`);
   }
-  // ok: lần hỏi sàn vừa rồi có được không.
-  state(ok) {
-    put($('lv-state'), ok ? 'Trực tiếp' : this.feed.live ? 'Mất kết nối, đang thử lại' : 'Không gọi được Binance, đang dùng nến mới nhất trong kho');
-    $('lv-state').className = ok ? 'on' : '';
+  // ok, why: như Live trong service/live.js.
+  state(ok, why) {
+    const { silent, live } = this.feed;
+    put($('lv-state'), ok && silent ? `Sàn chưa ra nến mới từ ${clock(silent)} ${day(silent)}, có thể đang bảo trì` : ok ? 'Trực tiếp'
+      : why === 'slow' ? 'Sàn bảo hỏi chậm lại, một phút nữa thử tiếp' : why === 'odd' ? 'Sàn trả về nến không hợp lệ nên trang không dùng, đang hỏi lại'
+      : live ? 'Mất kết nối, đang thử lại' : 'Không gọi được Binance, đang dùng nến mới nhất trong kho');
+    $('lv-state').className = ok && !silent ? 'on' : '';
   }
 
   // Đếm ngược tới giờ đóng nến, gọi mỗi giây.

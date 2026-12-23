@@ -14,20 +14,22 @@ export class Finder {
     $('stop').onclick = () => { this.armed = false; this.stopper?.abort(); }; // dừng được cả khi đang chờ sàn lẫn khi đang quét
   }
 
-  async find(list = this.scope.list, scroll = false) {
+  // asked: người dùng vừa bấm nút, chứ không phải trang tự tìm.
+  async find(list = this.scope.list, asked = false) {
     clear();
     if (this.running) return;
     if (!list.length) return fail(new Error('Hãy chọn ít nhất một đồng và một khung thời gian.'));
     const sample = this.sample(), { round } = this;
     if (!sample) return;
     this.tried = sample.key;
+    if (asked && this.scope.bytes) this.scope.shelf.hold();
     const n = sample.px.length / 4, stopper = this.stopper = new AbortController(), t0 = performance.now();
     this.#busy(true);
     try {
       const found = await search(list, this.pool, sample.px, (done, all) => { $('bar').value = done / all; $('bar-text').textContent = `Đã so ${int(done)}/${int(all)} nến`; },
         stopper.signal, { before: sample.before, aheads: [...new Set([n, ...AHEADS])] });
       if (round !== this.round || !await this.results.show({ ...found, sample: sample.px, n, text: sample.text, secs: (performance.now() - t0) / 1000 })) return;
-      if (scroll && matchMedia('(max-width:860px)').matches) $('summary').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' });
+      if (asked && matchMedia('(max-width:860px)').matches) $('summary').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' });
     } catch (e) { fail(e); } finally { this.stopper = null; this.#busy(false); this.scope.draw(); }
   }
 

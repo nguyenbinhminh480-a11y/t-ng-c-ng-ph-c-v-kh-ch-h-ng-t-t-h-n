@@ -15,8 +15,10 @@ export class Scope {
   open(stores) {
     this.stores = stores;
     this.assets = Object.keys(stores).filter(a => this.assets?.includes(a) ?? true);
+    this.shelf.onChange = () => this.draw(); // tab khác vừa tải thêm hay xoá bớt
     this.draw();
   }
+  get shelf() { return Object.values(this.stores)[0].shelf; }
   get list() { return TFS.filter(t => this.tfs.includes(t)).flatMap(tf => this.assets.map(a => ({ store: this.stores[a], tf }))); }
   get light() { return SETS[0][1].map(tf => ({ store: Object.values(this.stores)[0], tf })); } // cho lần tìm đầu tiên với ảnh mẫu: nhẹ và nhanh
   get bytes() { return this.list.reduce((s, x) => s + x.store.left(x.tf), 0); }
@@ -27,7 +29,7 @@ export class Scope {
     chips($('as-chips'), 'asset', Object.keys(this.stores).map(a => [a, a]), a => assets.includes(a));
     chips($('tf-sets'), 'set', SETS.map(([t], i) => [i, t]), i => same(SETS[i][1]));
     chips($('tf-chips'), 'tf', TF_CHIPS, t => tfs.includes(t));
-    $('tf-text').textContent = !n ? 'chưa chọn đủ đồng và khung' : `${int(n)} nến, ${left ? `cần tải ${mb(left)}` : 'đã có sẵn trên máy'}`;
+    $('tf-text').textContent = !n ? 'chưa chọn đủ đồng và khung' : `${int(n)} nến, ${!left ? 'đã có sẵn trên máy' : this.shelf.full ? `phải tải ${mb(left)} mỗi lần tìm vì máy hết chỗ giữ` : `cần tải ${mb(left)}`}`;
     $('find').replaceChildren('Tìm đoạn giống', ...left ? [' ', h('small', null, `tải ${mb(left)}`)] : []);
     prefs.set('tfs', tfs); prefs.set('assets', assets);
   }
