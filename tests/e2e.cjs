@@ -28,7 +28,8 @@ async function market() {
   return x;
 }
 
-async function open(br, name, opt, site) {
+// first(p): việc cần làm trước khi trang mở, ví dụ chặn một tệp.
+async function open(br, name, opt, site, first) {
   const ctx = await br.newContext({ locale: 'vi-VN', timezoneId: 'Asia/Ho_Chi_Minh', ...opt }), p = await ctx.newPage();
   p.setDefaultTimeout(12000);
   p.errors = [];
@@ -36,8 +37,9 @@ async function open(br, name, opt, site) {
   await p.route(/fonts\.(googleapis|gstatic)\.com/, r => r.abort());
   p.bins = 0; p.on('request', q => { if (/\.bin\?/.test(q.url())) p.bins++; });
   await (site ? site.attach(p) : offline(p));
+  await first?.(p);
   await p.goto(`http://127.0.0.1:${srv.address().port}/`);
-  await p.waitForSelector('#hits li');
+  if (!first) await p.waitForSelector('#hits li');
   p.snap = s => OUT && p.screenshot({ path: `${OUT}/${name}-${s}.png` });
   p.done = async () => { assert.deepEqual(p.errors, []); await ctx.close(); };
   p.name = name;
@@ -46,7 +48,7 @@ async function open(br, name, opt, site) {
 const upload = async (p, f) => { await p.setInputFiles('#file', path.join(FX, f)); await p.waitForFunction(() => document.getElementById('shot-wait').hidden); };
 const noSideScroll = async p => assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'trang bị tràn ngang');
 const inView = (p, sel) => p.$eval(sel, b => { const r = b.getBoundingClientRect(), box = b.parentElement.getBoundingClientRect(); return r.width > 0 && b.getAttribute('aria-pressed') === 'true' && r.left >= box.left - 1 && r.right <= Math.min(box.right, innerWidth) + 1; });
-const text = (p, s) => p.textContent(s);
+const text = (p, s) => p.textContent(s), says = (p, sel, re) => p.waitForFunction(([s, r]) => { const b = document.querySelector(s); return b.checkVisibility() && new RegExp(r).test(b.textContent); }, [sel, re.source]);
 
 const only = process.argv[3];
 const tests = {
@@ -124,6 +126,37 @@ const tests = {
     await p.click('#find'); await p.waitForSelector('#stop', { state: 'visible' });
     await p.click('#stop'); await p.waitForSelector('#find', { state: 'visible', timeout: 1500 });
     assert.ok(await p.isHidden('#error')); await p.done();
+  },
+  async 'máy tính: cài đặt lưu trong máy bị hỏng thì trang vẫn mở và dùng được'(br) {
+    const bad = [{ tfs: '1h' }, { tfs: { a: 1 }, assets: 'BTC' }, { tfs: ['constructor', 7], assets: ['toString', null] }, { mode: 'live', live: { tf: '7m', asset: 'DOGE' } }, { mode: 'live', live: { len: 'abc' } }, { mode: 'live', live: { len: 9999, feedOf: 1, stores: 2 } }, { mode: ['live'], auto: 'có', live: 5 }];
+    await Promise.all(bad.map(async (prefs, k) => {
+      const p = await open(br, `hong${k}`, {}, await market(), p => p.addInitScript(x => { for (const [k, v] of Object.entries(x)) localStorage.setItem(`nen.${k}`, JSON.stringify(v)); }, prefs)), what = JSON.stringify(prefs);
+      if (prefs.mode === 'live') { await says(p, '#lv-price', /USDT/).catch(() => assert.fail(`${what}: không lấy được nến`)); await p.click('#tf-sets button:nth-child(1)'); await p.click('#find'); }
+      await p.waitForSelector('#hits li').catch(() => assert.fail(`${what}: không ra kết quả`));
+      assert.ok(await p.isHidden('#error'), what); await p.done();
+    }));
+  },
+  async 'máy tính: thiếu một tệp mã hay không tải được nến thì nói rõ ở màn đang xem'(br) {
+    const lost = await open(br, 'thieuma', {}, null, p => p.route('**/js/radar.js', r => r.abort()));
+    await says(lost, '#error', /tải lại trang/); await lost.context().close();
+    const p = await open(br, 'thieunen', { viewport: { width: 1200, height: 800 } });
+    await p.route('**/*.bin?*', r => r.abort());
+    await p.click('#tab-archive'); await p.waitForSelector('#candle h2'); await p.click('#ar-assets [data-asset="ETH"]');
+    await says(p, '#ar-error', /mạng yếu/); assert.equal(await text(p, '#candle'), '', 'không để nến BTC dưới tên ETH'); await p.snap('kho');
+    await p.unroute('**/*.bin?*'); await p.click('#ar-last'); await says(p, '#candle', /ETH 1 ngày/); assert.ok(await p.isHidden('#ar-error'), 'xem được rồi thì lỗi cũ phải biến mất');
+    await p.done();
+  },
+  async 'máy tính: kho có bản mới trong lúc trang đang mở thì tự đọc lại, không ghi lệch ngày'(br) {
+    // Danh mục của bản trước: mỗi dãy ngắn hơn 100 nến, tệp cuối có mã băm khác.
+    const old = JSON.parse(fs.readFileSync(path.join(WEB, 'data/manifest.json')));
+    old.built = 1; for (const a of Object.values(old.assets)) for (const t of Object.values(a.tf)) { t.count -= 100; t.blocks.at(-1).hash = '0000000000'; }
+    let times = 0;
+    const p = await open(br, 'banmoi', { viewport: { width: 1200, height: 800 } }, null, p => p.route('**/manifest.json', r => times++ ? r.continue() : r.fulfill({ json: old })));
+    await p.waitForSelector('#hits li'); assert.equal(times, 2); assert.ok(await p.isHidden('#error'));
+    assert.match(await text(p, '#hits li .where'), /BTC 4 giờ27\/10\/2024/); // đoạn trong ảnh mẫu
+    await p.done();
+    const stuck = await open(br, 'dangcapnhat', {}, null, p => p.route('**/manifest.json', r => r.fulfill({ json: old })));
+    await says(stuck, '#error', /đang được cập nhật/); await stuck.done();
   },
   async 'điện thoại: kho nến, đổi khung, tới ngày, kéo về trước'(br) {
     const { defaultBrowserType, ...iphone } = devices['iPhone 13'], p = await open(br, 'dt', iphone);

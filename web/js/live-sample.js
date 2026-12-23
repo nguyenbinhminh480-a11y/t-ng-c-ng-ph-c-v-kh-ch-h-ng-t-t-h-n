@@ -8,9 +8,10 @@ const $ = id => document.getElementById(id), LENS = [20, 30, 40, 60, 100, 150];
 
 export class LiveSample {
   // feedOf(đồng, khung) -> Feed; onPick(lựa chọn, có đổi dãy nến không) được gọi khi người dùng đổi đồng, khung hoặc số nến.
+  // pick: lựa chọn lần trước đọc từ trình duyệt, phần nào không hợp lệ thì dùng mặc định.
   constructor(stores, feedOf, pick, onPick) {
-    Object.assign(this, { stores, feedOf, onPick, asset: 'BTC', tf: '5m', len: 40, ...pick });
-    if (!stores[this.asset]) this.asset = Object.keys(stores)[0];
+    const names = Object.keys(stores), { asset, tf, len } = pick;
+    Object.assign(this, { stores, feedOf, onPick, asset: names.includes(asset) ? asset : names[0], tf: Object.hasOwn(TF_NAME, tf) ? tf : '5m', len: Number.isInteger(len) && len >= MIN_LEN && len <= MAX_LEN ? len : 40 });
     $('lv-assets').innerHTML = Object.keys(stores).map(a => `<button data-asset="${a}">${a}</button>`).join('');
     $('lv-tfs').innerHTML = Object.entries(TF_NAME).map(([k, v]) => `<button data-tf="${k}" aria-label="${v}">${k}</button>`).join('');
     $('lv-assets').onclick = e => { const a = e.target.dataset.asset; if (a) this.#set({ asset: a }); };

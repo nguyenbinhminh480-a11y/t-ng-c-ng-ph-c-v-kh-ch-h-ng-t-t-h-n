@@ -6,8 +6,8 @@ import { TF_NAME, when, price, dec, int, mb, zone, day, reveal } from './format.
 const $ = id => document.getElementById(id), STEP = 1500;
 
 export class Archive {
-  constructor(stores, onError) {
-    Object.assign(this, { stores, onError, asset: Object.keys(stores)[0], tf: '1d', from: 0, to: 0, at: 0, data: [], span: null, job: null, ready: null, busy: false });
+  constructor(stores, onError, onFine) {
+    Object.assign(this, { stores, onError, onFine, asset: Object.keys(stores)[0], tf: '1d', from: 0, to: 0, at: 0, data: [], span: null, job: null, ready: null, busy: false });
     const fmt = t => when(this.tf, t * 1000);
     this.chart = LWC.createChart($('chart'), {
       autoSize: true, localization: { locale: 'vi-VN', timeFormatter: fmt },
@@ -67,13 +67,19 @@ export class Archive {
       const wide = n ? n * 2.3 : Math.max(40, Math.min(160, $('chart').clientWidth / 9)), k = at - from;
       const right = Math.min(n ? k + n * 1.9 : place === 'middle' ? k + wide / 2 : k + 4, size - from + 3); // không để trống sau nến mới nhất
       this.chart.timeScale().setVisibleLogicalRange({ from: right - wide, to: right });
-      this.busy = false; this.ready = job;
+      this.busy = false; this.ready = job; this.onFine();
       this.#show(at);
       const live = store.tf[tf].binanceFrom;
       $('ar-info').textContent = `${asset}, khung ${TF_NAME[tf]}: ${int(store.count(tf))} nến đã đóng, từ ${when(tf, store.timeOf(tf, 0))} đến ${when(tf, store.timeOf(tf, store.count(tf) - 1))}, dữ liệu nén ${mb(store.bytes(tf))}. `
         + (live ? `Trước ${day(store.timeOf(tf, live))} là nến Bitstamp BTC/USD, từ đó về sau là nến Binance ${asset}/USDT.` : `Nến Binance ${asset}/USDT từ ngày niêm yết.`)
         + ` Giờ hiển thị theo máy bạn (${zone()}); nến từ 1 ngày trở lên theo ngày UTC.` + (fresh ? '' : ' Hiện không gọi được Binance để lấy nến mới hơn.');
-    } catch (e) { this.onError(e); }
+    } catch (e) {
+      if (job !== this.job) return;
+      Object.assign(this, { data: [], from: 0, to: 0, html: '', busy: false }); // đừng để nến của lựa chọn cũ dưới tên của lựa chọn mới
+      this.series.setData([]); this.marks.setMarkers([]);
+      $('candle').innerHTML = $('ar-info').textContent = '';
+      this.onError(e);
+    }
   }
 
   // Gọi mỗi nhịp khi màn này đang mở: nếu biểu đồ đang chạm đến nến mới nhất thì vẽ tiếp theo sàn.
