@@ -148,4 +148,8 @@ Không có trong bảng hiện trạng; lộ ra khi chạy thử công thức "c
 - Bấm Dừng đúng lúc kho đổi bản thì trang vẫn tìm tiếp.
 - Không tạo được worker thì trang đứng hình tới 4,7 giây, bấm Dừng 10 giây sau mới ăn; giờ đứng hình dài nhất 0,09 giây.
 
+Lần chạy đầu trên GitHub chỉ ra hai lỗi của chính cửa kiểm, không phải của trang:
+- Lệnh cài trình duyệt không cài gì cả trên máy trống. Giờ chỉ còn một lệnh, `npm run browser`, và GitHub chạy đúng lệnh đó.
+- Bộ ảnh đo do trình duyệt vẽ lại mỗi lần nên đề bài đổi theo bản trình duyệt: 239 và 137 ở đây, 238 và 128 trên GitHub, trong khi bộ đọc vẫn vậy. Giờ 240 ảnh được cất trong `tests/bench/anh` (15 MB) và mốc giữ nguyên. Nhờ khỏi vẽ lại, `npm run check` giảm từ 87 xuống 56 giây.
+
 Chưa kiểm được từ đây: ảnh chụp màn hình thật của người dùng, và lần đăng thật lên GitHub Pages (chủ repo chưa bật).

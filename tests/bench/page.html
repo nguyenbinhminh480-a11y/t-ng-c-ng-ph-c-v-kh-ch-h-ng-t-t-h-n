@@ -45,9 +45,9 @@ window.read=async(url,scale,q,out,readers)=>{ // cùng một ảnh, lần lượ
   let bmp=await createImageBitmap(await(await fetch(url)).blob());
   const cv=document.createElement('canvas');
   const put=(b,k)=>{cv.width=Math.round(b.width*k);cv.height=Math.round(b.height*k);const g=cv.getContext('2d',{willReadFrequently:true});g.imageSmoothingQuality='high';g.drawImage(b,0,0,cv.width,cv.height);return g};
-  let g=put(bmp,scale);
+  let g=put(bmp,scale);const file=out==='tệp'&&cv.toDataURL(q?'image/jpeg':'image/webp',q||1); // tệp để cất: JPEG, hoặc WebP không mất nét
   if(q){const b=await new Promise(r=>cv.toBlob(r,'image/jpeg',q));g=put(await createImageBitmap(b),1)}
-  const id=g.getImageData(0,0,cv.width,cv.height),pic=out?cv.toDataURL():null,res=[];
+  const id=g.getImageData(0,0,cv.width,cv.height),pic=file||(out?cv.toDataURL():null),res=[];
   for(const from of readers){const {readChart}=await import(from),t0=performance.now();let r;try{r=readChart(id)}catch(e){r={error:e.message}}res.push({...r,ms:performance.now()-t0,url:pic})}
   return res;
 };
