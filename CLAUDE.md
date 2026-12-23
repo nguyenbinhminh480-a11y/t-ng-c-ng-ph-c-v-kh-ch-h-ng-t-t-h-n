@@ -8,7 +8,7 @@ Người dùng đọc tiếng Việt: trả lời bằng tiếng Việt, kết q
 
 ```sh
 npm test                               # 5 giây, chạy sau mỗi lần sửa
-npm run check                          # 2 phút, mọi thứ. Đạt mới được nói là xong
+npm run check                          # 1 phút, mọi thứ. Đạt mới được nói là xong
 node tests/e2e.cjs "" "bàn phím"        # chỉ những kịch bản trình duyệt có tên chứa chữ này
 python3 -m http.server 8000 -d web     # mở trang
 ```

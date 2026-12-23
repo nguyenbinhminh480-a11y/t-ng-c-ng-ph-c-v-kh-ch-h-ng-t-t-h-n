@@ -74,6 +74,7 @@ Vì vậy cạnh số đoạn tăng, giảm, trang luôn ghi mốc để so: ch�
 - 239/240 ảnh tìm lại đúng đoạn gốc ở hạng 1, xét trong khối dữ liệu chứa đoạn đó (tối đa 262.144 nến). Vì 240 ảnh này đã được xem đi xem lại khi chỉnh bộ đọc, con số đáng tin hơn là trên 400 ảnh chưa từng xem: 394 ảnh tìm lại đúng.
 - 137/240 ảnh có ít nhất 95% số nến được đọc đúng (400 ảnh kia: 227). Nến lệch thường chỉ sai vài điểm ảnh.
 - Khó nhất là nến rỗng (chỉ có viền): 87 ảnh thì 77 ảnh tìm lại đúng. Với loại này, hãy khoanh sát vùng nến hoặc dùng "Tự chỉ màu nến".
+- Nét vẽ đổi rất ít cũng làm vài ảnh sát ngưỡng đổi kết quả: vẽ lại đúng 240 đoạn đó bằng một bản trình duyệt khác thì hai con số đầu là 238 và 128.
 
 Chưa đo trên ảnh chụp màn hình thật của người dùng; kết quả ở đó có thể kém hơn.
 
@@ -83,9 +84,9 @@ Chưa đo trên ảnh chụp màn hình thật của người dùng; kết quả
 npm ci && pip install -r tools/requirements.txt   # cài một lần: bộ soát mã, numpy
 npm run browser                                   # cài một lần: trình duyệt để chạy thử trang
 npm test                                          # khoảng 5 giây, chạy sau mỗi lần sửa
-npm run check                                     # khoảng 2 phút: thêm soát mã, thao tác thật trong trình duyệt, đo bộ đọc ảnh
+npm run check                                     # khoảng 1 phút: thêm soát mã, thao tác thật trong trình duyệt, đo bộ đọc ảnh
 node tests/e2e.cjs [thư mục ảnh] [lọc tên]        # chỉ vài kịch bản trình duyệt, lưu cả ảnh chụp màn hình
-node tests/bench/run.mjs moc                      # đo bộ đọc ảnh, khoảng 1 phút
+node tests/bench/run.mjs moc                      # đo bộ đọc ảnh trên 240 ảnh cất sẵn, khoảng nửa phút
 node tests/bench/speed.cjs                        # đo thời gian một lượt tìm, khoảng nửa phút
 node tests/bench/forecast.mjs 1500                # đo lại khả năng báo trước giá, khoảng 6 phút
 python3 tools/build.py update                     # nối nến mới vào web/data
