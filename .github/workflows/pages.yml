@@ -1,0 +1,33 @@
+name: GitHub Pages
+on:
+  push: { branches: [main], paths: ['web/**', '.github/workflows/pages.yml'] }
+  schedule: [{ cron: '23 3 * * 1' }]
+  workflow_dispatch:
+permissions: { contents: read, pages: write, id-token: write }
+concurrency: { group: pages, cancel-in-progress: false }
+jobs:
+  check: # bỏ qua khi chủ repo chưa bật Pages
+    runs-on: ubuntu-latest
+    outputs: { live: '${{ steps.p.outputs.live }}' }
+    steps:
+      - id: p
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: if gh api "repos/$GITHUB_REPOSITORY/pages" --silent; then echo live=yes; else echo live=no; fi >> "$GITHUB_OUTPUT"
+  deploy:
+    needs: check
+    if: needs.check.outputs.live == 'yes'
+    runs-on: ubuntu-latest
+    environment: { name: github-pages, url: '${{ steps.d.outputs.page_url }}' }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: { python-version: '3.12' }
+      - run: pip install numpy
+      - name: Nối nến mới (hỏng thì vẫn đăng bản đang có, trang tự lấy nến mới khi mở)
+        continue-on-error: true
+        run: python3 tools/build.py update || { git checkout -- web/data; git clean -fdq web/data; exit 1; }
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v4
+        with: { path: web }
+      - id: d
+        uses: actions/deploy-pages@v4
