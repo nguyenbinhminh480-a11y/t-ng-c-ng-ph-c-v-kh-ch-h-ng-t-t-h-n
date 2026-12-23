@@ -1,0 +1,126 @@
+# Nâng cấp toàn diện: thiết kế
+
+**Trạng thái:** chờ người dùng duyệt cùng PR nháp. Người dùng yêu cầu "tiến hành" ngay, nên phần mã đi kèm bản này; mọi thứ nằm trên nhánh riêng và bỏ được.
+
+## Mục đích
+
+Người dùng đưa một tệp kỹ năng (16 tài liệu, 14 tập lệnh) làm khung gợi ý và muốn:
+
+1. biến các ý trong đó thành cơ chế thật, giúp dự án mạnh hơn;
+2. đánh giá dự án rồi nâng cấp mọi mặt theo đúng mục tiêu đang có;
+3. giá trị ở lại trong repo, không cần tệp kỹ năng nữa và không mòn đi theo thời gian;
+4. một quy trình để AI làm việc hiệu quả, không lặp nhiều vòng vô ích.
+
+Nguyên tắc chọn việc: **chỉ làm điều đã tái hiện hoặc đo được.** Nghi ngờ mà không tái hiện được thì ghi lại rồi bỏ.
+
+## Hiện trạng đo được (23/12/2026, commit 8b13c92)
+
+Tốt: 45/45 bài đơn vị và 12/12 kịch bản trình duyệt đạt; bộ đọc ảnh tìm lại đúng đoạn gốc ở 237/240 ảnh, đúng như README ghi.
+
+| Vấn đề | Bằng chứng |
+|---|---|
+| Danh mục mới, tệp nến cũ: trang hiện nến giá 0, không báo lỗi | Dựng lại được |
+| Trang mở từ trước, kho vừa cập nhật: đoạn tìm thấy bị ghi lệch 500 nến, không báo lỗi | Dựng lại được |
+| BTC vượt 167.772,16 USD: nến mới bị làm tròn 1 cent, và bước dựng kho dừng hẳn | Giới hạn của Float32; đỉnh hiện tại 126.199,63 |
+| Cài đặt lưu trong trình duyệt bị hỏng: trang đứng im ở "Đang mở kho nến…" | 3/7 kiểu hỏng |
+| Mạng nghẽn giữa chừng khi tải nến: chờ mãi, không báo | Dựng lại được |
+| Tìm bằng mẫu dài rất chậm: 300 nến mất 28,5 giây, 20 nến mất 3,8 giây | Máy 4 lõi, cả kho 42,27 triệu nến |
+| Sửa nến, khoanh vùng, chỉ màu chỉ dùng được bằng chuột hoặc ngón tay | Đọc mã; WCAG 2.1.1 |
+| 2 loại lỗi tiếp cận: tên nút khác chữ trên nút, chữ trắng trên nền đỏ thiếu tương phản | axe-core |
+| "13 tăng / 7 giảm" đứng một mình, không có mốc để so | Đọc mã; thiết kế gốc dặn không biến thống kê thành lời khuyên |
+| Trang hứa ảnh không gửi đi đâu nhưng vẫn gọi máy chủ phông chữ của Google | Đọc mã |
+| Không có bài kiểm thử nào chạy tự động trên GitHub, kể cả trước khi đăng web | `pages.yml` |
+
+Đã nghi mà không đúng: `scan()` làm sót đoạn. So với vét cạn: 960/960 đoạn trùng. Cách gộp vẫn hở về lý thuyết nên được vá luôn khi viết lại.
+
+## Phạm vi
+
+**Làm:** mọi dòng trong bảng trên; một cửa kiểm duy nhất dùng chung cho người, AI và GitHub; hướng dẫn cho AI nằm trong repo.
+
+**Không làm, và lý do:**
+
+- Dự báo giá, tín hiệu mua bán, tài khoản: ngoài phạm vi từ thiết kế gốc.
+- Bản cài đặt ngoại tuyến (service worker): trang claude.ai, nơi người dùng đang mở, cấm service worker.
+- Gắn chính sách bảo mật thẳng vào `index.html`: có thể chặn mã của chính trang claude.ai và không kiểm được từ đây. Thay bằng kiểm trong bài thử trình duyệt và gắn lúc đăng lên GitHub Pages.
+- Khung, thư viện giao diện, bước đóng gói: dự án chạy tốt mà không cần.
+
+**Thất bại cần tránh** (thêm vào danh sách của thiết kế gốc): quy trình dày chữ mà không chặn được lỗi nào; mốc đo tự nới lỏng; báo "đã xong" khi chưa chạy.
+
+## Các hướng đã cân nhắc
+
+**Tìm nhanh hơn**
+1. Tỉa bằng chặn trên Cauchy–Schwarz: đã thử, chỉ nhanh 1,1–2,5 lần vì điểm thân và râu của mẫu dài gần như ngẫu nhiên.
+2. **Tích chập bằng FFT rồi tính lại chính xác những đoạn có thể lọt danh sách (đã chọn):** nhanh 2,7 lần ở 30 nến, 12,5 lần ở 300 nến, điểm giống bản cũ từng bit.
+3. WebAssembly SIMD: có thể nhanh hơn nữa, nhưng thêm bước dựng và mã khó sửa.
+
+**Tệp nến và danh mục lệch nhau**
+1. Đặt mã băm vào tên tệp: đổi tên hàng trăm tệp, mở trang từ trước vẫn gặp lỗi 404.
+2. **Kiểm mã băm và số nến khi tải, lệch thì lấy lại danh mục rồi làm lại một lần (đã chọn):** tự lành, không đổi định dạng dữ liệu.
+
+**Giá lớn hơn sức chứa Float32**
+1. Luôn dùng Float64: gấp đôi bộ nhớ trên điện thoại.
+2. **Chỉ khối nào có giá không vừa mới dùng Float64 (đã chọn).**
+
+**Khung kỹ năng**
+1. Chép nguyên tệp vào repo: chạy thử trên dự án này, bộ kiểm của nó báo đỏ 3/5 cửa mà không chỉ ra lỗi thật nào ở bảng trên.
+2. **Lấy ý, viết lại thành cơ chế chạy được (đã chọn):** xem bảng cuối.
+
+## Thiết kế
+
+### Nến luôn đúng
+- `codec.js`: tải có hẹn giờ (20 giây không có thêm byte nào thì bỏ), thử lại một lần, kiểm mã băm khi trình duyệt cho phép, luôn kiểm số nến. Lệch thì báo lỗi loại `stale`.
+- `store.js`: gặp `stale` thì lấy lại danh mục, đặt lại phần nến mới rồi làm lại một lần. Vẫn lệch thì nói rõ kho đang được cập nhật.
+- Khối có giá không biểu diễn đúng bằng Float32 thì dùng Float64, cả ở phần nến mới lẫn lúc ghép.
+
+### Tìm nhanh, vẫn chính xác
+- `match.js`: ước lượng điểm mọi đoạn bằng FFT 1024 điểm (sai số dưới 1e-6), đoạn nào có thể vượt ngưỡng thì tính lại bằng đúng công thức cũ.
+- Bài kiểm thử so với lời giải vét cạn viết độc lập, trên cả dữ liệu cố tình gây khó.
+
+### Thống kê trung thực
+- Bên dưới thanh tăng/giảm có mốc so sánh: lấy bừa 20 đoạn cùng đồng, cùng khung thì thường bao nhiêu đoạn tăng.
+- Đếm số thời điểm khác nhau, vì năm đồng hay chạy cùng lúc.
+- Đo trên quá khứ xem đa số của 20 đoạn đoán hướng đúng bao nhiêu phần trăm, ghi kết quả vào README và vào dòng lưu ý trên trang.
+
+### Dùng được cho mọi người
+- Con trỏ bàn phím trên ảnh: phím mũi tên để di chuyển, Enter thay cho chạm. Một cơ chế dùng chung cho chọn nến, khoanh vùng và chỉ màu.
+- Mũi tên lên/xuống chỉnh từng mức giá trong khung phóng to.
+- axe-core chạy trong bài thử trình duyệt, không cho phép lỗi nào.
+
+### Riêng tư thật
+- Phông chữ nằm trong `web/`. Bài thử trình duyệt chạy dưới chính sách chỉ cho gọi chính trang và Binance; GitHub Pages gắn cùng chính sách đó khi đăng.
+
+### Một cửa kiểm
+- `npm test`: vài giây, không cần cài gì. `npm run check`: đầy đủ, một lệnh, thiếu công cụ là hỏng chứ không bỏ qua. GitHub chạy đúng lệnh đó cho mỗi PR và trước khi đăng web.
+- Mốc đo trong `tests/moc.json` chỉ được tốt lên: độ chính xác đọc ảnh, dung lượng trang.
+- Bài kiểm thử tài liệu: con số trong README phải khớp kho nến, tệp được nhắc phải tồn tại, mỗi bài học phải trỏ tới một bài kiểm thử có thật.
+
+### Quy trình cho AI
+- `CLAUDE.md`: bản đồ dự án, luật bất biến, vòng làm việc và **điều kiện dừng**. Ngắn, vì nó được nạp vào mọi phiên.
+- `.claude/skills/`: công thức cho những việc sẽ lặp lại.
+- `docs/bai-hoc.md`: lỗi đã gặp, nguyên nhân gốc, bài kiểm thử đang canh.
+
+## Khung kỹ năng trở thành cái gì
+
+| Ý trong tệp | Ở đây |
+|---|---|
+| Chứng minh trước khi nói xong; cổng kiểm chặn khi thiếu | `npm run check`, chạy cả trên GitHub |
+| Tái hiện trước khi sửa, tìm nguyên nhân gốc | Vòng làm việc trong `CLAUDE.md`; mỗi lỗi có bài kiểm thử đỏ trước khi vá |
+| Kiểm chứng toán học, đối chiếu vét cạn | Bài so FFT với vét cạn |
+| Thống kê có mốc nền, tránh tự lừa mình | Mốc so sánh trên trang; phép đo khả năng dự báo |
+| Sổ tự tiến hoá (bản gốc ghi "đã canh" mà không kiểm) | `docs/bai-hoc.md`, có bài kiểm thử bắt buộc chốt chặn phải tồn tại |
+| Kiến trúc, bản đồ phụ thuộc | Luật phụ thuộc viết thành bài kiểm thử |
+| Bảo mật, chuỗi cung ứng | Kiểm mã băm dữ liệu, chính sách kết nối, phụ thuộc có khoá phiên bản, quyền tối thiểu trên GitHub |
+| Giao diện, khả năng tiếp cận | axe-core và thao tác bàn phím trong bài thử trình duyệt |
+| Hiệu năng | Tìm bằng FFT; mốc dung lượng trang |
+| Vận hành, sự cố | Tự lành khi lệch bản, có hẹn giờ, nói rõ khi hỏng |
+| Tiết kiệm ngữ cảnh cho AI | Cửa kiểm in một dòng khi đạt, chỉ in phần hỏng khi hỏng |
+| Sinh học, Postgres, Docker/K8s, mật khẩu, mã hoá hậu lượng tử, RAG | Bỏ: dự án là trang tĩnh, không có máy chủ, tài khoản hay cơ sở dữ liệu |
+
+## Tiêu chuẩn nghiệm thu
+
+1. Mỗi lỗi trong bảng hiện trạng có bài kiểm thử đỏ trước khi vá, xanh sau khi vá.
+2. Kết quả tìm giống hệt bản cũ trên dữ liệu thật; mẫu 300 nến nhanh hơn ít nhất 5 lần trong trình duyệt.
+3. Bộ đọc ảnh không kém đi: 237/240 và 134/240.
+4. axe-core: 0 lỗi ở mọi màn chính, sáng và tối, máy tính và điện thoại.
+5. Trang không gọi nơi nào ngoài chính nó và `data-api.binance.vision`.
+6. `npm run check` xanh trên máy này và trên GitHub.
