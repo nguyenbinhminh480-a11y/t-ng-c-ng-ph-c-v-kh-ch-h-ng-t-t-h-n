@@ -5,6 +5,7 @@ import { LiveSample } from './live-sample.js';
 import { Live, Feed, quick } from './live.js';
 import { Radar, hot } from './radar.js';
 import { search } from './search.js';
+import { groups, byChance } from './stats.js';
 import { outcome, MIN_LEN, MAX_LEN } from './match.js';
 import { drawHit } from './draw.js';
 import { TF_NAME, when, int, pct, score, whole, mb, clock, day, dec, put } from './format.js';
@@ -161,6 +162,7 @@ $('tf-sets').onclick = e => { const s = SETS[e.target.dataset.set]; if (s) { tfs
 $('tf-chips').onclick = e => { const t = e.target.dataset.tf; if (t) { tfs = flip(TFS, tfs, t); drawScope(); } };
 
 /* ---------- tìm ---------- */
+const AHEADS = [...$('ahead').options].map(o => +o.value).filter(Boolean); // 0: bằng số nến của mẫu
 $('find').onclick = () => { armed = true; find(scope(), true); };
 $('stop').onclick = () => { armed = false; stopper?.abort(); }; // dừng được cả khi đang chờ Binance lẫn khi đang quét
 async function find(list = scope(), scroll = false) {
@@ -175,7 +177,7 @@ async function find(list = scope(), scroll = false) {
   try {
     const t0 = performance.now();
     // Mẫu trực tiếp chỉ so với quá khứ: bỏ những đoạn trùng thời gian với chính mẫu.
-    const found = await search(list, pool, s, (done, all) => { $('bar').value = done / all; $('bar-text').textContent = `Đã so ${int(done)}/${int(all)} nến`; }, stopper.signal, { before: own?.from });
+    const found = await search(list, pool, s, (done, all) => { $('bar').value = done / all; $('bar-text').textContent = `Đã so ${int(done)}/${int(all)} nến`; }, stopper.signal, { before: own?.from, aheads: [...new Set([s.length / 4, ...AHEADS])] });
     const next = { ...found, sample: s, n: s.length / 4, own, secs: (performance.now() - t0) / 1000 };
     if (turn !== round || !await loadHits(next)) return;
     result = next;
@@ -215,6 +217,7 @@ function drawHits() {
   $('caveat').hidden = $('ahead-row').hidden = $('sum-bar').hidden = !hits.length;
   $('sum-from').hidden = !own; $('sum-from').textContent = own?.text ?? '';
   if (!hits.length) { $('sum-title').textContent = 'Không có đoạn nào giống'; $('sum-text').textContent = 'Thử rút ngắn mẫu, thêm đồng hoặc thêm khung thời gian.'; $('hits').innerHTML = ''; return; }
+  $('sum-base').textContent = baseline([...up, ...down], up.length, ahead);
   const top = hits[0], at = h => `${h.store.asset} ${TF_NAME[h.tf]}`;
   $('sum-title').textContent = top.score > 0.97 ? `Khớp gần như hoàn toàn: ${top.store.asset} ${when(top.tf, top.store.timeOf(top.tf, top.i))}` : `Giống nhất ${score(top.score)}: ${at(top)}`;
   const mid = [...full].sort((a, b) => a.then.change - b.then.change)[full.length >> 1];
@@ -228,6 +231,15 @@ function drawHits() {
       <div class="then">${o ? `<b class="${o.change > 0 ? 'up' : o.change < 0 ? 'down' : ''}">${pct(o.change)}</b><span>sau ${o.bars} nến</span><span>cao nhất ${pct(o.high)}</span><span>thấp nhất ${pct(o.low)}</span>` : '<span>Đoạn mới nhất, chưa có nến sau đó</span>'}<button class="quiet" data-hit="${k}">Mở trong kho nến</button></div></li>`;
   }).join('');
   paint();
+}
+// Mốc để so: chọn bừa các đoạn cùng đồng, cùng khung thì thường có bao nhiêu đoạn tăng.
+function baseline(moved, up, ahead) {
+  if (!moved.length) return '';
+  const odds = moved.map(h => { const [u, d] = result.rise(h.store, h.tf, ahead); return u + d ? u / (u + d) : 0.5; });
+  const same = groups(moved.map(h => [0, ahead].map(k => h.store.timeOf(h.tf, h.i + h.n + k)))), times = new Set(same).size, [a, b] = byChance(odds, same);
+  return `Để so: chọn bừa ${moved.length} đoạn cùng đồng, cùng khung thì hơn 9 trên 10 lần có ${a} đến ${b} đoạn tăng. `
+    + (up >= a && up <= b ? `Ở đây có ${up}, nằm trong khoảng đó nên chưa nói lên điều gì.` : `Ở đây có ${up}, hiếm gặp khi chọn bừa.`)
+    + (times < 0.75 * moved.length ? ` Các đoạn này chỉ rơi vào ${times} thời điểm khác nhau, vì các đồng hay chạy cùng lúc.` : '');
 }
 function paint() { if (result?.hits.length) document.querySelectorAll('#hits canvas').forEach((c, k) => { if (c.clientWidth) drawHit(c, result.hits[k], result.sample); }); }
 new ResizeObserver(paint).observe($('hits'));
