@@ -94,6 +94,17 @@ class Assets(unittest.TestCase):
         np.testing.assert_array_equal(b, idle)
         self.assertEqual((meta["count"], meta["close"], meta["end"]), (1500, ohlc[-1, 3], 1597104000000 + 1500 * 300000))
 
+    def test_price_above_float32(self):
+        """BTC vượt 167.772,16 USD: vẫn phải dựng được kho. Chỉ dừng khi giá vượt sức chứa của định dạng tệp."""
+        ohlc, idle = random_candles(300)
+        ohlc += 2**24 - 5_000_000
+        self.assertTrue((ohlc.astype(np.float32).astype(np.int64) != ohlc).any())
+        a, b = build.read(build.write("BTC", "1h", 0, ohlc, idle, 0)["blocks"])
+        np.testing.assert_array_equal(a, ohlc)
+        np.testing.assert_array_equal(b, idle)
+        with self.assertRaises(AssertionError):
+            build.write("BTC", "1h", 0, ohlc + 2**31, idle, 0)
+
     def test_bad_archive_days_come_from_api(self):
         """Tệp lưu trữ có một ngày sai, một nến thiếu và một nến lệch lưới: lấy lại đúng những chỗ đó từ API."""
         t = build.slot_time("1h", build.slot("1h", 1608422400000)) + np.arange(96) * 60 * build.MIN  # 20-23/12/2020

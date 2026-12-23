@@ -184,7 +184,7 @@ def series(asset, tf):
 
 
 def write(asset, tf, start, ohlc, idle, switch, keep_blocks=0, old_blocks=()):
-    assert (ohlc.astype(np.float32).astype(np.int64) == ohlc).all(), "trình duyệt giữ giá bằng Float32, giá này không vừa"
+    assert ohlc.max() < 2**31, "giá vượt sức chứa của định dạng tệp (codec.py lưu giá mở đầu bằng số nguyên 32 bit)"
     blocks = list(old_blocks[:keep_blocks])
     for b in range(keep_blocks, -(-len(ohlc) // BLOCK)):
         part = slice(b * BLOCK, b * BLOCK + BLOCK + OVERLAP)

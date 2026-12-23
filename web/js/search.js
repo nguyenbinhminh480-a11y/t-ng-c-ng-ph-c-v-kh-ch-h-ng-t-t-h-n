@@ -5,7 +5,16 @@ const late = (p, ms) => Promise.race([p, new Promise((_, no) => setTimeout(() =>
 // Tìm trong các dãy nến đã chọn: list = [{ store, tf }]. onProgress(đã quét, tổng số nến).
 // before: chỉ lấy những đoạn kết thúc trước mốc thời gian này (ms).
 // -> { hits: [{ store, tf, i, score }], stale: số dãy không lấy được nến mới, total }
-export async function search(list, pool, sample, onProgress, signal, { before, keep = 20 } = {}) {
+export async function search(...args) {
+  const [list, pool] = args, { store } = list[0], { built } = store;
+  try { return await once(...args); } catch (e) {
+    if (e.code !== 'stale') throw e;
+    pool.stop();
+    if (!await store.renew(built)) throw e;
+  }
+  return once(...args); // kho vừa có bản mới trong lúc tìm: làm lại từ đầu với danh mục mới
+}
+async function once(list, pool, sample, onProgress, signal, { before, keep = 20 } = {}) {
   const n = sample.length / 4;
   let stale = 0;
   const stopped = new Promise((_, no) => signal?.addEventListener('abort', () => { pool.stop(); no(signal.reason); }));
@@ -21,7 +30,7 @@ export async function search(list, pool, sample, onProgress, signal, { before, k
   let hits = [], floor = 0, done = 0;
   onProgress(0, total);
   await Promise.race([stopped, Promise.all(jobs.map(async j => {
-    const found = await pool.run('scan', () => [{ url: j.url, unit: j.unit, tail: j.tail, starts: j.starts, sample, keep: 40, floor }]);
+    const found = await pool.run('scan', () => [{ url: j.url, unit: j.unit, hash: j.hash, n: j.n, tail: j.tail, starts: j.starts, sample, keep: 40, floor }]);
     hits = merge([...hits, ...found.map(h => ({ store: j.store, tf: j.tf, i: j.first + h.i, score: h.score }))], n, 60);
     if (hits.length >= 40) floor = hits[39].score;
     j.store.saved?.add(j.url);
