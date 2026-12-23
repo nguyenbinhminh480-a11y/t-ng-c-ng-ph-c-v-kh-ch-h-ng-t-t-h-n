@@ -7,7 +7,8 @@ async function scanBlock({ url, unit, hash, n, tail, sample, starts, keep, floor
   let block = await load({ url, unit, hash, n });
   if (tail) block = join(block, tail);
   const closed = { px: block.px, n: block.n - (tail?.form ? 1 : 0) }; // nến đang chạy chưa tính là diễn biến sau
-  return { hits: scan(prepare(sample), block, starts ?? block.n, keep, floor), rise: aheads.map(k => rises(closed, starts ?? block.n, k)) };
+  const edges = [], hits = scan(prepare(sample), block, starts ?? block.n, keep, floor, edges);
+  return { hits: [...hits, ...edges], rise: aheads.map(k => rises(closed, starts ?? block.n, k)) };
 }
 
 export const run = ({ op, args }) => op === 'read' ? readChart(...args) : scanBlock(args[0]);

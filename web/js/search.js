@@ -1,4 +1,4 @@
-import { merge } from './match.js';
+import { Best } from './match.js';
 import { late } from './net.js';
 
 // Tìm trong các dãy nến đã chọn: list = [{ store, tf }]. onProgress(đã quét, tổng số nến).
@@ -7,19 +7,19 @@ import { late } from './net.js';
 // -> { hits: [{ store, tf, i, score }], stale: số dãy không lấy được nến mới, total,
 //      rise(store, tf, ahead): [số lần tăng, số lần giảm] sau ahead nến, tính trên mọi đoạn đã quét của dãy đó }
 export async function search(...args) {
-  const [list, pool] = args, { store } = list[0], { built } = store;
-  try { return await once(...args); } catch (e) {
-    if (e.code !== 'stale') throw e;
-    pool.stop();
-    if (!await store.renew(built)) throw e;
-  }
-  return once(...args); // kho vừa có bản mới trong lúc tìm: làm lại từ đầu với danh mục mới
-}
-async function once(list, pool, sample, onProgress, signal, { before, keep = 20, aheads = [] } = {}) {
-  const n = sample.length / 4;
-  let stale = 0;
+  const [list, pool, , , signal] = args, { store } = list[0], { built } = store;
   const stopped = new Promise((_, no) => signal?.addEventListener('abort', () => { pool.stop(); no(signal.reason); }));
   stopped.catch(() => {});
+  try { return await once(stopped, ...args); } catch (e) {
+    if (e.code !== 'stale') throw e;
+    pool.stop();
+    if (!await Promise.race([stopped, store.renew(built)])) throw e;
+  }
+  return once(stopped, ...args); // kho vừa có bản mới trong lúc tìm: làm lại từ đầu với danh mục mới
+}
+async function once(stopped, list, pool, sample, onProgress, signal, { before, keep = 20, aheads = [] } = {}) {
+  const n = sample.length / 4, best = new Best(n, keep);
+  let stale = 0;
   await Promise.race([stopped, Promise.all(list.map(({ store, tf }) => late(store.refresh(tf), 9000).catch(() => { stale++; })))]);
   const jobs = list.flatMap(({ store, tf }) => {
     const all = store.jobs(tf);
@@ -29,17 +29,16 @@ async function once(list, pool, sample, onProgress, signal, { before, keep = 20,
   });
   const total = jobs.reduce((s, j) => s + weight(j), 0);
   const table = new Map(), key = (store, tf) => `${store.asset}/${tf}`;
-  let hits = [], floor = 0, done = 0;
+  let done = 0;
   onProgress(0, total);
   await Promise.race([stopped, Promise.all(jobs.map(async j => {
-    const found = await pool.run('scan', () => [{ url: j.url, unit: j.unit, hash: j.hash, n: j.n, tail: j.tail, starts: j.starts, sample, keep: 40, floor, aheads }]);
+    const found = await pool.run('scan', () => [{ url: j.url, unit: j.unit, hash: j.hash, n: j.n, tail: j.tail, starts: j.starts, sample, keep: 2 * keep, floor: best.floor, aheads }]);
     const sum = table.get(key(j.store, j.tf)) ?? aheads.map(() => [0, 0]);
     table.set(key(j.store, j.tf), sum.map(([a, b], k) => [a + found.rise[k][0], b + found.rise[k][1]]));
-    hits = merge([...hits, ...found.hits.map(h => ({ store: j.store, tf: j.tf, i: j.first + h.i, score: h.score }))], n, 60);
-    if (hits.length >= 40) floor = hits[39].score;
+    best.add(found.hits.map(h => ({ store: j.store, tf: j.tf, i: j.first + h.i, score: h.score })));
     j.store.saved?.add(j.url);
     if (!signal?.aborted) onProgress(done += weight(j), total);
   }))]);
-  return { hits: hits.slice(0, keep), stale, total, rise: (store, tf, ahead) => table.get(key(store, tf))?.[aheads.indexOf(ahead)] };
+  return { hits: best.list(), stale, total, rise: (store, tf, ahead) => table.get(key(store, tf))?.[aheads.indexOf(ahead)] };
 }
 const weight = j => Math.min(j.store.block, j.store.count(j.tf) - j.first);

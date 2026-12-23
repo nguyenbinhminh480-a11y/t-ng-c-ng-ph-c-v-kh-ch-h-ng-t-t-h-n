@@ -161,6 +161,15 @@ const tests = {
     await p.tap('#pick'); await swipe(); assert.match(await text(p, '#hint'), /TĂNG/); await p.tap('#pick');
     await p.done();
   },
+  async 'máy tính: worker không nạp được thì trang tự làm, vẫn bấm được, dừng được, và lần sau thử worker lại'(br) {
+    const p = await open(br, 'khongworker', {}, null, p => p.addInitScript(() => { const W = Worker; window.Worker = function (url, o) { return new W(window.alive ? url : '/khong-co.js', o); }; }));
+    const list = () => p.$$eval('#hits .where', a => a.map(e => e.innerText).join('|')), find = async set => { await p.click(`#tf-sets [data-set="${set}"]`); await p.click('#find'); }, done = () => p.waitForSelector('#find', { state: 'visible', timeout: 60000 });
+    await p.waitForSelector('#hits li'); assert.equal(p.workers().length, 0); // đọc nến trong ảnh mẫu và tìm đều chạy ngay trên trang
+    await find(3); await says(p, '#bar-text', /Đã so [1-9]/); const t = Date.now(); await p.click('#stop'); await done(); assert.ok(Date.now() - t < 2000, `bấm Dừng mà ${Date.now() - t} ms sau mới dừng`);
+    await find(0); await done(); const slow = await list(); assert.equal(slow.split('|').length, 20);
+    await p.evaluate(() => { window.alive = true; }); await find(0); await done(); assert.equal(await list(), slow); assert.ok(p.workers().length, 'mạng ổn lại thì phải dùng worker');
+    assert.ok(await p.isHidden('#error')); await p.done();
+  },
   async 'máy tính: tệp sai, ảnh trống, dán ảnh'(br) {
     const p = await open(br, 'loi', { viewport: { width: 1000, height: 800 } });
     await p.setInputFiles('#file', { name: 'a.txt', mimeType: 'text/plain', buffer: Buffer.from('không phải ảnh') });

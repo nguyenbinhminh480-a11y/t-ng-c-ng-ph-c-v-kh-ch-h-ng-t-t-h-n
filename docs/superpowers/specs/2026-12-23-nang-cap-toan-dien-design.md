@@ -143,4 +143,9 @@ Không có trong bảng hiện trạng; lộ ra khi chạy thử công thức "c
 | 5. Chỉ gọi chính trang và Binance | Đạt. Mọi kịch bản trình duyệt chạy dưới chính sách chỉ cho gọi hai nơi đó |
 | 6. `npm run check` xanh | Đạt trên máy này; trên GitHub xem ở PR |
 
+Đọc lại toàn bộ mã lần cuối, trước khi mở PR, tìm thêm ba lỗi mà các bài kiểm lúc đó không thấy. Cả ba đã sửa và có bài canh:
+- Đoạn giống nằm sát ranh giới hai khối có thể bị thiếu: 28/384 danh sách trên dữ liệu cố tình gây khó, 0/1.500 lượt trên kho thật.
+- Bấm Dừng đúng lúc kho đổi bản thì trang vẫn tìm tiếp.
+- Không tạo được worker thì trang đứng hình tới 4,7 giây, bấm Dừng 10 giây sau mới ăn; giờ đứng hình dài nhất 0,09 giây.
+
 Chưa kiểm được từ đây: ảnh chụp màn hình thật của người dùng, và lần đăng thật lên GitHub Pages (chủ repo chưa bật).
