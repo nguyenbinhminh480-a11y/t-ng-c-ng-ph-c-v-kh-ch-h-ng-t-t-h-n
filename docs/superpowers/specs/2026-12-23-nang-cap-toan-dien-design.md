@@ -1,6 +1,6 @@
 # Nâng cấp toàn diện: thiết kế
 
-**Trạng thái:** chờ người dùng duyệt cùng PR nháp. Người dùng yêu cầu "tiến hành" ngay, nên phần mã đi kèm bản này; mọi thứ nằm trên nhánh riêng và bỏ được.
+**Trạng thái:** đã làm xong, chờ người dùng duyệt cùng PR nháp. Người dùng yêu cầu "tiến hành" ngay, nên phần mã đi kèm bản này; mọi thứ nằm trên nhánh riêng và bỏ được. Kết quả nghiệm thu ở cuối bản này.
 
 ## Mục đích
 
@@ -30,7 +30,7 @@ Nhưng không bài nào trong số đó bắt được các vấn đề sau:
 | Tìm bằng mẫu dài rất chậm: 300 nến mất 28,5 giây, 20 nến mất 3,8 giây | Máy 4 lõi, cả kho 42,27 triệu nến |
 | Sửa nến, khoanh vùng, chỉ màu chỉ dùng được bằng chuột hoặc ngón tay | Đọc mã; WCAG 2.1.1 |
 | 2 loại lỗi tiếp cận: tên nút khác chữ trên nút, chữ trắng trên nền đỏ thiếu tương phản | axe-core |
-| "13 tăng / 7 giảm" đứng một mình, không có mốc để so, dễ bị hiểu là dự báo | Thử ở 1.495 thời điểm trong quá khứ, chỉ dùng dữ liệu có trước thời điểm đó: đi theo đa số của 20 đoạn đúng 48,3% (khoảng tin cậy 95%: 45,6–51,1%), ngang tung đồng xu |
+| "13 tăng / 7 giảm" đứng một mình, không có mốc để so, dễ bị hiểu là dự báo | Thử ở 1.494 thời điểm trong quá khứ, chỉ dùng dữ liệu có trước thời điểm đó: đi theo đa số của 20 đoạn đúng 50,8% (khoảng tin cậy 95%: 48,1–53,6%), ngang tung đồng xu |
 | Trang hứa ảnh không gửi đi đâu nhưng vẫn gọi máy chủ phông chữ của Google | Đọc mã |
 | Không có bài kiểm thử nào chạy tự động trên GitHub, kể cả trước khi đăng web | `pages.yml` |
 
@@ -69,7 +69,7 @@ Nhưng không bài nào trong số đó bắt được các vấn đề sau:
 ## Thiết kế
 
 ### Nến luôn đúng
-- `codec.js`: tải có hẹn giờ (20 giây không có thêm byte nào thì bỏ), thử lại một lần, kiểm mã băm khi trình duyệt cho phép, luôn kiểm số nến. Lệch thì báo lỗi loại `stale`.
+- `net.js` tải có hẹn giờ (20 giây không có thêm byte nào thì bỏ), thử lại một lần. `codec.js` kiểm mã băm khi trình duyệt cho phép, luôn kiểm số nến. Lệch thì báo lỗi loại `stale`.
 - `store.js`: gặp `stale` thì lấy lại danh mục, đặt lại phần nến mới rồi làm lại một lần. Vẫn lệch thì nói rõ kho đang được cập nhật.
 - Khối có giá không biểu diễn đúng bằng Float32 thì dùng Float64, cả ở phần nến mới lẫn lúc ghép.
 
@@ -81,7 +81,7 @@ Nhưng không bài nào trong số đó bắt được các vấn đề sau:
 ### Thống kê trung thực
 - Bên dưới thanh tăng/giảm có mốc so sánh: lấy bừa 20 đoạn cùng đồng, cùng khung thì thường bao nhiêu đoạn tăng.
 - Đếm số thời điểm khác nhau, vì năm đồng hay chạy cùng lúc.
-- Kết quả phép thử khả năng dự báo (48,3%) ghi thẳng vào dòng lưu ý trên trang và vào README, kèm tập lệnh để đo lại.
+- Kết quả phép thử khả năng dự báo (51%) ghi thẳng vào dòng lưu ý trên trang và vào README, kèm tập lệnh để đo lại.
 
 ### Dùng được cho mọi người
 - Con trỏ bàn phím trên ảnh: phím mũi tên để di chuyển, Enter thay cho chạm. Một cơ chế dùng chung cho chọn nến, khoanh vùng và chỉ màu.
@@ -90,6 +90,11 @@ Nhưng không bài nào trong số đó bắt được các vấn đề sau:
 
 ### Riêng tư thật
 - Phông chữ nằm trong `web/`. Bài thử trình duyệt chạy dưới chính sách chỉ cho gọi chính trang và Binance; GitHub Pages gắn cùng chính sách đó khi đăng.
+
+### Đọc nến rỗng
+Không có trong bảng hiện trạng; lộ ra khi chạy thử công thức "cải thiện một con số": cả 3 ảnh hỏng trong 240 ảnh đo đều là nến rỗng.
+- Viền mảnh bị nhoè nên màu đo được nhạt hơn màu thật, và cột khối lượng (màu nến pha loãng) trông thành nến. Màu nào có nến đặc cho biết cột pha loãng bao nhiêu, từ đó suy ra màu thật của viền bên kia.
+- Hai cách khác đã thử rồi bỏ; số đo ở `docs/bai-hoc.md`.
 
 ### Một cửa kiểm
 - `npm test`: vài giây, không cần cài gì. `npm run check`: đầy đủ, một lệnh, thiếu công cụ là hỏng chứ không bỏ qua. GitHub chạy đúng lệnh đó cho mỗi PR và trước khi đăng web.
@@ -126,3 +131,16 @@ Nhưng không bài nào trong số đó bắt được các vấn đề sau:
 4. axe-core: 0 lỗi ở mọi màn chính, sáng và tối, máy tính và điện thoại.
 5. Trang không gọi nơi nào ngoài chính nó và `data-api.binance.vision`.
 6. `npm run check` xanh trên máy này và trên GitHub.
+
+## Kết quả nghiệm thu
+
+| Tiêu chuẩn | Kết quả |
+|---|---|
+| 1. Lỗi nào cũng có bài canh | Đạt. Tên từng bài ở `docs/bai-hoc.md`; `npm test` đỏ nếu một bài biến mất |
+| 2. Tìm đúng và nhanh | Đạt. Trùng lời giải vét cạn. Mẫu 300 nến: 27,4 → 3,6 giây (7,6 lần); mẫu 20 nến: 3,9 → 3,4 giây; đo sát nhau trên cùng một máy |
+| 3. Bộ đọc ảnh không kém đi | Đạt. 239/240 và 137/240. Trên 1.200 ảnh: tìm lại đúng 1.177 → 1.189, không ảnh nào đang đúng thành sai. Từ 134 lên 137 chỉ là do chốt phông chữ cho bộ ảnh đo, không phải đọc giỏi hơn |
+| 4. axe-core 0 lỗi | Đạt. Chạy trong mỗi lần kiểm trình duyệt |
+| 5. Chỉ gọi chính trang và Binance | Đạt. Mọi kịch bản trình duyệt chạy dưới chính sách chỉ cho gọi hai nơi đó |
+| 6. `npm run check` xanh | Đạt trên máy này; trên GitHub xem ở PR |
+
+Chưa kiểm được từ đây: ảnh chụp màn hình thật của người dùng, và lần đăng thật lên GitHub Pages (chủ repo chưa bật).
