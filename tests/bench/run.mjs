@@ -11,12 +11,12 @@ const shots=new Map();
 const srv=http.createServer(async(q,r)=>{const u=q.url.split('?')[0];try{let b;if(u.startsWith('/shot/'))b=shots.get(u);else b=await readFile(u.startsWith('/web/')?W+u.slice(4):u.startsWith('/npm/')?NPM+u.slice(4):S+u);r.setHeader('content-type',mime[path.extname(u)]||'application/octet-stream');r.end(b)}catch{r.statusCode=404;r.end()}}).listen(0);
 await new Promise(r=>srv.on('listening',r)); const base='http://127.0.0.1:'+srv.address().port;
 const FIX=process.argv[2]==='fixtures';const N=FIX?80:+process.argv[2]||80, only=process.argv[3]?+process.argv[3]:null, seed0=+(process.env.SEED||1);
-const man=JSON.parse(await readFile(W+'/data/manifest.json')); const blocks={};
-for(const f of ['1h-00','4h-00','1d-00','15m-01'])blocks[f]=await decode(await readFile(`${W}/data/${f}.bin`));
+const blocks={}, UNTIL={'1h-00':134000,'4h-00':33000,'1d-00':5600}; // khối cuối dài ra theo thời gian: chốt lại để các lần đo dùng cùng bộ ảnh
+for(const f of ['1h-00','4h-00','1d-00','15m-01'])blocks[f]=await decode(await readFile(`${W}/data/btc/${f}.bin`));
 const rng=s=>()=>{s|=0;s=s+0x6D2B79F5|0;let t=Math.imul(s^s>>>15,1|s);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};
 const pick=(r,a)=>a[Math.floor(r()*a.length)];
 function mk(id){const r=rng(id*7919+seed0*104729);const f=pick(r,Object.keys(blocks)),B=blocks[f];const phone=r()<.4;const w=phone?390:pick(r,[700,1000,1280,1600]),h=phone?pick(r,[420,560]):pick(r,[420,600,800]);
- const lib=r()<.65?'lwc':'kl';const n=Math.min(Math.floor((w-90)/pick(r,[6,8,10,14,20])),220);const from=f==='1d-00'?900:f==='4h-00'?6000:30000;const i=from+Math.floor(r()*(B.n-from-n));
+ const lib=r()<.65?'lwc':'kl';const n=Math.min(Math.floor((w-90)/pick(r,[6,8,10,14,20])),220);const from=f==='1d-00'?900:f==='4h-00'?6000:30000;const i=from+Math.floor(r()*((UNTIL[f]??B.n)-from-n));
  const v=rng(id);const bars=[...Array(n)].map((_,k)=>{const j=4*(i+k),p=B.px;return{time:1.6e9+k*3600,open:p[j]/100,high:p[j+1]/100,low:p[j+2]/100,close:p[j+3]/100,volume:(p[j+1]-p[j+2])*(0.5+v())}});
  const theme=pick(r,lib==='lwc'?['tvLight','tvDark','bnDark','bnLight','blueRed','whiteBlue']:['bnDark','bnLight','tvLight','tvDark']);
  const dpr=phone?pick(r,[2,3]):pick(r,[1,1,1.5,2]);const deg=r();

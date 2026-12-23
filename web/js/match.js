@@ -79,11 +79,11 @@ export function scan(q, { px, idle, n: total }, starts, keep = 40, floor = 0) {
   return top;
 }
 
-// Gộp kết quả nhiều khối / nhiều khung: hits có {tf, i, score}. Bỏ đoạn chồng quá nửa trong cùng khung.
+// Gộp kết quả nhiều khối, nhiều khung, nhiều đồng: hits có {store, tf, i, score}. Bỏ đoạn chồng quá nửa trong cùng dãy nến.
 export function merge(hits, n, keep = 20) {
   const out = [];
   for (const h of [...hits].sort((a, b) => b.score - a.score)) {
-    if (out.some(o => o.tf === h.tf && Math.abs(o.i - h.i) < n / 2)) continue;
+    if (out.some(o => o.store === h.store && o.tf === h.tf && Math.abs(o.i - h.i) < n / 2)) continue;
     out.push(h);
     if (out.length === keep) break;
   }
