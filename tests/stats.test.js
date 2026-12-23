@@ -1,8 +1,8 @@
 // Mốc để so cho phần "sau đó": kiểm bằng cách liệt kê mọi khả năng, và bằng cách đếm thẳng trên cả dãy nến.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { groups, byChance } from '../web/js/stats.js';
-import { rises } from '../web/js/match.js';
+import { groups, byChance } from '../web/js/core/stats.js';
+import { rises } from '../web/js/core/match.js';
 
 test('chọn bừa 20 đoạn, mỗi đoạn tăng hay giảm như tung đồng xu: 6 đến 14 đoạn tăng', () => {
   assert.deepEqual(byChance(Array(20).fill(0.5), [...Array(20).keys()]), [6, 14]); // bảng nhị thức: P(≤5) = 2,1%, P(≤6) = 5,8%

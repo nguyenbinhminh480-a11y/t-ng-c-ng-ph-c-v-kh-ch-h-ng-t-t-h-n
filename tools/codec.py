@@ -1,4 +1,4 @@
-"""Định dạng tệp nến nén, đọc được trong trình duyệt (xem web/js/codec.js).
+"""Định dạng tệp nến nén, đọc được trong trình duyệt (xem web/js/core/candles.js).
 
 Tệp = gzip( u32 n | i32 base | 4 x u32 độ dài cột | 4 cột varint )
 Cột, tính bằng cent:  gap  = zigzag(open - close trước đó)

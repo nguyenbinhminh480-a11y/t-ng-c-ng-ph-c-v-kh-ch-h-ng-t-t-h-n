@@ -4,9 +4,9 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import path from 'node:path';
-import { Store } from '../web/js/store.js';
-import { decode } from '../web/js/codec.js';
-import { prepare, scan } from '../web/js/match.js';
+import { Store } from '../web/js/service/store.js';
+import { decode } from '../web/js/io/blocks.js';
+import { prepare, scan } from '../web/js/core/match.js';
 import { allScores, best } from './oracle.js';
 
 const dir = path.resolve(import.meta.dirname, '../web/data') + '/';

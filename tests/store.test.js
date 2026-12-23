@@ -19,11 +19,12 @@ globalThis.fetch = async (u, init = {}) => {
   const f = files[u.pathname.replace('/data/', '')];
   return f ? how(f, init) : new Response('', { status: 404 });
 };
-const { Store } = await import('../web/js/store.js');
-const { decodeRaw, gunzip } = await import('../web/js/codec.js');
-const { Pool } = await import('../web/js/pool.js');
-const { search } = await import('../web/js/search.js');
-const { run } = await import('../web/js/worker.js');
+const { Store } = await import('../web/js/service/store.js');
+const { gunzip } = await import('../web/js/io/blocks.js');
+const { decodeRaw } = await import('../web/js/core/candles.js');
+const { Pool } = await import('../web/js/service/pool.js');
+const { search } = await import('../web/js/service/search.js');
+const { run } = await import('../web/js/service/jobs.js');
 const pool = { run: async (op, args) => run({ op, args: args() }), stop() {} };
 
 let name = 0;
@@ -183,7 +184,7 @@ test('bấm Dừng đúng lúc trang đang lấy danh mục mới: dừng ngay, 
 });
 
 test('không tạo được worker: làm lần lượt từng khối để trang vẫn bấm được, dừng là thôi, lượt sau thử worker lại', async () => {
-  const rows = candles(3000, 6e6), s = await visit(rows, 3000), here = new Pool(3), list = [{ store: s, tf: '1h' }], sample = flat(rows, 700, 730);
+  const rows = candles(3000, 6e6), s = await visit(rows, 3000), here = new Pool(3, { url: 'worker.js', here: async () => run }), list = [{ store: s, tf: '1h' }], sample = flat(rows, 700, 730);
   const want = (await search(list, pool, sample, () => {})).hits.map(h => h.i);
   let now = 0, most = 0, loads = 0;
   how = async body => { if (typeof body !== 'string') { loads++; most = Math.max(most, ++now); await new Promise(setImmediate); now--; } return new Response(body); };

@@ -1,7 +1,7 @@
 // Kho nến phía trình duyệt, mỗi đồng một Store: tải khối cần dùng, nối thêm nến mới nhất từ Binance.
-import { block, prune } from './codec.js';
-import { klines } from './binance.js';
-import { pull } from './net.js';
+import { block, prune } from '../io/blocks.js';
+import { klines } from '../io/binance.js';
+import { pull, late } from '../io/net.js';
 
 const UNIX_MONTH = ms => { const d = new Date(ms); return (d.getUTCFullYear() - 1970) * 12 + d.getUTCMonth(); };
 const cache = new Map(); // khối đã giải nén, chung cho mọi đồng
@@ -107,10 +107,10 @@ export class Store {
     return { i: from, n, px, idle };
   }
 
-  // Nối các nến mới hơn kho tĩnh và nến đang chạy. Gọi bao nhiêu lần cũng được.
-  refresh(tf) {
-    const t = this.tail[tf];
-    return t.job ??= this.#pull(tf).finally(() => { t.job = null; });
+  // Nối các nến mới hơn kho tĩnh và nến đang chạy. Gọi bao nhiêu lần cũng được. wait: chờ tối đa bấy nhiêu mili giây.
+  refresh(tf, wait) {
+    const t = this.tail[tf], job = t.job ??= this.#pull(tf).finally(() => { t.job = null; });
+    return wait ? late(job, wait) : job;
   }
   async #pull(tf) {
     const t = this.tail[tf];

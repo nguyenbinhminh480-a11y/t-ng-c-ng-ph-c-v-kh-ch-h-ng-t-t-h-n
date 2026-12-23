@@ -1,10 +1,10 @@
-// Nguồn mẫu thứ hai của mục đối chiếu: những nến mới nhất trên sàn, cập nhật liên tục.
+// Nguồn mẫu thứ hai: những nến mới nhất trên sàn, cập nhật liên tục.
 import { drawLive } from './draw.js';
-import { now } from './binance.js';
-import { MIN_LEN, MAX_LEN } from './match.js';
-import { TF_NAME, TF_CHIPS, price, pct, when, reveal, chips } from './format.js';
+import { $, put, reveal, chips } from './dom.js';
+import { MIN_LEN, MAX_LEN } from '../core/match.js';
+import { TF_NAME, TF_CHIPS, price, pct, when } from './format.js';
 
-const $ = id => document.getElementById(id), LENS = [20, 30, 40, 60, 100, 150];
+const LENS = [20, 30, 40, 60, 100, 150];
 
 export class LiveSample {
   // feedOf(đồng, khung) -> Feed; onPick(lựa chọn, có đổi dãy nến không) được gọi khi người dùng đổi đồng, khung hoặc số nến.
@@ -13,7 +13,7 @@ export class LiveSample {
     const names = Object.keys(stores), { asset, tf, len } = pick;
     Object.assign(this, { stores, feedOf, onPick, asset: names.includes(asset) ? asset : names[0], tf: Object.hasOwn(TF_NAME, tf) ? tf : '5m', len: Number.isInteger(len) && len >= MIN_LEN && len <= MAX_LEN ? len : 40 });
     $('lv-assets').onclick = e => { const a = e.target.dataset.asset; if (a) this.#set({ asset: a }); };
-    $('lv-tfs').onclick = e => { const { tf } = e.target.dataset; if (tf) this.#set({ tf }); };
+    $('lv-tfs').onclick = e => { const t = e.target.dataset.tf; if (t) this.#set({ tf: t }); };
     $('lv-len').oninput = () => this.#set({ len: +$('lv-len').value });
     $('lv-lens').onclick = e => { const n = +e.target.dataset.len; if (n) this.#set({ len: n }); };
     new ResizeObserver(() => this.paint()).observe($('lv-chart').parentElement);
@@ -21,11 +21,15 @@ export class LiveSample {
   }
   get feed() { return this.feedOf(this.asset, this.tf); }
   get n() { return Math.min(this.len, this.feed.rows.length); }
-  get name() { return `${this.asset} ${TF_NAME[this.tf]}`; }
   get last() { return this.feed.rows.at(-1); }
   // Đổi khi có nến mới đóng hoặc người dùng chọn khác: khi đó kết quả cũ không còn là của mẫu này.
   get key() { return this.last && `${this.asset}/${this.tf}/${this.n}/${this.last.t}`; }
-  sample() { return this.feed.rows.slice(-this.n).flatMap(r => r.px); }
+  get px() { return this.feed.rows.slice(-this.n).flatMap(r => r.px); }
+  // before: mẫu chỉ được so với quá khứ, nên bỏ những đoạn trùng thời gian với chính nó.
+  sample() {
+    const { key, n, tf, last, feed } = this;
+    return key ? { px: this.px, key, before: feed.rows.at(-n).t, text: `Mẫu: ${n} nến ${this.asset} ${TF_NAME[tf]}, đến nến ${when(tf, last.t)}.` } : null;
+  }
 
   #set(pick) {
     const was = this.feed;
@@ -52,15 +56,20 @@ export class LiveSample {
     $('lv-move').textContent = cur ? pct((cur[3] / cur[0] - 1) * 100) : '';
     $('lv-move').className = !cur || cur[3] === cur[0] ? '' : cur[3] > cur[0] ? 'up' : 'down';
     $('lv-len-text').textContent = n ? `${n} nến đã đóng gần nhất, từ ${when(tf, rows.at(-n).t)}` : 'những nến đã đóng gần nhất';
-    drawLive(canvas, rows.slice(-n - more, -n || undefined).flatMap(r => r.px), this.sample(), form?.px);
-    canvas.setAttribute('aria-label', `Biểu đồ ${this.name}, ${n} nến gần nhất`);
+    drawLive(canvas, rows.slice(-n - more, -n || undefined).flatMap(r => r.px), this.px, form?.px);
+    canvas.setAttribute('aria-label', `Biểu đồ ${asset} ${TF_NAME[tf]}, ${n} nến gần nhất`);
+  }
+  // ok: lần hỏi sàn vừa rồi có được không.
+  state(ok) {
+    put($('lv-state'), ok ? 'Trực tiếp' : this.feed.live ? 'Mất kết nối, đang thử lại' : 'Không gọi được Binance, đang dùng nến mới nhất trong kho');
+    $('lv-state').className = ok ? 'on' : '';
   }
 
   // Đếm ngược tới giờ đóng nến, gọi mỗi giây.
   tick() {
-    const { form } = this.feed, store = this.stores[this.asset];
-    if (!form) { $('lv-left').textContent = ''; return; }
-    const s = Math.max(0, Math.round((store.timeOf(this.tf, store.slot(this.tf, form.t) + 1) - now()) / 1000)), two = v => String(v).padStart(2, '0');
+    const left = this.feed.left();
+    if (left == null) { $('lv-left').textContent = ''; return; }
+    const s = Math.max(0, Math.round(left / 1000)), two = v => String(v).padStart(2, '0');
     $('lv-left').textContent = `đóng nến sau ${s >= 86400 ? `${Math.floor(s / 86400)} ngày ` : ''}${s >= 3600 ? `${two(Math.floor(s / 3600) % 24)}:` : ''}${two(Math.floor(s / 60) % 60)}:${two(s % 60)}`;
   }
 }

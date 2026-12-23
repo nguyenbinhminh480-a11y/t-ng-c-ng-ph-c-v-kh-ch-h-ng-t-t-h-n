@@ -13,7 +13,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 const { chromium } = createRequire(import.meta.url)('playwright');
 const S = import.meta.dirname, ROOT = path.resolve(S, '../..'), WEB = path.join(ROOT, 'web');
-const { decode } = await import(`${WEB}/js/codec.js`), { prepare, scan } = await import(`${WEB}/js/match.js`);
+const { decode } = await import(`${WEB}/js/io/blocks.js`), { prepare, scan } = await import(`${WEB}/js/core/match.js`);
 
 const [mode, arg] = process.argv.slice(2), { SO, SEED = '1' } = process.env, FIX = mode === 'fixtures', MOC = mode === 'moc', CAT = mode === 'cat', ONE = !FIX && arg != null;
 const seeds = SEED.split(',').map(Number), count = ONE ? 1 : +mode || 80, KHO = `${S}/anh`;
@@ -88,7 +88,7 @@ async function worker() {
       await p.goto(`http://127.0.0.1:${srv.address().port}/page.html`); await p.waitForFunction('window.ready');
     }
     const p = pages[dpr], { url, K, T } = await sheet(p, c);
-    const [o, was] = await p.evaluate(a => window.read(...a), [url, c.scale ?? 1, c.q ?? 0, CAT ? 'tệp' : FIX || ONE, ['/web/js/reader.js', ...SO ? ['/goc/js/reader.js'] : []]]), g = grade(c, T, K, o);
+    const [o, was] = await p.evaluate(a => window.read(...a), [url, c.scale ?? 1, c.q ?? 0, CAT ? 'tệp' : FIX || ONE, ['/web/js/core/reader.js', ...SO ? ['/goc/js/reader.js'] : []]]), g = grade(c, T, K, o);
     res.push(g);
     if (SO) old.push(grade(c, T, K, was));
     shots.delete(url);

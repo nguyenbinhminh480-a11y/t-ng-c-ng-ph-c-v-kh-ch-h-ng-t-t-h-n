@@ -17,13 +17,13 @@ python3 -m http.server 8000 -d web     # mở trang
 
 | Việc | Tệp |
 |---|---|
-| So và chấm điểm | `web/js/match.js`, `web/js/fft.js`; lời giải vét cạn để đối chiếu là `tests/oracle.js` |
-| Đọc nến từ ảnh | `web/js/reader.js` |
-| Kho nến: tải, kiểm, nối nến mới, tự lành khi lệch bản | `web/js/store.js`, `web/js/codec.js`, `web/js/net.js`, `web/js/binance.js` |
-| Một lượt tìm | `web/js/search.js` → `web/js/pool.js` → `web/js/worker.js` |
-| Mốc "chọn bừa", số thời điểm khác nhau | `web/js/stats.js` |
-| Nến đang chạy, bảng "ngay lúc này" | `web/js/live.js`, `web/js/live-sample.js`, `web/js/radar.js` |
-| Màn Đối chiếu ảnh, sửa nến; màn Kho nến | `web/js/app.js`, `web/js/photo.js`; `web/js/archive.js` |
+| So và chấm điểm; mốc "chọn bừa" | `web/js/core/match.js`, `web/js/core/fft.js`; `web/js/core/stats.js`. Lời giải vét cạn để đối chiếu là `tests/oracle.js` |
+| Đọc nến từ ảnh | `web/js/core/reader.js` |
+| Mạng, sàn, nơi lưu trên máy | `web/js/io/`, mỗi tệp một thứ |
+| Kho nến: nối nến mới, tự lành khi lệch bản | `web/js/service/store.js` |
+| Một lượt tìm | `web/js/service/search.js` → `web/js/service/pool.js` → `web/js/worker.js` → `web/js/service/jobs.js` |
+| Nến đang chạy | `web/js/service/live.js` |
+| Màn Đối chiếu; màn Kho nến | `web/js/ui/match-screen.js` ghép các mảng trong `web/js/ui/`; `web/js/ui/archive.js` |
 | Dựng và kiểm dữ liệu | `tools/fetch.py` → `tools/build.py` → `tools/verify.py` |
 
 ## Luật không được phá
