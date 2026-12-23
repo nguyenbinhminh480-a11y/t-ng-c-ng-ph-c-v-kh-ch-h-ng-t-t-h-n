@@ -14,9 +14,9 @@ Mỗi dòng ghi tên bài kiểm sẽ đỏ nếu lỗi quay lại. `tests/rules
 - **Tệp lưu trữ theo tháng của Binance thiếu giao dịch trong 66 ngày.** Nguồn chính thức cũng sai được: dựng hay nối kho xong phải chạy `python3 tools/verify.py`. Canh: `test_bad_archive_days_come_from_api`.
 - **Mạng nghẽn thì trang chờ mãi, không báo gì.** `fetch` không tự hết giờ. Canh: `đang tải thì mạng nghẽn`.
 - **Cài đặt hỏng trong `localStorage` làm trang không mở được.** Thứ gì đọc từ ngoài vào cũng phải kiểm cả kiểu lẫn giá trị. Canh: `cài đặt lưu trong máy bị hỏng vẫn dùng được`.
-- **Khoanh vùng xong, cuộn trang trên ảnh thì vùng khoanh mất.** Bộ nghe sự kiện "một lần" của thao tác trước còn sót lại. Mọi thao tác kéo phải đi qua `track()` trong `web/js/photo.js`, nơi dọn sạch cả khi xong lẫn khi bị huỷ. Canh: `khoanh vùng xong rồi cuộn trang trên ảnh`.
+- **Khoanh vùng xong, cuộn trang trên ảnh thì vùng khoanh mất.** Bộ nghe sự kiện "một lần" của thao tác trước còn sót lại. Mọi thao tác kéo phải đi qua `track()` trong `web/js/ui/dom.js`, nơi dọn sạch cả khi xong lẫn khi bị huỷ. Canh: `khoanh vùng xong rồi cuộn trang trên ảnh`.
 - **Cú bấm đầu tiên rơi ra ngoài nút.** Dòng gợi ý ẩn đi khi rời ô, nút bên dưới dịch lên đúng lúc đang nhấn. Đừng cho khối chữ hiện hay ẩn theo `:focus`. Canh: `chỉ dùng bàn phím vẫn sửa nến`.
-- **Bấm xong thì bàn phím mất chỗ đứng.** Vẽ lại cả dãy nút bằng `innerHTML` làm nút đang chọn biến mất. Dùng `chips()` và `put()` trong `web/js/format.js`. Canh: `chỉ dùng bàn phím vẫn sửa nến`.
+- **Bấm xong thì bàn phím mất chỗ đứng.** Vẽ lại cả dãy nút bằng `innerHTML` làm nút đang chọn biến mất. Dùng `chips()` và `put()` trong `web/js/ui/dom.js`. Canh: `chỉ dùng bàn phím vẫn sửa nến`.
 - **Hứa ảnh không gửi đi đâu nhưng trang vẫn gọi máy chủ phông chữ của Google.** Canh: `trang chỉ biết một địa chỉ bên ngoài: Binance`.
 - **Nến rỗng nằm trên cột khối lượng thì đọc sai, có ảnh không đọc được.** Nét dày một, hai điểm ảnh luôn bị nhoè nên màu đo trên nó nhạt hơn màu thật. Đừng tin màu của nét mảnh, hãy suy ra từ mảng rộng cùng màu. Canh: `ảnh 5-37`.
 - **"13 tăng / 7 giảm" đứng một mình thì trông như tín hiệu.** Thống kê nào cũng phải kèm mốc để so. Canh: `mỗi lần tìm kèm mốc để so`, `README nói đúng những con số đã đo`.
@@ -34,7 +34,7 @@ Ghi kèm số đo, để lần sau biết khi nào đáng thử lại.
 ## Bẫy khi chạy thử
 
 - Lệnh cài chưa chạy trên máy trống thì chưa phải là lệnh cài. Lần đầu lên GitHub, npm bản mới hơn máy này báo "up to date" mà không cài Playwright, vì gói đó khai là tuỳ chọn trong `package.json`; `npx` rồi lẳng lặng tải bản mới nhất thay cho bản đã chốt. Lệnh cài trình duyệt giờ chỉ nằm ở `npm run browser`, GitHub chạy đúng lệnh đó mỗi lần kiểm, và không dùng `npx`.
-- Chặn sàn bằng mẫu `/binance\.vision/`, đừng dùng `/binance/`: mẫu sau chặn luôn `web/js/binance.js` và trang hỏng vì lý do khác.
+- Chặn sàn bằng mẫu `/binance\.vision/`, đừng dùng `/binance/`: mẫu sau chặn luôn `web/js/io/binance.js` và trang hỏng vì lý do khác.
 - Mở mọi kịch bản trình duyệt cùng lúc thì 17 trong 18 kịch bản hết giờ dù trang không có lỗi. `tests/e2e.cjs` chạy mỗi nhân một kịch bản; đừng chạy thêm việc nặng bên cạnh.
 - Mốc là con số cố định thì đề bài cũng phải cố định. Bộ ảnh đo từng do trình duyệt vẽ lại mỗi lần, và chốt phông chữ vẫn chưa đủ: hai bản Chromium vẽ 240 ảnh mà không ảnh nào giống hệt nhau, nên cùng một bộ đọc được 239 và 137 ở máy này, 238 và 128 trên GitHub. Đưa cùng một ảnh cho cả hai bản thì kết quả đọc giống nhau tới từng chữ số. Giờ 240 ảnh đó cất trong `tests/bench/anh`; ảnh vẽ mới chỉ dùng để so hai bản mã trên cùng một bộ.
 - Bài kiểm mới phải đỏ trên mã cũ rồi mới đáng tin. Không có mã cũ thì gài lỗi vào mã rồi xem bài có đỏ không.

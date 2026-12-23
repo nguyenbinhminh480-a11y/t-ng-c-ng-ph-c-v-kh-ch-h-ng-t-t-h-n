@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { prepare, scan, merge, Best, outcome } from '../web/js/match.js';
+import { prepare, scan, merge, Best, outcome } from '../web/js/core/match.js';
 import { allScores, best } from './oracle.js';
 
 function walk(n, seed = 7) {

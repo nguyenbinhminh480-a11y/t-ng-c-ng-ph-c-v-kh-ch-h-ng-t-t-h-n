@@ -26,3 +26,7 @@ export function byChance(p, group) {
   for (let sum = odds[b]; sum <= 0.05; sum += odds[--b]);
   return [a, b];
 }
+
+// Từ mức này trở lên là giống bất thường. Đo trên hàng triệu cặp đoạn ngẫu nhiên của BTC 5 phút và 4 giờ: với mẫu n nến,
+// cả bảng 20 ô chỉ khoảng 5% khả năng tình cờ có một ô chạm tới. Mẫu càng ngắn càng dễ giống nhau tình cờ.
+export const hot = n => 0.56 + 0.72 / Math.sqrt(n);

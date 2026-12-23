@@ -33,7 +33,7 @@ export function palette(img, crop) {
     b[0]++; b[1] += v.d[p]; b[2] += v.d[p + 1]; b[3] += v.d[p + 2];
   }
   const out = [];
-  for (const [n, r, g, b] of [...bins.values()].sort((a, b) => b[0] - a[0]).slice(0, 400)) {
+  for (const [n, r, g, b] of [...bins.values()].sort((p, q) => q[0] - p[0]).slice(0, 400)) {
     const c = [r / n, g / n, b / n], near = out.find(o => dist(o.c, c) < 34);
     if (near) near.n += n; else out.push({ c, n });
   }
@@ -76,7 +76,7 @@ function colorPairs(pal, area) {
     if (!vol || vol.n < Math.max(full.n * 0.8, most * 0.3)) continue;
     const share = dist(vol.c, bg) / dist(full.c, bg);
     if (share < 0.25 || dist(vol.c, toward(full.c, share)) > 20) continue;
-    for (const o of [...groups.filter(o => o !== g), grays].filter(o => o.length).map(top)) {
+    for (const o of [...groups.filter(x => x !== g), grays].filter(x => x.length).map(top)) {
       if (o.n < vol.n * 0.3 || o.n > vol.n * 3.3) continue;
       const c = toward(o.c, 1 / share), real = c.map(x => Math.max(0, Math.min(255, x)));
       if (dist(c, real) < 30 && !pairs.some(p => Math.min(dist(p[0], full.c) + dist(p[1], real), dist(p[1], full.c) + dist(p[0], real)) < 24)) pairs.push([full.c, real]);

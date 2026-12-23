@@ -10,16 +10,39 @@ const WEB = files('web', 'data'), CODE = WEB.filter(f => /\.(html|css|js)$/.test
 const DOCS = ['README.md', 'CLAUDE.md', 'docs', '.claude'].filter(f => existsSync(at(f))).flatMap(f => statSync(at(f)).isDirectory() ? files(f, 'superpowers') : [f]).filter(f => f.endsWith('.md'));
 const vi = (x, digits) => x.toLocaleString('vi-VN', { minimumFractionDigits: digits, maximumFractionDigits: digits });
 
-const needs = f => [...text(f).matchAll(/^import[^'"]*['"](\.[^'"]+)['"]/gm)].map(m => path.posix.join(path.posix.dirname(f), m[1]));
+// Kiến trúc: xem docs/kien-truc.md. Mỗi tệp thuộc đúng một tầng, chỉ được gọi những tầng dưới nó, và không đụng tới thứ thuộc về tầng khác.
+const PAGE = 'document|window|localStorage|matchMedia', NET = 'fetch|XMLHttpRequest|WebSocket|EventSource|sendBeacon', KEEP = 'caches|indexedDB|localStorage|sessionStorage|BroadcastChannel';
+const LAYERS = {
+  core: { may: ['core'], bans: `${PAGE}|${NET}|${KEEP}|navigator|performance|setTimeout|setInterval|Date\\.now|Math\\.random|console` }, // chỉ tính trên dữ liệu đưa vào, nên chạy đâu cũng ra cùng kết quả
+  io: { may: ['core', 'io'], bans: 'window|matchMedia|getElementById|querySelector|createElement' }, // mỗi tệp giữ một thứ bên ngoài
+  service: { may: ['core', 'io', 'service'], bans: `${PAGE}|${NET}|${KEEP}` },
+  ui: { may: ['core', 'service', 'ui'], bans: `${NET}|${KEEP}` },
+};
+const ENTRIES = ['web/js/main.js', 'web/js/worker.js', 'web/js/guard.js'], OURS = WEB.filter(f => f.startsWith('web/js/') && f.endsWith('.js')), layer = f => f.match(/^web\/js\/(\w+)\//)?.[1];
+const needs = f => [...text(f).matchAll(/^(?:import|export)[^'"]*?from ['"](\.[^'"]+)['"]|^import ['"](\.[^'"]+)['"]|\bimport\(['"](\.[^'"]+)['"]\)/gm)].map(m => path.posix.join(path.posix.dirname(f), m[1] ?? m[2] ?? m[3]));
+const plain = f => text(f).replace(/\/\*[^]*?\*\/|(?<![:'"])\/\/.*$/gm, ''); // bỏ lời chú
+
+test('mỗi tệp mã thuộc một tầng, và tầng chỉ gọi những tầng bên dưới', () => {
+  const wrong = [];
+  for (const f of OURS) {
+    if (ENTRIES.includes(f)) continue; // điểm vào ghép các tầng lại nên gọi được mọi tầng
+    const { may, bans } = LAYERS[layer(f)] ?? assert.fail(`${f} không thuộc tầng nào`);
+    for (const g of needs(f)) if (!g.includes('/vendor/') && !may.includes(layer(g))) wrong.push(`${f} gọi ${g}`);
+    for (const [word] of plain(f).matchAll(new RegExp(`(?<![\\w$.#-])(?:${bans})\\b(?!:)`, 'g'))) wrong.push(`${f} đụng tới ${word}`);
+    for (const [word] of plain(f).matchAll(/\b(?:innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval)\b/g)) wrong.push(`${f} đụng tới ${word}`); // không ghép chuỗi HTML, xem h() trong ui/dom.js
+  }
+  assert.deepEqual(wrong, []);
+});
+
 test('mã không nạp vòng tròn, và phần chạy trong worker không đụng tới trang', () => {
   const visit = (f, trail) => {
     assert.ok(!trail.includes(f), `nạp vòng tròn: ${[...trail, f].join(' -> ')}`);
     return f.includes('/vendor/') ? [] : [f, ...needs(f).flatMap(g => visit(g, [...trail, f]))];
   };
-  for (const f of WEB.filter(f => f.startsWith('web/js/'))) visit(f, []);
+  for (const f of OURS) visit(f, []);
   const inWorker = new Set(visit('web/js/worker.js', []));
   assert.ok(inWorker.size > 4);
-  for (const f of inWorker) assert.doesNotMatch(text(f), /\b(document|window|localStorage)\b/, `${f} chạy trong worker, ở đó không có trang`);
+  for (const f of inWorker) assert.doesNotMatch(plain(f), /\b(document|window|localStorage)\b/, `${f} chạy trong worker, ở đó không có trang`);
 });
 
 test('trang chỉ biết một địa chỉ bên ngoài: Binance', () => {

@@ -23,11 +23,11 @@ const page = { hidden: false, on: {} };
 globalThis.document = { get hidden() { return page.hidden; }, addEventListener: (k, f) => { page.on[k] = f; } };
 globalThis.addEventListener = (k, f) => { page.on[k] = f; };
 
-const { Store } = await import('../web/js/store.js');
-const { Feed, Live, quick } = await import('../web/js/live.js');
-const { search } = await import('../web/js/search.js');
-const { hot } = await import('../web/js/radar.js');
-const { run } = await import('../web/js/worker.js');
+const { Store } = await import('../web/js/service/store.js');
+const { Feed, Live, quick } = await import('../web/js/service/live.js');
+const { search } = await import('../web/js/service/search.js');
+const { hot } = await import('../web/js/core/stats.js');
+const { run } = await import('../web/js/service/jobs.js');
 const stores = await Store.open(pathToFileURL(dir));
 const rest = async () => { for (let i = 0; i < 30; i++) await new Promise(setImmediate); }; // chờ mọi lời hứa đang treo
 const tidy = (feed, step) => { for (let k = 1; k < feed.rows.length; k++) assert.equal(feed.rows[k].t - feed.rows[k - 1].t, step, `hổng ở nến ${k}`); };

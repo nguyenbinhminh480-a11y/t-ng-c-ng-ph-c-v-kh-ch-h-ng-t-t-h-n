@@ -1,10 +1,10 @@
 // Màn Kho nến: xem mọi nến của mọi đồng, mọi khung. Tải dần khi kéo, nến cuối chạy theo sàn.
-import * as LWC from '../vendor/lightweight-charts-5.4.0.mjs';
+import * as LWC from '../../vendor/lightweight-charts-5.4.0.mjs';
 import { ink } from './draw.js';
-import { late } from './net.js';
-import { TF_NAME, TF_CHIPS, when, price, dec, int, mb, zone, day, reveal, chips } from './format.js';
+import { $, h, reveal, chips } from './dom.js';
+import { TF_NAME, TF_CHIPS, when, price, dec, int, mb, zone, day } from './format.js';
 
-const $ = id => document.getElementById(id), STEP = 1500;
+const STEP = 1500;
 
 export class Archive {
   constructor(stores, onError, onFine) {
@@ -60,7 +60,7 @@ export class Archive {
     $('ar-date').min = new Date(store.timeOf('1m', 0)).toISOString().slice(0, 10);
     try {
       let fresh = true;
-      await late(store.refresh(tf), 6000).catch(() => { fresh = false; });
+      await store.refresh(tf, 6000).catch(() => { fresh = false; });
       if (job !== this.job) return;
       const size = store.size(tf), at = ms === Infinity ? size - 1 : store.indexOf(tf, ms);
       const from = Math.max(0, at - STEP), r = await store.range(tf, from, Math.min(size, at + STEP) - from);
@@ -81,9 +81,9 @@ export class Archive {
         + ` Giờ hiển thị theo máy bạn (${zone()}); nến từ 1 ngày trở lên theo ngày UTC.` + (fresh ? '' : ' Hiện không gọi được Binance để lấy nến mới hơn.');
     } catch (e) {
       if (job !== this.job) return;
-      Object.assign(this, { data: [], from: 0, to: 0, html: '', busy: false }); // đừng để nến của lựa chọn cũ dưới tên của lựa chọn mới
+      Object.assign(this, { data: [], from: 0, to: 0, sign: '', busy: false }); // đừng để nến của lựa chọn cũ dưới tên của lựa chọn mới
       this.series.setData([]); this.marks.setMarkers([]);
-      $('candle').innerHTML = $('ar-info').textContent = '';
+      $('candle').replaceChildren(); $('ar-info').textContent = '';
       this.onError(e);
     }
   }
@@ -155,13 +155,15 @@ export class Archive {
     const { tf, store } = this, b = this.data[i - this.from];
     if (!b) return;
     this.at = i;
-    const { open: o, high: h, low: l, close: c } = b, all = h - l, part = v => `${dec(all ? v / all * 100 : 0)}%`, running = i >= store.count(tf);
+    const { open: o, high, low, close: c } = b, all = high - low, part = v => `${dec(all ? v / all * 100 : 0)}%`, running = i >= store.count(tf);
     const kind = (b.idle ? 'Không có giao dịch' : c > o ? 'Nến tăng' : c < o ? 'Nến giảm' : 'Đóng bằng mở') + (running ? ', đang chạy' : '');
-    const cells = [['Mở', this.#usd(o)], ['Cao', this.#usd(h)], ['Thấp', this.#usd(l)], ['Đóng', this.#usd(c)], ['Thân', part(Math.abs(c - o))], ['Râu trên', part(h - Math.max(o, c))], ['Râu dưới', part(Math.min(o, c) - l)], ['Biên độ', `${dec(all / o * 100)}%`]];
-    const html = `<h2>${when(tf, store.timeOf(tf, i))}<small><span class="${c > o ? 'up' : c < o ? 'down' : ''}">${kind}</span> · ${this.asset} ${TF_NAME[tf]} · ${store.source(tf, i)}</small></h2>`
-      + `<dl>${cells.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>`;
-    if (html === this.html) return;
+    const cells = [['Mở', this.#usd(o)], ['Cao', this.#usd(high)], ['Thấp', this.#usd(low)], ['Đóng', this.#usd(c)], ['Thân', part(Math.abs(c - o))], ['Râu trên', part(high - Math.max(o, c))], ['Râu dưới', part(Math.min(o, c) - low)], ['Biên độ', `${dec(all / o * 100)}%`]];
+    const time = when(tf, store.timeOf(tf, i)), from = `${this.asset} ${TF_NAME[tf]} · ${store.source(tf, i)}`, sign = JSON.stringify([time, from, kind, cells]);
+    if (sign === this.sign) return;
+    this.sign = sign;
     $('candle').setAttribute('aria-live', running ? 'off' : 'polite'); // nến đang chạy đổi liên tục, đừng đọc mãi
-    $('candle').innerHTML = this.html = html;
+    $('candle').replaceChildren(
+      h('h2', null, time, h('small', null, h('span', { class: c > o ? 'up' : c < o ? 'down' : null }, kind), ` · ${from}`)),
+      h('dl', null, cells.map(([k, v]) => h('div', null, h('dt', null, k), h('dd', null, v)))));
   }
 }

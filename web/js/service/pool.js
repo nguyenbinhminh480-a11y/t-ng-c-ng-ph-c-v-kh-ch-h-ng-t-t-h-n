@@ -1,17 +1,19 @@
-// Nhóm worker. Không tạo được worker thì làm ngay trên trang, lần lượt từng việc: chậm hơn nhưng vẫn đúng, và trang vẫn bấm được.
+// Nhóm worker, chia việc cho các nhân. Không tạo được worker thì làm ngay trên trang, lần lượt từng việc: chậm hơn nhưng vẫn đúng,
+// và trang vẫn bấm được.
 const inputs = job => typeof job.args === 'function' ? job.args() : job.args; // tính vào lúc chạy để dùng ngưỡng điểm mới nhất
 export class Pool {
-  constructor(size) { this.size = size; this.idle = []; this.all = new Set(); this.queue = []; this.next = 1; this.wait = new Map(); this.broken = this.busy = false; }
+  // url: tệp của worker. here(): nạp hàm run({ op, args }) để tự làm khi không có worker.
+  constructor(size, { url, here }) { Object.assign(this, { size, url, here, idle: [], all: new Set(), queue: [], next: 1, wait: new Map(), broken: false, busy: false }); }
 
   #spawn() {
-    const w = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
+    const w = new Worker(this.url, { type: 'module' });
     this.all.add(w);
     w.onmessage = ({ data }) => {
       const job = this.wait.get(data.id);
       if (!job) return;
       this.wait.delete(data.id);
       this.idle.push(w);
-      if (data.error) job.reject(Object.assign(new Error(data.error), { code: data.code })); else job.resolve(data.ok);
+      if (data.error) job.reject(Object.assign(new Error(data.error), { name: data.name ?? 'Error', code: data.code })); else job.resolve(data.ok);
       this.#pump();
     };
     w.onerror = e => { // tệp worker không nạp được
@@ -24,18 +26,18 @@ export class Pool {
     return w;
   }
 
-  async #here() {
+  async #alone() {
     if (this.busy) return;
     this.busy = true;
     for (let job; (job = this.queue.shift());) {
-      try { const { run } = await import('./worker.js'); job.resolve(await run({ op: job.op, args: inputs(job) })); } catch (e) { job.reject(e); }
+      try { const run = await this.here(); job.resolve(await run({ op: job.op, args: inputs(job) })); } catch (e) { job.reject(e); }
     }
     this.busy = this.broken = false; // lượt sau thử worker lần nữa, vì có thể chỉ do mạng chập chờn
   }
 
   #pump() {
     while (this.queue.length) {
-      if (this.broken) return void this.#here();
+      if (this.broken) return void this.#alone();
       let w = this.idle.pop();
       if (!w) {
         if (this.all.size >= this.size) return;

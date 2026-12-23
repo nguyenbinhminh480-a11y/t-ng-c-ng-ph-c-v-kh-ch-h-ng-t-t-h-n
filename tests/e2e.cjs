@@ -12,7 +12,7 @@ const MAN = JSON.parse(fs.readFileSync(path.join(WEB, 'data/manifest.json'))).as
 const offline = p => p.route(API, r => r.abort());
 // n nến của kho, từ nến chứa thời điểm iso. -> { at, px }
 async function cut(asset, tf, iso, n) {
-  const { decode } = await import('../web/js/codec.js'), m = MAN[asset].tf[tf], at = Math.floor((Date.parse(iso) - m.start) / m.step), b = m.blocks[Math.floor(at / 262144)], o = at % 262144;
+  const { decode } = await import('../web/js/io/blocks.js'), m = MAN[asset].tf[tf], at = Math.floor((Date.parse(iso) - m.start) / m.step), b = m.blocks[Math.floor(at / 262144)], o = at % 262144;
   const { px } = await decode(new Blob([fs.readFileSync(path.join(WEB, 'data', b.file))]), b.unit);
   return { at, px: [...px.subarray(4 * o, 4 * (o + n))].map(v => v / 10 ** MAN[asset].digits) };
 }
@@ -203,7 +203,7 @@ const tests = {
     assert.ok(await p.isHidden('#error')); await p.done();
   },
   async 'máy tính: thiếu một tệp mã hay không tải được nến thì nói rõ ở màn đang xem'(br) {
-    const lost = await open(br, 'thieuma', {}, null, p => p.route('**/js/radar.js', r => r.abort()));
+    const lost = await open(br, 'thieuma', {}, null, p => p.route('**/ui/radar.js', r => r.abort()));
     await says(lost, '#error', /tải lại trang/); await lost.context().close();
     const p = await open(br, 'thieunen', { viewport: { width: 1200, height: 800 } });
     await p.route('**/*.bin?*', r => r.abort());

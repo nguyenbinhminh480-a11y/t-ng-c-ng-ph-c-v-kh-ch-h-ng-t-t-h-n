@@ -2,8 +2,9 @@
 // developers.binance.com, Spot WebSocket Streams), tốn 2 trong 6000 điểm mỗi phút cho một lần hỏi. Cách này tự lành sau
 // mọi sự cố (mất mạng, máy ngủ, tab bị treo): lần hỏi kế tiếp luôn lấy lại từ nến đã đóng gần nhất, nên không có chỗ hổng
 // và không có kết nối chết ngầm.
-import { klines, now } from './binance.js';
-import { prepare, scan, MAX_LEN } from './match.js';
+import { klines, now } from '../io/binance.js';
+import { prepare, scan, MAX_LEN } from '../core/match.js';
+import { hidden, onWake } from '../io/page.js';
 
 const KEEP = MAX_LEN + 20, BEAT = 2000, TURN = 4, REST = 60000;
 
@@ -17,7 +18,7 @@ export class Feed {
     // Nến đã đóng gần nhất được hỏi lại, phòng khi sàn sửa số ngay sau giờ đóng.
     const page = await klines(store.asset, store.digits, tf, near ? `startTime=${last.t}&limit=1000` : `limit=${KEEP + 1}`);
     const rows = near ? this.rows.slice(0, -1) : [];
-    for (const r of page.filter(r => r.closed)) {
+    for (const r of page.filter(x => x.closed)) {
       for (let i = rows.length && store.slot(tf, rows.at(-1).t) + 1; i && i < store.slot(tf, r.t); i++) { // sàn ngừng: nến phẳng như trong kho
         const c = rows.at(-1).px[3]; rows.push({ t: store.timeOf(tf, i), closed: true, idle: 1, px: [c, c, c, c] });
       }
@@ -35,6 +36,9 @@ export class Feed {
     if (!this.rows.length) this.rows = Array.from({ length: r.n }, (_, k) => ({ t: store.timeOf(tf, r.i + k), closed: true, idle: r.idle[k], px: [...r.px.subarray(4 * k, 4 * k + 4)] }));
   }
 
+  // Còn bao nhiêu mili giây nữa thì nến đang chạy đóng; null khi chưa có nến đang chạy.
+  left() { const { store, tf, form } = this; return form && store.timeOf(tf, store.slot(tf, form.t) + 1) - now(); }
+
   // Đoạn giống mẫu nhất trong hai đoạn mới nhất: kết thúc ở nến đang chạy và ở nến vừa đóng. -> { score, t } | null
   match(q) {
     const rows = (this.form ? [...this.rows, this.form] : this.rows).slice(-q.n - 1);
@@ -48,8 +52,7 @@ export class Feed {
 export class Live {
   constructor(onBeat) {
     Object.assign(this, { onBeat, focus: null, ring: [], at: 0, fails: 0, rest: 0, ok: null, timer: 0, busy: false, soon: false });
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) this.wake(); });
-    addEventListener('online', () => this.wake());
+    onWake(() => this.wake());
   }
   set(focus, ring) {
     if (focus === this.focus && ring === this.ring) return;
@@ -60,7 +63,7 @@ export class Live {
 
   async #beat() {
     const { focus, ring } = this, rest = this.rest - Date.now();
-    if (document.hidden || !(focus || ring.length)) return; // nghỉ, wake() sẽ gọi dậy
+    if (hidden() || !(focus || ring.length)) return; // nghỉ, wake() sẽ gọi dậy
     if (rest > 0) { this.timer = setTimeout(() => this.#beat(), rest); return; }
     this.busy = true; this.soon = false;
     // Lần đầu lấy hết một lượt cho bảng đầy ngay; sau đó, và cả khi đang mất mạng, mỗi nhịp chỉ hỏi vài dãy.
