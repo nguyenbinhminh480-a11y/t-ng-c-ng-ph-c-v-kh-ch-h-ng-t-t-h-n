@@ -65,7 +65,7 @@ function grade(c, T, K, o) {
   return out;
 }
 
-const br = await chromium.launch(), res = [], old = [], t0 = Date.now();
+const br = await chromium.launch(), chrome = br.version(), res = [], old = [], t0 = Date.now();
 let at = 0;
 async function worker() {
   const pages = {};
@@ -114,7 +114,11 @@ if (SO) {
   const { 'đọc ảnh': base } = JSON.parse(await readFile(`${ROOT}/tests/moc.json`, 'utf8')), keys = Object.keys(got), worse = keys.filter(k => !(got[k] >= base[k])), better = keys.filter(k => got[k] > base[k]);
   for (const k of keys) console.log(`${k}: ${got[k]} (mốc ${base[k]})`);
   if (better.length) console.log(`TỐT HƠN MỐC. Hãy ghi số mới vào tests/moc.json và README để lần sau không ai làm kém đi: ${better.join(', ')}`);
-  if (worse.length) { console.log(`KÉM HƠN MỐC: ${worse.join(', ')}. Xem ảnh nào: SO=HEAD SEED=1,2,3 node tests/bench/run.mjs 80`); process.exitCode = 1; }
+  if (worse.length) {
+    console.log(`KÉM HƠN MỐC: ${worse.join(', ')}. Xem ảnh nào: SO=HEAD SEED=1,2,3 node tests/bench/run.mjs 80`);
+    console.log(`Chromium ${chrome}. Không tìm ra: ${res.sort(byKey).filter(r => !found(r)).map(r => r.key).join(' ')}. Đọc chưa đủ 95%: ${res.filter(r => !good(r)).map(r => r.key).join(' ')}`); // để so giữa hai máy
+    process.exitCode = 1;
+  }
 } else if (!ONE && !FIX) {
   console.log(`${Object.entries(got).map(e => e.join(': ')).join(', ')}; ${((Date.now() - t0) / 1000).toFixed(0)} giây. Những ảnh chưa đúng:`);
   for (const r of res.sort(byKey)) if (!good(r) || !found(r)) console.log(`  ${r.key}: ${place(r)}  (${r.tag})${r.err ? '' : ` đọc ${r.got} nến, lệch ${r.px.toFixed(1)} px, sai: ${r.bad.join(' ')}`}`);

@@ -4,11 +4,10 @@
 //     node tools/check.mjs web anh    chỉ vài bước
 // Hỏng thì hỏng hẳn: thiếu công cụ, không có bài nào chạy hay có bài bị bỏ qua đều tính là hỏng. Bước đạt in một dòng, bước hỏng chỉ in phần hỏng.
 import { spawn } from 'node:child_process';
-import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
-const ROOT = path.resolve(import.meta.dirname, '..'), { peerDependencies: { playwright } } = JSON.parse(readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
-const PIP = 'pip install -r tools/requirements.txt', NPM = 'npm ci', PW = `npm i --no-save playwright@${playwright} && npx playwright install --with-deps chromium`;
+const ROOT = path.resolve(import.meta.dirname, '..');
+const PIP = 'pip install -r tools/requirements.txt', NPM = 'npm ci', PW = 'npm run browser';
 // tên: việc gì, lệnh, dấu hiệu trong kết quả chứng tỏ đã chạy thật, cách cài khi thiếu. Bước nặng dùng hết các nhân nên chạy lần lượt.
 const STEPS = {
   ruff: { what: 'soát mã Python', run: ['ruff', 'check', '.'], proof: /All checks passed/, need: PIP },

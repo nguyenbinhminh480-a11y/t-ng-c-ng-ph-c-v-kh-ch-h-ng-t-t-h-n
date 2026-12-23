@@ -25,5 +25,5 @@ jobs:
       - if: contains(matrix.steps, 'py')
         run: pip install -r tools/requirements.txt
       - if: ${{ !contains(matrix.steps, 'py') }}
-        run: npm i --no-save --ignore-scripts "playwright@$(node -p 'require("./package.json").peerDependencies.playwright')" && npx playwright install --with-deps chromium
+        run: npm run browser
       - run: node tools/check.mjs ${{ matrix.steps }}

@@ -57,8 +57,8 @@ test('README nói đúng những con số đã đo', () => {
 test('lệnh và đường dẫn trong tài liệu đều có thật', () => {
   const { scripts } = JSON.parse(text('package.json')), missing = [];
   for (const f of DOCS) {
-    const doc = text(f);
-    for (const [, name] of doc.matchAll(/\bnpm (?:run )?(\w+)/g)) if (!['i', 'ci', 'install', ...Object.keys(scripts)].includes(name)) missing.push(`${f}: npm ${name}`);
+    const doc = text(f), code = doc.match(/```[^]*?```|`[^`\n]+`/g)?.join('\n') ?? ''; // lệnh nằm trong dấu mã; chữ "npm" giữa câu văn không phải lệnh
+    for (const [, name] of code.matchAll(/\bnpm (?:run )?(\w+)/g)) if (!['i', 'ci', 'install', ...Object.keys(scripts)].includes(name)) missing.push(`${f}: npm ${name}`);
     for (const [p] of doc.matchAll(/(?<![\w./-])(?:web|tools|tests|docs|\.github|\.claude)\/[\w./-]*[\w/]/g)) if (!existsSync(at(p))) missing.push(`${f}: ${p}`);
   }
   assert.deepEqual(missing, []);
