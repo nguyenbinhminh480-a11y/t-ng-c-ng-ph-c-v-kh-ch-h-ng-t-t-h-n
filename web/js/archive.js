@@ -1,13 +1,14 @@
 // Màn Kho nến: xem mọi nến của mọi đồng, mọi khung. Tải dần khi kéo, nến cuối chạy theo sàn.
 import * as LWC from '../vendor/lightweight-charts-5.4.0.mjs';
 import { ink } from './draw.js';
-import { TF_NAME, when, price, dec, int, mb, zone, day, reveal } from './format.js';
+import { late } from './net.js';
+import { TF_NAME, TF_CHIPS, when, price, dec, int, mb, zone, day, reveal, chips } from './format.js';
 
 const $ = id => document.getElementById(id), STEP = 1500;
 
 export class Archive {
-  constructor(stores, onError) {
-    Object.assign(this, { stores, onError, asset: Object.keys(stores)[0], tf: '1d', from: 0, to: 0, at: 0, data: [], span: null, job: null, ready: null, busy: false });
+  constructor(stores, onError, onFine) {
+    Object.assign(this, { stores, onError, onFine, asset: Object.keys(stores)[0], tf: '1d', from: 0, to: 0, at: 0, data: [], span: null, job: null, ready: null, busy: false });
     const fmt = t => when(this.tf, t * 1000);
     this.chart = LWC.createChart($('chart'), {
       autoSize: true, localization: { locale: 'vi-VN', timeFormatter: fmt },
@@ -19,12 +20,17 @@ export class Archive {
     this.chart.timeScale().subscribeVisibleLogicalRangeChange(r => this.#more(r));
     this.chart.subscribeCrosshairMove(p => { if (p.logical != null) this.#show(this.from + Math.max(0, Math.min(this.data.length - 1, p.logical))); });
     this.theme();
-    $('ar-assets').innerHTML = Object.keys(stores).map(a => `<button data-asset="${a}">${a}</button>`).join('');
-    $('ar-tfs').innerHTML = Object.keys(TF_NAME).map(k => `<button data-tf="${k}" aria-label="${TF_NAME[k]}">${k}</button>`).join('');
     $('ar-assets').onclick = e => { const { asset } = e.target.dataset; if (asset) this.go({ asset, ms: this.#edge() }); };
     $('ar-tfs').onclick = e => { const { tf } = e.target.dataset; if (tf) this.go({ tf, ms: this.#edge() }); };
     $('ar-go').onsubmit = e => { e.preventDefault(); const ms = $('ar-date').valueAsNumber; if (ms) this.go({ ms, place: 'middle' }); };
     $('ar-last').onclick = () => this.go({});
+    $('chart').onkeydown = e => {
+      const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key], zoom = { '+': 0.8, '=': 0.8, '-': 1.25 }[e.key];
+      if (!this.data.length || e.ctrlKey || e.metaKey || e.altKey || !(step || zoom)) return;
+      e.preventDefault();
+      if (step) this.#step(e.shiftKey ? 10 * step : step); else this.#zoom(zoom);
+    };
+    $('chart').onblur = () => this.chart.clearCrosshairPosition();
     $('ar-date').max = new Date().toISOString().slice(0, 10);
   }
   get store() { return this.stores[this.asset]; }
@@ -48,13 +54,13 @@ export class Archive {
     const job = this.job = {};
     Object.assign(this, { asset, tf, span: null });
     const { store } = this;
-    for (const b of $('ar-assets').children) b.setAttribute('aria-pressed', b.dataset.asset === asset);
-    for (const b of $('ar-tfs').children) b.setAttribute('aria-pressed', b.dataset.tf === tf);
+    chips($('ar-assets'), 'asset', Object.keys(this.stores).map(a => [a, a]), a => a === asset);
+    chips($('ar-tfs'), 'tf', TF_CHIPS, t => t === tf);
     reveal($('ar-tfs'));
     $('ar-date').min = new Date(store.timeOf('1m', 0)).toISOString().slice(0, 10);
     try {
       let fresh = true;
-      await Promise.race([store.refresh(tf), new Promise((_, no) => setTimeout(no, 6000))]).catch(() => { fresh = false; });
+      await late(store.refresh(tf), 6000).catch(() => { fresh = false; });
       if (job !== this.job) return;
       const size = store.size(tf), at = ms === Infinity ? size - 1 : store.indexOf(tf, ms);
       const from = Math.max(0, at - STEP), r = await store.range(tf, from, Math.min(size, at + STEP) - from);
@@ -67,13 +73,19 @@ export class Archive {
       const wide = n ? n * 2.3 : Math.max(40, Math.min(160, $('chart').clientWidth / 9)), k = at - from;
       const right = Math.min(n ? k + n * 1.9 : place === 'middle' ? k + wide / 2 : k + 4, size - from + 3); // không để trống sau nến mới nhất
       this.chart.timeScale().setVisibleLogicalRange({ from: right - wide, to: right });
-      this.busy = false; this.ready = job;
+      this.busy = false; this.ready = job; this.onFine();
       this.#show(at);
       const live = store.tf[tf].binanceFrom;
       $('ar-info').textContent = `${asset}, khung ${TF_NAME[tf]}: ${int(store.count(tf))} nến đã đóng, từ ${when(tf, store.timeOf(tf, 0))} đến ${when(tf, store.timeOf(tf, store.count(tf) - 1))}, dữ liệu nén ${mb(store.bytes(tf))}. `
         + (live ? `Trước ${day(store.timeOf(tf, live))} là nến Bitstamp BTC/USD, từ đó về sau là nến Binance ${asset}/USDT.` : `Nến Binance ${asset}/USDT từ ngày niêm yết.`)
         + ` Giờ hiển thị theo máy bạn (${zone()}); nến từ 1 ngày trở lên theo ngày UTC.` + (fresh ? '' : ' Hiện không gọi được Binance để lấy nến mới hơn.');
-    } catch (e) { this.onError(e); }
+    } catch (e) {
+      if (job !== this.job) return;
+      Object.assign(this, { data: [], from: 0, to: 0, html: '', busy: false }); // đừng để nến của lựa chọn cũ dưới tên của lựa chọn mới
+      this.series.setData([]); this.marks.setMarkers([]);
+      $('candle').innerHTML = $('ar-info').textContent = '';
+      this.onError(e);
+    }
   }
 
   // Gọi mỗi nhịp khi màn này đang mở: nếu biểu đồ đang chạm đến nến mới nhất thì vẽ tiếp theo sàn.
@@ -124,6 +136,19 @@ export class Archive {
       this.#dress();
       if (left) this.chart.timeScale().setVisibleLogicalRange({ from: v.from + rows.length, to: v.to + rows.length });
     } catch (e) { this.onError(e); } finally { this.busy = false; }
+  }
+
+  // Bàn phím: đi k nến kể từ nến đang xem, chữ thập đi theo và biểu đồ cuộn cho thấy nến đó.
+  #step(k) {
+    const x = Math.max(0, Math.min(this.data.length - 1, this.at + k - this.from)), scale = this.chart.timeScale(), { from, to } = scale.getVisibleLogicalRange(), off = Math.min(0, x - 2 - from) || Math.max(0, x + 2 - to);
+    if (off) scale.setVisibleLogicalRange({ from: from + off, to: to + off });
+    this.chart.setCrosshairPosition(this.data[x].close, this.data[x].time, this.series);
+    this.#show(this.from + x);
+  }
+  // Giữ nến đang xem đứng yên trên màn hình.
+  #zoom(k) {
+    const scale = this.chart.timeScale(), { from, to } = scale.getVisibleLogicalRange(), x = Math.max(from, Math.min(to, this.at - this.from));
+    scale.setVisibleLogicalRange({ from: x - (x - from) * k, to: x + (to - x) * k });
   }
 
   #show(i) {

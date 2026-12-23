@@ -1,25 +1,53 @@
 // Kho nến phía trình duyệt, mỗi đồng một Store: tải khối cần dùng, nối thêm nến mới nhất từ Binance.
 import { block, prune } from './codec.js';
 import { klines } from './binance.js';
+import { pull } from './net.js';
 
 const UNIX_MONTH = ms => { const d = new Date(ms); return (d.getUTCFullYear() - 1970) * 12 + d.getUTCMonth(); };
 const cache = new Map(); // khối đã giải nén, chung cho mọi đồng
+const menu = async base => JSON.parse(new TextDecoder().decode(await pull(new URL('manifest.json', base), { cache: 'no-cache' })));
 
 export class Store {
   constructor(base, manifest, asset) {
-    Object.assign(this, { base, asset, block: manifest.block, overlap: manifest.overlap, built: manifest.built, ...manifest.assets[asset] });
-    this.tail = {}; // khung -> nến đã đóng mới hơn tệp tĩnh, và nến đang chạy
-    for (const tf in this.tf) this.tail[tf] = { px: [], idle: [], form: null, job: null };
+    Object.assign(this, { base, asset, tail: {} });
+    this.#adopt(manifest);
   }
 
   // -> { BTC: Store, ETH: Store, ... }
   static async open(base) {
-    const res = await fetch(new URL('manifest.json', base), { cache: 'no-cache' });
-    if (!res.ok) throw new Error(`Không tải được danh mục nến (${res.status})`);
-    const man = await res.json(), all = Object.fromEntries(Object.keys(man.assets).map(a => [a, new Store(base, man, a)]));
+    const man = await menu(base), all = Object.fromEntries(Object.keys(man.assets).map(a => [a, new Store(base, man, a)]));
+    let job = null;
+    // Tệp nến không khớp danh mục có số hiệu seen: lấy danh mục mới. -> false nếu danh mục vẫn thế, tức là máy chủ đang cập nhật dở.
+    for (const s of Object.values(all)) s.renew = async seen => s.built !== seen || (job ??= Store.#renew(all, base).finally(() => { job = null; }));
+    await Store.#shelve(all);
+    return all;
+  }
+  static async #renew(all, base) {
+    const man = await menu(base);
+    if (Object.values(all).every(s => s.built === man.built)) return false;
+    for (const a in all) if (man.assets[a]) all[a].#adopt(man);
+    await Store.#shelve(all);
+    return true;
+  }
+  static async #shelve(all) {
     const saved = await prune(Object.values(all).flatMap(s => Object.keys(s.tf).flatMap(tf => s.tf[tf].blocks.map((_, b) => s.url(tf, b)))));
     for (const s of Object.values(all)) s.saved = saved;
-    return all;
+  }
+  // tail: khung -> nến đã đóng mới hơn tệp tĩnh, và nến đang chạy.
+  #adopt(man) {
+    const was = this.tf ?? {};
+    Object.assign(this, { block: man.block, overlap: man.overlap, built: man.built, ...man.assets[this.asset] });
+    for (const tf in this.tf) {
+      const t = this.tail[tf] ??= { px: [], idle: [], form: null, job: null }, more = this.tf[tf].count - (was[tf]?.count ?? 0);
+      const k = more < 0 ? Infinity : more; // kho dài ra: bỏ phần đã nằm trong tệp; kho bị lùi lại: bỏ hết vì không còn liền với tệp
+      t.px.splice(0, 4 * k); t.idle.splice(0, k);
+      if (t.form && this.slot(tf, t.form.t) !== this.count(tf)) t.form = null; // nến từng đang chạy nay đã nằm trong tệp
+    }
+  }
+  async #retry(work) {
+    const { built } = this;
+    try { return await work(); } catch (e) { if (e.code !== 'stale' || !await this.renew(built)) throw e; }
+    return work();
   }
 
   count(tf) { return this.tf[tf].count + this.tail[tf].idle.length; } // nến đã đóng
@@ -41,10 +69,15 @@ export class Store {
   // Số byte còn phải tải để có đủ khung tf trên máy.
   left(tf) { return this.tf[tf].blocks.reduce((s, b, k) => s + (this.saved?.has(this.url(tf, k)) ? 0 : b.bytes), 0); }
 
+  // Những gì cần để tải và kiểm khối b.
+  #part(tf, b) {
+    const { unit, hash } = this.tf[tf].blocks[b];
+    return { url: this.url(tf, b), unit, hash, n: Math.min(this.block + this.overlap, this.tf[tf].count - b * this.block) };
+  }
   load(tf, b) {
-    const url = this.url(tf, b);
+    const part = this.#part(tf, b), { url } = part;
     if (!cache.has(url)) {
-      const job = block({ url, unit: this.tf[tf].blocks[b].unit });
+      const job = block(part);
       job.catch(() => cache.delete(url));
       cache.set(url, job);
       if (cache.size > 12) cache.delete(cache.keys().next().value);
@@ -53,10 +86,11 @@ export class Store {
   }
 
   // Nến [i, i+n) của khung tf, tự cắt ở hai đầu kho; nến cuối cùng có thể là nến đang chạy. -> { i, n, px, idle }
-  async range(tf, i, n) {
+  range(tf, i, n) { return this.#retry(() => this.#range(tf, i, n)); }
+  async #range(tf, i, n) {
     const end = Math.min(this.size(tf), i + n), from = Math.max(0, i);
     n = Math.max(0, end - from);
-    const px = new Float32Array(n * 4), idle = new Uint8Array(n), fixed = this.tf[tf].count, t = this.tail[tf];
+    const px = new Float64Array(n * 4), idle = new Uint8Array(n), fixed = this.tf[tf].count, t = this.tail[tf];
     const live = Math.max(from, fixed), closed = Math.min(end, fixed + t.idle.length);
     if (end > live) {
       px.set(t.px.slice((live - fixed) * 4, (closed - fixed) * 4), (live - from) * 4);
@@ -79,15 +113,16 @@ export class Store {
     return t.job ??= this.#pull(tf).finally(() => { t.job = null; });
   }
   async #pull(tf) {
-    const t = this.tail[tf], fixed = this.tf[tf].count;
+    const t = this.tail[tf];
     for (;;) {
       // Hỏi lại cả nến vừa đóng: ngay sau giờ đóng, số của sàn có thể chưa chốt.
-      const from = Math.max(fixed, this.count(tf) - 1);
+      const from = Math.max(this.tf[tf].count, this.count(tf) - 1);
       const page = await klines(this.asset, this.digits, tf, `startTime=${this.timeOf(tf, from)}&limit=1000`);
+      const fixed = this.tf[tf].count; // đọc sau khi chờ, vì danh mục có thể vừa đổi
       t.form = null;
       for (const r of page) {
         const i = this.slot(tf, r.t);
-        if (i < from) continue;
+        if (i < Math.max(from, fixed)) continue;
         while (this.count(tf) < i) { const c = t.px.at(-1) ?? this.tf[tf].close; t.px.push(c, c, c, c); t.idle.push(1); } // sàn ngừng, không có nến
         if (!r.closed) { t.form = r; break; }
         const k = i - fixed;
@@ -102,9 +137,9 @@ export class Store {
   jobs(tf) {
     const meta = this.tf[tf], { px, idle, form } = this.tail[tf], last = meta.blocks.length - 1;
     const short = meta.count - last * this.block <= this.overlap; // khối cuối nằm trọn trong phần chồng của khối áp chót
-    const tail = this.size(tf) > meta.count ? { px: Float32Array.from(form ? [...px, ...form.px] : px), idle: Uint8Array.from(form ? [...idle, form.idle] : idle) } : undefined;
+    const tail = this.size(tf) > meta.count ? { px: Float64Array.from(form ? [...px, ...form.px] : px), idle: Uint8Array.from(form ? [...idle, form.idle] : idle), form: !!form } : undefined;
     return meta.blocks.map((f, b) => ({
-      store: this, tf, first: b * this.block, bytes: f.bytes, url: this.url(tf, b), unit: f.unit,
+      store: this, tf, first: b * this.block, bytes: f.bytes, ...this.#part(tf, b),
       starts: b === last ? undefined : this.block,
       tail: b === last || (short && b === last - 1) ? tail : undefined,
     }));

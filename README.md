@@ -12,6 +12,8 @@ Trang web lưu hình dáng chính xác của mọi nến BTC, ETH, BNB, SOL và 
   - "Giống mẫu ngay lúc này" so mẫu với nến hiện tại của cả 5 đồng ở khung 5 phút, 15 phút, 1 giờ và 4 giờ, cập nhật liên tục.
 - **Kho nến:** xem lại mọi nến của mọi đồng, mọi khung: mở, cao, thấp, đóng, tỷ lệ thân và râu, nguồn dữ liệu. Nến cuối chạy theo sàn.
 
+Mọi thao tác trên ảnh và biểu đồ làm được bằng chuột, bằng ngón tay, hoặc chỉ bằng bàn phím: mũi tên trái, phải để chọn nến, Enter để sửa, mũi tên lên, xuống để dời từng mức giá, Esc để thôi. Trang nhắc phím ngay tại chỗ cần dùng.
+
 Số liệu "sau đó tăng/giảm" là thống kê quá khứ, không phải dự báo.
 
 ### Chạy thử
@@ -57,30 +59,53 @@ Những điều cần biết về độ chính xác:
 
 Một nửa điểm là tương quan của đường giá mở, cao, thấp, đóng sau khi bỏ mức giá và biên độ. Nửa còn lại là độ khớp của thân, râu trên và râu dưới từng nến. Nhờ vậy nến của đồng này so được với đồng khác. Mẫu dài từ 5 đến 300 nến.
 
+Mẫu được so với mọi đoạn trong những đồng và khung bạn chọn. Danh sách 20 đoạn đúng như khi so lần lượt từng đoạn một: bài kiểm thử đối chiếu hai cách trên cả nến thật. Các đoạn cách nhau chưa tới nửa mẫu chỉ giữ lại đoạn giống nhất. Tìm trong cả 42 triệu nến mất 3 đến 4 giây trên máy 4 nhân, dù mẫu 20 hay 300 nến; điện thoại lâu hơn.
+
+### Đoạn giống có báo trước được giá không
+
+Không, theo phép đo của chính dự án. Thử ở 1.494 thời điểm bất kỳ từ 2021 đến 2026, đi theo số đông của 20 đoạn đúng 51% số lần (khoảng tin cậy 95%: 48 đến 54%), ngang tung đồng xu. Những lần có từ 14 đoạn trở lên cùng chiều cũng chỉ đúng 52%. Mỗi lần thử chỉ dùng những nến đã có trước thời điểm đó.
+
+Vì vậy cạnh số đoạn tăng, giảm, trang luôn ghi mốc để so: chọn bừa 20 đoạn cùng đồng, cùng khung thì thường có bao nhiêu đoạn tăng, và kết quả đang thấy có nằm ngoài mức thường đó không.
+
 ### Bộ đọc ảnh chính xác đến đâu
 
 Đo trên 240 ảnh chart vẽ từ nến thật, theo kiểu TradingView và Binance: nền sáng và tối, có đường trung bình, khối lượng, ảnh nén mờ.
 
-- 237/240 ảnh tìm lại đúng đoạn gốc ở hạng 1, xét trong khối dữ liệu chứa đoạn đó (tối đa 262.144 nến). Dịch bộ ảnh đi một nến thì con số này dao động từ 234 đến 237.
-- 134/240 ảnh có ít nhất 95% số nến được đọc đúng. Nến lệch thường chỉ sai vài điểm ảnh.
-- Cả 3 ảnh hỏng đều là nến rỗng (chỉ có viền). Với loại này, hãy khoanh sát vùng nến hoặc dùng "Tự chỉ màu nến".
+- 239/240 ảnh tìm lại đúng đoạn gốc ở hạng 1, xét trong khối dữ liệu chứa đoạn đó (tối đa 262.144 nến). Vì 240 ảnh này đã được xem đi xem lại khi chỉnh bộ đọc, con số đáng tin hơn là trên 400 ảnh chưa từng xem: 394 ảnh tìm lại đúng.
+- 137/240 ảnh có ít nhất 95% số nến được đọc đúng (400 ảnh kia: 227). Nến lệch thường chỉ sai vài điểm ảnh.
+- Khó nhất là nến rỗng (chỉ có viền): 87 ảnh thì 77 ảnh tìm lại đúng. Với loại này, hãy khoanh sát vùng nến hoặc dùng "Tự chỉ màu nến".
+- Nét vẽ đổi rất ít cũng làm vài ảnh sát ngưỡng đổi kết quả: vẽ lại đúng 240 đoạn đó bằng một bản trình duyệt khác thì hai con số đầu là 238 và 128.
 
-80 ảnh trong số đó đã được dùng để tinh chỉnh bộ đọc, 160 ảnh còn lại được xem khi sửa lỗi, nên ảnh chụp thật có thể cho kết quả kém hơn. Chưa đo trên ảnh chụp màn hình thật của người dùng.
+Chưa đo trên ảnh chụp màn hình thật của người dùng; kết quả ở đó có thể kém hơn.
 
 ### Dành cho người phát triển
 
 ```sh
-npm test                                        # kiểm thử dữ liệu, so khớp, đọc ảnh, nến trực tiếp
-node tests/e2e.cjs [thư mục ảnh] [lọc tên]      # thao tác thật trong trình duyệt, với sàn giả lập (cần Playwright)
-SEED=1 node tests/bench/run.mjs 80              # đo bộ đọc ảnh, SEED từ 1 đến 3 (cần Playwright và klinecharts@9)
-python3 tools/build.py update                   # nối nến mới vào web/data
+npm ci && pip install -r tools/requirements.txt   # cài một lần: bộ soát mã, numpy
+npm run browser                                   # cài một lần: trình duyệt để chạy thử trang
+npm test                                          # khoảng 5 giây, chạy sau mỗi lần sửa
+npm run check                                     # khoảng 1 phút: thêm soát mã, thao tác thật trong trình duyệt, đo bộ đọc ảnh
+node tests/e2e.cjs [thư mục ảnh] [lọc tên]        # chỉ vài kịch bản trình duyệt, lưu cả ảnh chụp màn hình
+node tests/bench/run.mjs moc                      # đo bộ đọc ảnh trên 240 ảnh cất sẵn, khoảng nửa phút
+node tests/bench/speed.cjs                        # đo thời gian một lượt tìm, khoảng nửa phút
+node tests/bench/forecast.mjs 1500                # đo lại khả năng báo trước giá, khoảng 6 phút
+python3 tools/build.py update                     # nối nến mới vào web/data
 python3 tools/fetch.py && python3 tools/build.py  # dựng lại kho từ đầu (tải khoảng 2 GB)
-python3 tools/verify.py                         # so mẫu ngẫu nhiên với API của sàn, khoảng nửa phút
-python3 tools/verify.py all                     # so mọi nến Binance với API của sàn, khoảng 20 phút
+python3 tools/verify.py                           # so mẫu ngẫu nhiên với API của sàn, khoảng 40 giây
+python3 tools/verify.py all                       # so mọi nến Binance với API của sàn, khoảng 20 phút
 ```
 
-Muốn thêm một đồng có cặp USDT trên Binance: thêm tên và số lẻ của giá vào `ASSETS` trong `tools/fetch.py`, rồi chạy `python3 tools/fetch.py TÊN && python3 tools/build.py TÊN`. Trang web tự nhận ra đồng mới.
+`npm run check` đạt thì mới coi là xong. Thiếu công cụ (thường là Playwright) thì nó báo hỏng và in sẵn lệnh cài, chứ không bỏ qua. `.github/workflows/check.yml` chạy đúng những bước đó cho mỗi pull request.
 
-`.github/workflows/pages.yml` đưa `web/` lên GitHub Pages và nối nến mới mỗi tuần. Nó tự bỏ qua cho đến khi bạn bật Pages (Settings → Pages → Source: GitHub Actions). GitHub tự tắt lịch chạy của repo công khai sau 60 ngày không có hoạt động; khi đó trang vẫn chạy và tự lấy nến mới lúc mở, chỉ chậm dần, cho đến khi bạn bật lại lịch trong tab Actions.
+`CLAUDE.md` là cách làm việc trong repo này, `docs/bai-hoc.md` ghi những lỗi đã gặp và những hướng đã thử mà không ăn thua. Cả hai viết cho người lẫn AI. Mốc đo nằm trong `tests/moc.json` và chỉ được tốt lên.
+
+Muốn thêm một đồng có cặp USDT trên Binance:
+
+1. Thêm tên và số lẻ của giá vào `ASSETS` trong `tools/fetch.py`.
+2. Chạy `python3 tools/fetch.py TÊN && python3 tools/build.py TÊN && python3 tools/verify.py TÊN`. Dòng cuối phải là "lệch 0".
+3. Thêm một dòng vào bảng ở mục Dữ liệu; `npm test` in sẵn các dòng đúng.
+4. Chạy `npm run check`. Trang tự nhận ra đồng mới.
+
+`.github/workflows/pages.yml` đăng `web/` lên GitHub Pages mỗi khi nhánh `main` đổi và mỗi thứ Hai. Trước khi đăng, nó chạy mọi bài kiểm, nối nến mới và so nến mới với sàn; nến mới có gì lệch thì đăng kho đang có. Nó bỏ qua việc đăng cho đến khi bạn bật Pages (Settings → Pages → Source: GitHub Actions). GitHub tự tắt lịch chạy của repo công khai sau 60 ngày không có hoạt động; khi đó trang vẫn chạy và tự lấy nến mới lúc mở, chỉ chậm dần, cho đến khi bạn bật lại lịch trong tab Actions.
 
 Biểu đồ dùng [Lightweight Charts](https://github.com/tradingview/lightweight-charts) của TradingView, giấy phép Apache-2.0.

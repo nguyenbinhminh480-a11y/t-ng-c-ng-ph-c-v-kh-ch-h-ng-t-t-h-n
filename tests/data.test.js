@@ -7,6 +7,7 @@ import path from 'node:path';
 import { Store } from '../web/js/store.js';
 import { decode } from '../web/js/codec.js';
 import { prepare, scan } from '../web/js/match.js';
+import { allScores, best } from './oracle.js';
 
 const dir = path.resolve(import.meta.dirname, '../web/data') + '/';
 const real = globalThis.fetch;
@@ -27,8 +28,8 @@ const KNOWN = {
 };
 
 test('mốc thời gian và nến đầu tiên của kho', async () => {
-  const all = await open(), s = all.BTC;
-  assert.deepEqual(Object.keys(all), ['BTC', 'ETH', 'BNB', 'SOL', 'LINK']);
+  const all = await open(), s = all.BTC, [, listed] = (await readFile(path.join(dir, '../../tools/fetch.py'), 'utf8')).match(/^ASSETS = (\{.*\})$/m);
+  assert.deepEqual(Object.fromEntries(Object.values(all).map(x => [x.asset, x.digits])), JSON.parse(listed), 'kho phải có đúng những đồng khai báo trong tools/fetch.py');
   for (const x of Object.values(all)) assert.equal(Object.keys(x.tf).length, 15);
   assert.equal(new Date(s.timeOf('1m', 0)).toISOString(), '2011-08-18T12:37:00.000Z');
   assert.deepEqual([...(await s.range('1m', 0, 1)).px], [1090, 1090, 1090, 1090]);
@@ -95,5 +96,16 @@ test('mẫu cắt từ kho thật tìm lại đúng chỗ, hạng 1', async () =
     const [hit] = scan(prepare(q.px), blk, job.starts ?? blk.n);
     assert.equal(hit.i + job.first, i);
     assert.ok(hit.score > 0.999999);
+  }
+});
+
+test('chỉ chọn một đồng, một khung: đúng 20 đoạn giống nhất, không sót hạng nào', async () => {
+  const all = await open();
+  for (const [a, tf] of [['BNB', '1M'], ['ETH', '1w'], ['LINK', '3d'], ['SOL', '1d']]) {
+    const s = all[a], blk = await s.load(tf, 0);
+    for (const n of [10, 30]) {
+      const sample = [...(await s.range(tf, Math.floor((blk.n - n) * 0.95), n)).px];
+      assert.deepEqual(scan(prepare(sample), blk, blk.n).slice(0, 20).map(h => h.i), best(allScores(sample, blk), n, 20).map(h => h.i), `${a} ${tf} ${n} nến`);
+    }
   }
 });

@@ -1,0 +1,29 @@
+# Chạy đúng những bước của `npm run check`, chia ra ba máy cho nhanh. Bước nào làm gì: xem tools/check.mjs.
+name: Kiểm tra
+on:
+  pull_request:
+  workflow_call: # pages.yml gọi trước khi đăng trang
+  workflow_dispatch:
+permissions: { contents: read }
+concurrency: { group: 'kiem-${{ github.event.pull_request.number || github.run_id }}', cancel-in-progress: true }
+jobs:
+  check:
+    name: ${{ matrix.steps }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix: { steps: [ruff oxlint js py, web, anh] }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v6
+        with: { node-version: 24, cache: npm }
+      - run: npm ci --ignore-scripts
+      - if: contains(matrix.steps, 'py')
+        uses: actions/setup-python@v6
+        with: { python-version: '3.13' }
+      - if: contains(matrix.steps, 'py')
+        run: pip install -r tools/requirements.txt
+      - if: ${{ !contains(matrix.steps, 'py') }}
+        run: npm run browser
+      - run: node tools/check.mjs ${{ matrix.steps }}

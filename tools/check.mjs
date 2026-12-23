@@ -1,0 +1,46 @@
+// Một cửa kiểm, dùng chung cho người, cho AI và cho GitHub.
+//     npm test                        phần nhanh (js, py): vài giây, chỉ cần Node và numpy
+//     npm run check                   mọi bước, khoảng 1 phút. Đạt hết mới được coi là xong việc
+//     node tools/check.mjs web anh    chỉ vài bước
+// Hỏng thì hỏng hẳn: thiếu công cụ, không có bài nào chạy hay có bài bị bỏ qua đều tính là hỏng. Bước đạt in một dòng, bước hỏng chỉ in phần hỏng.
+import { spawn } from 'node:child_process';
+import path from 'node:path';
+
+const ROOT = path.resolve(import.meta.dirname, '..');
+const PIP = 'pip install -r tools/requirements.txt', NPM = 'npm ci', PW = 'npm run browser';
+// tên: việc gì, lệnh, dấu hiệu trong kết quả chứng tỏ đã chạy thật, cách cài khi thiếu. Bước nặng dùng hết các nhân nên chạy lần lượt.
+const STEPS = {
+  ruff: { what: 'soát mã Python', run: ['ruff', 'check', '.'], proof: /All checks passed/, need: PIP },
+  oxlint: { what: 'soát mã JavaScript', run: ['node', 'node_modules/oxlint/bin/oxlint', '--format', 'default', 'web/js', 'tests', 'tools'], proof: /Found 0 warnings and 0 errors[\s\S]*?on [1-9]\d* files/, need: NPM },
+  js: { what: 'kiểm thử JavaScript', run: ['node', '--test', '--test-timeout=60000', '--test-reporter=spec', 'tests/*.test.js'], proof: /pass ([1-9]\d*)/, need: '' },
+  py: { what: 'kiểm thử Python', run: ['python3', '-m', 'unittest', 'tests/test_build.py'], proof: /Ran ([1-9]\d*) test/, need: PIP },
+  web: { what: 'thao tác thật trong trình duyệt', run: ['node', 'tests/e2e.cjs'], proof: /([1-9]\d*) kịch bản đạt/, need: `${NPM} && ${PW}`, heavy: true },
+  anh: { what: 'bộ đọc ảnh trên 240 ảnh', run: ['node', 'tests/bench/run.mjs', 'moc'], proof: /tìm lại đúng ở hạng 1: (\d+)/, need: `${NPM} && ${PW}`, heavy: true },
+};
+const NOISE = /^\s*(?:✔|ok |\(node:\d+\) Experimental|\(Use `node --trace|ℹ (?!fail)|at .*\(node:internal)|^\s*$/, SKIPPED = /\b(?:skipped|todo|cancelled)[ =][1-9]/, MISSING = /Cannot find (?:module|package)|No module named|Executable doesn't exist|ENOENT/;
+
+const secs = ms => `${(ms / 1000).toFixed(1).replace('.', ',')} giây`;
+function step(name) {
+  const { what, run: [cmd, ...args], proof, need } = STEPS[name], t = Date.now();
+  return new Promise(done => {
+    let out = '';
+    const end = code => {
+      const seen = out.match(proof), why = code ? '' : !seen ? 'không thấy dấu hiệu là đã chạy thật' : SKIPPED.test(out) ? 'có bài bị bỏ qua' : '', ok = !code && !why;
+      console.log(`${ok ? 'đạt ' : 'HỎNG'} ${name.padEnd(6)} ${what}${ok && seen[1] ? `: ${seen[1]}` : ''}  (${secs(Date.now() - t)})${why ? ` ${why}` : ''}`);
+      const note = out.match(/^TỐT HƠN MỐC.*$/m);
+      if (!ok) console.log(`${out.split('\n').filter(l => !NOISE.test(l)).map(l => `    ${l}\n`).join('')}${need && MISSING.test(out) ? `    Thiếu công cụ? Cài bằng: ${need}\n` : ''}`); else if (note) console.log(`     ${note[0]}`);
+      done(ok);
+    };
+    const p = spawn(cmd, args, { cwd: ROOT, env: { ...process.env, FORCE_COLOR: '0', NO_COLOR: '1' } });
+    for (const s of [p.stdout, p.stderr]) s.setEncoding('utf8').on('data', d => { out += d; });
+    p.on('error', e => { out += `${e.message}\n`; end(1); }); p.on('close', code => { if (p.pid) end(code ?? 1); });
+  });
+}
+
+const names = process.argv.slice(2), chosen = names.length ? names : Object.keys(STEPS), odd = names.filter(n => !Object.hasOwn(STEPS, n));
+if (odd.length) { console.error(`Không có bước ${odd.join(', ')}. Các bước: ${Object.keys(STEPS).join(', ')}`); process.exit(2); }
+const t0 = Date.now(), results = await Promise.all(chosen.filter(n => !STEPS[n].heavy).map(step));
+for (const n of chosen.filter(n => STEPS[n].heavy)) results.push(await step(n));
+const bad = results.filter(ok => !ok).length;
+console.log(bad ? `HỎNG ${bad}/${results.length} bước, sau ${secs(Date.now() - t0)}` : `ĐẠT cả ${results.length} bước trong ${secs(Date.now() - t0)}`);
+process.exitCode = bad ? 1 : 0;

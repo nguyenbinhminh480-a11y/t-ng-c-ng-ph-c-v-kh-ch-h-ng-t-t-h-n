@@ -1,0 +1,27 @@
+---
+name: cai-thien-so-do
+description: Dùng khi muốn bộ đọc ảnh đọc đúng hơn, tìm nhanh hơn, trang nhẹ hơn, hay bất kỳ việc nào mà thành công là một con số tốt lên; và khi đã sửa vài lần mà con số không nhúc nhích.
+---
+
+# Cải thiện một con số
+
+Con số không nhúc nhích thì thay đổi đó vô ích, dù nghe hợp lý tới đâu. Con số chỉ tốt lên trên những ca đã xem thì cũng vậy.
+
+| Con số | Lệnh đo | Mốc hiện tại | Tự dao động |
+|---|---|---|---|
+| Ảnh đọc đúng, ảnh tìm lại đúng đoạn | `node tests/bench/run.mjs moc` (nửa phút) | `tests/moc.json` | Không, máy nào cũng ra cùng số: 240 ảnh đã cất sẵn. Ảnh vẽ mới thì khác: riêng việc đổi bản trình duyệt đã làm lệch tới 9 ảnh |
+| Thời gian một lượt tìm cả kho | `node tests/bench/speed.cjs` (20 giây) | `README.md` | Khoảng 20%: đo bản cũ và bản mới sát nhau |
+| Khả năng báo trước giá | `node tests/bench/forecast.mjs 1500` (6 phút) | 51% | Khoảng 3 điểm |
+| Dung lượng trang | `npm test` | Trần trong `tests/moc.json` | Không |
+
+1. **Đo trước khi sửa.** Commit hoặc cất mọi việc khác, để bản đã commit là bản gốc đem so.
+2. **Xem tận mắt ba ca hỏng.** Với ảnh: `node tests/bench/run.mjs moc` in tên những ảnh chưa đúng, `node tests/bench/run.mjs moc 2-56` in chi tiết một ảnh, còn chính ảnh đó nằm ở `tests/bench/anh/2-56.webp`.
+3. **Viết một câu:** "Hỏng vì A. Sửa B thì số tăng từ X lên khoảng Y." Không viết được thì chưa hiểu nguyên nhân, quay lại bước 2.
+4. **Sửa đúng một thứ, đo lại** bằng lệnh trong bảng.
+5. **Xác nhận trên những ca chưa ai xem, so thẳng với bản gốc.** Ca quen tốt lên mà ca mới đứng yên là học tủ, coi như không ăn thua. Có ca đang đúng thành sai thì phải hiểu vì sao trước khi giữ.
+   - Ảnh: `SO=HEAD SEED=21,22 node tests/bench/run.mjs 80` (1 phút) vẽ ảnh mới rồi cho cả hai bản mã đọc cùng những ảnh đó. Bộ 1 đến 20 đã xem rồi; dùng thêm bộ nào thì sửa số ở dòng này.
+   - Tốc độ: `git worktree add --detach /tmp/goc HEAD && WEB=/tmp/goc/web node tests/bench/speed.cjs; git worktree remove /tmp/goc`
+6. **Bỏ thử từng phần của thay đổi.** Bỏ phần nào mà số không đổi thì xoá hẳn phần đó.
+7. **Tốt lên:** ghi mốc mới vào `tests/moc.json` và `README.md`, chạy `npm run check`, commit kèm số trước và sau.
+   **Không tốt lên:** bỏ thay đổi, thêm một dòng kèm số đo vào mục "Đã thử, không ăn thua" của `docs/bai-hoc.md`.
+8. **Hai lần liền không tốt lên:** giả thuyết sai ở tầng khác. Quay lại bước 2 với những ca khác. Lần thứ ba vẫn vậy thì dừng, báo người dùng con số đang có và điều đã học được.

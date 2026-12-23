@@ -5,26 +5,34 @@ import { LiveSample } from './live-sample.js';
 import { Live, Feed, quick } from './live.js';
 import { Radar, hot } from './radar.js';
 import { search } from './search.js';
+import { groups, byChance } from './stats.js';
 import { outcome, MIN_LEN, MAX_LEN } from './match.js';
 import { drawHit } from './draw.js';
-import { TF_NAME, when, int, pct, score, whole, mb, clock, day, dec, put } from './format.js';
+import { TF_NAME, TF_CHIPS, when, int, pct, score, whole, mb, clock, day, dec, put, chips } from './format.js';
 
 const $ = id => document.getElementById(id), TFS = Object.keys(TF_NAME), NONE = [];
 const keepPref = (k, v) => { try { localStorage.setItem(`nen.${k}`, JSON.stringify(v)); } catch { /* chế độ riêng tư */ } };
-const pref = (k, d) => { try { return JSON.parse(localStorage.getItem(`nen.${k}`)) ?? d; } catch { return d; } };
+// ok: kiểm giá trị đọc được, vì bản lưu có thể hỏng hoặc do một bản cũ của trang ghi.
+const pref = (k, ok, d) => { try { const v = JSON.parse(localStorage.getItem(`nen.${k}`)); return ok(v) ? v : d; } catch { return d; } };
 const SETS = [['Từ 1 giờ', TFS.slice(5)], ['Từ 15 phút', TFS.slice(3)], ['Từ 5 phút', TFS.slice(2)], ['Cả 15 khung', TFS]];
 
 let stores, sampler, radar, archive, live;
 let mode = 'photo'; // mẫu lấy từ 'photo' (ảnh chart) hay 'live' (nến trực tiếp)
 let result = null, span = [0, 0], running = false, stopper = null;
 let round = 0; // tăng mỗi khi mẫu đổi, để bỏ kết quả của mẫu cũ
-let tfs = pref('tfs', SETS[2][1]).filter(t => TFS.includes(t)), assets = pref('assets', null);
+let tfs = pref('tfs', Array.isArray, SETS[2][1]).filter(t => TFS.includes(t)), assets = pref('assets', Array.isArray, null);
 const cores = navigator.hardwareConcurrency || 2;
 const pool = new Pool(Math.max(1, Math.min(4, (navigator.deviceMemory ?? 8) <= 2 ? 1 : cores - 1)));
 const reader = new Pool(1);
 
-const fail = e => { if (e?.name === 'AbortError') return; $('error').textContent = e.message || String(e); $('error').hidden = false; };
-const clear = () => { $('error').hidden = true; };
+const fail = e => { // báo ở màn đang xem; lỗi lập trình thì câu chữ của trình duyệt không giúp gì cho người dùng
+  if (e?.name === 'AbortError') return;
+  const box = $($('view-archive').hidden ? 'error' : 'ar-error');
+  if (e instanceof TypeError || e instanceof ReferenceError) console.error(e);
+  box.textContent = e instanceof TypeError || e instanceof ReferenceError ? 'Trang gặp lỗi ngoài dự kiến. Hãy tải lại trang.' : e.message || String(e);
+  box.hidden = false;
+};
+const clear = () => { $('error').hidden = $('ar-error').hidden = true; };
 
 /* ---------- mẫu từ ảnh ---------- */
 const photo = new Photo(reader, (err, fresh) => {
@@ -35,10 +43,10 @@ const photo = new Photo(reader, (err, fresh) => {
   $('after-read').hidden = !n && !photo.colors;
   $('scope').hidden = $('go').hidden = !n;
   if (err) fail(err);
-  $('read-count').textContent = n ? `Đọc được ${n} nến` : 'Chưa đọc được nến';
+  put($('read-count'), n ? `Đọc được ${n} nến` : 'Chưa đọc được nến');
   if (!n) { $('read-note').textContent = ''; follow(); return; }
   const guess = photo.candles.filter(c => c.guess).length;
-  $('read-note').textContent = guess ? `${guess} nến viền cam là đoán, chạm vào để sửa` : 'Chạm vào nến trên ảnh nếu cần sửa';
+  put($('read-note'), guess ? `${guess} nến viền cam là đoán, chạm vào để sửa` : 'Chạm vào nến trên ảnh nếu cần sửa');
   $('sw-up').style.background = `rgb(${photo.colors[0].map(Math.round)})`; $('sw-down').style.background = `rgb(${photo.colors[1].map(Math.round)})`;
   if (fresh || span[1] >= n || span[1] === lastN - 1) setSpan(fresh || span[0] === 0 ? Math.max(0, n - MAX_LEN) : span[0], n - 1); else setSpan(...span);
   lastN = n;
@@ -53,8 +61,7 @@ function setSpan(a, b) {
   for (const id of ['from', 'to']) $(id).max = n;
   $('from').value = a + 1; $('to').value = b + 1;
   $('span-text').textContent = a === 0 && b === n - 1 ? `cả ${n} nến` : `${b - a + 1} nến, từ nến ${a + 1} đến ${b + 1}`;
-  $('lasts').innerHTML = [['Cả ảnh', n], ...[60, 40, 20, 10].filter(k => k < n).map(k => [`${k} nến cuối`, k])]
-    .map(([t, k]) => `<button data-last="${k}" aria-pressed="${b === n - 1 && b - a + 1 === Math.min(k, MAX_LEN)}">${t}</button>`).join('');
+  chips($('lasts'), 'last', [[n, 'Cả ảnh'], ...[60, 40, 20, 10].filter(k => k < n).map(k => [k, `${k} nến cuối`])], k => b === n - 1 && b - a + 1 === Math.min(k, MAX_LEN));
   photo.setSpan(a, b);
   drawRadar();
 }
@@ -83,7 +90,7 @@ let tried = null; // mẫu đã đem tìm gần nhất, để một mẫu chỉ 
 const auto = () => { if (mode === 'live' && armed && $('lv-auto').checked && !running && !$('view-match').hidden && sampler.key && sampler.key !== tried) find(); };
 let calm = 0;
 const settle = () => { clearTimeout(calm); calm = setTimeout(auto, 600); }; // chờ người dùng thôi kéo thanh trượt
-$('lv-auto').checked = pref('auto', true);
+$('lv-auto').checked = pref('auto', v => typeof v === 'boolean', true);
 $('lv-auto').onchange = () => { keepPref('auto', $('lv-auto').checked); auto(); };
 setInterval(() => { if (mode === 'live' && sampler && !document.hidden) sampler.tick(); }, 1000);
 
@@ -141,9 +148,9 @@ const scope = () => TFS.filter(t => tfs.includes(t)).flatMap(tf => assets.map(a 
 const scopeBytes = () => scope().reduce((s, x) => s + x.store.left(x.tf), 0);
 function drawScope() {
   const same = a => a.length === tfs.length && a.every(x => tfs.includes(x)), n = scope().reduce((s, x) => s + x.store.count(x.tf), 0), left = scopeBytes();
-  $('as-chips').innerHTML = Object.keys(stores).map(a => `<button data-asset="${a}" aria-pressed="${assets.includes(a)}">${a}</button>`).join('');
-  $('tf-sets').innerHTML = SETS.map(([t, set], i) => `<button data-set="${i}" aria-pressed="${same(set)}">${t}</button>`).join('');
-  $('tf-chips').innerHTML = TFS.map(t => `<button data-tf="${t}" aria-pressed="${tfs.includes(t)}" aria-label="${TF_NAME[t]}">${t}</button>`).join('');
+  chips($('as-chips'), 'asset', Object.keys(stores).map(a => [a, a]), a => assets.includes(a));
+  chips($('tf-sets'), 'set', SETS.map(([t], i) => [i, t]), i => same(SETS[i][1]));
+  chips($('tf-chips'), 'tf', TF_CHIPS, t => tfs.includes(t));
   $('tf-text').textContent = !n ? 'chưa chọn đủ đồng và khung' : `${int(n)} nến, ${left ? `cần tải ${mb(left)}` : 'đã có sẵn trên máy'}`;
   $('find').innerHTML = `Tìm đoạn giống${left ? ` <small>tải ${mb(left)}</small>` : ''}`;
   keepPref('tfs', tfs); keepPref('assets', assets);
@@ -154,6 +161,7 @@ $('tf-sets').onclick = e => { const s = SETS[e.target.dataset.set]; if (s) { tfs
 $('tf-chips').onclick = e => { const t = e.target.dataset.tf; if (t) { tfs = flip(TFS, tfs, t); drawScope(); } };
 
 /* ---------- tìm ---------- */
+const AHEADS = [...$('ahead').options].map(o => +o.value).filter(Boolean); // 0: bằng số nến của mẫu
 $('find').onclick = () => { armed = true; find(scope(), true); };
 $('stop').onclick = () => { armed = false; stopper?.abort(); }; // dừng được cả khi đang chờ Binance lẫn khi đang quét
 async function find(list = scope(), scroll = false) {
@@ -163,18 +171,25 @@ async function find(list = scope(), scroll = false) {
   const s = sample(), turn = round, own = mode === 'live' ? { text: `Mẫu: ${sampler.n} nến ${sampler.name}, đến nến ${when(sampler.tf, sampler.last.t)}.`, from: sampler.feed.rows.at(-sampler.n).t } : null;
   if (!s) return;
   tried = mode === 'live' ? sampler.key : null;
+  const keys = $('find').matches(':focus-visible'); // đang dùng bàn phím: đi theo từ nút Tìm sang nút Dừng rồi quay lại
   running = true; stopper = new AbortController(); $('find').hidden = true; $('progress').hidden = false;
+  if (keys) $('stop').focus();
   $('bar').value = 0; $('bar-text').textContent = 'Đang lấy nến mới nhất…';
   try {
     const t0 = performance.now();
     // Mẫu trực tiếp chỉ so với quá khứ: bỏ những đoạn trùng thời gian với chính mẫu.
-    const found = await search(list, pool, s, (done, all) => { $('bar').value = done / all; $('bar-text').textContent = `Đã so ${int(done)}/${int(all)} nến`; }, stopper.signal, { before: own?.from });
+    const found = await search(list, pool, s, (done, all) => { $('bar').value = done / all; $('bar-text').textContent = `Đã so ${int(done)}/${int(all)} nến`; }, stopper.signal, { before: own?.from, aheads: [...new Set([s.length / 4, ...AHEADS])] });
     const next = { ...found, sample: s, n: s.length / 4, own, secs: (performance.now() - t0) / 1000 };
     if (turn !== round || !await loadHits(next)) return;
     result = next;
     drawHits();
     if (scroll && matchMedia('(max-width:860px)').matches) $('summary').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' });
-  } catch (e) { fail(e); } finally { running = false; stopper = null; $('find').hidden = false; $('progress').hidden = true; drawScope(); }
+  } catch (e) { fail(e); } finally {
+    const back = $('stop').matches(':focus-visible');
+    running = false; stopper = null; $('find').hidden = false; $('progress').hidden = true;
+    if (back) $('find').focus();
+    drawScope();
+  }
 }
 
 // Mẫu đã đổi: bỏ kết quả của mẫu cũ và dừng lượt tìm đang chạy.
@@ -208,12 +223,14 @@ function drawHits() {
   $('caveat').hidden = $('ahead-row').hidden = $('sum-bar').hidden = !hits.length;
   $('sum-from').hidden = !own; $('sum-from').textContent = own?.text ?? '';
   if (!hits.length) { $('sum-title').textContent = 'Không có đoạn nào giống'; $('sum-text').textContent = 'Thử rút ngắn mẫu, thêm đồng hoặc thêm khung thời gian.'; $('hits').innerHTML = ''; return; }
+  $('sum-base').textContent = baseline([...up, ...down], up.length, ahead);
   const top = hits[0], at = h => `${h.store.asset} ${TF_NAME[h.tf]}`;
   $('sum-title').textContent = top.score > 0.97 ? `Khớp gần như hoàn toàn: ${top.store.asset} ${when(top.tf, top.store.timeOf(top.tf, top.i))}` : `Giống nhất ${score(top.score)}: ${at(top)}`;
   const mid = [...full].sort((a, b) => a.then.change - b.then.change)[full.length >> 1];
   $('sum-text').textContent = `${hits.length} đoạn giống nhất trong ${int(total)} nến (${dec(secs)} giây). ${ahead} nến sau đó`
     + (mid ? `, mức thay đổi ở giữa là ${pct(mid.then.change)}:` : ' thì chưa có đủ dữ liệu.');
-  $('sum-bar').innerHTML = [['u', up.length, 'tăng'], ['d', down.length, 'giảm'], ['n', rest, 'chưa đủ nến']].filter(x => x[1]).map(([c, k, t]) => `<span class="${c}" style="flex:${k}">${k} ${t}</span>`).join('');
+  $('sum-bar').replaceChildren(...[['u', up.length, 'tăng'], ['d', down.length, 'giảm'], ['n', rest, 'chưa đủ nến']].filter(x => x[1])
+    .map(([className, k, t]) => Object.assign(document.createElement('span'), { className, textContent: `${k} ${t}`, style: `flex:${k}` })));
   $('hits').innerHTML = hits.map((h, k) => {
     const t0 = h.store.timeOf(h.tf, h.i), t1 = h.store.timeOf(h.tf, h.i + n - 1), o = h.then;
     return `<li><div><div class="score">${score(h.score)}</div><div class="where"><b>${at(h)}</b><span>${when(h.tf, t0)}</span><span>đến ${when(h.tf, t1)}</span></div></div>
@@ -221,6 +238,15 @@ function drawHits() {
       <div class="then">${o ? `<b class="${o.change > 0 ? 'up' : o.change < 0 ? 'down' : ''}">${pct(o.change)}</b><span>sau ${o.bars} nến</span><span>cao nhất ${pct(o.high)}</span><span>thấp nhất ${pct(o.low)}</span>` : '<span>Đoạn mới nhất, chưa có nến sau đó</span>'}<button class="quiet" data-hit="${k}">Mở trong kho nến</button></div></li>`;
   }).join('');
   paint();
+}
+// Mốc để so: chọn bừa các đoạn cùng đồng, cùng khung thì thường có bao nhiêu đoạn tăng.
+function baseline(moved, up, ahead) {
+  if (!moved.length) return '';
+  const odds = moved.map(h => { const [u, d] = result.rise(h.store, h.tf, ahead); return u + d ? u / (u + d) : 0.5; });
+  const same = groups(moved.map(h => [0, ahead].map(k => h.store.timeOf(h.tf, h.i + h.n + k)))), times = new Set(same).size, [a, b] = byChance(odds, same);
+  return `Để so: chọn bừa ${moved.length} đoạn cùng đồng, cùng khung thì hơn 9 trên 10 lần có ${a} đến ${b} đoạn tăng. `
+    + (up >= a && up <= b ? `Ở đây có ${up}, nằm trong khoảng đó nên chưa nói lên điều gì.` : `Ở đây có ${up}, hiếm gặp khi chọn bừa.`)
+    + (times < 0.75 * moved.length ? ` Các đoạn này chỉ rơi vào ${times} thời điểm khác nhau, vì các đồng hay chạy cùng lúc.` : '');
 }
 function paint() { if (result?.hits.length) document.querySelectorAll('#hits canvas').forEach((c, k) => { if (c.clientWidth) drawHit(c, result.hits[k], result.sample); }); }
 new ResizeObserver(paint).observe($('hits'));
@@ -232,11 +258,11 @@ const show = (asset, tf, ms, n) => { jump = { asset, tf, ms, n }; location.hash 
 async function route() {
   const ar = location.hash === '#kho-nen';
   $('view-archive').hidden = !ar; $('view-match').hidden = ar;
-  $('tab-archive').toggleAttribute('aria-current', ar); $('tab-match').toggleAttribute('aria-current', !ar);
+  $('tab-archive').setAttribute('aria-current', ar && 'page'); $('tab-match').setAttribute('aria-current', !ar && 'page');
   if (!stores) return;
   if (!ar) { photo.draw(); sampler.show(); paint(); follow(); return; }
   scrollTo(0, 0);
-  if (!archive) { const { Archive } = await import('./archive.js'); archive ??= new Archive(stores, fail); jump ??= { asset: sampler.asset, tf: '1d' }; }
+  if (!archive) { const { Archive } = await import('./archive.js').catch(() => { throw new Error('Chưa tải được màn Kho nến. Hãy tải lại trang.'); }); archive ??= new Archive(stores, fail, clear); jump ??= { asset: sampler.asset, tf: '1d' }; }
   const to = jump, going = to && archive.go(to);
   jump = null;
   follow();
@@ -254,15 +280,16 @@ function drawStatus() {
 }
 
 /* ---------- khởi động ---------- */
+window.started();
 try {
   stores = await Store.open(new URL('../data/', import.meta.url));
-  assets = (assets ?? Object.keys(stores)).filter(a => stores[a]);
+  assets = Object.keys(stores).filter(a => assets?.includes(a) ?? true);
   const feeds = new Map(), feedOf = (a, tf) => { const k = `${a}/${tf}`; if (!feeds.has(k)) feeds.set(k, new Feed(stores[a], tf)); return feeds.get(k); };
-  sampler = new LiveSample(stores, feedOf, pref('live', {}), (pick, moved) => { keepPref('live', pick); clear(); forget(); gate(); if (moved) follow(); else drawRadar(); settle(); });
+  sampler = new LiveSample(stores, feedOf, pref('live', v => v && typeof v === 'object', {}), (pick, moved) => { keepPref('live', pick); clear(); forget(); gate(); if (moved) follow(); else drawRadar(); settle(); });
   radar = new Radar($('radar-grid'), Object.keys(stores), feedOf, (f, t) => show(f.store.asset, f.tf, t, sample().length / 4));
   live = new Live(beat);
   drawStatus(); drawScope();
-  if (pref('mode', 'photo') === 'live' && !photo.image) setMode('live');
+  if (pref('mode', v => v === 'live', 'photo') === 'live' && !photo.image) setMode('live');
   await route();
   if (!photo.image && mode === 'photo') {
     const res = await fetch(new URL('../sample.png', import.meta.url));

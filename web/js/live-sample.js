@@ -2,17 +2,16 @@
 import { drawLive } from './draw.js';
 import { now } from './binance.js';
 import { MIN_LEN, MAX_LEN } from './match.js';
-import { TF_NAME, price, pct, when, reveal } from './format.js';
+import { TF_NAME, TF_CHIPS, price, pct, when, reveal, chips } from './format.js';
 
 const $ = id => document.getElementById(id), LENS = [20, 30, 40, 60, 100, 150];
 
 export class LiveSample {
   // feedOf(đồng, khung) -> Feed; onPick(lựa chọn, có đổi dãy nến không) được gọi khi người dùng đổi đồng, khung hoặc số nến.
+  // pick: lựa chọn lần trước đọc từ trình duyệt, phần nào không hợp lệ thì dùng mặc định.
   constructor(stores, feedOf, pick, onPick) {
-    Object.assign(this, { stores, feedOf, onPick, asset: 'BTC', tf: '5m', len: 40, ...pick });
-    if (!stores[this.asset]) this.asset = Object.keys(stores)[0];
-    $('lv-assets').innerHTML = Object.keys(stores).map(a => `<button data-asset="${a}">${a}</button>`).join('');
-    $('lv-tfs').innerHTML = Object.entries(TF_NAME).map(([k, v]) => `<button data-tf="${k}" aria-label="${v}">${k}</button>`).join('');
+    const names = Object.keys(stores), { asset, tf, len } = pick;
+    Object.assign(this, { stores, feedOf, onPick, asset: names.includes(asset) ? asset : names[0], tf: Object.hasOwn(TF_NAME, tf) ? tf : '5m', len: Number.isInteger(len) && len >= MIN_LEN && len <= MAX_LEN ? len : 40 });
     $('lv-assets').onclick = e => { const a = e.target.dataset.asset; if (a) this.#set({ asset: a }); };
     $('lv-tfs').onclick = e => { const { tf } = e.target.dataset; if (tf) this.#set({ tf }); };
     $('lv-len').oninput = () => this.#set({ len: +$('lv-len').value });
@@ -35,11 +34,11 @@ export class LiveSample {
     this.onPick({ asset: this.asset, tf: this.tf, len: this.len }, this.feed !== was);
   }
   #controls() {
-    for (const b of $('lv-assets').children) b.setAttribute('aria-pressed', b.dataset.asset === this.asset);
-    for (const b of $('lv-tfs').children) b.setAttribute('aria-pressed', b.dataset.tf === this.tf);
+    chips($('lv-assets'), 'asset', Object.keys(this.stores).map(a => [a, a]), a => a === this.asset);
+    chips($('lv-tfs'), 'tf', TF_CHIPS, t => t === this.tf);
     const most = this.feed.rows.length || MAX_LEN;
     $('lv-len').min = MIN_LEN; $('lv-len').max = Math.min(MAX_LEN, most); $('lv-len').value = this.len;
-    $('lv-lens').innerHTML = LENS.filter(n => n <= most).map(n => `<button data-len="${n}" aria-pressed="${n === this.len}">${n}</button>`).join('');
+    chips($('lv-lens'), 'len', LENS.filter(n => n <= most).map(n => [n, n]), n => +n === this.len);
   }
 
   show() { this.paint(); reveal($('lv-tfs')); } // gọi khi khung nhìn vừa hiện ra hoặc vừa đổi lựa chọn
