@@ -2,7 +2,7 @@
 import * as prefs from './io/prefs.js';
 import { Store } from './service/store.js';
 import { Pool } from './service/pool.js';
-import { Feed, Live } from './service/live.js';
+import { Feeds, Live } from './service/live.js';
 import { MatchScreen } from './ui/match-screen.js';
 import { $, put } from './ui/dom.js';
 import { fail, clear } from './ui/notice.js';
@@ -51,10 +51,10 @@ matchMedia('(prefers-color-scheme:dark)').addEventListener('change', retheme);
 
 window.started();
 try {
-  stores = await Store.open(new URL('../data/', import.meta.url));
-  const feeds = new Map(), feedOf = (a, tf) => { const k = `${a}/${tf}`; if (!feeds.has(k)) feeds.set(k, new Feed(stores[a], tf)); return feeds.get(k); };
-  match.open(stores, feedOf);
-  live = new Live(async () => { status(); if ($('view-archive').hidden) await match.beat(live.ok); });
+  stores = await Store.open(new URL('../data/', import.meta.url), TFS);
+  const feeds = new Feeds(stores);
+  match.open(stores, (asset, tf) => feeds.of(asset, tf));
+  live = new Live(async () => { status(); if ($('view-archive').hidden) await match.beat(live.ok, live.why); });
   status();
   await route();
   await match.demo(async () => { const res = await fetch(new URL('../sample.png', import.meta.url)); return res.ok && res.blob(); });

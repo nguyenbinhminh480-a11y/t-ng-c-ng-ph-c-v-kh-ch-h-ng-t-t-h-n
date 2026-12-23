@@ -1,6 +1,10 @@
 // Dãy nến trong bộ nhớ: giải mã tệp do tools/codec.py tạo, và nối hai dãy. Giá là số nguyên của 10^-n USD (n theo từng đồng).
 // unit: bước giá của khối, vì giá trong tệp đã chia cho bước này để nén gọn hơn.
 
+export const MOST = 0x7fffffff; // giá lớn nhất, vì tệp nến lưu số nguyên 32 bit
+// Bốn giá này có thể là một cây nến không. Viết xuôi để NaN cũng bị loại.
+export const sane = (o, h, l, c) => l > 0 && h <= MOST && h >= o && h >= c && l <= o && l <= c;
+
 // Float32 giữ đúng mọi số nguyên đến mức này (BTC: 167.772,16 USD) mà chỉ tốn nửa bộ nhớ. Khối có giá cao hơn dùng Float64.
 const EXACT = 2 ** 24;
 

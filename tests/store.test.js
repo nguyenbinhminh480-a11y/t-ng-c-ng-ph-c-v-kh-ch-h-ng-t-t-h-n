@@ -4,14 +4,12 @@ import assert from 'node:assert/strict';
 import { FakeBinance } from './fake-binance.js';
 import { candles, edition, pack, START, HOUR } from './fake-store.js';
 import { allScores, best } from './oracle.js';
+import { shelf, boxes, disk } from './fake-browser.js';
 
-// Trình duyệt giả: nơi lưu tệp đã tải, và máy chủ mà bài kiểm thử đổi được từng phần.
-const shelf = new Map();
-globalThis.caches = { open: async () => ({
-  match: async u => shelf.has(u) ? new Response(shelf.get(u)) : undefined, delete: async u => shelf.delete(u.url ?? u),
-  put: async (u, res) => { shelf.set(u, Buffer.from(await res.arrayBuffer())); }, keys: async () => [...shelf.keys()].map(url => ({ url })),
-}) };
-let menu, files, sea, asked = [], how = body => new Response(body);
+// Máy chủ mà bài kiểm thử đổi được từng phần.
+let menu, files, sea, asked = [], how = body => new Response(body), visits = 0;
+const tick = performance.now.bind(performance);
+performance.now = () => tick() + visits * 36e5; // mỗi lần mở trang cách nhau một giờ, để trang hỏi lại giờ sàn của bài đó
 globalThis.fetch = async (u, init = {}) => {
   u = new URL(u); asked.push(u.pathname);
   if (u.hostname === 'data-api.binance.vision') { const { status, body } = sea.reply(u); return Response.json(body, { status }); }
@@ -30,7 +28,7 @@ const pool = { run: async (op, args) => run({ op, args: args() }), stop() {} };
 let name = 0;
 // Trang vừa mở khi máy chủ đang có bản dài opened; sàn đang ở nến thứ rows.length.
 async function visit(rows, opened) {
-  const e = edition(rows.slice(0, opened)); serve(e); shelf.clear(); asked = []; how = body => new Response(body);
+  const e = edition(rows.slice(0, opened)); serve(e); shelf.clear(); boxes.tail?.clear(); disk.quota = Infinity; asked = []; visits++; how = body => new Response(body);
   sea = new FakeBinance(e.manifest, () => START + rows.length * HOUR + 5000);
   sea.paint['BTC/1h'] = { from: 0, px: rows.flat().map(v => v / 100) };
   return (await Store.open(new URL(`http://kho${name++}.test/data/`))).BTC;
@@ -118,6 +116,71 @@ test('bản lưu trong máy bị cụt hoặc hỏng thì tải lại', async ()
   assert.deepEqual([...(await s.range('1h', 480, 40)).px], flat(rows, 480, 520));
   await new Promise(ok => setTimeout(ok, 20)); // ghi bản lưu là việc chạy ngầm
   assert.deepEqual([shelf.get(a), shelf.get(b)], Object.values(files), 'bản lưu được thay bằng bản đúng');
+});
+
+test('máy hết chỗ: không nhận là đã có sẵn, dọn khối không dùng tới để giữ khối đang cần', async () => {
+  const rows = candles(3000, 6e6), s = await visit(rows, 3000), all = s.tf['1h'].blocks.map((b, k) => ({ url: s.url('1h', k), bytes: b.bytes })), sum = l => l.reduce((n, b) => n + b.bytes, 0);
+  const find = before => search([{ store: s, tf: '1h' }], pool, flat(rows, 700, 730), () => {}, undefined, { before }), held = () => sum(all.filter(b => shelf.has(b.url)));
+  disk.quota = sum(all.slice(0, 2)) + 10; // chỉ đủ chỗ cho hai khối trong sáu
+  await find();
+  assert.equal(shelf.size, 2); assert.equal(s.left('1h'), sum(all) - held(), 'còn phải tải đúng phần chưa giữ được'); assert.equal(s.shelf.full, true);
+  await find(); assert.equal(shelf.size, 2, 'mọi khối đều cần thì không bỏ khối đang giữ để giữ khối khác');
+  // Kho khác trên cùng máy chủ (ví dụ bản thử của trang) không bị động tới; khối thừa của kho này thì được dọn.
+  shelf.clear(); disk.quota = Infinity; await s.shelf.look(); await find(); assert.equal(s.left('1h'), 0); assert.equal(s.shelf.full, false);
+  assert.equal(s.shelf.used, sum(all)); await s.shelf.clear(); assert.equal(shelf.size, 0); assert.equal(s.left('1h'), sum(all));
+});
+
+test('thiếu chỗ thì bỏ khối của khung khác trước, và chỉ bỏ vừa đủ', async () => {
+  const rows = candles(3000, 6e6), e = edition(rows), t = e.manifest.assets.BTC.tf;
+  t['2h'] = { ...t['1h'], step: 2 * HOUR, blocks: t['1h'].blocks.map((b, k) => ({ ...b, file: `btc/2h-0${k}.bin` })) };
+  for (const f of Object.keys(e.files)) e.files[f.replace('1h', '2h')] = e.files[f];
+  serve(e); shelf.clear(); boxes.tail?.clear(); how = body => new Response(body); sea = new FakeBinance(e.manifest, () => START); sea.status = 500;
+  const s = (await Store.open(new URL(`http://kho${name++}.test/data/`))).BTC, of = tf => s.tf[tf].blocks.filter((_, k) => shelf.has(s.url(tf, k))).length, find = tf => search([{ store: s, tf }], pool, flat(rows, 700, 730), () => {});
+  disk.quota = Infinity; await find('1h'); assert.equal(of('1h'), 6);
+  disk.quota = Math.round(s.bytes('1h') * 1.5); await find('2h'); // còn chỗ cho nửa số khối
+  assert.equal(of('2h'), 6); assert.equal(s.left('2h'), 0); assert.ok(of('1h') >= 2 && of('1h') < 6, `giữ lại ${of('1h')} khối của khung kia`);
+  disk.quota = Infinity;
+});
+
+test('danh mục hỏng hay thiếu: nói rõ bằng tiếng Việt, không mở kho', async () => {
+  const { manifest } = edition(candles(900, 6e6)), open = () => Store.open(new URL(`http://kho${name++}.test/data/`), ['1h']), t = () => structuredClone(manifest), edit = f => { const m = t(); f(m.assets.BTC.tf['1h'], m); return m; };
+  how = body => new Response(body); files = {};
+  const wrongs = { 'trang báo lỗi thay cho danh mục': '<html>404</html>', 'rỗng': '', 'chữ null': 'null', 'thiếu đồng': { ...t(), assets: {} }, 'đồng trống': { ...t(), assets: { BTC: {} } }, 'thiếu khung': edit((x, m) => { m.assets.BTC.tf = { '2h': x }; }),
+    'thiếu một khối': edit(x => { x.blocks.pop(); }), 'số nến lẻ': edit(x => { x.count = 900.5; }), 'giá đóng bằng 0': edit(x => { x.close = 0; }), 'tệp trỏ ra ngoài': edit(x => { x.blocks[0].file = '//la.example/x.bin'; }), 'mã băm lạ': edit(x => { x.blocks[1].hash = 'zz'; }), 'thiếu cỡ khối': edit((_, m) => { delete m.block; }) };
+  for (const [what, m] of Object.entries(wrongs)) {
+    const text = typeof m === 'string' ? m : JSON.stringify(m);
+    how = body => new Response(typeof body === 'string' ? text : body); menu = {};
+    await assert.rejects(open(), /^Error: Danh mục nến trên máy chủ bị hỏng/, what);
+  }
+  how = body => new Response(body); menu = manifest; await open();
+});
+
+test('phần nến nối từ sàn được giữ trên máy: mở lại chỉ hỏi phần mới, mất mạng vẫn có, hỏng hay không liền thì bỏ', async () => {
+  const rows = candles(4600, 6e6), reopen = async () => { asked = []; return (await Store.open(new URL(menu.base))).BTC; }, asks = () => asked.filter(p => p.endsWith('/klines')).length;
+  const s = await visit(rows, 1000); menu.base = `http://kho${name - 1}.test/data/`;
+  await s.refresh('1h'); assert.equal(asks(), 4, 'lần đầu: 3.600 nến là 4 lần hỏi');
+  await new Promise(ok => setTimeout(ok, 20)); // ghi xuống máy là việc chạy ngầm
+  const again = await reopen(); await again.refresh('1h');
+  assert.equal(asks(), 1); assert.deepEqual([...(await again.range('1h', 900, 3700)).px], flat(rows, 900, 4600));
+  sea.status = 500; const off = await reopen(); await off.refresh('1h').catch(() => {});
+  assert.equal(off.count('1h'), 4600); assert.deepEqual([...(await off.range('1h', 4590, 10)).px], flat(rows, 4590, 4600)); sea.status = 200;
+  // Kho có bản dài hơn: phần đã nằm trong tệp thì thôi.
+  const { base } = menu; serve(edition(rows.slice(0, 3000))); menu.base = base;
+  const longer = await reopen(); await longer.refresh('1h'); assert.equal(asks(), 1); assert.deepEqual([...(await longer.range('1h', 2990, 1610)).px], flat(rows, 2990, 4600));
+  const [[key, good]] = boxes.tail;
+  for (const [what, bad] of Object.entries({ 'giá hỏng': { ...good, px: good.px.with(5, 0) }, 'khác bước giá': { ...good, digits: 4 }, 'cách tệp một quãng': { ...good, t: START + 3500 * HOUR }, 'giờ mở lệch khung': { ...good, t: good.t + 5 } })) {
+    boxes.tail.set(key, bad);
+    const x = await reopen(); await x.refresh('1h');
+    assert.deepEqual([...(await x.range('1h', 2990, 1610)).px], flat(rows, 2990, 4600), what); assert.equal(asks(), 2, `${what}: hỏi lại sàn từ đầu`);
+    await new Promise(ok => setTimeout(ok, 20));
+  }
+});
+
+test('giờ sàn đo được chậm hơn nến sàn trả về: dừng ở nến đang chạy, không hỏi mãi một trang', async () => {
+  const rows = candles(4600, 6e6), s = await visit(rows, 1000), reply = sea.reply.bind(sea);
+  sea.reply = u => u.pathname.endsWith('/time') ? { status: 200, body: { serverTime: START + 1200 * HOUR + 5000 } } : asked.length > 50 ? assert.fail('hỏi mãi') : reply(u);
+  await s.refresh('1h');
+  assert.equal(s.count('1h'), 1200); assert.equal(s.size('1h'), 1201);
 });
 
 test('đang tải thì mạng nghẽn: bỏ sau 20 giây im lặng rồi thử lại, vẫn nghẽn thì nói rõ', async () => {

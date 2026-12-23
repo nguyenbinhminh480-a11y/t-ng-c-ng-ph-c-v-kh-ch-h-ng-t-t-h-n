@@ -1,11 +1,15 @@
 // Kho nến phía trình duyệt, mỗi đồng một Store: tải khối cần dùng, nối thêm nến mới nhất từ Binance.
-import { block, prune } from '../io/blocks.js';
-import { klines } from '../io/binance.js';
+import { block } from '../io/blocks.js';
+import { klines, parse } from '../io/binance.js';
+import * as db from '../io/db.js';
 import { pull, late } from '../io/net.js';
+import { catalog } from '../core/catalog.js';
+import { sane } from '../core/candles.js';
+import { Shelf } from './shelf.js';
 
 const UNIX_MONTH = ms => { const d = new Date(ms); return (d.getUTCFullYear() - 1970) * 12 + d.getUTCMonth(); };
 const cache = new Map(); // khối đã giải nén, chung cho mọi đồng
-const menu = async base => JSON.parse(new TextDecoder().decode(await pull(new URL('manifest.json', base), { cache: 'no-cache' })));
+const menu = async (base, tfs) => catalog(new TextDecoder().decode(await pull(new URL('manifest.json', base), { cache: 'no-cache' })), tfs);
 
 export class Store {
   constructor(base, manifest, asset) {
@@ -13,32 +17,32 @@ export class Store {
     this.#adopt(manifest);
   }
 
-  // -> { BTC: Store, ETH: Store, ... }
-  static async open(base) {
-    const man = await menu(base), all = Object.fromEntries(Object.keys(man.assets).map(a => [a, new Store(base, man, a)]));
+  // tfs: những khung mà đồng nào cũng phải có. -> { BTC: Store, ETH: Store, ... }
+  static async open(base, tfs) {
+    const man = await menu(base, tfs), shelf = new Shelf(base), all = Object.fromEntries(Object.keys(man.assets).map(a => [a, new Store(base, man, a)]));
     let job = null;
     // Tệp nến không khớp danh mục có số hiệu seen: lấy danh mục mới. -> false nếu danh mục vẫn thế, tức là máy chủ đang cập nhật dở.
-    for (const s of Object.values(all)) s.renew = async seen => s.built !== seen || (job ??= Store.#renew(all, base).finally(() => { job = null; }));
+    for (const s of Object.values(all)) Object.assign(s, { shelf, renew: async seen => s.built !== seen || (job ??= Store.#renew(all, base, tfs).finally(() => { job = null; })) });
     await Store.#shelve(all);
     return all;
   }
-  static async #renew(all, base) {
-    const man = await menu(base);
+  static async #renew(all, base, tfs) {
+    const man = await menu(base, tfs);
     if (Object.values(all).every(s => s.built === man.built)) return false;
     for (const a in all) if (man.assets[a]) all[a].#adopt(man);
     await Store.#shelve(all);
     return true;
   }
   static async #shelve(all) {
-    const saved = await prune(Object.values(all).flatMap(s => Object.keys(s.tf).flatMap(tf => s.tf[tf].blocks.map((_, b) => s.url(tf, b)))));
-    for (const s of Object.values(all)) s.saved = saved;
+    const every = Object.values(all);
+    await every[0].shelf.look(new Map(every.flatMap(s => Object.keys(s.tf).flatMap(tf => s.tf[tf].blocks.map((x, b) => [s.url(tf, b), x.bytes])))));
   }
   // tail: khung -> nến đã đóng mới hơn tệp tĩnh, và nến đang chạy.
   #adopt(man) {
     const was = this.tf ?? {};
     Object.assign(this, { block: man.block, overlap: man.overlap, built: man.built, ...man.assets[this.asset] });
     for (const tf in this.tf) {
-      const t = this.tail[tf] ??= { px: [], idle: [], form: null, job: null }, more = this.tf[tf].count - (was[tf]?.count ?? 0);
+      const t = this.tail[tf] ??= { px: [], idle: [], form: null, job: null, past: null, kept: 0 }, more = this.tf[tf].count - (was[tf]?.count ?? 0);
       const k = more < 0 ? Infinity : more; // kho dài ra: bỏ phần đã nằm trong tệp; kho bị lùi lại: bỏ hết vì không còn liền với tệp
       t.px.splice(0, 4 * k); t.idle.splice(0, k);
       if (t.form && this.slot(tf, t.form.t) !== this.count(tf)) t.form = null; // nến từng đang chạy nay đã nằm trong tệp
@@ -67,7 +71,7 @@ export class Store {
   url(tf, b) { const f = this.tf[tf].blocks[b]; return new URL(`${f.file}?h=${f.hash}`, this.base).href; }
   bytes(tf) { return this.tf[tf].blocks.reduce((s, b) => s + b.bytes, 0); }
   // Số byte còn phải tải để có đủ khung tf trên máy.
-  left(tf) { return this.tf[tf].blocks.reduce((s, b, k) => s + (this.saved?.has(this.url(tf, k)) ? 0 : b.bytes), 0); }
+  left(tf) { return this.tf[tf].blocks.reduce((s, b, k) => s + (this.shelf.has(this.url(tf, k)) ? 0 : b.bytes), 0); }
 
   // Những gì cần để tải và kiểm khối b.
   #part(tf, b) {
@@ -78,7 +82,7 @@ export class Store {
     const part = this.#part(tf, b), { url } = part;
     if (!cache.has(url)) {
       const job = block(part);
-      job.catch(() => cache.delete(url));
+      job.then(x => { if (x.kept === true) this.shelf.note(url, true); }, () => cache.delete(url));
       cache.set(url, job);
       if (cache.size > 12) cache.delete(cache.keys().next().value);
     }
@@ -112,12 +116,15 @@ export class Store {
     const t = this.tail[tf], job = t.job ??= this.#pull(tf).finally(() => { t.job = null; });
     return wait ? late(job, wait) : job;
   }
+  // Câu trả lời thô của sàn, do tab này hay tab khác hỏi, thành các nến đã kiểm.
+  read(tf, { raw, asked }) { return parse(raw, this.digits, asked, t => this.timeOf(tf, this.slot(tf, t)) === t); }
   async #pull(tf) {
+    await this.recall(tf);
     const t = this.tail[tf];
     for (;;) {
       // Hỏi lại cả nến vừa đóng: ngay sau giờ đóng, số của sàn có thể chưa chốt.
       const from = Math.max(this.tf[tf].count, this.count(tf) - 1);
-      const page = await klines(this.asset, this.digits, tf, `startTime=${this.timeOf(tf, from)}&limit=1000`);
+      const page = this.read(tf, await klines(this.asset, tf, `startTime=${this.timeOf(tf, from)}&limit=1000`));
       const fixed = this.tf[tf].count; // đọc sau khi chờ, vì danh mục có thể vừa đổi
       t.form = null;
       for (const r of page) {
@@ -129,8 +136,25 @@ export class Store {
         for (let j = 0; j < 4; j++) t.px[4 * k + j] = r.px[j];
         t.idle[k] = r.idle;
       }
-      if (page.length < 1000) return;
+      if (t.form || page.length < 1000) break; // sau nến đang chạy thì không còn gì để hỏi
     }
+    this.#remember(tf);
+  }
+
+  // Phần nối được giữ trên máy cho lần mở trang sau: đỡ phải hỏi lại sàn từ đầu, và khi mất mạng vẫn có nến mới hơn tệp.
+  recall(tf) { return this.tail[tf].past ??= this.#recall(tf).catch(() => {}); }
+  async #recall(tf) {
+    const r = await db.get('tail', `${this.asset}/${tf}`), t = this.tail[tf], skip = r && this.tf[tf].count - this.slot(tf, r.t);
+    if (!r || t.idle.length || r.digits !== this.digits || !(skip >= 0) || this.timeOf(tf, this.slot(tf, r.t)) !== r.t) return; // khác bước giá, hoặc không liền với tệp
+    const { px, idle } = r, n = idle.length;
+    for (let i = 0; i < n; i++) if (!sane(px[4 * i], px[4 * i + 1], px[4 * i + 2], px[4 * i + 3])) return;
+    t.px = [...px.subarray(4 * skip)]; t.idle = [...idle.subarray(skip)]; t.kept = t.idle.length;
+  }
+  #remember(tf) {
+    const t = this.tail[tf], n = t.idle.length;
+    if (!n || n === t.kept) return;
+    t.kept = n;
+    db.put('tail', { t: this.timeOf(tf, this.tf[tf].count), digits: this.digits, px: Int32Array.from(t.px), idle: Uint8Array.from(t.idle) }, `${this.asset}/${tf}`).catch(() => {}); // không giữ được thì lần sau hỏi lại sàn
   }
 
   // Danh sách việc quét cho worker: mỗi khối một việc, khối cuối kèm nến mới và nến đang chạy.

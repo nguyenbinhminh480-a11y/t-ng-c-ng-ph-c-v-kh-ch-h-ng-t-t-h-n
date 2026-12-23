@@ -20,6 +20,7 @@ export async function search(...args) {
 async function once(stopped, list, pool, sample, onProgress, signal, { before, keep = 20, aheads = [] } = {}) {
   const n = sample.length / 4, best = new Best(n, keep);
   let stale = 0;
+  const { shelf } = list[0].store;
   await Promise.race([stopped, Promise.all(list.map(({ store, tf }) => store.refresh(tf, 9000).catch(() => { stale++; })))]);
   const jobs = list.flatMap(({ store, tf }) => {
     const all = store.jobs(tf);
@@ -27,7 +28,8 @@ async function once(stopped, list, pool, sample, onProgress, signal, { before, k
     const stop = store.slot(tf, before) - n + 1; // vị trí bắt đầu phải nhỏ hơn mốc này
     return all.map(j => ({ ...j, starts: Math.max(0, Math.min(j.starts ?? Infinity, stop - j.first)) }));
   });
-  const total = jobs.reduce((s, j) => s + weight(j), 0);
+  const total = jobs.reduce((s, j) => s + weight(j), 0), urls = jobs.map(j => j.url);
+  await Promise.race([stopped, shelf.ready(urls)]);
   const table = new Map(), key = (store, tf) => `${store.asset}/${tf}`;
   let done = 0;
   onProgress(0, total);
@@ -36,9 +38,10 @@ async function once(stopped, list, pool, sample, onProgress, signal, { before, k
     const sum = table.get(key(j.store, j.tf)) ?? aheads.map(() => [0, 0]);
     table.set(key(j.store, j.tf), sum.map(([a, b], k) => [a + found.rise[k][0], b + found.rise[k][1]]));
     best.add(found.hits.map(h => ({ store: j.store, tf: j.tf, i: j.first + h.i, score: h.score })));
-    j.store.saved?.add(j.url);
+    shelf.note(j.url, found.kept, urls);
     if (!signal?.aborted) onProgress(done += weight(j), total);
   }))]);
+  shelf.tell();
   return { hits: best.list(), stale, total, rise: (store, tf, ahead) => table.get(key(store, tf))?.[aheads.indexOf(ahead)] };
 }
 const weight = j => Math.min(j.store.block, j.store.count(j.tf) - j.first);

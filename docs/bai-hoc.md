@@ -19,6 +19,13 @@ Mỗi dòng ghi tên bài kiểm sẽ đỏ nếu lỗi quay lại. `tests/rules
 - **Bấm xong thì bàn phím mất chỗ đứng.** Vẽ lại cả dãy nút bằng `innerHTML` làm nút đang chọn biến mất. Dùng `chips()` và `put()` trong `web/js/ui/dom.js`. Canh: `chỉ dùng bàn phím vẫn sửa nến`.
 - **Hứa ảnh không gửi đi đâu nhưng trang vẫn gọi máy chủ phông chữ của Google.** Canh: `trang chỉ biết một địa chỉ bên ngoài: Binance`.
 - **Nến rỗng nằm trên cột khối lượng thì đọc sai, có ảnh không đọc được.** Nét dày một, hai điểm ảnh luôn bị nhoè nên màu đo trên nó nhạt hơn màu thật. Đừng tin màu của nét mảnh, hãy suy ra từ mảng rộng cùng màu. Canh: `ảnh 5-37`.
+- **Nến đang chạy bị coi là đã đóng.** Hai đường dẫn tới đó: giờ máy bị chỉnh giữa hai lần so giờ, và câu trả lời của sàn đi đường vài giây nên tới nơi thì nến vừa đóng mà số thì vẫn là số lúc còn chạy. Giờ sàn đếm bằng `performance.now()`, và "đã đóng chưa" tính theo lúc hỏi chứ không theo lúc nhận. Canh: `máy tự chỉnh giờ giữa chừng`, `câu trả lời đi đường lâu`.
+- **Sàn trả về giá không phải số hay cao thấp hơn thấp mà trang vẫn nhận.** Canh: `sàn trả về nến vô lý`.
+- **Sàn bảo trì 45 phút mà trang vẫn ghi "Trực tiếp", và sàn vừa mở lại thì mẫu thiếu các nến phẳng ngay trước nến đang chạy.** Canh: `sàn bảo trì: nói rõ sàn ngừng từ lúc nào`.
+- **Kho nến hỏi sàn mãi một trang, không có lối dừng,** khi giờ sàn đo được chậm hơn nến sàn trả về. Vòng lặp "còn đủ 1.000 nến thì hỏi tiếp" phải có thêm một lối ra không phụ thuộc vào câu trả lời. Canh: `giờ sàn đo được chậm hơn nến sàn trả về`.
+- **Máy hết chỗ mà trang ghi "đã có sẵn trên máy".** Lỗi ghi bị nuốt mất ở một dòng "hết chỗ thì thôi". Canh: `máy hết chỗ: không nhận là đã có sẵn`, `thiếu chỗ thì bỏ khối của khung khác trước`.
+- **Worker bị giết mà không báo thì trang chờ mãi.** Trình duyệt chỉ báo `error` khi mã hỏng, không báo khi hệ điều hành thu bộ nhớ. Canh: `worker chết mà không báo`, `máy ngủ giữa chừng rồi dậy`.
+- **Hai tab đúng cùng một nhịp thì hỏi sàn 82 lần thay vì 48,** dù tab nào cũng nghe tab kia: khoảng "vừa hỏi giúp" bằng đúng một nhịp nên lúc nào cũng trượt qua. Đo bằng hai tab lệch nhịp thì không thấy. Canh: `hai tab cùng xem nến trực tiếp chỉ hỏi sàn như một tab`.
 - **"13 tăng / 7 giảm" đứng một mình thì trông như tín hiệu.** Thống kê nào cũng phải kèm mốc để so. Canh: `mỗi lần tìm kèm mốc để so`, `README nói đúng những con số đã đo`.
 
 ## Đã thử, không ăn thua

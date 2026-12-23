@@ -1,0 +1,26 @@
+// Danh mục của kho nến (data/manifest.json): kiểm cho kỹ trước khi dùng, vì mọi ngày giờ trên trang và mọi tệp tải về đều dựa vào nó.
+import { MOST } from './candles.js';
+
+const whole = (v, from = 0, to = Number.MAX_SAFE_INTEGER) => Number.isSafeInteger(v) && v >= from && v <= to;
+const FILE = /^[a-z0-9]+\/[a-z0-9]+-\d+\.bin$/, HASH = /^[0-9a-f]{10,64}$/;
+
+// Chữ trong tệp -> danh mục. tfs: những khung mà đồng nào cũng phải có.
+export function catalog(text, tfs = []) {
+  const need = (ok, what) => { if (!ok) throw Object.assign(new Error(`Danh mục nến trên máy chủ bị hỏng (${what}). Hãy thử lại sau vài phút.`), { code: 'broken' }); };
+  let man = null;
+  try { man = JSON.parse(text); } catch { /* rơi vào dòng dưới */ }
+  need(man && typeof man === 'object', 'không đọc được');
+  need(whole(man.block, 1) && whole(man.overlap) && whole(man.built, 1), 'thiếu cỡ khối hoặc ngày dựng');
+  need(man.assets && Object.keys(man.assets).length, 'không có đồng nào');
+  for (const [name, a] of Object.entries(man.assets)) {
+    need(whole(a?.digits, 0, 8) && a.tf && Object.keys(a.tf).length, name);
+    for (const tf of tfs) need(Object.hasOwn(a.tf, tf), `${name} thiếu khung ${tf}`);
+    for (const [tf, t] of Object.entries(a.tf)) {
+      const at = `${name} ${tf}`;
+      need(whole(t?.count, 1) && whole(t.start) && whole(t.step) && t.step % 60000 === 0 && whole(t.binanceFrom, 0, t.count) && whole(t.close, 1, MOST), at);
+      need(Array.isArray(t.blocks) && t.blocks.length === Math.ceil(t.count / man.block), `${at}, số khối`);
+      need(t.blocks.every(b => FILE.test(b?.file) && HASH.test(b.hash) && whole(b.bytes, 1) && whole(b.unit ?? 1, 1)), `${at}, tên tệp`);
+    }
+  }
+  return man;
+}

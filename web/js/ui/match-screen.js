@@ -71,12 +71,12 @@ export class MatchScreen {
   shown() { this.photo.draw(); this.live.show(); this.finder.results.paint(); this.#compare(); }
   paint() { this.photo.draw(); this.live?.paint(); this.finder.results.paint(); }
 
-  // Mỗi nhịp hỏi sàn. ok: lần hỏi vừa rồi có được không.
-  async beat(ok) {
+  // Mỗi nhịp hỏi sàn. ok, why: như Live trong service/live.js.
+  async beat(ok, why) {
     this.ok = ok;
     if (this.mode === 'live') {
       if (!ok) await this.live.feed.stored();
-      this.live.paint(); this.live.state(ok); this.#gate();
+      this.live.paint(); this.live.state(ok, why); this.#gate();
       this.#auto();
     }
     this.#compare();
