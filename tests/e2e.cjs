@@ -67,6 +67,8 @@ const tests = {
       console.log(`   ảnh ${f}: ${Date.now() - t} ms, hạng 1 = ${got.replace(/\n/g, ' ')} | thật: ${tf} ${want}`);
       assert.ok(got.includes(want));
     }
+    const said = await text(p, '#caveat'), up = +((await text(p, '#sum-bar .u').catch(() => '0')).match(/\d+/)[0]), [, a, b, k] = said.match(/hơn 9 trên 10 lần có (\d+) đến (\d+) đoạn tăng\. Ở đây có (\d+)/).map(Number);
+    assert.ok(a >= 3 && a < b && b <= 18, said); assert.equal(k, up); assert.match(said, up >= a && up <= b ? /chưa nói lên điều gì/ : /hiếm gặp/); assert.match(said, /không phải dự báo/);
     await p.snap('ketqua'); await noSideScroll(p); await p.done();
   },
   async 'máy tính: sửa nến, đổi màu, chọn đoạn mẫu'(br) {

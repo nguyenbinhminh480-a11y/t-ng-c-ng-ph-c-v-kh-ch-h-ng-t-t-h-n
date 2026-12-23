@@ -137,7 +137,7 @@ export class Store {
   jobs(tf) {
     const meta = this.tf[tf], { px, idle, form } = this.tail[tf], last = meta.blocks.length - 1;
     const short = meta.count - last * this.block <= this.overlap; // khối cuối nằm trọn trong phần chồng của khối áp chót
-    const tail = this.size(tf) > meta.count ? { px: Float64Array.from(form ? [...px, ...form.px] : px), idle: Uint8Array.from(form ? [...idle, form.idle] : idle) } : undefined;
+    const tail = this.size(tf) > meta.count ? { px: Float64Array.from(form ? [...px, ...form.px] : px), idle: Uint8Array.from(form ? [...idle, form.idle] : idle), form: !!form } : undefined;
     return meta.blocks.map((f, b) => ({
       store: this, tf, first: b * this.block, bytes: f.bytes, ...this.#part(tf, b),
       starts: b === last ? undefined : this.block,

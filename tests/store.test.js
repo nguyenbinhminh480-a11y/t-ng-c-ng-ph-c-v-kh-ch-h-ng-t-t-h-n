@@ -49,6 +49,18 @@ test('kho có bản mới trong lúc trang đang mở: đọc tiếp vẫn đún
   assert.deepEqual([...(await s.range('1h', 1490, 110)).px], flat(rows, 1490, 1600));
 });
 
+test('mỗi lần tìm kèm mốc để so: mọi đoạn khác trong cùng dãy nến thường tăng hay giảm', async () => {
+  const rows = candles(1600, 6e6), s = await visit(rows, 1000), close = rows.map(r => r[3]), count = (n, ahead) => {
+    let up = 0, down = 0;
+    for (let i = 0; i + ahead < n; i++) if (close[i + ahead] > close[i]) up++; else if (close[i + ahead] < close[i]) down++;
+    return [up, down];
+  };
+  const { rise } = await search([{ store: s, tf: '1h' }], pool, flat(rows, 700, 730), () => {}, undefined, { aheads: [30, 10] });
+  assert.deepEqual(rise(s, '1h', 30), count(1600, 30)); // không tính nến đang chạy
+  assert.deepEqual(rise(s, '1h', 10), count(1600, 10));
+  assert.equal(rise(s, '1h', 99), undefined);
+});
+
 test('kho có bản mới đúng lúc đang nối nến từ sàn: không ghi nến vào nhầm chỗ', async () => {
   const rows = candles(1600, 6e6), s = await visit(rows, 1000), pulling = s.refresh('1h');
   serve(edition(rows.slice(0, 1500)));

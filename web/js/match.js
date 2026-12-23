@@ -160,6 +160,13 @@ export function scan(q, block, starts, keep = 40, floor = 0) {
   return top;
 }
 
+// Mốc để so cho phần diễn biến sau: trong mọi nến ở [0, starts), bao nhiêu nến mà ahead nến sau giá đóng cao hơn, bao nhiêu thấp hơn.
+export function rises({ px, n }, starts, ahead) {
+  let up = 0, down = 0;
+  for (let a = 3, b = 3 + 4 * ahead, end = 4 * Math.min(starts, n - ahead); a < end; a += 4, b += 4) if (px[b] > px[a]) up++; else if (px[b] < px[a]) down++;
+  return [up, down];
+}
+
 // Gộp kết quả nhiều khối, nhiều khung, nhiều đồng: hits có {store, tf, i, score}. Bỏ đoạn chồng quá nửa trong cùng dãy nến.
 export function merge(hits, n, keep = 20) {
   const out = [];

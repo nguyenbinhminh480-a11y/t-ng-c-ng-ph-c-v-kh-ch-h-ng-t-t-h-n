@@ -1,12 +1,13 @@
 import { block as load, join } from './codec.js';
-import { prepare, scan } from './match.js';
+import { prepare, scan, rises } from './match.js';
 import { readChart } from './reader.js';
 
 // Quét một khối của một khung. Khối tự chứa phần chồng nên không cần khối bên cạnh.
-async function scanBlock({ url, unit, hash, n, tail, sample, starts, keep, floor }) {
+async function scanBlock({ url, unit, hash, n, tail, sample, starts, keep, floor, aheads }) {
   let block = await load({ url, unit, hash, n });
   if (tail) block = join(block, tail);
-  return scan(prepare(sample), block, starts ?? block.n, keep, floor);
+  const closed = { px: block.px, n: block.n - (tail?.form ? 1 : 0) }; // nến đang chạy chưa tính là diễn biến sau
+  return { hits: scan(prepare(sample), block, starts ?? block.n, keep, floor), rise: aheads.map(k => rises(closed, starts ?? block.n, k)) };
 }
 
 export const run = ({ op, args }) => op === 'read' ? readChart(...args) : scanBlock(args[0]);

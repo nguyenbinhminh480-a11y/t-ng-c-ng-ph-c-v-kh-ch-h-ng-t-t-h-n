@@ -76,6 +76,7 @@ progress::-webkit-progress-bar{background:var(--veil)}progress::-webkit-progress
 #sum-bar span{display:flex;align-items:center;padding:0 10px;white-space:nowrap;overflow:hidden;min-width:fit-content;color:#fff;border-radius:3px}
 :root[data-theme=dark] #sum-bar span{color:#101214}@media(prefers-color-scheme:dark){:root:not([data-theme=light]) #sum-bar span{color:#101214}}
 #sum-bar .u{background:var(--up)}#sum-bar .d{background:var(--down)}#sum-bar .n{background:var(--line);color:var(--ink)!important}
+#caveat{display:grid;gap:6px;font-size:14px}
 #ahead-row{font-size:15px}
 #hits{list-style:none;margin:0;padding:0;display:grid;gap:8px}
 #hits li{background:var(--panel);border-radius:8px;padding:12px 14px;display:grid;grid-template-columns:128px minmax(0,1fr);gap:4px 16px;align-items:center}
