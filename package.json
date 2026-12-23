@@ -4,5 +4,9 @@
   "scripts": {
     "test": "node --test tests/*.test.js && python3 -m unittest -q tests/test_build.py",
     "e2e": "node tests/e2e.cjs"
+  },
+  "devDependencies": {
+    "axe-core": "^4.14.1",
+    "klinecharts": "^9.8.12"
   }
 }

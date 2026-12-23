@@ -7,8 +7,6 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="Kho nến BTC, ETH, BNB, SOL, LINK đầy đủ và công cụ tìm đoạn lịch sử giống ảnh chart hoặc giống nến đang chạy trên sàn.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4.5 1v14M11.5 1v14' stroke='%23888'/%3E%3Cpath d='M2.5 5h4v7h-4z' fill='%2300806a'/%3E%3Cpath d='M9.5 3h4v6h-4z' fill='%23e8251a'/%3E%3C/svg%3E">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600&family=Inter:wght@400;500;600&display=swap">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -24,19 +22,19 @@
 
     <div id="by-photo">
     <div class="shot" id="drop">
-      <canvas id="shot" aria-label="Ảnh chart và các nến đọc được. Chạm vào một nến để sửa."></canvas>
+      <canvas id="shot" tabindex="0" role="application" aria-label="Ảnh chart và các nến đọc được. Mũi tên trái, phải để chọn nến, Enter để sửa." aria-describedby="hint"></canvas>
+      <i id="aim" hidden></i>
       <p id="shot-wait" hidden>Đang đọc nến trong ảnh…</p>
     </div>
     <div class="row">
-      <label class="button main" for="file">Chọn ảnh chart</label>
-      <input type="file" id="file" accept="image/*">
+      <input type="file" id="file" accept="image/*"><label class="button main" for="file">Chọn ảnh chart</label>
       <button id="crop" aria-pressed="false">Khoanh vùng nến</button>
       <button id="whole" hidden>Bỏ khoanh vùng</button>
     </div>
-    <p class="hint" id="hint">Có thể dán (Ctrl+V) hoặc kéo thả ảnh vào đây. Ảnh được xử lý ngay trên máy bạn, không gửi đi đâu.</p>
+    <p class="hint" id="hint" role="status">Có thể dán (Ctrl+V) hoặc kéo thả ảnh vào đây. Ảnh được xử lý ngay trên máy bạn, không gửi đi đâu.</p>
 
     <div id="after-read" hidden>
-      <div class="readout"><strong id="read-count"></strong><span id="read-note"></span></div>
+      <div class="readout" role="status"><strong id="read-count"></strong><span id="read-note"></span></div>
       <div class="row small">
         <label class="check"><input type="checkbox" id="show-marks" checked> Vẽ nến đọc được lên ảnh</label>
         <span class="swatches"><i id="sw-up"></i> tăng <i id="sw-down"></i> giảm</span>
@@ -45,9 +43,10 @@
       </div>
 
       <div id="editor" hidden>
-        <canvas id="loupe" aria-label="Phóng to nến đang chọn. Kéo các vạch để chỉnh cao, thân, thấp."></canvas>
+        <canvas id="loupe" tabindex="0" role="application" aria-label="Phóng to nến đang chọn, để chỉnh cao, thân, thấp" aria-describedby="say"></canvas>
+        <p class="hint keys" id="say" role="status"></p>
         <div class="row small">
-          <button id="ed-prev" aria-label="Nến trước">◀</button><b id="ed-name"></b><button id="ed-next" aria-label="Nến sau">▶</button>
+          <button id="ed-prev" aria-label="Nến trước">◀</button><b id="ed-name" aria-live="polite"></b><button id="ed-next" aria-label="Nến sau">▶</button>
           <button id="ed-flip">Đổi tăng/giảm</button><button id="ed-add">Thêm nến sau</button><button id="ed-del">Xoá nến</button>
           <button id="ed-undo">Hoàn tác</button><button id="ed-done">Xong</button>
         </div>
@@ -87,7 +86,7 @@
       <p id="error" class="alert" role="alert" hidden></p>
       <div id="go" hidden>
         <button id="find" class="main big">Tìm đoạn giống</button>
-        <div id="progress" hidden><progress id="bar" max="1" value="0"></progress><p><span id="bar-text"></span> <button id="stop" class="quiet">Dừng</button></p></div>
+        <div id="progress" hidden><progress id="bar" max="1" value="0" aria-label="Đang tìm"></progress><p><span id="bar-text"></span> <button id="stop" class="quiet">Dừng</button></p></div>
       </div>
     </div>
   </section>
@@ -99,7 +98,7 @@
       <p id="radar-note"></p>
     </div>
     <div id="summary">
-      <h2 id="sum-title">Chưa có kết quả</h2>
+      <h2 id="sum-title" aria-live="polite">Chưa có kết quả</h2>
       <p id="sum-from" hidden></p>
       <p id="sum-text">Đưa ảnh vào, kiểm tra các nến đọc được rồi bấm “Tìm đoạn giống”.</p>
       <div id="sum-bar" hidden></div>
@@ -120,7 +119,8 @@
     <form id="ar-go"><label>Đến ngày <input type="date" id="ar-date"></label><button>Xem</button><button type="button" id="ar-last">Mới nhất</button></form>
   </div>
   <p id="ar-error" class="alert" role="alert" hidden></p>
-  <div id="chart"></div>
+  <div id="chart" tabindex="0" role="application" aria-label="Biểu đồ nến" aria-describedby="ar-keys"></div>
+  <p class="hint keys" id="ar-keys">Mũi tên trái, phải để xem từng nến, giữ Shift để đi 10 nến, phím + và − để phóng to, thu nhỏ.</p>
   <section id="candle" aria-live="polite"></section>
   <p class="hint" id="ar-info"></p>
 </main>
