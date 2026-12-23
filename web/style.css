@@ -59,7 +59,7 @@ input[type=range]{width:100%;height:32px;accent-color:var(--main)}
 progress{width:100%;height:10px;appearance:none;border:0;border-radius:5px;overflow:hidden;background:var(--veil)}
 progress::-webkit-progress-bar{background:var(--veil)}progress::-webkit-progress-value{background:var(--ink)}progress::-moz-progress-bar{background:var(--ink)}
 #progress{min-height:54px}#progress p{display:flex;justify-content:space-between;align-items:center;font-size:14px}
-#error{background:var(--down);color:light-dark(#fff,#101214);padding:10px 12px;border-radius:6px;font-weight:500}
+.alert{background:var(--down);color:light-dark(#fff,#101214);padding:10px 12px;border-radius:6px;font-weight:500}
 .found{display:grid;gap:10px}
 #radar{background:var(--panel);border-radius:8px;padding:14px;display:grid;gap:10px}
 #radar h2{font-size:20px}

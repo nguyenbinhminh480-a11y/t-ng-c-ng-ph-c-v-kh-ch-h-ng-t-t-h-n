@@ -11,20 +11,27 @@ import { TF_NAME, when, int, pct, score, whole, mb, clock, day, dec, put } from 
 
 const $ = id => document.getElementById(id), TFS = Object.keys(TF_NAME), NONE = [];
 const keepPref = (k, v) => { try { localStorage.setItem(`nen.${k}`, JSON.stringify(v)); } catch { /* chế độ riêng tư */ } };
-const pref = (k, d) => { try { return JSON.parse(localStorage.getItem(`nen.${k}`)) ?? d; } catch { return d; } };
+// ok: kiểm giá trị đọc được, vì bản lưu có thể hỏng hoặc do một bản cũ của trang ghi.
+const pref = (k, ok, d) => { try { const v = JSON.parse(localStorage.getItem(`nen.${k}`)); return ok(v) ? v : d; } catch { return d; } };
 const SETS = [['Từ 1 giờ', TFS.slice(5)], ['Từ 15 phút', TFS.slice(3)], ['Từ 5 phút', TFS.slice(2)], ['Cả 15 khung', TFS]];
 
 let stores, sampler, radar, archive, live;
 let mode = 'photo'; // mẫu lấy từ 'photo' (ảnh chart) hay 'live' (nến trực tiếp)
 let result = null, span = [0, 0], running = false, stopper = null;
 let round = 0; // tăng mỗi khi mẫu đổi, để bỏ kết quả của mẫu cũ
-let tfs = pref('tfs', SETS[2][1]).filter(t => TFS.includes(t)), assets = pref('assets', null);
+let tfs = pref('tfs', Array.isArray, SETS[2][1]).filter(t => TFS.includes(t)), assets = pref('assets', Array.isArray, null);
 const cores = navigator.hardwareConcurrency || 2;
 const pool = new Pool(Math.max(1, Math.min(4, (navigator.deviceMemory ?? 8) <= 2 ? 1 : cores - 1)));
 const reader = new Pool(1);
 
-const fail = e => { if (e?.name === 'AbortError') return; $('error').textContent = e.message || String(e); $('error').hidden = false; };
-const clear = () => { $('error').hidden = true; };
+const fail = e => { // báo ở màn đang xem; lỗi lập trình thì câu chữ của trình duyệt không giúp gì cho người dùng
+  if (e?.name === 'AbortError') return;
+  const box = $($('view-archive').hidden ? 'error' : 'ar-error');
+  if (e instanceof TypeError || e instanceof ReferenceError) console.error(e);
+  box.textContent = e instanceof TypeError || e instanceof ReferenceError ? 'Trang gặp lỗi ngoài dự kiến. Hãy tải lại trang.' : e.message || String(e);
+  box.hidden = false;
+};
+const clear = () => { $('error').hidden = $('ar-error').hidden = true; };
 
 /* ---------- mẫu từ ảnh ---------- */
 const photo = new Photo(reader, (err, fresh) => {
@@ -83,7 +90,7 @@ let tried = null; // mẫu đã đem tìm gần nhất, để một mẫu chỉ 
 const auto = () => { if (mode === 'live' && armed && $('lv-auto').checked && !running && !$('view-match').hidden && sampler.key && sampler.key !== tried) find(); };
 let calm = 0;
 const settle = () => { clearTimeout(calm); calm = setTimeout(auto, 600); }; // chờ người dùng thôi kéo thanh trượt
-$('lv-auto').checked = pref('auto', true);
+$('lv-auto').checked = pref('auto', v => typeof v === 'boolean', true);
 $('lv-auto').onchange = () => { keepPref('auto', $('lv-auto').checked); auto(); };
 setInterval(() => { if (mode === 'live' && sampler && !document.hidden) sampler.tick(); }, 1000);
 
@@ -236,7 +243,7 @@ async function route() {
   if (!stores) return;
   if (!ar) { photo.draw(); sampler.show(); paint(); follow(); return; }
   scrollTo(0, 0);
-  if (!archive) { const { Archive } = await import('./archive.js'); archive ??= new Archive(stores, fail); jump ??= { asset: sampler.asset, tf: '1d' }; }
+  if (!archive) { const { Archive } = await import('./archive.js').catch(() => { throw new Error('Chưa tải được màn Kho nến. Hãy tải lại trang.'); }); archive ??= new Archive(stores, fail, clear); jump ??= { asset: sampler.asset, tf: '1d' }; }
   const to = jump, going = to && archive.go(to);
   jump = null;
   follow();
@@ -254,15 +261,16 @@ function drawStatus() {
 }
 
 /* ---------- khởi động ---------- */
+started();
 try {
   stores = await Store.open(new URL('../data/', import.meta.url));
-  assets = (assets ?? Object.keys(stores)).filter(a => stores[a]);
+  assets = Object.keys(stores).filter(a => assets?.includes(a) ?? true);
   const feeds = new Map(), feedOf = (a, tf) => { const k = `${a}/${tf}`; if (!feeds.has(k)) feeds.set(k, new Feed(stores[a], tf)); return feeds.get(k); };
-  sampler = new LiveSample(stores, feedOf, pref('live', {}), (pick, moved) => { keepPref('live', pick); clear(); forget(); gate(); if (moved) follow(); else drawRadar(); settle(); });
+  sampler = new LiveSample(stores, feedOf, pref('live', v => v && typeof v === 'object', {}), (pick, moved) => { keepPref('live', pick); clear(); forget(); gate(); if (moved) follow(); else drawRadar(); settle(); });
   radar = new Radar($('radar-grid'), Object.keys(stores), feedOf, (f, t) => show(f.store.asset, f.tf, t, sample().length / 4));
   live = new Live(beat);
   drawStatus(); drawScope();
-  if (pref('mode', 'photo') === 'live' && !photo.image) setMode('live');
+  if (pref('mode', v => v === 'live', 'photo') === 'live' && !photo.image) setMode('live');
   await route();
   if (!photo.image && mode === 'photo') {
     const res = await fetch(new URL('../sample.png', import.meta.url));
