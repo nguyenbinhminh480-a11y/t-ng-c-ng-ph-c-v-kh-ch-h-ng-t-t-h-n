@@ -8,7 +8,7 @@ import { search } from './search.js';
 import { groups, byChance } from './stats.js';
 import { outcome, MIN_LEN, MAX_LEN } from './match.js';
 import { drawHit } from './draw.js';
-import { TF_NAME, when, int, pct, score, whole, mb, clock, day, dec, put } from './format.js';
+import { TF_NAME, TF_CHIPS, when, int, pct, score, whole, mb, clock, day, dec, put, chips } from './format.js';
 
 const $ = id => document.getElementById(id), TFS = Object.keys(TF_NAME), NONE = [];
 const keepPref = (k, v) => { try { localStorage.setItem(`nen.${k}`, JSON.stringify(v)); } catch { /* chế độ riêng tư */ } };
@@ -43,10 +43,10 @@ const photo = new Photo(reader, (err, fresh) => {
   $('after-read').hidden = !n && !photo.colors;
   $('scope').hidden = $('go').hidden = !n;
   if (err) fail(err);
-  $('read-count').textContent = n ? `Đọc được ${n} nến` : 'Chưa đọc được nến';
+  put($('read-count'), n ? `Đọc được ${n} nến` : 'Chưa đọc được nến');
   if (!n) { $('read-note').textContent = ''; follow(); return; }
   const guess = photo.candles.filter(c => c.guess).length;
-  $('read-note').textContent = guess ? `${guess} nến viền cam là đoán, chạm vào để sửa` : 'Chạm vào nến trên ảnh nếu cần sửa';
+  put($('read-note'), guess ? `${guess} nến viền cam là đoán, chạm vào để sửa` : 'Chạm vào nến trên ảnh nếu cần sửa');
   $('sw-up').style.background = `rgb(${photo.colors[0].map(Math.round)})`; $('sw-down').style.background = `rgb(${photo.colors[1].map(Math.round)})`;
   if (fresh || span[1] >= n || span[1] === lastN - 1) setSpan(fresh || span[0] === 0 ? Math.max(0, n - MAX_LEN) : span[0], n - 1); else setSpan(...span);
   lastN = n;
@@ -61,8 +61,7 @@ function setSpan(a, b) {
   for (const id of ['from', 'to']) $(id).max = n;
   $('from').value = a + 1; $('to').value = b + 1;
   $('span-text').textContent = a === 0 && b === n - 1 ? `cả ${n} nến` : `${b - a + 1} nến, từ nến ${a + 1} đến ${b + 1}`;
-  $('lasts').innerHTML = [['Cả ảnh', n], ...[60, 40, 20, 10].filter(k => k < n).map(k => [`${k} nến cuối`, k])]
-    .map(([t, k]) => `<button data-last="${k}" aria-pressed="${b === n - 1 && b - a + 1 === Math.min(k, MAX_LEN)}">${t}</button>`).join('');
+  chips($('lasts'), 'last', [[n, 'Cả ảnh'], ...[60, 40, 20, 10].filter(k => k < n).map(k => [k, `${k} nến cuối`])], k => b === n - 1 && b - a + 1 === Math.min(k, MAX_LEN));
   photo.setSpan(a, b);
   drawRadar();
 }
@@ -149,9 +148,9 @@ const scope = () => TFS.filter(t => tfs.includes(t)).flatMap(tf => assets.map(a 
 const scopeBytes = () => scope().reduce((s, x) => s + x.store.left(x.tf), 0);
 function drawScope() {
   const same = a => a.length === tfs.length && a.every(x => tfs.includes(x)), n = scope().reduce((s, x) => s + x.store.count(x.tf), 0), left = scopeBytes();
-  $('as-chips').innerHTML = Object.keys(stores).map(a => `<button data-asset="${a}" aria-pressed="${assets.includes(a)}">${a}</button>`).join('');
-  $('tf-sets').innerHTML = SETS.map(([t, set], i) => `<button data-set="${i}" aria-pressed="${same(set)}">${t}</button>`).join('');
-  $('tf-chips').innerHTML = TFS.map(t => `<button data-tf="${t}" aria-pressed="${tfs.includes(t)}" aria-label="${TF_NAME[t]}">${t}</button>`).join('');
+  chips($('as-chips'), 'asset', Object.keys(stores).map(a => [a, a]), a => assets.includes(a));
+  chips($('tf-sets'), 'set', SETS.map(([t], i) => [i, t]), i => same(SETS[i][1]));
+  chips($('tf-chips'), 'tf', TF_CHIPS, t => tfs.includes(t));
   $('tf-text').textContent = !n ? 'chưa chọn đủ đồng và khung' : `${int(n)} nến, ${left ? `cần tải ${mb(left)}` : 'đã có sẵn trên máy'}`;
   $('find').innerHTML = `Tìm đoạn giống${left ? ` <small>tải ${mb(left)}</small>` : ''}`;
   keepPref('tfs', tfs); keepPref('assets', assets);
@@ -172,7 +171,9 @@ async function find(list = scope(), scroll = false) {
   const s = sample(), turn = round, own = mode === 'live' ? { text: `Mẫu: ${sampler.n} nến ${sampler.name}, đến nến ${when(sampler.tf, sampler.last.t)}.`, from: sampler.feed.rows.at(-sampler.n).t } : null;
   if (!s) return;
   tried = mode === 'live' ? sampler.key : null;
+  const keys = $('find').matches(':focus-visible'); // đang dùng bàn phím: đi theo từ nút Tìm sang nút Dừng rồi quay lại
   running = true; stopper = new AbortController(); $('find').hidden = true; $('progress').hidden = false;
+  if (keys) $('stop').focus();
   $('bar').value = 0; $('bar-text').textContent = 'Đang lấy nến mới nhất…';
   try {
     const t0 = performance.now();
@@ -183,7 +184,12 @@ async function find(list = scope(), scroll = false) {
     result = next;
     drawHits();
     if (scroll && matchMedia('(max-width:860px)').matches) $('summary').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' });
-  } catch (e) { fail(e); } finally { running = false; stopper = null; $('find').hidden = false; $('progress').hidden = true; drawScope(); }
+  } catch (e) { fail(e); } finally {
+    const back = $('stop').matches(':focus-visible');
+    running = false; stopper = null; $('find').hidden = false; $('progress').hidden = true;
+    if (back) $('find').focus();
+    drawScope();
+  }
 }
 
 // Mẫu đã đổi: bỏ kết quả của mẫu cũ và dừng lượt tìm đang chạy.
@@ -223,7 +229,8 @@ function drawHits() {
   const mid = [...full].sort((a, b) => a.then.change - b.then.change)[full.length >> 1];
   $('sum-text').textContent = `${hits.length} đoạn giống nhất trong ${int(total)} nến (${dec(secs)} giây). ${ahead} nến sau đó`
     + (mid ? `, mức thay đổi ở giữa là ${pct(mid.then.change)}:` : ' thì chưa có đủ dữ liệu.');
-  $('sum-bar').innerHTML = [['u', up.length, 'tăng'], ['d', down.length, 'giảm'], ['n', rest, 'chưa đủ nến']].filter(x => x[1]).map(([c, k, t]) => `<span class="${c}" style="flex:${k}">${k} ${t}</span>`).join('');
+  $('sum-bar').replaceChildren(...[['u', up.length, 'tăng'], ['d', down.length, 'giảm'], ['n', rest, 'chưa đủ nến']].filter(x => x[1])
+    .map(([className, k, t]) => Object.assign(document.createElement('span'), { className, textContent: `${k} ${t}`, style: `flex:${k}` })));
   $('hits').innerHTML = hits.map((h, k) => {
     const t0 = h.store.timeOf(h.tf, h.i), t1 = h.store.timeOf(h.tf, h.i + n - 1), o = h.then;
     return `<li><div><div class="score">${score(h.score)}</div><div class="where"><b>${at(h)}</b><span>${when(h.tf, t0)}</span><span>đến ${when(h.tf, t1)}</span></div></div>
@@ -251,7 +258,7 @@ const show = (asset, tf, ms, n) => { jump = { asset, tf, ms, n }; location.hash 
 async function route() {
   const ar = location.hash === '#kho-nen';
   $('view-archive').hidden = !ar; $('view-match').hidden = ar;
-  $('tab-archive').toggleAttribute('aria-current', ar); $('tab-match').toggleAttribute('aria-current', !ar);
+  $('tab-archive').setAttribute('aria-current', ar && 'page'); $('tab-match').setAttribute('aria-current', !ar && 'page');
   if (!stores) return;
   if (!ar) { photo.draw(); sampler.show(); paint(); follow(); return; }
   scrollTo(0, 0);

@@ -1,7 +1,7 @@
 // Màn Kho nến: xem mọi nến của mọi đồng, mọi khung. Tải dần khi kéo, nến cuối chạy theo sàn.
 import * as LWC from '../vendor/lightweight-charts-5.4.0.mjs';
 import { ink } from './draw.js';
-import { TF_NAME, when, price, dec, int, mb, zone, day, reveal } from './format.js';
+import { TF_NAME, TF_CHIPS, when, price, dec, int, mb, zone, day, reveal, chips } from './format.js';
 
 const $ = id => document.getElementById(id), STEP = 1500;
 
@@ -19,12 +19,17 @@ export class Archive {
     this.chart.timeScale().subscribeVisibleLogicalRangeChange(r => this.#more(r));
     this.chart.subscribeCrosshairMove(p => { if (p.logical != null) this.#show(this.from + Math.max(0, Math.min(this.data.length - 1, p.logical))); });
     this.theme();
-    $('ar-assets').innerHTML = Object.keys(stores).map(a => `<button data-asset="${a}">${a}</button>`).join('');
-    $('ar-tfs').innerHTML = Object.keys(TF_NAME).map(k => `<button data-tf="${k}" aria-label="${TF_NAME[k]}">${k}</button>`).join('');
     $('ar-assets').onclick = e => { const { asset } = e.target.dataset; if (asset) this.go({ asset, ms: this.#edge() }); };
     $('ar-tfs').onclick = e => { const { tf } = e.target.dataset; if (tf) this.go({ tf, ms: this.#edge() }); };
     $('ar-go').onsubmit = e => { e.preventDefault(); const ms = $('ar-date').valueAsNumber; if (ms) this.go({ ms, place: 'middle' }); };
     $('ar-last').onclick = () => this.go({});
+    $('chart').onkeydown = e => {
+      const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key], zoom = { '+': 0.8, '=': 0.8, '-': 1.25 }[e.key];
+      if (!this.data.length || e.ctrlKey || e.metaKey || e.altKey || !(step || zoom)) return;
+      e.preventDefault();
+      if (step) this.#step(e.shiftKey ? 10 * step : step); else this.#zoom(zoom);
+    };
+    $('chart').onblur = () => this.chart.clearCrosshairPosition();
     $('ar-date').max = new Date().toISOString().slice(0, 10);
   }
   get store() { return this.stores[this.asset]; }
@@ -48,8 +53,8 @@ export class Archive {
     const job = this.job = {};
     Object.assign(this, { asset, tf, span: null });
     const { store } = this;
-    for (const b of $('ar-assets').children) b.setAttribute('aria-pressed', b.dataset.asset === asset);
-    for (const b of $('ar-tfs').children) b.setAttribute('aria-pressed', b.dataset.tf === tf);
+    chips($('ar-assets'), 'asset', Object.keys(this.stores).map(a => [a, a]), a => a === asset);
+    chips($('ar-tfs'), 'tf', TF_CHIPS, t => t === tf);
     reveal($('ar-tfs'));
     $('ar-date').min = new Date(store.timeOf('1m', 0)).toISOString().slice(0, 10);
     try {
@@ -130,6 +135,19 @@ export class Archive {
       this.#dress();
       if (left) this.chart.timeScale().setVisibleLogicalRange({ from: v.from + rows.length, to: v.to + rows.length });
     } catch (e) { this.onError(e); } finally { this.busy = false; }
+  }
+
+  // Bàn phím: đi k nến kể từ nến đang xem, chữ thập đi theo và biểu đồ cuộn cho thấy nến đó.
+  #step(k) {
+    const x = Math.max(0, Math.min(this.data.length - 1, this.at + k - this.from)), scale = this.chart.timeScale(), { from, to } = scale.getVisibleLogicalRange(), off = Math.min(0, x - 2 - from) || Math.max(0, x + 2 - to);
+    if (off) scale.setVisibleLogicalRange({ from: from + off, to: to + off });
+    this.chart.setCrosshairPosition(this.data[x].close, this.data[x].time, this.series);
+    this.#show(this.from + x);
+  }
+  // Giữ nến đang xem đứng yên trên màn hình.
+  #zoom(k) {
+    const scale = this.chart.timeScale(), { from, to } = scale.getVisibleLogicalRange(), x = Math.max(from, Math.min(to, this.at - this.from));
+    scale.setVisibleLogicalRange({ from: x - (x - from) * k, to: x + (to - x) * k });
   }
 
   #show(i) {
