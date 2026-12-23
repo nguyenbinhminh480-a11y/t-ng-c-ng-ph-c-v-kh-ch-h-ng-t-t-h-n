@@ -66,7 +66,23 @@ function colorPairs(pal, area) {
   for (let i = 0; i < faint.length; i++) for (let j = i + 1; j < faint.length; j++)
     if (faint[i] !== reps[i] || faint[j] !== reps[j]) pairs.push([faint[i].c, faint[j].c]);
   if (gray.length === 2 && !reps.length) pairs.push([gray[0].c, gray[1].c]);
-  return { bg, pairs: pairs.slice(0, 12), vivid: vivid.map(p => p.c) };
+  // Viền nến rỗng quá mảnh nên màu đo được luôn nhạt hơn màu thật, và cột khối lượng (cũng là màu nến pha loãng) trông thành nến.
+  // Cột thì rộng nên đo màu được chính xác, và cột của hai màu pha loãng như nhau: màu nào có nến đặc sẽ cho biết
+  // độ pha loãng, từ đó suy ra màu thật của viền bên kia. Cột thật to không kém nến đặc; nhỏ hơn thì chỉ là rìa nhoè.
+  const top = g => g.reduce((a, b) => b.n > a.n ? b : a), most = Math.max(0, ...inks.map(p => p.n)), grays = inks.filter(p => chroma(p.c.map((x, k) => x - bg[k])) < dist(p.c, bg) * 0.25);
+  const toward = (c, t) => c.map((x, k) => bg[k] + (x - bg[k]) * t);
+  for (const g of groups) {
+    const full = strong(g, 0.15), pale = g.filter(p => dist(p.c, bg) < dist(full.c, bg) * 0.8), vol = pale.length && top(pale);
+    if (!vol || vol.n < Math.max(full.n * 0.8, most * 0.3)) continue;
+    const share = dist(vol.c, bg) / dist(full.c, bg);
+    if (share < 0.25 || dist(vol.c, toward(full.c, share)) > 20) continue;
+    for (const o of [...groups.filter(o => o !== g), grays].filter(o => o.length).map(top)) {
+      if (o.n < vol.n * 0.3 || o.n > vol.n * 3.3) continue;
+      const c = toward(o.c, 1 / share), real = c.map(x => Math.max(0, Math.min(255, x)));
+      if (dist(c, real) < 30 && !pairs.some(p => Math.min(dist(p[0], full.c) + dist(p[1], real), dist(p[1], full.c) + dist(p[0], real)) < 24)) pairs.push([full.c, real]);
+    }
+  }
+  return { bg, pairs: pairs.slice(0, 24), vivid: vivid.map(p => p.c) };
 }
 
 // lab: 0 không phải nến, 1/2 theo màu; ink: độ khác nền 0..255 (so với độ tương phản của nến).

@@ -2,7 +2,6 @@
 <script src="/npm/klinecharts/dist/umd/klinecharts.min.js"></script>
 <script type=module>
 import * as L from '/web/vendor/lightweight-charts-5.4.0.mjs';
-import {readChart} from '/web/js/reader.js';
 const el=document.getElementById('c');
 const FONT='Chart'; await document.fonts.load('12px Chart'); // phông của repo, để máy nào vẽ cũng ra cùng một ảnh
 const THEMES={
@@ -42,14 +41,15 @@ window.draw=async c=>{
   }
   return true;
 };
-window.read=async(url,scale,q,out)=>{
+window.read=async(url,scale,q,out,readers)=>{ // cùng một ảnh, lần lượt từng bộ đọc
   let bmp=await createImageBitmap(await(await fetch(url)).blob());
   const cv=document.createElement('canvas');
   const put=(b,k)=>{cv.width=Math.round(b.width*k);cv.height=Math.round(b.height*k);const g=cv.getContext('2d',{willReadFrequently:true});g.imageSmoothingQuality='high';g.drawImage(b,0,0,cv.width,cv.height);return g};
   let g=put(bmp,scale);
   if(q){const b=await new Promise(r=>cv.toBlob(r,'image/jpeg',q));g=put(await createImageBitmap(b),1)}
-  const id=g.getImageData(0,0,cv.width,cv.height);const t0=performance.now();
-  try{const r=readChart(id);return{...r,ms:performance.now()-t0,url:out?cv.toDataURL():null}}catch(e){return{error:e.message,stack:e.stack,ms:performance.now()-t0,url:out?cv.toDataURL():null}}
+  const id=g.getImageData(0,0,cv.width,cv.height),pic=out?cv.toDataURL():null,res=[];
+  for(const from of readers){const {readChart}=await import(from),t0=performance.now();let r;try{r=readChart(id)}catch(e){r={error:e.message}}res.push({...r,ms:performance.now()-t0,url:pic})}
+  return res;
 };
 window.ready=1;
 </script>
