@@ -3,6 +3,7 @@ import test, { mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { FakeBinance } from './fake-binance.js';
 import { candles, edition, pack, START, HOUR } from './fake-store.js';
+import { allScores, best } from './oracle.js';
 
 // Trình duyệt giả: nơi lưu tệp đã tải, và máy chủ mà bài kiểm thử đổi được từng phần.
 const shelf = new Map();
@@ -20,6 +21,7 @@ globalThis.fetch = async (u, init = {}) => {
 };
 const { Store } = await import('../web/js/store.js');
 const { decodeRaw, gunzip } = await import('../web/js/codec.js');
+const { Pool } = await import('../web/js/pool.js');
 const { search } = await import('../web/js/search.js');
 const { run } = await import('../web/js/worker.js');
 const pool = { run: async (op, args) => run({ op, args: args() }), stop() {} };
@@ -145,4 +147,60 @@ test('giá vượt sức chứa của Float32 (BTC trên 167.772 USD): đúng t�
   assert.deepEqual([...(await s.range('1h', 0, 1100)).px], rows.flat());
   const { hits } = await search([{ store: s, tf: '1h' }], pool, flat(rows, 990, 1010), () => {});
   assert.equal(hits[0].i, 990); assert.ok(hits[0].score > 0.999999999);
+});
+
+test('nhiều đoạn giống nằm hai bên ranh giới khối: vẫn đúng 20 đoạn như vét cạn trên cả dãy', async () => {
+  // Giá đi thành sóng mượt nên các đoạn kề nhau có điểm gần bằng nhau, và khối nhỏ nên có 30 ranh giới.
+  let seed = 7919, p = 0, v = 0;
+  const r = () => (seed = seed * 16807 % 2147483647) / 2147483647, at = () => Math.round(5e6 + p * 4e4);
+  const rows = Array.from({ length: 3000 }, () => { v = v * 0.93 + (r() - 0.5); const o = at(); p = p * 0.995 + v; const c = at(); return [o, Math.max(o, c) + 9000, Math.min(o, c) - 9000, c]; });
+  const e = edition(rows, { block: 100, overlap: 60 }), all = { px: rows.flat(), idle: new Uint8Array(rows.length), n: rows.length };
+  serve(e); shelf.clear(); how = body => new Response(body); sea = new FakeBinance(e.manifest, () => START + rows.length * HOUR); sea.status = 500;
+  const s = (await Store.open(new URL(`http://kho${name++}.test/data/`))).BTC, wrong = [];
+  for (const n of [20, 40, 60]) for (let i = 37; i < rows.length - n; i += 353) {
+    const sample = flat(rows, i, i + n), { hits } = await search([{ store: s, tf: '1h' }], pool, sample, () => {});
+    if (String(hits.map(h => h.i)) !== String(best(allScores(sample, all), n, 20).map(h => h.i))) wrong.push(`${n} nến từ ${i}`);
+  }
+  assert.deepEqual(wrong, []);
+});
+
+test('bấm Dừng đúng lúc trang đang lấy danh mục mới: dừng ngay, không tìm tiếp', async () => {
+  const rows = candles(1600, 6e6), s = await visit(rows, 1000), stop = new AbortController();
+  let open, waiting = false, scans = 0;
+  const gate = new Promise(ok => { open = ok; }), slow = { stop() {}, run: (...a) => { scans++; return pool.run(...a); } };
+  serve(edition(rows.slice(0, 1500)));
+  how = async body => { if (typeof body === 'string') { waiting = true; await gate; } return new Response(body); }; // danh mục về chậm
+  const job = search([{ store: s, tf: '1h' }], slow, flat(rows, 700, 730), () => {}, stop.signal);
+  while (!waiting) await new Promise(setImmediate);
+  const before = scans;
+  stop.abort();
+  await assert.rejects(Promise.race([job, new Promise(ok => setTimeout(ok, 500))]), { name: 'AbortError' }, 'phải dừng ngay, không chờ danh mục');
+  open(); for (let k = 0; k < 20; k++) await new Promise(setImmediate);
+  assert.equal(scans, before);
+  // Và ở lượt làm lại sau khi đã có danh mục mới, nút Dừng vẫn phải ăn.
+  serve(edition(rows)); const again = new AbortController();
+  await assert.rejects(search([{ store: s, tf: '1h' }], slow, flat(rows, 700, 730), done => { if (s.tf['1h'].count === 1600 && done) again.abort(); }, again.signal), { name: 'AbortError' });
+});
+
+test('không tạo được worker: làm lần lượt từng khối để trang vẫn bấm được, dừng là thôi, lượt sau thử worker lại', async () => {
+  const rows = candles(3000, 6e6), s = await visit(rows, 3000), here = new Pool(3), list = [{ store: s, tf: '1h' }], sample = flat(rows, 700, 730);
+  const want = (await search(list, pool, sample, () => {})).hits.map(h => h.i);
+  let now = 0, most = 0, loads = 0;
+  how = async body => { if (typeof body !== 'string') { loads++; most = Math.max(most, ++now); await new Promise(setImmediate); now--; } return new Response(body); };
+  const fresh = () => { shelf.clear(); most = loads = 0; };
+  fresh(); assert.deepEqual((await search(list, here, sample, () => {})).hits.map(h => h.i), want); // Node không có Worker nên việc chạy ngay tại chỗ
+  assert.deepEqual([most, loads], [1, 6], 'mỗi lúc một khối');
+  fresh(); const stop = new AbortController(), job = search(list, here, sample, done => { if (done) stop.abort(); }, stop.signal);
+  await assert.rejects(job, { name: 'AbortError' });
+  await new Promise(ok => setTimeout(ok, 50)); assert.ok(loads <= 2, `dừng rồi mà vẫn tải ${loads} khối`);
+  let made = 0;
+  const lively = class { constructor() { made++; } terminate() {} postMessage({ id, op, args }) { run({ op, args }).then(ok => this.onmessage({ data: { id, ok } })); } };
+  const dead = class { constructor() { made++; setImmediate(() => this.onerror({})); } terminate() {} postMessage() {} }; // tệp worker tải hỏng: trình duyệt báo sau khi đã giao việc
+  try {
+    for (const kind of [dead, lively]) {
+      globalThis.Worker = kind; made = 0; fresh();
+      assert.deepEqual((await search(list, here, sample, () => {})).hits.map(h => h.i), want);
+      assert.deepEqual([made, most], [3, kind === dead ? 1 : 3]);
+    }
+  } finally { delete globalThis.Worker; }
 });

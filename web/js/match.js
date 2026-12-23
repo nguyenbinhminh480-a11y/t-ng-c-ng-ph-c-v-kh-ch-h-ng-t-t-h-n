@@ -103,11 +103,12 @@ const SLACK = 1e-6; // cộng thêm vào điểm ước lượng để thành ch
 const FEW = 32; // ít đoạn thì tính thẳng nhanh hơn
 
 // Quét mọi đoạn bắt đầu trong [0, starts). Trả về tối đa keep đoạn tốt nhất có điểm trên floor, không đoạn nào chồng quá nửa đoạn khác.
-export function scan(q, block, starts, keep = 40, floor = 0) {
+// edges: mảng nhận thêm những đoạn sát hai đầu khối, chưa bỏ đoạn chồng nhau. Giữ đoạn nào trong số đó còn tuỳ khối bên cạnh, xem Best.
+export function scan(q, block, starts, keep = 40, floor = 0, edges) {
   const { px, n: total } = block, { n } = q, m = 4 * n, last = Math.min(starts, total - n + 1);
   const maxIdle = Math.floor(n * MAX_IDLE), apart = Math.ceil(n / 2), step = SIZE - n + 1;
   const top = []; // sắp giảm dần theo điểm
-  let cut = floor, near = []; // near: những đoạn sát nhau có thể lọt danh sách, most là chặn trên của điểm
+  let cut = floor, near = [], rim = []; // near: những đoạn sát nhau có thể lọt danh sách, most là chặn trên của điểm
 
   const push = hit => {
     if (top.length === keep && hit.score <= top[keep - 1].score) return;
@@ -120,6 +121,7 @@ export function scan(q, block, starts, keep = 40, floor = 0) {
   // Lấy dần từ cao xuống, mỗi lần bỏ những đoạn cách đoạn vừa lấy chưa tới nửa mẫu.
   // Chỉ phải tính đúng điểm của những đoạn có chặn trên không thua đoạn cao nhất đã biết.
   const settle = () => {
+    if (edges && near.length && (near[0].i < apart || near.at(-1).i > last - apart)) rim = rim.concat(near);
     near.sort((a, b) => b.most - a.most);
     while (near.length) {
       let best = null;
@@ -157,6 +159,7 @@ export function scan(q, block, starts, keep = 40, floor = 0) {
     }
   }
   settle();
+  for (const h of rim) if (h.most > cut && (h.score ??= score(q, px, h.i)) > cut) edges.push({ i: h.i, score: h.score });
   return top;
 }
 
@@ -176,6 +179,21 @@ export function merge(hits, n, keep = 20) {
     if (out.length === keep) break;
   }
   return out;
+}
+
+// Gom dần kết quả của các khối, theo thứ tự nào cũng được, thành đúng danh sách keep đoạn giống nhất.
+// Ở ranh giới hai khối, đoạn của khối này có thể loại đoạn của khối kia, và đoạn bị loại lại nhường chỗ cho một đoạn khác.
+// Vì vậy mọi đoạn khối gửi về đều được giữ tới lúc list(), khi đã đủ mặt, rồi mới chọn.
+// floor: đoạn không hơn mức này chắc chắn không lọt danh sách. Đã có 2·keep đoạn rời nhau đạt mức đó, mà mỗi đoạn được chọn
+// chỉ loại nổi hai đoạn trong số ấy, nên danh sách cuối cùng có ít nhất keep đoạn từ mức đó trở lên.
+export class Best {
+  constructor(n, keep = 20) { Object.assign(this, { n, keep, all: [], apart: [], floor: 0 }); }
+  add(hits) {
+    for (const h of hits) this.all.push(h);
+    this.apart = merge([...this.apart, ...hits], this.n, 2 * this.keep);
+    if (this.apart.length === 2 * this.keep) this.floor = this.apart.at(-1).score;
+  }
+  list() { return merge(this.all, this.n, this.keep); }
 }
 
 // Diễn biến sau đoạn khớp: after là các nến kế tiếp, close là giá đóng cuối đoạn.

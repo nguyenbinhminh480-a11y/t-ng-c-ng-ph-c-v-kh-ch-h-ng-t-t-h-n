@@ -13,7 +13,7 @@ const PIP = 'pip install -r tools/requirements.txt', NPM = 'npm ci', PW = `npm i
 const STEPS = {
   ruff: { what: 'soát mã Python', run: ['ruff', 'check', '.'], proof: /All checks passed/, need: PIP },
   oxlint: { what: 'soát mã JavaScript', run: ['node', 'node_modules/oxlint/bin/oxlint', '--format', 'default', 'web/js', 'tests', 'tools'], proof: /Found 0 warnings and 0 errors[\s\S]*?on [1-9]\d* files/, need: NPM },
-  js: { what: 'kiểm thử JavaScript', run: ['node', '--test', '--test-reporter=spec', 'tests/*.test.js'], proof: /pass ([1-9]\d*)/, need: '' },
+  js: { what: 'kiểm thử JavaScript', run: ['node', '--test', '--test-timeout=60000', '--test-reporter=spec', 'tests/*.test.js'], proof: /pass ([1-9]\d*)/, need: '' },
   py: { what: 'kiểm thử Python', run: ['python3', '-m', 'unittest', 'tests/test_build.py'], proof: /Ran ([1-9]\d*) test/, need: PIP },
   web: { what: 'thao tác thật trong trình duyệt', run: ['node', 'tests/e2e.cjs'], proof: /([1-9]\d*) kịch bản đạt/, need: `${NPM} && ${PW}`, heavy: true },
   anh: { what: 'bộ đọc ảnh trên 240 ảnh', run: ['node', 'tests/bench/run.mjs', 'moc'], proof: /tìm lại đúng ở hạng 1: (\d+)/, need: `${NPM} && ${PW}`, heavy: true },

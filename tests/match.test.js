@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { prepare, scan, merge, outcome } from '../web/js/match.js';
+import { prepare, scan, merge, Best, outcome } from '../web/js/match.js';
 import { allScores, best } from './oracle.js';
 
 function walk(n, seed = 7) {
@@ -62,6 +62,15 @@ test('gộp kết quả giữa các khối, các khung và các đồng', () => 
   const btc = {}, eth = {};
   const m = merge([{ store: btc, tf: '1h', i: 10, score: 0.8 }, { store: btc, tf: '1h', i: 14, score: 0.9 }, { store: btc, tf: '4h', i: 10, score: 0.7 }, { store: eth, tf: '1h', i: 14, score: 0.6 }], 20);
   assert.deepEqual(m.map(h => [h.store === btc ? 'BTC' : 'ETH', h.tf, h.i]), [['BTC', '1h', 14], ['BTC', '4h', 10], ['ETH', '1h', 14]]);
+});
+
+test('gom kết quả các khối: khối nào về trước cũng ra đúng danh sách, ngưỡng không bao giờ loại nhầm', () => {
+  const r = dice(5), n = 10, keep = 3, size = 4; // khối ngắn hơn nửa mẫu: một đoạn có thể loại đoạn ở cả hai khối bên cạnh
+  for (let round = 0; round < 500; round++) {
+    const scores = Array.from({ length: 60 }, () => r()), got = new Best(n, keep), order = Array.from({ length: 15 }, (_, k) => [r(), k * size]).sort(([a], [b]) => a - b);
+    for (const [, from] of order) got.add(scores.keys().toArray().slice(from, from + size).filter(i => scores[i] > got.floor).map(i => ({ store: 'x', tf: '1h', i, score: scores[i] })));
+    assert.deepEqual(got.list().map(h => h.i), best(scores, n, keep).map(h => h.i), `lượt ${round}`);
+  }
 });
 
 test('diễn biến sau: chưa có nến thì trả về null', () => {

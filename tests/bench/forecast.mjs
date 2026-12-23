@@ -7,7 +7,7 @@ import { Worker, isMainThread, workerData, parentPort } from 'node:worker_thread
 import { readFile } from 'node:fs/promises';
 import os from 'node:os';
 import { decode } from '../../web/js/codec.js';
-import { prepare, scan, merge } from '../../web/js/match.js';
+import { prepare, scan, Best } from '../../web/js/match.js';
 import { Store } from '../../web/js/store.js';
 
 const DATA = new URL('../../web/data/', import.meta.url), man = JSON.parse(await readFile(new URL('manifest.json', DATA))), ROUNDS = +(process.argv[2] ?? 300);
@@ -43,15 +43,16 @@ if (isMainThread) {
     const r = () => { s |= 0; s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }, pick = a => a[Math.floor(r() * a.length)];
     const store = stores[pick(Object.keys(stores))], tf = pick(Object.keys(MIN)), n = pick([20, 40, 60]), from = Date.UTC(2021, 0, 1), end = store.slot(tf, from + r() * (man.built - 100 * MIN[tf] * 60000 - from));
     const rows = Array.from({ length: 2 * n }, (_, j) => at(store.asset, tf, end - n + j)), T = store.timeOf(tf, end);
-    let q, hits = [], floor = 0;
+    const best = new Best(n);
+    let q;
     try { q = prepare(rows.slice(0, n).flat()); } catch { continue; } // mẫu phẳng
     for (const p of parts) {
       const home = stores[p.asset], stop = process.env.PEEK ? home.count(p.tf) - 2 * n + 1 : home.slot(p.tf, T) - 2 * n + 1, starts = Math.min(p.last ? Infinity : man.block, stop - p.first);
       if (starts <= 0) continue;
-      hits = merge([...hits, ...scan(q, p, starts, 40, floor).map(h => ({ store: home, tf: p.tf, i: p.first + h.i, score: h.score }))], n, 60);
-      if (hits.length >= 40) floor = hits[39].score;
+      const edges = [], hits = scan(q, p, starts, 40, best.floor, edges);
+      best.add([...hits, ...edges].map(h => ({ store: home, tf: p.tf, i: p.first + h.i, score: h.score })));
     }
     const move = (a, t, i) => Math.sign(at(a, t, i + 2 * n - 1)[3] - at(a, t, i + n - 1)[3]);
-    parentPort.postMessage({ at: T, real: Math.sign(rows[2 * n - 1][3] - rows[n - 1][3]), after: hits.slice(0, 20).map(h => move(h.store.asset, h.tf, h.i)) });
+    parentPort.postMessage({ at: T, real: Math.sign(rows[2 * n - 1][3] - rows[n - 1][3]), after: best.list().map(h => move(h.store.asset, h.tf, h.i)) });
   }
 }
