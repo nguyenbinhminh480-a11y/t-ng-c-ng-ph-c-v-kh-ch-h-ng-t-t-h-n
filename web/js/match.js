@@ -27,7 +27,7 @@ export function prepare(px) {
     shape[3 * k] = c - o; shape[3 * k + 1] = h - top; shape[3 * k + 2] = bot - l;
     st += (c - o) ** 2 + (h - top) ** 2 + (bot - l) ** 2;
   }
-  st = Math.sqrt(st);
+  st = Math.sqrt(st) || 1;
   for (let k = 0; k < shape.length; k++) shape[k] /= st;
   return { n, path, shape };
 }
@@ -69,7 +69,7 @@ export function scan(q, { px, idle, n: total }, starts, keep = 40, floor = 0) {
       e += shape[k] * body + shape[k + 1] * up + shape[k + 2] * down;
       ee += body * body + up * up + down * down;
     }
-    const score = 0.5 * corr + 0.5 * e / Math.sqrt(ee);
+    const score = 0.5 * corr + (ee > 0 ? 0.5 * e / Math.sqrt(ee) : 0); // ee = 0: mọi nến đều phẳng, không có thân hay râu để so
     if (score <= cut) continue;
     if (best && i - best.i < apart) { if (score > best.score) best = { i, score }; continue; }
     if (best) push(best);

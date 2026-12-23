@@ -67,3 +67,11 @@ test('diễn biến sau: chưa có nến thì trả về null', () => {
   const r = outcome(100, [100, 120, 90, 110, 110, 111, 80, 95]);
   assert.deepEqual([r.bars, ...[r.change, r.high, r.low].map(v => +v.toFixed(9))], [2, -5, 20, -20]);
 });
+
+test('đoạn toàn nến phẳng nhưng giá có nhảy: điểm vẫn là số, không chen lên hạng 1', () => {
+  const b = walk(400), q = prepare(cut(b, 300, 20));
+  for (let i = 40; i < 120; i++) b.px.fill(5e6 + (i % 7) * 100, 4 * i, 4 * i + 4);
+  const hits = scan(q, b, b.n, 40, -1);
+  assert.ok(hits.every(h => Number.isFinite(h.score)));
+  assert.equal(hits[0].i, 300);
+});
