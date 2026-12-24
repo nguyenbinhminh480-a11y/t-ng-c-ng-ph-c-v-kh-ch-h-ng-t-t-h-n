@@ -1,10 +1,19 @@
 // Nạp trước mã chính. Nếu mã chính không tải được, hay hỏng ngay lúc đầu (ví dụ trình duyệt còn giữ vài tệp của bản cũ),
 // thì nói ra thay vì để trang đứng im ở "Đang mở kho nến…". Mã chính gọi started() khi đã chạy được.
+// Xin sớm những tệp sắp cần: mã (danh sách ở cuối index.html), và danh mục kho nến. Danh mục phải hỏi lại máy chủ nên không dùng <link rel=preload> được:
+// kiểu đó lấy cả bản trình duyệt đang nhớ tạm, có thể đã cũ. net.js dùng câu trả lời này cho lần xin đầu tiên.
+for (const f of document.currentScript.dataset.next.split(' ')) { const a = document.createElement('link'); a.rel = 'modulepreload'; a.href = `js/${f}.js`; document.head.append(a); }
+const menu = new URL('data/manifest.json', document.baseURI).href;
+window.early = { [menu]: fetch(menu, { cache: 'no-cache', signal: AbortSignal.timeout(20000) }).catch(() => null) };
 function broken(e) {
   if (e.target !== window && e.target.tagName !== 'SCRIPT') return; // phông chữ hay ảnh hỏng thì trang vẫn dùng được
   document.getElementById('status').textContent = 'Không mở được trang';
   const box = document.getElementById('error');
   box.textContent = 'Trang chưa nạp đủ, có thể do mạng yếu hoặc trang vừa có bản mới. Hãy tải lại trang.';
+  // Bỏ bản giữ trên máy, để lần tải lại tới lấy mọi thứ từ máy chủ. Phải bỏ xong rồi mới tải lại, không thì lại nhận đúng bản đang hỏng.
+  const gone = Promise.race([navigator.serviceWorker?.getRegistration().then(r => r?.unregister()).catch(() => {}), new Promise(ok => { setTimeout(ok, 3000); })]);
+  const again = document.createElement('button');
+  again.textContent = 'Tải lại trang'; again.onclick = () => gone.then(() => location.reload()); box.append(' ', again); // trang đã cài ra màn hình chính thì không có nút tải lại của trình duyệt
   box.hidden = false;
 }
 window.started = () => removeEventListener('error', broken, true);

@@ -1,15 +1,15 @@
-// Nén nến. Phần đọc, kèm mô tả định dạng, ở web/js/codec.js: cùng một mã cho trang và cho công cụ nên không thể lệch nhau.
+// Nén nến. Phần đọc, kèm mô tả định dạng, ở web/js/core/codec.js: cùng một mã cho trang và cho công cụ nên không thể lệch nhau.
 //     node tools/codec.mjs pack   < nến thô > tệp nến        tools/codec.py gọi hai lệnh này
 //     node tools/codec.mjs unpack < tệp nến > nến thô
 // Nến thô: u32 số nến | mở, cao, thấp, đóng (i32) của từng nến | cờ không giao dịch (u8) của từng nến.
 import { readFileSync, writeSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
-import { decode, checksum, level, spare, base, spread, HEAD, SLOTS, LOW, LEVELS, GROUPS, CAP, GRADES, FLAG, STEP } from '../web/js/codec.js';
+import { decode, checksum, level, spare, base, spread, HEAD, SLOTS, LOW, LEVELS, GROUPS, CAP, GRADES, FLAG, STEP } from '../web/js/core/codec.js';
 
 const TOP = 2 ** 30, UNITS = [1, 10, 100, 1000, 10000], SWAP = 120; // SWAP: số bit coi như phải trả cho mỗi lần đổi bước giá
 const low = v => base(level(v)); // bộ đọc chỉ nhớ số nhỏ nhất của mức, bỏ bit lẻ
 
-function check({ n, px, idle }) {
+function valid({ n, px, idle }) {
   if (!(n > 0) || px.length !== 4 * n || idle.length !== n) throw new Error('số nến không khớp');
   for (let i = 0, j = 0; i < n; i++, j += 4) {
     const o = px[j], h = px[j + 1], l = px[j + 2], c = px[j + 3], was = i ? px[j - 1] : o;
@@ -47,7 +47,7 @@ function tables(counts) {
 
 // { n, px, idle } như decode() trả về -> Uint8Array
 export function encode(src) {
-  check(src);
+  valid(src);
   const { n, px, idle } = src, live = [], runs = [], count = Array.from({ length: GROUPS * LEVELS }, () => null), bits = []; // count: số lần gặp từng ký hiệu trong mỗi hoàn cảnh; bits: [số bit, giá trị, ...]
   for (let i = 0, quiet = 0; i < n; quiet ^= 1) { const start = i; for (; i < n && +!!idle[i] === quiet; i++) if (!quiet) live.push(i); runs.push(i - start); }
 
