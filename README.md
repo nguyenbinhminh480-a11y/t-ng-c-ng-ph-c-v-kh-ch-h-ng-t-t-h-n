@@ -12,7 +12,7 @@ Trang web lưu hình dáng chính xác của mọi nến BTC, ETH, BNB, SOL và 
   - "Tìm đoạn giống" cho ra 20 đoạn giống nhất trong lịch sử của các đồng và khung đã chọn, kèm ngày giờ, độ giống, số nến khớp dáng và diễn biến sau đó.
   - "Giống mẫu ngay lúc này" so mẫu với nến hiện tại của cả 5 đồng ở khung 5 phút, 15 phút, 1 giờ và 4 giờ, cập nhật liên tục.
 - **Kho nến:** xem lại mọi nến của mọi đồng, mọi khung: mở, cao, thấp, đóng, tỷ lệ thân và râu, tên dáng, nguồn dữ liệu. Nến cuối chạy theo sàn.
-- **Trên máy:** trang đang giữ bao nhiêu nến trên máy bạn, sao lưu và khôi phục mẫu đã lưu, và tình trạng của trang: đang chạy bản nào, có gọi được sàn không, lượt tìm vừa rồi mất thời gian ở chặng nào, vừa gặp lỗi gì.
+- **Trên máy:** trang đang giữ bao nhiêu nến trên máy bạn, sao lưu và khôi phục mẫu đã lưu, và tình trạng của trang: đang chạy bản nào, có gọi được sàn không, lượt tìm vừa rồi mất thời gian ở chặng nào, vừa gặp lỗi gì. Ở đây cũng có "Nến dễ phân biệt": nến tăng vẽ rỗng, nến giảm vẽ đặc, hai màu sáng tối khác hẳn nhau, cho người khó phân biệt đỏ với lục hay để in đen trắng.
 
 Mọi thao tác trên ảnh và biểu đồ làm được bằng chuột, bằng ngón tay, hoặc chỉ bằng bàn phím: mũi tên trái, phải để chọn nến, Enter để sửa, mũi tên lên, xuống để dời từng mức giá, Esc để thôi. Trang nhắc phím ngay tại chỗ cần dùng.
 

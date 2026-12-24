@@ -21,7 +21,7 @@
 </header>
 
 <main id="view-match">
-  <section class="bench" aria-label="Mẫu để so">
+  <section class="bench card" aria-label="Mẫu để so">
     <div class="seg" role="group" aria-label="Lấy mẫu từ"><button id="src-photo" aria-pressed="true">Ảnh chart</button><button id="src-live" aria-pressed="false">Nến trực tiếp</button><button id="src-saved" aria-pressed="false">Đã lưu</button></div>
 
     <div id="by-photo">
@@ -42,6 +42,7 @@
       <div class="row small">
         <label class="check"><input type="checkbox" id="show-marks" checked> Vẽ nến đọc được lên ảnh</label>
         <span class="swatches"><i id="sw-up"></i> tăng <i id="sw-down"></i> giảm</span>
+        <button id="unsure" hidden>Xem nến chưa rõ</button>
         <button id="swap" class="quiet">Đổi chỗ hai màu</button>
         <button id="pick" class="quiet" aria-pressed="false">Tự chỉ màu nến</button>
       </div>
@@ -105,7 +106,7 @@
   </section>
 
   <section class="found" aria-label="Kết quả">
-    <div id="radar">
+    <div id="radar" class="card">
       <h2>Giống mẫu ngay lúc này</h2>
       <table id="radar-grid"></table>
       <p id="radar-note">Đang lấy nến từ Binance…</p>
@@ -135,58 +136,14 @@
   <p id="ar-error" class="alert" role="alert" hidden></p>
   <div id="chart" tabindex="0" role="application" aria-label="Biểu đồ nến" aria-describedby="ar-keys"></div>
   <p class="hint keys" id="ar-keys">Mũi tên trái, phải để xem từng nến, giữ Shift để đi 10 nến, phím + và − để phóng to, thu nhỏ.</p>
-  <section id="candle" aria-live="polite"></section>
+  <section id="candle" class="card" aria-live="polite"></section>
   <p class="hint" id="ar-info"></p>
   <p class="hint">Biểu đồ vẽ bằng <a href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer">TradingView</a> Lightweight Charts™. Copyright (c) 2025 TradingView, Inc.</p>
 </main>
 
 <main id="view-device" hidden><p id="dv-error" class="alert" role="alert" hidden></p></main>
-<!-- Những tệp lần mở đầu cần, xin một lượt thay vì chờ từng bậc import. guard.js mở khuôn này khi style.css đã tới, để không giành mạng với chữ đầu tiên. tests/rules.test.js giữ cho danh sách luôn đúng. -->
-<template id="next">
-<link rel="modulepreload" href="js/core/backup.js">
-<link rel="modulepreload" href="js/core/candles.js">
-<link rel="modulepreload" href="js/core/catalog.js">
-<link rel="modulepreload" href="js/core/codec.js">
-<link rel="modulepreload" href="js/core/fft.js">
-<link rel="modulepreload" href="js/core/frame.js">
-<link rel="modulepreload" href="js/core/match.js">
-<link rel="modulepreload" href="js/core/shape.js">
-<link rel="modulepreload" href="js/core/stats.js">
-<link rel="modulepreload" href="js/io/binance.js">
-<link rel="modulepreload" href="js/io/blocks.js">
-<link rel="modulepreload" href="js/io/clock.js">
-<link rel="modulepreload" href="js/io/db.js">
-<link rel="modulepreload" href="js/io/edition.js">
-<link rel="modulepreload" href="js/io/install.js">
-<link rel="modulepreload" href="js/io/net.js">
-<link rel="modulepreload" href="js/io/page.js">
-<link rel="modulepreload" href="js/io/prefs.js">
-<link rel="modulepreload" href="js/io/space.js">
-<link rel="modulepreload" href="js/io/tabs.js">
-<link rel="modulepreload" href="js/io/trust.js">
-<link rel="modulepreload" href="js/service/journal.js">
-<link rel="modulepreload" href="js/service/library.js">
-<link rel="modulepreload" href="js/service/live.js">
-<link rel="modulepreload" href="js/service/pool.js">
-<link rel="modulepreload" href="js/service/search.js">
-<link rel="modulepreload" href="js/service/shelf.js">
-<link rel="modulepreload" href="js/service/store.js">
-<link rel="modulepreload" href="js/ui/dom.js">
-<link rel="modulepreload" href="js/ui/draw.js">
-<link rel="modulepreload" href="js/ui/editor.js">
-<link rel="modulepreload" href="js/ui/finder.js">
-<link rel="modulepreload" href="js/ui/format.js">
-<link rel="modulepreload" href="js/ui/live-sample.js">
-<link rel="modulepreload" href="js/ui/match-screen.js">
-<link rel="modulepreload" href="js/ui/notice.js">
-<link rel="modulepreload" href="js/ui/photo-sample.js">
-<link rel="modulepreload" href="js/ui/photo.js">
-<link rel="modulepreload" href="js/ui/radar.js">
-<link rel="modulepreload" href="js/ui/results.js">
-<link rel="modulepreload" href="js/ui/saved-sample.js">
-<link rel="modulepreload" href="js/ui/scope.js">
-</template>
-<script src="js/guard.js"></script>
+<!-- data-next: những tệp mã mà lần mở đầu cần, guard.js xin một lượt thay vì chờ từng bậc import. Đặt ở đây, sau style.css, để không giành mạng với chữ đầu tiên. tests/rules.test.js giữ cho danh sách luôn đúng. -->
+<script src="js/guard.js" data-next="core/backup core/candles core/catalog core/codec core/fft core/frame core/match core/shape core/stats io/binance io/blocks io/clock io/db io/edition io/install io/net io/page io/prefs io/space io/tabs io/trust service/journal service/library service/live service/pool service/search service/shelf service/store ui/dom ui/draw ui/editor ui/finder ui/format ui/live-sample ui/match-screen ui/notice ui/photo ui/photo-sample ui/radar ui/results ui/saved-sample ui/scope"></script>
 <script type="module" src="js/main.js"></script>
 </body>
 </html>

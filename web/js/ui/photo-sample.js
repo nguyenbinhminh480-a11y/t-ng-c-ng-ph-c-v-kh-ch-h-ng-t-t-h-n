@@ -11,6 +11,8 @@ export class PhotoSample {
     this.photo = new Photo(pool, (err, fresh) => this.#read(err, fresh), onWait);
     $('from').oninput = () => this.#cut(+$('from').value - 1, Math.max(this.span[1], +$('from').value + MIN_LEN - 2));
     $('to').oninput = () => { const b = +$('to').value - 1; this.#cut(Math.min(this.span[0], b - MIN_LEN + 1), b); };
+    // Lần lượt qua từng nến máy nhìn chưa rõ: viền cam trên ảnh thì không phải ai cũng thấy.
+    $('unsure').onclick = () => { const { candles, editor } = this.photo, n = candles.length, next = editor.sel + 1; editor.select((next + candles.findIndex((_, j) => candles[(next + j) % n].guess)) % n); $('editor').scrollIntoView({ block: 'nearest' }); };
     $('lasts').onclick = e => { const k = +e.target.dataset.last; if (k) this.#cut(this.count - k, this.count - 1); };
   }
   hint = 'Kiểm tra các nến đọc được rồi bấm “Tìm đoạn giống”.';
@@ -29,7 +31,7 @@ export class PhotoSample {
     $('after-read').hidden = !n && !photo.colors;
     put($('read-count'), n ? `Đọc được ${n} nến` : 'Chưa đọc được nến');
     const guess = photo.candles.filter(c => c.guess).length, small = photo.width < 4 ? 'Nến trong ảnh rất nhỏ nên râu và thân có thể lệch. ' : '';
-    put($('read-note'), !n ? '' : small + (guess ? `${guess} nến viền cam nhìn chưa rõ, chạm vào để xem lại` : 'Chạm vào nến trên ảnh nếu cần sửa'));
+    put($('read-note'), !n ? '' : small + (guess ? `${guess} nến viền cam nhìn chưa rõ, nên xem lại` : 'Chạm vào nến trên ảnh nếu cần sửa')); $('unsure').hidden = !guess;
     if (n) {
       ['sw-up', 'sw-down'].forEach((id, k) => { $(id).style.background = `rgb(${photo.colors[k].map(Math.round)})`; });
       const whole = fresh || span[0] === 0, stick = fresh || span[1] >= n || span[1] === last - 1; // đang chọn tới nến cuối thì thêm bớt nến vẫn chọn tới nến cuối

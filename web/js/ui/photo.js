@@ -1,6 +1,6 @@
 // Tờ ảnh chart: mở ảnh, khoanh vùng, chỉ màu, đọc nến và vẽ nến đọc được đè lên ảnh.
 // Việc gì cũng làm được bằng cả ba cách: kéo, chạm từng điểm, hoặc chỉ dùng bàn phím.
-import { fit } from './draw.js';
+import { fit, MARKS } from './draw.js';
 import { $, track, WAY } from './dom.js';
 import { int } from './format.js';
 import { panel } from './notice.js';
@@ -59,7 +59,7 @@ export class Photo {
     c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
     const g = c.getContext('2d', { willReadFrequently: true });
     g.imageSmoothingQuality = 'high';
-    g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+    g.fillStyle = MARKS.paper; g.fillRect(0, 0, c.width, c.height);
     g.drawImage(bmp, 0, 0, c.width, c.height);
     bmp.close();
     this.reset();
@@ -188,14 +188,14 @@ export class Photo {
     const box = this.draft?.box ?? this.crop;
     if (box) {
       const { x, y, w: a, h: b } = box;
-      g.fillStyle = 'rgba(16,18,20,.55)';
+      g.fillStyle = MARKS.dim;
       g.beginPath(); g.rect(0, 0, image.width * k, image.height * k); g.rect(x * k, y * k, a * k, b * k); g.fill('evenodd');
-      g.strokeStyle = '#fff'; g.lineWidth = 1.5; g.strokeRect(x * k, y * k, a * k, b * k);
+      g.strokeStyle = MARKS.text; g.lineWidth = 1.5; g.strokeRect(x * k, y * k, a * k, b * k);
     }
     if (!candles.length) return;
     if ($('show-marks').checked) candles.forEach((c, i) => editor.mark(g, c, k, 0, 0, i === editor.sel ? 2.5 : 1));
     const [a, b] = this.span || [0, candles.length - 1], half = this.pitch / 2;
-    g.fillStyle = 'rgba(16,18,20,.5)';
+    g.fillStyle = MARKS.dim;
     const L = candles[Math.min(a, candles.length - 1)], R = candles[Math.min(b, candles.length - 1)];
     if (a > 0) g.fillRect(0, 0, (L.x - half) * k, image.height * k);
     if (b < candles.length - 1) g.fillRect((R.x + half) * k, 0, image.width * k, image.height * k);

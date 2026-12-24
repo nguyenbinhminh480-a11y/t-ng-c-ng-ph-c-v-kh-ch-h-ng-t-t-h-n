@@ -18,6 +18,11 @@ import { TFS, int, day, clock } from './ui/format.js';
 const worker = { url: script('js/worker.js'), here: async () => (await import('./service/jobs.js')).run };
 const cores = navigator.hardwareConcurrency || 2, threads = Math.max(1, Math.min(4, (navigator.deviceMemory ?? 8) <= 2 ? 1 : cores - 1));
 const VIEWS = { __proto__: null, 'doi-chieu': 'match', 'kho-nen': 'archive', 'tren-may': 'device' }, NONE = [], library = new Library(), watch = stopwatch('Mở trang');
+// Nến dễ phân biệt: theo ý người dùng ở màn Trên máy; chưa chọn gì thì máy đang để tương phản cao là bật.
+const sharp = ['(prefers-contrast:more)', '(forced-colors:active)'].map(q => matchMedia(q));
+const easy = { get on() { return prefs.get('easy', v => typeof v === 'boolean', sharp.some(q => q.matches)); }, set on(v) { prefs.set('easy', v); dress(); } };
+const dress = () => document.documentElement.toggleAttribute('data-easy', easy.on);
+dress();
 let stores = null, feeds = null, live = null, archive = null, device = null, jump = null, fresh = false, view = 'match';
 const match = new MatchScreen({ pool: new Pool(threads, worker), reader: new Pool(1, worker), prefs, library, eager: !thrifty(), onFollow: follow,
   demo: async () => { const res = await fetch(new URL('../sample.webp', import.meta.url)); return res.ok && res.blob(); },
@@ -34,7 +39,7 @@ async function route() {
   if (view !== 'match') scrollTo(0, 0);
   if (view === 'device') { // mở được cả khi kho nến hỏng, vì đó là lúc cần xem tình trạng nhất
     const { Device } = await late('Trên máy', import('./ui/device.js'));
-    device ??= new Device({ now: () => ({ stores, live }), library, install, threads });
+    device ??= new Device({ now: () => ({ stores, live }), library, install, easy, threads });
     follow();
     return device.show();
   }
@@ -60,8 +65,10 @@ function status() {
 
 addEventListener('hashchange', () => route().catch(fail));
 const retheme = () => { newInk(); match.paint(); archive?.theme(); };
-new MutationObserver(retheme).observe(document.documentElement, { attributeFilter: ['data-theme'] });
-for (const q of ['(prefers-color-scheme:dark)', '(forced-colors:active)']) matchMedia(q).addEventListener('change', retheme);
+new MutationObserver(retheme).observe(document.documentElement, { attributeFilter: ['data-theme', 'data-easy'] });
+matchMedia('(prefers-color-scheme:dark)').addEventListener('change', retheme);
+for (const q of sharp) q.addEventListener('change', () => { dress(); retheme(); });
+addEventListener('storage', dress); // vừa đổi ở một tab khác
 
 window.started();
 addEventListener('error', e => oops(e.error ?? e.message, 'trang'));

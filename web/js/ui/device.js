@@ -1,11 +1,13 @@
 // Màn Trên máy: trang đang giữ gì trên máy này, sao lưu và khôi phục mẫu đã lưu, cài ra màn hình chính, và tình trạng của trang.
 import { $, h, put } from './dom.js';
+import { picture } from './draw.js';
 import { clear, fail } from './notice.js';
 import { big, clock, day, dec, int } from './format.js';
 import { look, persist, wipe } from '../service/device.js';
 import { notes } from '../service/journal.js';
 
 const MOST = 64e6; // tệp sao lưu lớn nhất trang chịu mở
+const SHOW = [20, 26, 18, 24, 24, 30, 23, 29, 29, 31, 21, 23, 23, 25, 15, 17, 17, 22, 14, 21, 21, 35, 20, 34, 34, 36, 30, 31, 31, 33, 22, 24, 24, 34, 23, 33]; // vài nến để xem thử cách vẽ
 const HOW = {
   ask: 'Cài xong thì mở trang như một ứng dụng, cả khi mất mạng.',
   share: 'Trong Safari, bấm nút Chia sẻ rồi chọn “Thêm vào MH chính” (Add to Home Screen). Cài xong thì mở được khi mất mạng, và Safari không tự xoá nến với mẫu đã lưu nữa.',
@@ -13,9 +15,9 @@ const HOW = {
 const line = ({ at, text, times, laps, ms, more }) => `${clock(at)} ${text}${times > 1 ? `, ${times} lần` : ''}` + (laps ? `: ${dec(ms / 1000)} giây. ${laps.map(([k, v]) => `${k} ${int(v)} ms`).join(', ')}${more ? ` (${more})` : ''}` : '');
 
 export class Device {
-  // now(): { stores, live } hiện có, null là chưa có. install: xem io/install.js.
-  constructor({ now, library, install, threads }) {
-    Object.assign(this, { now, library, install, threads });
+  // now(): { stores, live } hiện có, null là chưa có. install: xem io/install.js. easy.on: có đang vẽ nến kiểu dễ phân biệt không.
+  constructor({ now, library, install, easy, threads }) {
+    Object.assign(this, { now, library, install, easy, threads });
     const act = (id, text, f) => h('button', { id, onclick: () => { clear(); put($('dv-note'), ''); f().catch(fail); } }, text), card = (title, ...kids) => h('section.card', null, h('h2', null, title), ...kids);
     $('view-device').append(h('div', { id: 'dv-cards', hidden: true }, // hiện ra khi đã có số để điền, không thì các thẻ rỗng phình ra và trang nhảy
       h('p.hint', { id: 'dv-note', role: 'status' }),
@@ -23,6 +25,8 @@ export class Device {
       card('Mẫu đã lưu', h('p', { id: 'dv-samples' }), h('div.row', null, act('dv-save', 'Sao lưu ra tệp', () => this.#save()),
         h('input.file', { type: 'file', id: 'dv-file', accept: '.json,application/json', onchange: e => { const [f] = e.target.files; e.target.value = ''; clear(); if (f) this.#load(f).catch(fail); } }), h('label.button', { for: 'dv-file' }, 'Khôi phục từ tệp'))),
       h('section.card', { id: 'dv-app' }, h('h2', null, 'Cài ra màn hình chính'), h('p', { id: 'dv-how' }), h('div.row', null, act('dv-install', 'Cài ứng dụng', () => this.#install()))),
+      card('Cách vẽ nến', h('div.row', null, h('label.check', null, h('input', { type: 'checkbox', id: 'dv-easy', onchange: e => { easy.on = e.target.checked; } }), 'Nến dễ phân biệt'), picture(SHOW)),
+        h('p.hint', null, 'Nến tăng vẽ rỗng, nến giảm vẽ đặc và sáng tối khác hẳn, nên nhận ra được cả khi khó phân biệt đỏ với lục hay khi in đen trắng.')),
       card('Tình trạng', h('dl', { id: 'dv-facts' }), h('h3', null, 'Vừa xảy ra'), h('ol', { id: 'dv-notes' }), h('p.hint', null, 'Phần này chỉ nằm trên máy bạn. Muốn báo lỗi thì chép lại rồi tự gửi.'), h('div.row', null, act('dv-copy', 'Chép tình trạng', () => this.#copy())))));
     library.watch(() => this.#again());
   }
@@ -36,6 +40,7 @@ export class Device {
     $('dv-keep').hidden = safe !== false; $('dv-wipe').disabled = !held;
     put($('dv-samples'), samples == null ? 'Trình duyệt này không cho trang lưu mẫu.' : samples ? `Có ${samples} mẫu. Mẫu chỉ nằm trên máy này: đổi máy hay xoá dữ liệu trình duyệt là mất, nên hãy sao lưu ra tệp.` : 'Chưa có mẫu nào.');
     $('dv-save').disabled = !samples;
+    $('dv-easy').checked = this.easy.on;
     $('dv-app').hidden = !way; put($('dv-how'), HOW[way] ?? ''); $('dv-install').hidden = way !== 'ask';
     this.facts = [
       ['Bản của trang', `${x.version ?? 'chạy thử'}, ${x.offline ? 'mở được khi mất mạng' : 'cần có mạng để mở'}`],
@@ -46,7 +51,7 @@ export class Device {
       ['Trình duyệt', navigator.userAgent],
     ];
     $('dv-facts').replaceChildren(...this.facts.map(([k, v]) => h('div', null, h('dt', null, k), h('dd', null, v))));
-    $('dv-notes').replaceChildren(...notes().map(n => h('li', { class: n.bad ? 'bad' : null }, line(n))));
+    const all = notes(); $('dv-notes').replaceChildren(...(all.length ? all.map(n => h('li', { class: n.bad ? 'bad' : null }, line(n))) : [h('li', null, 'Chưa có gì.')]));
     $('dv-cards').hidden = false;
   }
 

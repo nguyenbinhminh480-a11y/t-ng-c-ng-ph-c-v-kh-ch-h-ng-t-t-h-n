@@ -64,10 +64,8 @@ test('tệp nào trang, kiểu chữ hay bản khai báo cài đặt nhắc tớ
 
 test('trang xin sớm đúng những tệp mà lần mở đầu cần, và gói tải lần đầu dưới trần', () => {
   const reach = (...from) => { for (const f of from) for (const g of needs(f, false)) if (!from.includes(g)) from.push(g); return from; };
-  const page = text('web/index.html'), early = page.match(/<template id="next">([^]*?)<\/template>/)?.[1] ?? assert.fail('không còn danh sách xin sớm');
-  const main = reach('web/js/main.js').slice(1).map(f => f.slice(4)).sort(), want = main.map(f => `<link rel="modulepreload" href="${f}">`).join('\n');
-  assert.equal(early.trim(), want, `danh sách đúng là:\n${want}`);
-  assert.ok(page.indexOf('</template>') < page.indexOf('js/guard.js')); assert.match(text('web/js/guard.js'), /document\.head\.append\(document\.getElementById\('next'\)\.content\)/);
+  const early = text('web/index.html').match(/<script src="js\/guard\.js" data-next="([^"]*)">/)?.[1] ?? assert.fail('không còn danh sách xin sớm'), want = reach('web/js/main.js').slice(1).map(f => f.slice(7, -3)).sort().join(' ');
+  assert.equal(early, want, `danh sách đúng là:\n${want}`); assert.match(text('web/js/guard.js'), /dataset\.next\.split\(' '\)/);
   // Từ lúc mở tới lúc đọc xong ảnh mẫu, máy chủ nén gzip. Hai màn kia và thư viện biểu đồ không được lẫn vào đây.
   const all = new Set(['web/index.html', 'web/style.css', 'web/js/guard.js', 'web/data/manifest.json', 'web/sample.webp', ...reach('web/js/main.js'), ...reach('web/js/worker.js'), ...WEB.filter(f => f.endsWith('.woff2'))]);
   for (const f of all) assert.doesNotMatch(f, /lightweight|ui\/(?:archive|device)\.js/);
