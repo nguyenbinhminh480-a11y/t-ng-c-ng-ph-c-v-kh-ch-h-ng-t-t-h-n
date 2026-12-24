@@ -1,6 +1,7 @@
 // Danh mục của kho nến (data/manifest.json): kiểm cho kỹ trước khi dùng, vì mọi ngày giờ trên trang và mọi tệp tải về đều dựa vào nó.
 import { MOST, sane } from './candles.js';
 
+const FORMAT = 1; // cách ghi tệp nến mà trang này đọc được. Đổi core/codec.js thì tăng cả ở đây lẫn trong tools/build.py
 const whole = (v, from = 0, to = Number.MAX_SAFE_INTEGER) => Number.isSafeInteger(v) && v >= from && v <= to;
 const FILE = /^[a-z0-9]+\/[a-z0-9]+-\d+\.bin$/, HASH = /^[0-9a-f]{16}$/;
 
@@ -10,6 +11,7 @@ export function catalog(text, tfs = []) {
   let man = null;
   try { man = JSON.parse(text); } catch { /* rơi vào dòng dưới */ }
   need(man && typeof man === 'object', 'không đọc được');
+  if ((man.format ?? 1) !== FORMAT) throw Object.assign(new Error('Kho nến trên máy chủ đã đổi cách ghi mà trang này còn là bản cũ. Hãy tải lại trang.'), { code: 'old' });
   need(whole(man.block, 1) && whole(man.overlap) && whole(man.built, 1), 'thiếu cỡ khối hoặc ngày dựng');
   need(man.assets && Object.keys(man.assets).length, 'không có đồng nào');
   for (const [name, a] of Object.entries(man.assets)) {

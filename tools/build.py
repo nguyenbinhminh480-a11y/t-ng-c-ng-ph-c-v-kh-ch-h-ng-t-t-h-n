@@ -30,6 +30,7 @@ GRID = {
     "1M": (0, 0),
 }
 SWITCH = 1502942400000  # 17/08/2017 04:00 UTC: nến Binance đầu tiên; BTC trước mốc này lấy từ Bitstamp
+FORMAT = 1  # cách ghi tệp nến. Đổi web/js/core/codec.js thì tăng cả ở đây lẫn trong web/js/core/catalog.js, để trang còn giữ mã cũ biết mà tự đổi bản
 BLOCK, OVERLAP = 262_144, 600  # mỗi tệp chứa thêm 600 nến kế tiếp để so khớp không bị cắt ở mép
 API = "https://data-api.binance.vision/api/v3/klines?symbol={}USDT&interval={}&startTime={}&limit=1000"
 # Những ngày (UTC) mà tệp lưu trữ theo tháng của Binance khác với API của chính sàn, phần lớn vì tệp thiếu giao dịch.
@@ -251,7 +252,7 @@ def main():
                 continue
             old.setdefault(a, {"tf": {}})["tf"][tf] = meta
             print(line, flush=True)
-    out = {"block": BLOCK, "overlap": OVERLAP, "built": int(time.time() * 1000), "assets": {
+    out = {"format": FORMAT, "block": BLOCK, "overlap": OVERLAP, "built": int(time.time() * 1000), "assets": {
         a: {"digits": ASSETS[a], "tf": {tf: old[a]["tf"][tf] for tf in GRID if tf in old[a]["tf"]}} for a in ASSETS if a in old}}
     save(path, json.dumps(out, separators=(",", ":")).encode())
     for a, v in out["assets"].items():

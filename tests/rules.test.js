@@ -7,7 +7,7 @@ import { Store } from '../web/js/service/store.js';
 
 const ROOT = path.resolve(import.meta.dirname, '..'), at = f => path.join(ROOT, f), text = f => readFileSync(at(f), 'utf8');
 const files = (dir, skip) => readdirSync(at(dir), { withFileTypes: true }).flatMap(e => e.name === skip ? [] : e.isDirectory() ? files(`${dir}/${e.name}`, skip) : [`${dir}/${e.name}`]);
-const WEB = files('web', 'data'), CODE = WEB.filter(f => /\.(html|css|js)$/.test(f)), MOC = JSON.parse(text('tests/moc.json'));
+const WEB = files('web', 'data'), CODE = WEB.filter(f => /\.(html|css|js|webmanifest)$/.test(f)), MOC = JSON.parse(text('tests/moc.json'));
 const DOCS = ['README.md', 'CLAUDE.md', 'docs', '.claude'].filter(f => existsSync(at(f))).flatMap(f => statSync(at(f)).isDirectory() ? files(f, 'superpowers') : [f]).filter(f => f.endsWith('.md'));
 const vi = (x, digits) => x.toLocaleString('vi-VN', { minimumFractionDigits: digits, maximumFractionDigits: digits });
 
@@ -19,18 +19,18 @@ const LAYERS = {
   service: { may: ['core', 'io', 'service'], bans: `${PAGE}|${NET}|${KEEP}` },
   ui: { may: ['core', 'service', 'ui'], bans: `${NET}|${KEEP}` },
 };
-const ENTRIES = ['web/js/main.js', 'web/js/worker.js', 'web/js/guard.js'], OURS = WEB.filter(f => f.startsWith('web/js/') && f.endsWith('.js')), layer = f => f.match(/^web\/js\/(\w+)\//)?.[1];
+const ENTRIES = ['web/js/main.js', 'web/js/worker.js', 'web/js/guard.js', 'web/sw.js'], OURS = WEB.filter(f => f.endsWith('.js')), layer = f => f.match(/^web\/js\/(\w+)\//)?.[1];
 const needs = f => [...text(f).matchAll(/^(?:import|export)[^'"]*?from ['"](\.[^'"]+)['"]|^import ['"](\.[^'"]+)['"]|\bimport\(['"](\.[^'"]+)['"]\)/gm)].map(m => path.posix.join(path.posix.dirname(f), m[1] ?? m[2] ?? m[3]));
 const plain = f => text(f).replace(/\/\*[^]*?\*\/|(?<![:'"])\/\/.*$/gm, ''); // bỏ lời chú
 
 test('mỗi tệp mã thuộc một tầng, và tầng chỉ gọi những tầng bên dưới', () => {
   const wrong = [];
   for (const f of OURS) {
+    for (const [word] of plain(f).matchAll(/\b(?:innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval)\b/g)) wrong.push(`${f} đụng tới ${word}`); // không ghép chuỗi HTML, xem h() trong ui/dom.js
     if (ENTRIES.includes(f)) continue; // điểm vào ghép các tầng lại nên gọi được mọi tầng
     const { may, bans } = LAYERS[layer(f)] ?? assert.fail(`${f} không thuộc tầng nào`);
     for (const g of needs(f)) if (!g.includes('/vendor/') && !may.includes(layer(g))) wrong.push(`${f} gọi ${g}`);
     for (const [word] of plain(f).matchAll(new RegExp(`(?<![\\w$.#-])(?:${bans})\\b(?!:)`, 'g'))) wrong.push(`${f} đụng tới ${word}`);
-    for (const [word] of plain(f).matchAll(/\b(?:innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval)\b/g)) wrong.push(`${f} đụng tới ${word}`); // không ghép chuỗi HTML, xem h() trong ui/dom.js
   }
   assert.deepEqual(wrong, []);
 });
@@ -51,10 +51,21 @@ test('trang chỉ biết một địa chỉ bên ngoài: Binance', () => {
   assert.deepEqual([...hosts].sort(), ['data-api.binance.vision', 'www.w3.org']); // w3.org là tên không gian của SVG, không phải lời gọi
 });
 
+test('tệp nào trang, kiểu chữ hay bản khai báo cài đặt nhắc tới cũng có thật', () => {
+  const app = JSON.parse(text('web/manifest.webmanifest')), named = [...app.icons.map(i => i.src), app.start_url, ...app.shortcuts.map(s => s.url), ...[...text('web/index.html').matchAll(/(?:src|href)="(?!data:|#)([^"]+)"/g), ...text('web/style.css').matchAll(/url\(([^)]+)\)/g)].map(m => m[1])];
+  assert.ok(named.length > 10);
+  for (const f of named) assert.ok(!f.startsWith('/') && existsSync(at(`web/${f.split('#')[0]}`)), `${f} không có, hoặc không tính từ thư mục của trang`);
+});
+
 test('không tệp nào của trang bị bỏ quên, tổng dung lượng dưới trần', () => {
   for (const f of WEB.filter(f => !/LICENSE$|index\.html$/.test(f))) assert.ok(CODE.some(g => g !== f && text(g).includes(path.basename(f))), `${f} không được dùng ở đâu`);
   const kb = WEB.reduce((s, f) => s + statSync(at(f)).size, 0) / 1000, max = MOC['trang']['trần dung lượng, không kể kho nến (KB)'];
   assert.ok(kb <= max, `trang nặng ${kb.toFixed(0)} KB, trần là ${max} KB`);
+});
+
+test('số hiệu cách ghi tệp nến ở trang và ở công cụ dựng kho là một', () => {
+  const at = (f, re) => text(f).match(re)?.[1] ?? assert.fail(f);
+  assert.equal(at('web/js/core/catalog.js', /const FORMAT = (\d+);/), at('tools/build.py', /^FORMAT = (\d+) /m));
 });
 
 test('bảng dữ liệu và dung lượng tải trong README khớp với kho nến', () => {

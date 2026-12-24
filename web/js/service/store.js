@@ -1,5 +1,5 @@
 // Kho nến phía trình duyệt, mỗi đồng một Store: tải khối cần dùng, nối thêm nến mới nhất từ Binance.
-import { block } from '../io/blocks.js';
+import { block, recall, remember } from '../io/blocks.js';
 import { klines, parse } from '../io/binance.js';
 import * as db from '../io/db.js';
 import { pull, late } from '../io/net.js';
@@ -9,7 +9,18 @@ import { fold, nests, slot, timeOf, weave } from '../core/frame.js';
 import { Shelf } from './shelf.js';
 
 const cache = new Map(); // khối đã giải nén, chung cho mọi đồng
-const menu = async (base, tfs) => catalog(new TextDecoder().decode(await pull(new URL('manifest.json', base), { cache: 'no-cache' })), tfs);
+// Danh mục mới nhất. Không lấy được thì dùng danh mục của lần mở trước: nến cũ hơn nhưng vẫn đúng, và phần mới hơn thì hỏi sàn.
+async function menu(base, tfs) {
+  const { href } = new URL('manifest.json', base), old = await recall(href);
+  try {
+    const job = pull(href, { cache: 'no-cache' }, !old), text = new TextDecoder().decode(await (old ? late(job, 6000) : job)), man = catalog(text, tfs);
+    remember(href, text);
+    return man;
+  } catch (e) {
+    if (!old || e.code === 'old') throw e;
+    return catalog(old, tfs);
+  }
+}
 
 export class Store {
   constructor(base, manifest, asset) {

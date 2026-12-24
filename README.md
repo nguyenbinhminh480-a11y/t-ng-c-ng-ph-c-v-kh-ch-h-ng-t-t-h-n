@@ -30,6 +30,13 @@ python3 -m http.server 8000 -d web      # rồi mở http://localhost:8000
 - Mẫu chỉ gồm nến đã đóng, và không bao giờ được so với chính nó.
 - Ô đậm trong bảng là mức giống hiếm khi trùng hợp: từ 0,56 + 0,72/√n với mẫu n nến, tức 68% với mẫu 40 nến. Đo trên các đoạn ngẫu nhiên của BTC 5 phút và 4 giờ, cả bảng 20 ô chỉ khoảng 5% khả năng tình cờ có một ô chạm mức này. Năm đồng hay chạy cùng nhau, nên các ô cùng khung với mẫu thường đậm cùng lúc.
 
+### Cài ra màn hình chính, dùng khi mất mạng
+
+- Mở trang một lần lúc có mạng là máy giữ trọn một bản của trang (0,6 MB) và những khối nến đã tải. Sau đó mất mạng vẫn mở được: đọc ảnh, tìm và xem trong phần nến đang có trên máy.
+- Cài như một ứng dụng: trên Android và máy tính, chọn "Cài đặt" hoặc "Thêm vào màn hình chính" trong menu của trình duyệt; trên iPhone, bấm nút Chia sẻ rồi "Thêm vào MH chính".
+- Dùng iPhone thì nên cài. Safari xoá mọi thứ một trang đã lưu nếu sau bảy ngày dùng Safari bạn không đụng tới trang đó; trang đã cài thì [không bị](https://webkit.org/tracking-prevention/). Bản cài có chỗ chứa riêng, nên lần đầu phải tải nến lại.
+- Có bản mới thì trang tải ngầm trọn gói rồi mới hiện nút "Có bản mới". Một tệp không đúng mã băm là bỏ cả gói, nên không bao giờ nửa mã cũ nửa mã mới. Không bấm thì lần mở sau trang tự đổi, miễn là không còn tab nào chạy bản cũ.
+
 ### Dữ liệu
 
 | Đồng | Từ (giờ UTC) | Nguồn | Số nến | Dung lượng |

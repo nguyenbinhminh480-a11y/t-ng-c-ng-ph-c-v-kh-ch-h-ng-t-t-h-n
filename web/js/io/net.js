@@ -11,9 +11,10 @@ export function late(p, ms) {
 // Lỗi có mã 'stale': tệp trên máy chủ không khớp danh mục đang giữ, thường vì kho vừa có bản mới.
 export const stale = () => Object.assign(new Error('Kho nến trên máy chủ đang được cập nhật. Hãy thử lại sau vài phút.'), { code: 'stale' });
 
-export async function pull(url, init) {
+// again: hỏng thì có thử lại không.
+export async function pull(url, init, again = true) {
   try { return await once(url, init); } catch (e) {
-    if (e.code === 'stale') throw e;
+    if (e.code === 'stale' || !again) throw e;
     await wait(REST);
     return once(url, init);
   }
