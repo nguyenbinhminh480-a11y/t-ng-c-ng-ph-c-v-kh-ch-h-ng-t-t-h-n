@@ -1,7 +1,8 @@
 // Mốc để so cho phần "sau đó": kiểm bằng cách liệt kê mọi khả năng, và bằng cách đếm thẳng trên cả dãy nến.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { groups, byChance } from '../web/js/core/stats.js';
+import { groups, byChance, hot } from '../web/js/core/stats.js';
+import { tops } from './bench/radar.mjs';
 import { rises } from '../web/js/core/match.js';
 
 test('chọn bừa 20 đoạn, mỗi đoạn tăng hay giảm như tung đồng xu: 6 đến 14 đoạn tăng', () => {
@@ -26,6 +27,11 @@ test('khoảng chọn bừa đúng như liệt kê mọi khả năng, kể cả 
     assert.ok(sum(0, a) <= 0.05 + 1e-9 && sum(b + 1) <= 0.05 + 1e-9, 'mỗi đầu bỏ không quá 5%');
     assert.ok(sum(0, a + 1) > 0.05 - 1e-9 && sum(b) > 0.05 - 1e-9, 'không rộng hơn mức cần');
   }
+});
+
+test('ô đậm trong bảng "Giống mẫu ngay lúc này": mẫu chẳng liên quan thì chỉ khoảng 5% số bảng có, đo trên nến thật bằng cách chấm điểm đang dùng', () => {
+  for (const n of [5, 10, 20, 40, 100]) { const all = tops(n, 1200), rate = all.filter(v => v >= hot(n)).length / 1200; assert.ok(rate > 0.02 && rate < 0.075, `mẫu ${n} nến: ${(100 * rate).toFixed(1)}%`); }
+  for (let n = 5; n <= 300; n++) { const v = hot(n); assert.ok(v > 0.4 && v < 0.91 && Math.abs(100 * v - Math.round(100 * v)) < 1e-9 && v <= hot(Math.max(5, n - 1)) + 0.011, `mức ${v} với mẫu ${n} nến`); }
 });
 
 test('những đoạn có phần sau trùng nhau quá nửa là một lần quan sát', () => {

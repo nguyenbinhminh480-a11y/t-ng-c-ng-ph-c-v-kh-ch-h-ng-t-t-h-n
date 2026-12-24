@@ -27,6 +27,8 @@ export function byChance(p, group) {
   return [a, b];
 }
 
-// Từ mức này trở lên là giống bất thường. Đo trên hàng triệu cặp đoạn ngẫu nhiên của BTC 5 phút và 4 giờ: với mẫu n nến,
-// cả bảng 20 ô chỉ khoảng 5% khả năng tình cờ có một ô chạm tới. Mẫu càng ngắn càng dễ giống nhau tình cờ.
-export const hot = n => 0.56 + 0.72 / Math.sqrt(n);
+// Từ mức này trở lên là giống bất thường: với mẫu n nến chẳng liên quan, chỉ khoảng 5% số bảng 20 ô tình cờ có một ô chạm tới. Mẫu ngắn
+// dễ giống nhau tình cờ nên mức cao; mẫu dài thì đoạn nào cũng có nến trái dáng nên điểm nào cũng thấp. Các mốc đo bằng
+// tests/bench/radar.mjs, đổi cách chấm điểm thì phải đo lại. Tròn lên phần trăm, để số ghi trên trang đúng là mức đang dùng.
+const HOT = [[5, 0.892], [10, 0.787], [20, 0.665], [40, 0.504], [64, 0.43], [100, 0.411], [300, 0.423]];
+export const hot = n => { const k = Math.max(1, HOT.findIndex(([m]) => n <= m)), [a, p] = HOT[k - 1], [b, q] = HOT[k]; return Math.ceil(100 * (p + (q - p) * (n - a) / (b - a))) / 100; };

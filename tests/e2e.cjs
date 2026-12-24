@@ -207,6 +207,8 @@ const tests = {
     await p.focus('#shot'); await key('ArrowRight'); assert.equal(await text(p, '#ed-name'), `Nến 1/${n}`);
     await key('ArrowRight', 2); assert.equal(await text(p, '#ed-name'), `Nến 3/${n}`); await key('End'); assert.equal(await text(p, '#ed-name'), `Nến ${n}/${n}`);
     await key('Enter'); assert.equal(await p.evaluate(() => document.activeElement.id), 'loupe', 'Enter đưa tới khung chỉnh');
+    // Ép thân về 0 thì thành doji, kéo đóng lên thật cao thì thành nến lớn: khung sửa gọi tên ngay để soát với ảnh.
+    await key('ArrowRight'); await key('Shift+ArrowDown', 30); assert.match(await text(p, '#ed-shape'), /doji/); await key('Shift+ArrowUp', 30); assert.match(await text(p, '#ed-shape'), /thân rất lớn/); await p.click('#ed-undo'); await p.focus('#loupe'); await key('ArrowLeft');
     assert.ok(await p.isDisabled('#ed-undo')); await key('ArrowUp', 3); assert.match(await text(p, '#say'), /Cao/); assert.ok(await p.isEnabled('#ed-undo'));
     await key('ArrowRight', 3); assert.match(await text(p, '#say'), /Thấp/); await key('ArrowDown', 2); await p.snap('chinh');
     await p.click('#ed-undo'); await p.click('#ed-undo'); assert.ok(await p.isDisabled('#ed-undo'), 'mỗi mức giá là một lần hoàn tác, không phải mỗi lần bấm');
@@ -574,6 +576,34 @@ const tests = {
     const { defaultBrowserType, ...phone } = devices['Pixel 7'], p = await open(br, 'tietkiem', phone, null, p => p.addInitScript(() => { Object.defineProperty(NetworkInformation.prototype, 'saveData', { get: () => true }); }));
     await says(p, '#read-count', /Đọc được 64 nến/); await p.waitForTimeout(1000); assert.deepEqual(p.bins, []); assert.match(await text(p, '#sum-title'), /Chưa có kết quả/);
     await p.tap('#tf-sets [data-set="0"]'); await p.tap('#find'); await p.waitForSelector('#hits li'); assert.ok(p.bins.length); await p.done();
+  },
+  async 'máy tính: mỗi đoạn ghi rõ khớp dáng mấy nến, vạch dưới đáy hình đúng bằng số nến trái dáng; kho nến gọi đúng tên dáng từng nến'(br) {
+    const { shapes, named } = await import('./oracle.js'), p = await open(br, 'dang', { viewport: { width: 1360, height: 860 }, deviceScaleFactor: 2 }); await p.waitForSelector('#hits li');
+    // In ra thì hình nào cũng được vẽ. Đếm vạch ở hàng điểm ảnh sát đáy, trong phần của đoạn giống.
+    const cards = await p.evaluate(() => { dispatchEvent(new Event('beforeprint')); return [...document.querySelectorAll('#hits li')].map(li => {
+      const c = li.querySelector('canvas'), row = c.getContext('2d').getImageData(0, c.height - 3, c.width, 1).data, on = Array.from({ length: Math.floor(c.width / 2) - 4 }, (_, x) => row[4 * x + 3] > 128);
+      return { fit: li.querySelector('.where').innerText.match(/Khớp dáng (\d+)\/(\d+)/).slice(1).map(Number), ticks: on.filter((v, x) => v && !on[x - 1]).length, say: c.getAttribute('aria-label') };
+    }); });
+    assert.equal(cards.length, 20); for (const { fit: [ok, n], ticks, say } of cards) { assert.equal(n, 64); assert.equal(ticks, n - ok); assert.ok(say.includes(`khớp dáng ${ok}/64 nến`) && /trái dáng ở nến \d/.test(say) === ok < n, say); }
+    const clean = cards.filter(c => !c.ticks).length; assert.ok(cards[0].ticks === 0 && clean < 20, 'ảnh mẫu cắt từ kho nên đoạn đầu phải khớp hết, và phải có đoạn để thử vạch'); assert.ok((await text(p, '#sum-shape')).startsWith(`${clean} đoạn không có nến nào trái dáng`));
+    // Đi từng nến bằng bàn phím, chép lại bốn giá hiện ra rồi tự gọi tên bằng trọng tài. steps nến đầu chỉ để lấy đà.
+    const read = () => p.evaluate(() => { const v = Object.fromEntries([...document.querySelectorAll('#candle dl div')].map(d => [...d.children].map(x => x.textContent))); return { px: ['Mở', 'Cao', 'Thấp', 'Đóng'].map(k => +v[k].replace(/\D/g, '')), shape: document.querySelector('#candle h2 small:last-child').textContent }; });
+    const walk = async n => { const out = [await read()]; while (out.length < n) { await p.keyboard.press('ArrowRight'); out.push(await read()); } return out; };
+    await p.locator('#hits li').nth(1).locator('button').click(); await p.waitForSelector('#candle h2'); await p.mouse.move(0, 0); await p.focus('#chart'); const own = await walk(64);
+    shapes(own.flatMap(c => c.px)).forEach((x, k) => assert.equal(own[k].shape, `Dáng: ${named(x)} (so với cả đoạn giống)`, `nến ${k + 1} của đoạn giống`));
+    await p.click('#ar-tfs [data-tf="1d"]'); await p.fill('#ar-date', '2021-04-01'); await p.click('#ar-go button'); await says(p, '#candle', /^01\/04\/2021/); await p.mouse.move(0, 0); await p.focus('#chart'); const free = await walk(100), seen = new Set();
+    for (let k = 19; k < 100; k++) { const want = named(shapes(free.slice(k - 19, k + 1).flatMap(c => c.px)).at(-1)); assert.equal(free[k].shape, `Dáng: ${want} (so với 20 nến gần nhất)`); want.split(', ').forEach(s => seen.add(s)); }
+    assert.ok(seen.size > 6, [...seen].join(' | ')); await p.done();
+  },
+  async 'máy tính: đi từng nến bằng phím mũi tên qua mép biểu đồ không bỏ sót nến nào, chữ thập đứng đúng nến đang tả'(br) {
+    const p = await open(br, 'tungnen', { viewport: { width: 900, height: 860 } }); await p.click('#tab-archive'); await p.waitForSelector('#candle h2');
+    await p.fill('#ar-date', '2021-04-01'); await p.click('#ar-go button'); await says(p, '#candle', /^01\/04\/2021/); await p.mouse.move(0, 0); await p.focus('#chart');
+    const date = async () => (await text(p, '#candle h2')).slice(0, 10).split('/').reverse().join('-'), step = async key => { await p.keyboard.press(key); await p.waitForTimeout(40); }; // bấm nhanh như người thật
+    for (let k = 1; k <= 80; k++) { await step('ArrowRight'); assert.equal(await date(), new Date(Date.UTC(2021, 3, 1 + k)).toISOString().slice(0, 10)); }
+    // Vạch đứng của chữ thập: vừa cuộn xong mà nó lệch nến thì lùi một nến sẽ nhảy hai khoảng.
+    const line = () => p.evaluate(() => { const c = [...document.querySelectorAll('#chart tr:first-child td:nth-child(2) canvas')].at(-1), { data } = c.getContext('2d').getImageData(0, 0, c.width, c.height), sum = Array(c.width).fill(0); for (let i = 3; i < data.length; i += 4) if (data[i]) sum[(i >> 2) % c.width]++; return sum.indexOf(Math.max(...sum)); });
+    const at = [await line()]; for (let k = 0; k < 2; k++) { await step('ArrowLeft'); at.push(await line()); }
+    assert.ok(Math.abs(at[0] - 2 * at[1] + at[2]) <= 1 && at[0] > at[1], `vạch đứng ở ${at}`); await p.done();
   },
   async 'điện thoại: hàng khung giờ trượt ngang: chạm vào nút mới ló ra một phần vẫn trúng nút đó; danh mục kho chỉ xin một lần'(br) {
     const ask = [], p = await open(br, 'truotngang', { viewport: { width: 320, height: 700 }, hasTouch: true, isMobile: true }, BARE, p => p.on('request', r => { if (r.url().endsWith('manifest.json')) ask.push(r.url()); }));

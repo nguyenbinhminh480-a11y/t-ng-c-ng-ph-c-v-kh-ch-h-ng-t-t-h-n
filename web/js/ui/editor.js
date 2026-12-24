@@ -1,7 +1,8 @@
 // Khung sửa nến: chọn từng nến, dời bốn mức giá trong kính phóng to, thêm, xoá, hoàn tác.
-// Làm việc trên một tờ ảnh (Photo): đọc image, pitch, width và sửa thẳng vào candles của tờ đó.
+// Làm việc trên một tờ ảnh (Photo): đọc image, pitch, width, shape() và sửa thẳng vào candles của tờ đó.
 import { fit } from './draw.js';
 import { $, put, track, WAY } from './dom.js';
+import { shapeName } from './format.js';
 
 const MARK = '#d400d4', GUESS = '#ff8a00', CHOSEN = '#101214', MOST_UNDO = 50;
 
@@ -85,6 +86,7 @@ export class Editor {
       g.fillStyle = on ? CHOSEN : MARK; g.fillRect(left ? x - 4 : x - tw + 4, y - 10, tw, 20);
       g.fillStyle = '#fff'; g.textAlign = left ? 'left' : 'right'; g.fillText(t, left ? x + 2 : x - 2, y);
     });
+    put($('ed-shape'), `Dáng: ${shapeName(this.sheet.shape(this.sel))}`);
     put($('say'), `Đang chỉnh vạch ${levels[this.level][0]}. Kéo vạch, hoặc dùng phím mũi tên: lên, xuống để dời, trái, phải để sang vạch khác. Enter để về ảnh, Esc để xong.`);
   }
 

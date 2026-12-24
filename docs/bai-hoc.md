@@ -44,13 +44,15 @@ Mỗi dòng ghi tên bài kiểm sẽ đỏ nếu lỗi quay lại. `tests/rules
 - **Đi bằng phím Tab thì chỗ đang đứng nằm khuất sau thanh nút dính cuối màn,** tới 13 chỗ trên điện thoại nhỏ. Bài soát tiếp cận không thấy, vì chính nó cho thanh đó đứng yên trước khi soát. Hàng nút trượt ngang cũng vậy: nút mới ló ra vài điểm ảnh thì Chrome coi là đã thấy. Canh: `đi bằng phím Tab thì chỗ đang đứng không bao giờ bị che`.
 - **Trang nhảy lúc đang nạp (CLS 0,22 lúc mở, 0,46 ở màn Trên máy).** Nhảy mạnh nhất là khối dựng rỗng trước rồi mới điền chữ; điền xong hẵng cho hiện. Khối nào chắc chắn sẽ có thì chừa sẵn chỗ. Canh: `qua từng màn mà trang không nhảy`.
 - **Xin sớm danh mục bằng `<link rel="preload">` thì nhận bản cũ tới 10 phút.** Kiểu đó dùng cả bản trình duyệt đang nhớ tạm, dù mã đã xin bằng `no-cache`. Giờ `web/js/guard.js` tự xin đúng kiểu và `web/js/io/net.js` dùng câu trả lời đó. Canh: `kho đổi cách ghi thì tự sang bản đọc được`.
+- **Xem từng nến bằng phím mũi tên thì cứ ba cây sót một,** từ lúc biểu đồ bắt đầu cuộn. Thư viện biểu đồ giữ chữ thập theo chỗ trên màn hình, nên cuộn xong nó đứng ở nến bên cạnh và báo ngược lại cho trang. Bài kiểm cũ chỉ bấm vài phím ở giữa biểu đồ. Canh: `đi từng nến bằng phím mũi tên qua mép biểu đồ không bỏ sót nến nào`.
+- **Bảng "Giống mẫu ngay lúc này" không bao giờ có ô đậm với mẫu từ 40 nến.** Cách chấm điểm đã đổi (trừ nến trái dáng) mà mức "hiếm khi trùng hợp" vẫn là số đo theo cách cũ: chỉ 0,2% số bảng có ô đậm, đích là 5%. Con số nào đo ra từ cách chấm điểm thì phải có bài kiểm đo lại nó. Canh: `ô đậm trong bảng "Giống mẫu ngay lúc này"`.
 - **"13 tăng / 7 giảm" đứng một mình thì trông như tín hiệu.** Thống kê nào cũng phải kèm mốc để so. Canh: `mỗi lần tìm kèm mốc để so`, `README nói đúng những con số đã đo`.
 
 ## Đã thử, không ăn thua
 
 Ghi kèm số đo, để lần sau biết khi nào đáng thử lại.
 
-- **Đoán giá theo số đông của 20 đoạn giống nhất:** đúng 50,8% trong 1.281 lượt (khoảng tin cậy 95%: 48,1 đến 53,6%). Chỉ lấy những lần từ 14/20 đoạn cùng chiều: 51,8%. Theo riêng đoạn giống nhất: 50,6%. Đo lại bằng `node tests/bench/forecast.mjs 1500`.
+- **Đoán giá theo số đông của 20 đoạn giống nhất:** đúng 50,2% trong 5.040 lượt (khoảng tin cậy 95%: 48,8 đến 51,5%). Chỉ lấy những lần từ 14/20 đoạn cùng chiều: 50,2%. Theo riêng đoạn giống nhất: 50,2%. Luôn đoán tăng: 50,9%. Chấm điểm kiểu cũ, chưa trừ nến trái dáng, cũng vậy: 50,8% trong 1.281 lượt. Đo lại bằng `node tests/bench/forecast.mjs 6000`.
 - **Tìm nhanh hơn bằng cách tỉa theo chặn Cauchy–Schwarz:** chỉ được 0,5 đến 2,8 lần, vì điểm thân và râu của mẫu dài gần như ngẫu nhiên nên chặn quá lỏng. Tích chập bằng FFT, cách đang dùng, nhanh tới 19 lần với mẫu 300 nến.
 - **Nén kho bằng một bộ nén có sẵn thay cho cách viết riêng:** cả kho ra 120,0 MB với brotli 11, 120,5 với OpenZL 0.3.0 (thử năm cách cho mỗi cột, chưa thử bộ tự huấn luyện vì gói Python không có), 121,1 với pcodec 1.1.0, 121,9 với xz 9e, 133,3 với zstd 22; cách đang dùng là 115,8. Chromium 153 và 159 cũng không nhận `DecompressionStream('brotli')` hay `'zstd'`, nên dùng chúng là phải kèm thư viện.
 - **Nén kho nhỏ hơn nữa:** thước đo giới hạn (trộn 14 cách đoán, kiểu PAQ) ra 18,43 bit mỗi nến trên tám khối nến 1 phút, cách đang dùng 18,91. Chỉ còn 2,5% mà phải giải chậm hơn khoảng 900 lần.
