@@ -64,7 +64,7 @@ export class Photo {
     try {
       const r = await this.pool.run('read', [{ width, height, data: data.data }, this.crop, this.fixed ? this.colors : null]);
       if (id !== this.job) return;
-      Object.assign(this, { candles: r.candles, pitch: r.pitch, width: r.width, colors: [r.colors.up, r.colors.down], warnings: r.warnings });
+      Object.assign(this, { candles: r.candles, pitch: r.pitch, width: r.width, colors: [r.colors.up, r.colors.down] });
       this.onChange(null, true);
     } catch (e) {
       if (id !== this.job) return;

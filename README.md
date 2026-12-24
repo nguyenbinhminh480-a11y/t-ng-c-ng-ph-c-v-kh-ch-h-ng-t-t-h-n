@@ -59,7 +59,9 @@ Những điều cần biết về độ chính xác:
 
 Một nửa điểm là tương quan của đường giá mở, cao, thấp, đóng sau khi bỏ mức giá và biên độ. Nửa còn lại là độ khớp của thân, râu trên và râu dưới từng nến. Nhờ vậy nến của đồng này so được với đồng khác. Mẫu dài từ 5 đến 300 nến.
 
-Mẫu được so với mọi đoạn trong những đồng và khung bạn chọn. Danh sách 20 đoạn đúng như khi so lần lượt từng đoạn một: bài kiểm thử đối chiếu hai cách trên cả nến thật. Các đoạn cách nhau chưa tới nửa mẫu chỉ giữ lại đoạn giống nhất. Tìm trong cả 42 triệu nến mất 3 đến 4 giây trên máy 4 nhân, dù mẫu 20 hay 300 nến; điện thoại lâu hơn.
+Hai nửa đó là trung bình của cả đoạn, nên một cây nến sai hẳn dáng có thể bị mấy chục cây khác che đi. Vì vậy mỗi nến có dáng nói ngược với mẫu còn bị trừ tới 10 điểm: doji với nến lớn, nến tăng đặc với nến giảm đặc, nhấn chìm với nằm trong, búa với sao băng. Đo trên 60 mẫu cắt từ kho, phần đoạn trong danh sách không có cây nào sai dáng tăng từ 53% lên 99,7% với mẫu 20 nến, từ 13% lên 94% với mẫu 40 nến. Mẫu dài hơn nữa thì hầu như không đoạn nào khớp dáng hết từng cây, nên mức trừ nhẹ dần.
+
+Mẫu được so với mọi đoạn trong những đồng và khung bạn chọn. Danh sách 20 đoạn đúng như khi so lần lượt từng đoạn một: bài kiểm thử đối chiếu hai cách trên cả nến thật. Các đoạn cách nhau chưa tới nửa mẫu chỉ giữ lại đoạn giống nhất. Tìm trong cả 42 triệu nến mất 1,1 đến 1,4 giây trên máy 4 nhân, dù mẫu 20 hay 300 nến; điện thoại lâu hơn. Phần tính nặng chạy bằng WebAssembly (`tools/kernel/scan.c`); trình duyệt không có thì JavaScript làm thay, chậm hơn nhưng ra đúng cùng một danh sách.
 
 ### Đoạn giống có báo trước được giá không
 
@@ -71,10 +73,9 @@ Vì vậy cạnh số đoạn tăng, giảm, trang luôn ghi mốc để so: ch�
 
 Đo trên 240 ảnh chart vẽ từ nến thật, theo kiểu TradingView và Binance: nền sáng và tối, có đường trung bình, khối lượng, ảnh nén mờ.
 
-- 239/240 ảnh tìm lại đúng đoạn gốc ở hạng 1, xét trong khối dữ liệu chứa đoạn đó (tối đa 262.144 nến). Vì 240 ảnh này đã được xem đi xem lại khi chỉnh bộ đọc, con số đáng tin hơn là trên 400 ảnh chưa từng xem: 394 ảnh tìm lại đúng.
-- 137/240 ảnh có ít nhất 95% số nến được đọc đúng (400 ảnh kia: 227). Nến lệch thường chỉ sai vài điểm ảnh.
-- Khó nhất là nến rỗng (chỉ có viền): 87 ảnh thì 77 ảnh tìm lại đúng. Với loại này, hãy khoanh sát vùng nến hoặc dùng "Tự chỉ màu nến".
-- Nét vẽ đổi rất ít cũng làm vài ảnh sát ngưỡng đổi kết quả: vẽ lại đúng 240 đoạn đó bằng một bản trình duyệt khác thì hai con số đầu là 238 và 128.
+- 239/240 ảnh tìm lại đúng đoạn gốc ở hạng 1, xét trong khối dữ liệu chứa đoạn đó (tối đa 262.144 nến). Vì 240 ảnh này đã được xem đi xem lại khi chỉnh bộ đọc, con số đáng tin hơn là trên 320 ảnh chưa từng xem: 319 ảnh tìm lại đúng.
+- 220/240 ảnh có ít nhất 95% số nến được đọc đúng (320 ảnh kia: 280). Nến lệch thường chỉ sai vài điểm ảnh ở đầu râu.
+- Nến viền cam là chỗ nhìn chưa rõ: đường khác vẽ đè lên, đầu râu bị che. Trên 44.510 nến, khoảng 3% được đánh dấu như vậy và một phần ba số đó sai thật; những nến còn lại đúng 99,4%.
 
 Chưa đo trên ảnh chụp màn hình thật của người dùng; kết quả ở đó có thể kém hơn.
 

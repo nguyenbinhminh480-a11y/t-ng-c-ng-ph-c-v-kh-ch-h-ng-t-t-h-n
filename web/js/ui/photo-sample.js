@@ -24,8 +24,8 @@ export class PhotoSample {
     const { photo, count: n, span, last } = this;
     $('after-read').hidden = !n && !photo.colors;
     put($('read-count'), n ? `Đọc được ${n} nến` : 'Chưa đọc được nến');
-    const guess = photo.candles.filter(c => c.guess).length;
-    put($('read-note'), !n ? '' : guess ? `${guess} nến viền cam là đoán, chạm vào để sửa` : 'Chạm vào nến trên ảnh nếu cần sửa');
+    const guess = photo.candles.filter(c => c.guess).length, small = photo.width < 4 ? 'Nến trong ảnh rất nhỏ nên râu và thân có thể lệch. ' : '';
+    put($('read-note'), !n ? '' : small + (guess ? `${guess} nến viền cam nhìn chưa rõ, chạm vào để xem lại` : 'Chạm vào nến trên ảnh nếu cần sửa'));
     if (n) {
       ['sw-up', 'sw-down'].forEach((id, k) => { $(id).style.background = `rgb(${photo.colors[k].map(Math.round)})`; });
       const whole = fresh || span[0] === 0, stick = fresh || span[1] >= n || span[1] === last - 1; // đang chọn tới nến cuối thì thêm bớt nến vẫn chọn tới nến cuối
