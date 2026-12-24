@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { prepare, scan, merge, Best, outcome } from '../web/js/match.js';
+import { prepare, scan, merge, Best, outcome, contextMeta } from '../web/js/match.js';
 import { allScores, best } from './oracle.js';
 
 function walk(n, seed = 7) {
@@ -146,3 +146,97 @@ test('mẫu dài không được chậm hơn mẫu ngắn nhiều lần', () => 
   const short = time(20), long = time(300);
   assert.ok(long < 5 * short, `20 nến ${short.toFixed(1)} ms, 300 nến ${long.toFixed(1)} ms`);
 });
+
+test('mẫu 1 nến phân biệt rõ tỷ lệ thân/râu, biên độ % thật và kích thước tương đối so với bối cảnh (không còn ép 99,9%)', () => {
+  // Nến mẫu BTC 5m: biên độ 0,16% trên nền giá ~48.000, kích thước 0,8x ATR cục bộ.
+  const q = [4800000, 4801380, 4793680, 4795700]; // r = 7700 (0,1605%), body = -4300, up = 1380, down = 2020
+  const ctx = Array.from({ length: 14 }, () => [4800000, 4804800, 4795200, 4800000]).flat(); // ATR = 9600 -> rel = 0,802x
+  const meta = contextMeta(q, ctx, true);
+  assert.ok(meta && meta.amp > 0.0015 && meta.amp < 0.0017);
+  assert.ok(meta.rel > 0.78 && meta.rel < 0.82);
+
+  // Hai nến thật từ báo cáo lỗi (cùng tỷ lệ thân/râu tới 4 chữ số thập phân nhưng chênh lệch biên độ 8 lần):
+  // - BTC 1h: biên độ 0,906% (lớn gấp 5,6 lần mẫu)
+  // - BTC 1m: biên độ 0,113% (nhỏ hơn mẫu 1,42 lần)
+  // - Nến song sinh thật: cùng hình dáng, cùng biên độ 0,16%, cùng 0,8x ATR
+  const twin = [5000000, 5001438, 4993418, 4995521]; // cùng tỷ lệ và biên độ 0,1605%
+  const big1h = [4081820, 4088414, 4051415, 4061167]; // 0,906%
+  const tiny1m = [4494577, 4495483, 4490399, 4491739]; // 0,113%
+  const marubozu = [5000000, 5000000, 4991980, 4991980]; // cùng biên độ 0,16% nhưng mất cả 2 râu
+  const greenOpposite = [4995521, 5001438, 4993418, 5000000]; // ngược chiều tăng/giảm
+
+  // Xây dựng khối có 14 nến bối cảnh ATR chuẩn trước mỗi ứng viên.
+  const makeBlock = (cand, atrRange) => {
+    const mid = Math.round((cand[1] + cand[2]) / 2), half = Math.round(atrRange / 2);
+    const px = new Float64Array(15 * 4), idle = new Uint8Array(15);
+    for (let k = 0; k < 14; k++) px.set([mid, mid + half, mid - half, mid], 4 * k);
+    px.set(cand, 14 * 4);
+    return { n: 15, px, idle };
+  };
+  const pq = prepare(q, meta);
+  const scoreOf = (cand, atrRange) => scan(pq, makeBlock(cand, atrRange), 15, 5, -2).find(h => h.i === 14)?.score ?? -Infinity;
+
+  const sTwin = scoreOf(twin, 10000);
+  const sBig1h = scoreOf(big1h, 73860);
+  const sTiny1m = scoreOf(tiny1m, 4240);
+  const sGiantAtr = scoreOf(twin, 2500); // cùng % nhưng lớn gấp 3,2x ATR cục bộ (nến đột biến)
+  const sMarubozu = scoreOf(marubozu, 10000);
+  const sOpposite = scoreOf(greenOpposite, 10000);
+
+  assert.ok(sTwin > 0.99, `nến song sinh thật phải đạt > 99%, thực tế ${(sTwin * 100).toFixed(2)}%`);
+  assert.ok(sBig1h < 0.72, `nến 1h biên độ lớn gấp 5,6x không được ghi 99,9%, thực tế ${(sBig1h * 100).toFixed(2)}%`);
+  assert.ok(sTiny1m < 0.90, `nến 1m chênh cả biên độ lẫn ATR không được ghi 99,9%, thực tế ${(sTiny1m * 100).toFixed(2)}%`);
+  assert.ok(sGiantAtr < 0.80, `nến đột biến 3,2x ATR phải bị phạt kích thước bối cảnh, thực tế ${(sGiantAtr * 100).toFixed(2)}%`);
+  assert.ok(sMarubozu < 0.65, `marubozu mất hết râu không được chấm quá cao, thực tế ${(sMarubozu * 100).toFixed(2)}%`);
+  assert.ok(sOpposite < 0, `nến ngược chiều phải âm điểm, thực tế ${sOpposite}`);
+  assert.ok(sTwin > sTiny1m && sTiny1m > sBig1h);
+});
+
+test('contextMeta ảnh chụp (pixel âm) bất biến khi co giãn tuyến tính và không sinh amp giả', () => {
+  const before = Array.from({ length: 10 }, () => [-200, -180, -240, -210]).flat();
+  const sample = [-210, -195, -255, -245];
+  const m1 = contextMeta(sample, before, false);
+  const scale = a => a.map(v => v * 3.7 - 500);
+  const m2 = contextMeta(scale(sample), scale(before), false);
+  assert.equal(m1.amp, 0);
+  assert.equal(m2.amp, 0);
+  assert.ok(Math.abs(m1.rel - m2.rel) < 1e-12, `rel phải bất biến tuyến tính: ${m1.rel} vs ${m2.rel}`);
+});
+
+test('mẫu ngắn 1–4 nến kèm siêu dữ liệu kích thước khớp tuyệt đối với lời giải vét cạn (cả nhánh trực tiếp lẫn nhánh FFT)', () => {
+  const b = walk(2400, 73);
+  for (const n of [1, 2, 3, 4]) {
+    const idx = 800, sample = cut(b, idx, n).map((v, k) => v + (k % 3) * 19);
+    const before = cut(b, idx - 14, 14);
+    for (const meta of [contextMeta(sample, before, true), contextMeta(sample, before, false), { amp: 0.008, rel: 0 }]) {
+      const got = scan(prepare(sample, meta), b, b.n, 20, 0);
+      const want = best(allScores(sample, b, meta), n, 20, 0);
+      assert.equal(got.length, want.length, `${n} nến`);
+      got.forEach((h, k) => {
+        assert.equal(h.i, want[k].i, `${n} nến hạng ${k}: ${h.i} vs ${want[k].i}`);
+        assert.ok(Math.abs(h.score - want[k].score) < 1e-9, `${n} nến hạng ${k}: ${h.score} vs ${want[k].score}`);
+      });
+    }
+  }
+});
+
+test('bảo vệ biên đầu vào hỏng (null, NaN, phẳng) cho contextMeta/prepare và tham số begin của scan()', () => {
+  assert.equal(contextMeta(null, null, true), null);
+  assert.equal(contextMeta([], null, true), null);
+  assert.equal(contextMeta([100, 100, 100, 100], null, true), null);
+  assert.equal(contextMeta([100, NaN, 90, 95], null, true), null);
+  // Nến mẫu hợp lệ nhưng nến bối cảnh phẳng hoàn toàn: chỉ giữ amp, không sinh rel=Infinity/NaN.
+  const mFlatCtx = contextMeta([100, 110, 90, 105], [100, 100, 100, 100, 100, 100, 100, 100], true);
+  assert.ok(mFlatCtx && mFlatCtx.amp > 0 && mFlatCtx.rel === 0);
+  assert.throws(() => prepare([100, NaN, 90, 95]), /phẳng/);
+
+  // Tham số begin trong scan() bỏ đúng tiền tố [0, begin) nhưng vẫn dùng nó làm bối cảnh ATR cho [begin, starts).
+  const b = walk(500, 19), sample = cut(b, 200, 1), meta = contextMeta(sample, cut(b, 186, 14), true);
+  const got = scan(prepare(sample, meta), b, 400, 20, 0, undefined, 14);
+  const scores = allScores(sample, b, meta);
+  for (let i = 0; i < 14; i++) scores[i] = -Infinity;
+  const want = best(scores.slice(0, 400), 1, 20, 0);
+  assert.deepEqual(got.map(h => h.i), want.map(h => h.i));
+  got.forEach((h, k) => assert.ok(Math.abs(h.score - want[k].score) < 1e-9));
+});
+

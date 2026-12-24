@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { TF_NAME, TF_GROUPS, countdown, liveStatus, findLabel, parseIntRange } from '../web/js/format.js';
+import { TF_NAME, TF_GROUPS, countdown, liveStatus, findLabel, parseIntRange, rangePct } from '../web/js/format.js';
 import { placePopover, summarizeScope, summarizeSpan, summarizeConfig } from '../web/js/popover.js';
 import { ink, fit, drawHit } from '../web/js/draw.js';
 
@@ -367,6 +367,52 @@ test('Mẫu đối chiếu và Xem tiếp dùng ô nhập số thủ công khôn
   assert.doesNotMatch(css, /#summary|#sum-bar|#sum-text|#sum-from|#caveat|#radar|\.found-head/, 'không còn CSS thừa của #summary hay #radar');
   assert.doesNotMatch(appJs, /radar\.js|stats\.js|sum-bar|sum-text|sum-from|caveat|radar-grid|radar-note|ahead-chips/, 'app.js không còn tham chiếu tới radar/stats/summary');
   assert.doesNotMatch(liveJs, /lv-lens|lv-len-text/, 'live-sample.js không còn tham chiếu tới #lv-lens hay #lv-len-text');
+});
+
+test('rangePct và drawHit 1 nến giữ nguyên tỷ lệ biên độ thật (realPrice) và vẽ khung đối chiếu nến mẫu rõ ràng', () => {
+  assert.equal(rangePct(0.1636), '0,16%');
+  assert.equal(rangePct(0.9064), '0,91%');
+  assert.equal(rangePct(12.34), '12,3%');
+
+  const strokes = [], rects = [];
+  let curPath = [];
+  const ctx = {
+    setTransform() {}, setLineDash() {}, fillText() {}, clearRect() {},
+    beginPath() { curPath = []; },
+    moveTo(x, y) { curPath.push({ op: 'M', x, y }); },
+    lineTo(x, y) { curPath.push({ op: 'L', x, y }); },
+    stroke() { strokes.push({ color: this.strokeStyle, pts: curPath }); },
+    fillRect(x, y, w, h) { rects.push({ x, y, w, h, color: this.fillStyle }); },
+  };
+  const canvas = { clientWidth: 360, clientHeight: 132, getContext: () => ctx };
+  const prevDoc = globalThis.document, prevStyle = globalThis.getComputedStyle, prevDpr = globalThis.devicePixelRatio;
+  const vars = { '--up': '#00c087', '--down': '#f6465d', '--ink': '#f5f5f7', '--veil': '#17171b', '--soft': '#8e929b', '--line-hi': '#35353e' };
+  globalThis.devicePixelRatio = 2;
+  globalThis.document = { documentElement: { dataset: {} }, body: { append() {} } };
+  globalThis.getComputedStyle = () => ({ getPropertyValue: n => vars[n] ?? '' });
+  try {
+    // Mẫu 1 nến 0,2% vs kết quả 1 nến 1,0% (lớn gấp 5 lần): khi realPrice=true, khung nét đứt của mẫu phải cao xấp xỉ 1/5 nến kết quả.
+    const sample = [10000, 10010, 9990, 9995]; // range = 20 / 10000 = 0,2%
+    const bigHit = [10000, 10050, 9950, 9975]; // range = 100 / 10000 = 1,0%
+    drawHit(canvas, { n: 1, ahead: 1, realPrice: true, px: bigHit, after: [9975, 9990, 9960, 9970] }, sample);
+    const wire = strokes.find(s => s.color === '#f5f5f7');
+    assert.ok(wire && wire.pts.length >= 9, 'phải vẽ khung đối chiếu râu + thân của nến mẫu 1 nến');
+    const ys = wire.pts.map(p => p.y), wireH = Math.max(...ys) - Math.min(...ys);
+    const hitWick = rects.find(r => r.color === '#f6465d' && r.w <= 2);
+    assert.ok(hitWick && wireH > 0 && wireH < hitWick.h * 0.3, `khung mẫu 0,2% phải nhỏ ~1/5 nến khớp 1,0%, thực tế ${wireH.toFixed(1)} vs ${hitWick?.h.toFixed(1)}`);
+
+    // Chế độ ảnh (realPrice=false) với mẫu ngược chiều nến khớp: khung mẫu tuyệt đối không được lật ngược râu trên/dưới.
+    strokes.length = 0;
+    const photoRed = [-200, -180, -260, -240]; // h=-180 > o=-200 > c=-240 > l=-260
+    const photoGreenHit = [10000, 10060, 9940, 10040]; // tăng ngược chiều
+    drawHit(canvas, { n: 1, ahead: 1, realPrice: false, px: photoGreenHit, after: [10040, 10050, 10030, 10045] }, photoRed);
+    const wirePhoto = strokes.find(s => s.color === '#f5f5f7');
+    assert.ok(wirePhoto && wirePhoto.pts.length >= 9);
+    const [hiPt, topPt, botPt, loPt] = wirePhoto.pts;
+    assert.ok(hiPt.y <= topPt.y && topPt.y <= botPt.y && botPt.y <= loPt.y, 'khung đối chiếu chế độ ảnh phải giữ đúng thứ tự cao >= thân >= thấp');
+  } finally {
+    globalThis.document = prevDoc; globalThis.getComputedStyle = prevStyle; globalThis.devicePixelRatio = prevDpr;
+  }
 });
 
 

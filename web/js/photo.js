@@ -2,6 +2,7 @@
 // Việc gì cũng làm được bằng cả ba cách: kéo, chạm từng điểm, hoặc chỉ dùng bàn phím.
 import { fit } from './draw.js';
 import { put } from './format.js';
+import { CTX_LEN, contextMeta } from './match.js';
 import { closePopovers } from './popover.js';
 
 const $ = id => document.getElementById(id), clip = (v, hi) => Math.max(0, Math.min(hi, v));
@@ -299,4 +300,9 @@ export class Photo {
 
   // Mẫu [o,h,l,c,...] của các nến từ a đến b (tính cả b).
   sample(a, b) { return this.candles.slice(a, b + 1).flatMap(c => [c.o, c.h, c.l, c.c]); }
+  // Siêu dữ liệu tỷ lệ kích thước so với các nến liền trước trong ảnh (tọa độ pixel nên không tính biên độ % giá).
+  meta(a, b) {
+    const before = this.candles.slice(Math.max(0, a - CTX_LEN), a).flatMap(c => [c.o, c.h, c.l, c.c]);
+    return contextMeta(this.sample(a, b), before, false);
+  }
 }

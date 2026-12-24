@@ -6,7 +6,7 @@ import { Live, Feed } from './live.js';
 import { search } from './search.js';
 import { outcome, MIN_LEN } from './match.js';
 import { drawHit } from './draw.js';
-import { TF_NAME, TF_GROUPS, when, int, pct, score, mb, clock, day, put, chips, groupedChips, liveStatus, findLabel, parseIntRange } from './format.js';
+import { TF_NAME, TF_GROUPS, when, int, pct, rangePct, score, mb, clock, day, put, chips, groupedChips, liveStatus, findLabel, parseIntRange } from './format.js';
 import { bindPopover, closePopovers, summarizeScope, summarizeSpan, summarizeConfig } from './popover.js';
 
 const $ = id => document.getElementById(id), TFS = Object.keys(TF_NAME);
@@ -213,15 +213,16 @@ async function find(list = scope(), scroll = false) {
   if (!list.length) return fail(new Error('Hãy chọn ít nhất một đồng và một khung thời gian.'));
   const s = sample(), turn = round, before = mode === 'live' ? sampler.feed.rows.at(-sampler.n).t : undefined;
   if (!s) return;
-  tried = mode === 'live' ? sampler.key : null;
+  const realPrice = mode === 'live', meta = realPrice ? sampler.meta() : photo.meta(...span);
+  tried = realPrice ? sampler.key : null;
   const keys = $('find').matches(':focus-visible'); // đang dùng bàn phím: đi theo từ nút Tìm sang nút Dừng rồi quay lại
   running = true; stopper = new AbortController(); $('find').hidden = true; $('progress').hidden = false;
   if (keys) $('stop').focus();
   $('bar').value = 0; $('bar-text').textContent = 'Đang lấy nến mới nhất…';
   try {
     // Mẫu trực tiếp chỉ so với quá khứ: bỏ những đoạn trùng thời gian với chính mẫu.
-    const found = await search(list, pool, s, (done, all) => { $('bar').value = done / all; $('bar-text').textContent = `Đã so ${int(done)}/${int(all)} nến`; }, stopper.signal, { before, aheads: [] });
-    const next = { ...found, sample: s, n: s.length / 4 };
+    const found = await search(list, pool, s, (done, all) => { $('bar').value = done / all; $('bar-text').textContent = `Đã so ${int(done)}/${int(all)} nến`; }, stopper.signal, { before, aheads: [], meta });
+    const next = { ...found, sample: s, n: s.length / 4, realPrice };
     if (turn !== round || !await loadHits(next, stopper.signal)) return;
     result = next;
     drawHits();
@@ -259,7 +260,7 @@ async function loadHits(res, parentSignal) {
     if (mine !== loading || stop.signal.aborted) return false; // mẫu đã đổi, hoặc vừa đổi số nến xem tiếp
     hits.forEach((h, k) => {
       const past = Math.max(0, Math.min(spans[k], parts[k].n - n));
-      Object.assign(h, { n, ahead, px: parts[k].px.slice(0, 4 * n), after: parts[k].px.slice(4 * n, 4 * (n + past)) });
+      Object.assign(h, { n, ahead, realPrice: res.realPrice, px: parts[k].px.slice(0, 4 * n), after: parts[k].px.slice(4 * n, 4 * (n + past)) });
       h.then = outcome(h.px[4 * n - 1], h.after);
       h.full = h.after.length / 4 === ahead;
     });
@@ -277,7 +278,9 @@ function drawHits() {
   const at = h => `${h.store.asset} ${TF_NAME[h.tf]}`;
   $('hits').innerHTML = hits.map(h => {
     const t0 = h.store.timeOf(h.tf, h.i), t1 = h.store.timeOf(h.tf, h.i + n - 1), o = h.then;
-    return `<li><div><div class="score">${score(h.score)}</div><div class="where"><b>${at(h)}</b><span>${when(h.tf, t0)}</span><span>đến ${when(h.tf, t1)}</span></div></div>
+    const mid = n === 1 ? (h.px[1] + h.px[2]) / 2 : 0;
+    const sub = n === 1 ? (mid > 0 ? `biên độ ${rangePct((h.px[1] - h.px[2]) / mid * 100)}` : '') : `đến ${when(h.tf, t1)}`;
+    return `<li><div><div class="score">${score(h.score)}</div><div class="where"><b>${at(h)}</b><span>${when(h.tf, t0)}</span>${sub ? `<span>${sub}</span>` : ''}</div></div>
       <canvas role="img" aria-label="Đoạn giống ${score(h.score)}, ${at(h)}, bắt đầu ${when(h.tf, t0)}"></canvas>
       <div class="then">${o ? `<b class="${o.change > 0 ? 'up' : o.change < 0 ? 'down' : ''}">${pct(o.change)}</b><span>sau ${o.bars} nến</span><span>cao ${pct(o.high)}</span><span>thấp ${pct(o.low)}</span>` : '<span>Đoạn mới nhất, chưa có nến sau đó</span>'}</div></li>`;
   }).join('');
