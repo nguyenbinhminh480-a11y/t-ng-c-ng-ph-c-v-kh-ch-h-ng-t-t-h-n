@@ -1,5 +1,6 @@
 // Bảng "Giống mẫu ngay lúc này": mỗi ô là độ giống giữa mẫu và những nến mới nhất của một đồng ở một khung.
 import { $, h, put } from './dom.js';
+import { panel } from './notice.js';
 import { TF_NAME, whole } from './format.js';
 import { hot } from '../core/stats.js';
 import { quick } from '../service/live.js';
@@ -19,7 +20,8 @@ export class Radar {
   }
 
   // sample: [mở, cao, thấp, đóng, ...] hoặc null; own: dãy nến đang làm mẫu, không so với chính nó; ok: lần hỏi sàn vừa rồi có được không.
-  update(sample, own, ok) {
+  update(sample, own, ok) { panel('radar', () => this.#update(sample, own, ok)); }
+  #update(sample, own, ok) {
     $('radar').hidden = !sample;
     if (!sample) return;
     const q = quick(sample), off = ok === false && !this.feeds.some(f => f.live);

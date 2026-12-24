@@ -1,6 +1,7 @@
 // Nguồn mẫu thứ nhất: nến đọc từ ảnh chart, và đoạn nến người dùng chọn làm mẫu.
 import { $, put, chips } from './dom.js';
 import { MIN_LEN, MAX_LEN } from '../core/match.js';
+import { clock, day } from './format.js';
 import { Photo } from './photo.js';
 
 export class PhotoSample {
@@ -12,12 +13,15 @@ export class PhotoSample {
     $('to').oninput = () => { const b = +$('to').value - 1; this.#cut(Math.min(this.span[0], b - MIN_LEN + 1), b); };
     $('lasts').onclick = e => { const k = +e.target.dataset.last; if (k) this.#cut(this.count - k, this.count - 1); };
   }
+  hint = 'Kiểm tra các nến đọc được rồi bấm “Tìm đoạn giống”.';
+  get title() { const t = Date.now(); return `Ảnh chart lúc ${clock(t)} ${day(t)}`; }
+  get open() { return this.count > 0; }
   get count() { return this.photo.candles.length; }
   get ready() { return !this.photo.reading && this.count > 0; }
   get blank() { return !this.photo.image; }
   sample() { return this.count ? { px: this.photo.sample(...this.span) } : null; }
 
-  async open(blob, note) { await this.photo.open(blob); if (note) $('read-note').textContent = note; }
+  async show(blob, note) { await this.photo.open(blob); if (note) $('read-note').textContent = note; }
   draw() { this.photo.draw(); }
 
   #read(err, fresh) {

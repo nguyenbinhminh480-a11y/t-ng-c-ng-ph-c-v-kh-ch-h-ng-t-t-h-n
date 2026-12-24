@@ -15,6 +15,18 @@ export function fit(canvas, height) {
   return { g, w, h };
 }
 
+// Hình nhỏ của một mẫu, vẽ bằng SVG: màu tự theo giao diện sáng tối, và có cả trăm hình cũng không ăn vào phần bộ nhớ mà điện thoại dành cho canvas.
+const NS = 'http://www.w3.org/2000/svg', TALL = 48;
+const node = (name, props, ...kids) => { const el = document.createElementNS(NS, name); for (const k in props) el.setAttribute(k, props[k]); el.append(...kids); return el; };
+export function picture(px) {
+  const n = px.length / 4, all = Array.from({ length: n }, (_, k) => px.slice(4 * k, 4 * k + 4)), hi = Math.max(...all.map(c => c[1])), lo = Math.min(...all.map(c => c[2])), y = v => +(1 + (hi - v) / (hi - lo) * (TALL - 2)).toFixed(1);
+  const side = up => all.flatMap(([o, h, l, c], k) => (c >= o) === up ? [{ x: k, h: y(h), l: y(l), top: y(Math.max(o, c)), bot: y(Math.min(o, c)) }] : []);
+  const paths = [true, false].flatMap(up => [
+    node('path', { class: up ? 'u' : 'd', 'vector-effect': 'non-scaling-stroke', d: side(up).map(s => `M${s.x + 0.5} ${s.h}V${s.l}`).join('') }),
+    node('path', { class: up ? 'u' : 'd', d: side(up).map(s => `M${s.x + 0.14} ${s.top}h.72v${Math.max(1, s.bot - s.top).toFixed(1)}h-.72z`).join('') })]);
+  return node('svg', { viewBox: `0 0 ${n} ${TALL}`, preserveAspectRatio: 'none', 'aria-hidden': true }, ...paths);
+}
+
 // Trục giá cho các dãy nến, và hàm vẽ một dãy bắt đầu từ ô thứ at.
 function axis(h, step, lists) {
   let hi = -Infinity, lo = Infinity;

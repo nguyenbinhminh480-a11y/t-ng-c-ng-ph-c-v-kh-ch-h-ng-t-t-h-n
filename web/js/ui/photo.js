@@ -2,7 +2,9 @@
 // Việc gì cũng làm được bằng cả ba cách: kéo, chạm từng điểm, hoặc chỉ dùng bàn phím.
 import { fit } from './draw.js';
 import { $, track, WAY } from './dom.js';
+import { panel } from './notice.js';
 import { Editor } from './editor.js';
+import { stopwatch } from '../service/journal.js';
 
 const clip = (v, hi) => Math.max(0, Math.min(hi, v)), MAX_SIDE = 2400;
 const HINT = {
@@ -56,7 +58,7 @@ export class Photo {
   }
 
   async read() {
-    const id = ++this.job, { width, height } = this.image;
+    const id = ++this.job, { width, height } = this.image, watch = stopwatch('Đọc ảnh');
     this.#mode(null); this.editor.select(-1); this.editor.undo = [];
     this.#wait(true); $('whole').hidden = !this.crop;
     this.draw();
@@ -64,6 +66,7 @@ export class Photo {
     try {
       const r = await this.pool.run('read', [{ width, height, data: data.data }, this.crop, this.fixed ? this.colors : null]);
       if (id !== this.job) return;
+      watch.lap('đọc'); watch.done(`Đọc ${r.candles.length} nến từ ảnh ${width}×${height}`);
       Object.assign(this, { candles: r.candles, pitch: r.pitch, width: r.width, colors: [r.colors.up, r.colors.down] });
       this.onChange(null, true);
     } catch (e) {
@@ -161,7 +164,8 @@ export class Photo {
     this.read();
   }
 
-  draw() {
+  draw() { panel('by-photo', () => this.#draw()); }
+  #draw() {
     if (!this.image) return;
     const { image, candles, editor } = this, cw = this.canvas.parentElement.clientWidth;
     if (!cw) return;

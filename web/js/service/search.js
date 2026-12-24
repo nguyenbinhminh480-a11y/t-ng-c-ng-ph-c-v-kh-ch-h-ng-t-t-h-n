@@ -5,7 +5,9 @@ import { groups, byChance } from '../core/stats.js';
 // Khung lớn nào gộp được từ một khung nhỏ hơn cũng đang tìm thì không tải: khung nhỏ quét tới đâu, khung lớn được gộp tới đó.
 // before: chỉ lấy những đoạn kết thúc trước mốc thời gian này (ms).
 // aheads: những số nến "sau đó" cần có mốc để so.
+// watch: đồng hồ bấm giờ từng chặng (journal.js).
 // -> { hits: [{ store, tf, i, score }], stale: số dãy không lấy được nến mới, total,
+//      spent: mọi luồng cộng lại, mỗi việc mất bao nhiêu mili giây; fast: quét bằng WebAssembly hay JavaScript,
 //      rise(store, tf, ahead): [số lần tăng, số lần giảm] sau ahead nến, tính trên mọi đoạn đã quét của dãy đó }
 export async function search(...args) {
   const [list, pool, , , signal] = args, { store } = list[0], { built } = store;
@@ -18,11 +20,12 @@ export async function search(...args) {
   }
   return once(stopped, ...args); // kho vừa có bản mới trong lúc tìm: làm lại từ đầu với danh mục mới
 }
-async function once(stopped, list, pool, sample, onProgress, signal, { before, keep = 20, aheads = [] } = {}) {
+async function once(stopped, list, pool, sample, onProgress, signal, { before, keep = 20, aheads = [], watch } = {}) {
   const n = sample.length / 4, best = new Best(n, keep);
   let stale = 0;
   const { shelf } = list[0].store;
   await Promise.race([stopped, Promise.all(list.map(({ store, tf }) => store.refresh(tf, 9000).catch(() => { stale++; })))]);
+  watch?.lap('chờ sàn');
   const jobs = list.flatMap(({ store, tf }) => {
     const all = store.jobs(tf, list.filter(x => x.store === store).map(x => x.tf));
     if (before == null) return all;
@@ -35,12 +38,14 @@ async function once(stopped, list, pool, sample, onProgress, signal, { before, k
     d.under.forEach((b, k) => { const j = base.find(x => x.store === d.store && x.tf === d.root && x.first === b * d.store.block); (j.next ??= []).push([d, k]); });
   }
   await Promise.race([stopped, shelf.ready(urls)]);
-  const table = new Map(), key = (store, tf) => `${store.asset}/${tf}`;
-  let done = 0;
+  const spent = { 'tải': 0, 'mở nén': 0, 'gộp': 0, so: 0 }, table = new Map(), key = (store, tf) => `${store.asset}/${tf}`;
+  let done = 0, fast;
   onProgress(0, total);
   const run = async j => {
     const { store: _, wait: _w, next = [], under: _u, root: _r, tf: _t, ...task } = j; // những gì worker không cần thì không gửi
     const found = await pool.run('scan', () => [{ ...task, sample, keep: 2 * keep, floor: best.floor, aheads }], !j.url); // khung gộp đi trước, để nến của nó sớm rời bộ nhớ
+    Object.keys(spent).forEach((k, x) => { spent[k] += found.spent[x]; });
+    ({ fast } = found);
     const sum = table.get(key(j.store, j.tf)) ?? aheads.map(() => [0, 0]);
     table.set(key(j.store, j.tf), sum.map(([a, b], k) => [a + found.rise[k][0], b + found.rise[k][1]]));
     best.add(found.hits.map(h => ({ store: j.store, tf: j.tf, i: j.first + h.i, score: h.score })));
@@ -51,8 +56,9 @@ async function once(stopped, list, pool, sample, onProgress, signal, { before, k
     await Promise.all(next.filter(([d, k]) => { d.parts[k] = found.folds[d.tf]; return !--d.wait; }).map(([d]) => run(d)));
   };
   await Promise.race([stopped, Promise.all(base.map(run))]);
+  watch?.lap('quét');
   shelf.tell();
-  return { hits: best.list(), stale, total, rise: (store, tf, ahead) => table.get(key(store, tf))?.[aheads.indexOf(ahead)] };
+  return { hits: best.list(), stale, total, spent, fast, rise: (store, tf, ahead) => table.get(key(store, tf))?.[aheads.indexOf(ahead)] };
 }
 const weight = j => Math.min(j.store.block, j.store.count(j.tf) - j.first);
 

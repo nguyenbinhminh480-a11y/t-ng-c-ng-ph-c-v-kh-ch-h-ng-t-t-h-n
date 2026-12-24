@@ -22,6 +22,9 @@ const { decode } = await import('../web/js/core/codec.js');
 const { Pool } = await import('../web/js/service/pool.js');
 const { search } = await import('../web/js/service/search.js');
 const { run } = await import('../web/js/service/jobs.js');
+const device = await import('../web/js/service/device.js');
+const { Library } = await import('../web/js/service/library.js');
+const { stopwatch, notes } = await import('../web/js/service/journal.js');
 const pool = { run: async (op, args) => run({ op, args: args() }), stop() {} };
 
 let name = 0;
@@ -278,4 +281,29 @@ test('không tạo được worker: làm lần lượt từng khối để trang
       assert.deepEqual([made, most], [3, kind === dead ? 1 : 6]); // mỗi worker tải sẵn việc kế tiếp
     }
   } finally { delete globalThis.Worker; }
+});
+
+test('mỗi lượt tìm ghi lại từng chặng: chờ sàn, quét; và trong lúc quét thì tải, mở nén, gộp, so mỗi thứ bao lâu', async () => {
+  const rows = candles(1600, 6e6), s = await visit(rows, 1000), watch = stopwatch('Tìm');
+  const { spent, fast } = await search([{ store: s, tf: '1h' }], pool, flat(rows, 700, 730), () => {}, undefined, { watch });
+  watch.done('xong'); assert.deepEqual(notes()[0].laps.map(l => l[0]), ['chờ sàn', 'quét']);
+  assert.deepEqual(Object.keys(spent), ['tải', 'mở nén', 'gộp', 'so']); const all = Object.values(spent); assert.ok(all.every(v => v >= 0) && spent.so > 0, JSON.stringify(spent));
+  assert.ok(all.reduce((a, b) => a + b, 0) <= notes()[0].laps[1][1] + 1, 'một luồng thì các việc cộng lại không thể lâu hơn cả lượt quét'); assert.equal(fast, true);
+});
+
+test('màn Trên máy: nói đúng đang giữ bao nhiêu, xoá nến thì cả nến đã nối cũng đi, còn mẫu đã lưu ở lại', async () => {
+  const rows = candles(1600, 6e6), s = await visit(rows, 1000), library = new Library(); boxes.sample.clear(); await library.add('Giữ lại', flat(rows, 10, 40));
+  const stores = { BTC: s }, look = () => device.look(stores, library);
+  assert.equal((await look()).held, 0);
+  await search([{ store: s, tf: '1h' }], pool, flat(rows, 700, 730), () => {}); await new Promise(ok => setTimeout(ok, 10));
+  const full = s.tf['1h'].blocks.reduce((t, b) => t + b.bytes, 0), a = await look(); assert.equal(a.held, full); assert.equal(a.samples, 1); assert.ok(boxes.tail.size > 0);
+  disk.quota = 1e9; assert.ok(Math.abs((await look()).room - (1e9 - full)) < 5000);
+  await device.wipe(stores); assert.equal((await look()).held, 0); assert.equal(boxes.tail.size, 0); assert.equal((await library.list()).length, 1);
+  assert.equal([...shelf.keys()].filter(u => u.includes('.bin?')).length, 0); assert.equal(s.left(['1h']), full, 'nút Tìm phải nói lại là cần tải');
+  assert.equal((await search([{ store: s, tf: '1h' }], pool, flat(rows, 700, 730), () => {})).hits[0].i, 700, 'xoá xong tìm vẫn đúng');
+});
+
+test('màn Trên máy vẫn nói được tình trạng khi không mở được kho nến và trình duyệt không cho lưu gì', async () => {
+  const x = await device.look(null, { list: async () => { throw new Error('không cho'); } });
+  assert.equal(x.held, null); assert.equal(x.samples, null); await device.wipe(null);
 });

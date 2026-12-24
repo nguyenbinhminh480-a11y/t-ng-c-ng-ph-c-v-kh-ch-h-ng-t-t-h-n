@@ -4,11 +4,12 @@ import { late } from './net.js';
 import { onWake } from './page.js';
 
 const EVERY = 36e5; // trang mở suốt ngày thì mỗi giờ hỏi lại một lần
-export const version = document.documentElement.dataset.version;
+export const version = globalThis.document?.documentElement.dataset.version;
 const sw = version && navigator.serviceWorker, was = !!sw?.controller; // was: trang này được mở từ bản giữ trên máy
 if (was) sw.addEventListener('controllerchange', () => location.reload()); // tab nào cũng nạp lại, vì mã của hai bản không được trộn với nhau
 
 const entry = () => sw.getRegistration().catch(() => undefined);
+export const held = async () => !!sw && !!(await entry())?.active; // đã giữ trọn một bản trên máy, nên mở lại được khi mất mạng
 const done = w => new Promise(ok => { const see = () => { if (w.state !== 'installing') ok(w.state !== 'redundant'); }; w.addEventListener('statechange', see); see(); });
 const say = (w, what) => late(new Promise(ok => { const { port1, port2 } = new MessageChannel(); port1.onmessage = e => ok(e.data); w.postMessage(what, [port2]); }), 2000).catch(() => false);
 

@@ -1,6 +1,6 @@
 // Kết quả của một lượt tìm: tóm tắt, mốc để so, và danh sách đoạn giống.
 import { $, h } from './dom.js';
-import { fail } from './notice.js';
+import { fail, panel } from './notice.js';
 import { drawHit } from './draw.js';
 import { TF_NAME, when, int, pct, score, dec } from './format.js';
 import { aftermath, chance } from '../service/search.js';
@@ -16,12 +16,15 @@ export class Results {
     new ResizeObserver(() => this.paint()).observe($('hits'));
   }
 
-  // found: kết quả của search() kèm { sample, n, text, secs }. -> false nếu trong lúc lấy nến thì mẫu đã đổi, hoặc vừa đổi số nến xem tiếp.
-  async show(found) {
+  // found: kết quả của search() kèm { sample, n, text, secs }. watch: đồng hồ bấm giờ của lượt tìm.
+  // -> false nếu trong lúc lấy nến thì mẫu đã đổi, hoặc vừa đổi số nến xem tiếp.
+  async show(found, watch) {
     const turn = this.turn = {}, ahead = +$('ahead').value || found.n, hits = await aftermath(found.hits, found.n, ahead);
     if (turn !== this.turn) return false;
+    watch?.lap('nến sau đó');
     this.found = { ...found, hits, ahead };
     this.#draw();
+    watch?.lap('vẽ');
     return true;
   }
 
@@ -59,7 +62,7 @@ export class Results {
     }));
     this.paint();
   }
-  paint() { if (this.found) $('hits').querySelectorAll('canvas').forEach((c, k) => { if (c.clientWidth) drawHit(c, this.found.hits[k], this.found.sample); }); }
+  paint() { panel('summary', () => { if (this.found) $('hits').querySelectorAll('canvas').forEach((c, k) => { if (c.clientWidth) drawHit(c, this.found.hits[k], this.found.sample); }); }); }
 }
 
 // "13 tăng, 7 giảm" đứng một mình thì trông như dự báo, nên luôn kèm mốc của việc chọn bừa.

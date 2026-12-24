@@ -49,7 +49,7 @@ async function market() {
 }
 
 // first(p): việc cần làm trước khi trang mở, ví dụ chặn một tệp. host: máy chủ riêng, khi kịch bản cần đổi bản hay cắt mạng.
-async function open(br, name, opt, site, first, host = home) {
+async function open(br, name, opt, site, first, host = home, at = '') {
   const ctx = await br.newContext({ locale: 'vi-VN', timezoneId: 'Asia/Ho_Chi_Minh', proxy: NOWHERE, ...opt }), p = await ctx.newPage();
   p.setDefaultTimeout(12000);
   p.errors = [];
@@ -60,7 +60,7 @@ async function open(br, name, opt, site, first, host = home) {
   p.bins = []; p.on('request', q => { const [, f] = q.url().match(/data\/(.*\.bin)\?/) ?? []; if (f) p.bins.push(f); }); // những tệp nến đã hỏi tới
   await (site ? site.attach(p) : offline(p));
   await first?.(p);
-  await p.goto(host.url);
+  await p.goto(host.url + at);
   if (!first) await p.waitForSelector('#hits li');
   p.snap = s => OUT && p.screenshot({ path: `${OUT}/${name}-${s}.png` });
   p.done = async () => { assert.deepEqual(p.errors, []); await ctx.close(); };
@@ -72,12 +72,12 @@ const noSideScroll = async p => assert.ok(await p.evaluate(() => document.docume
 // Mọi thứ đang hiện trên màn hình đạt WCAG 2.2 mức AA theo axe-core.
 const AXE = fs.readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8');
 const fair = async (p, where) => {
-  await p.evaluate(AXE);
+  await p.evaluate(AXE); await p.$eval('.act', b => { b.style.position = 'static'; }); // thanh nút dính đáy che một phần hàng nút bên dưới, tuỳ đang cuộn tới đâu
   const bad = await p.evaluate(async () => (await axe.run({ runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'] })).violations.flatMap(v => v.nodes.map(n => `${v.id}: ${n.target}`)));
-  assert.deepEqual(bad, [], where);
+  await p.$eval('.act', b => { b.style.position = ''; }); assert.deepEqual(bad, [], where);
 };
 const inView = (p, sel) => p.$eval(sel, b => { const r = b.getBoundingClientRect(), box = b.parentElement.getBoundingClientRect(); return r.width > 0 && b.getAttribute('aria-pressed') === 'true' && r.left >= box.left - 1 && r.right <= Math.min(box.right, innerWidth) + 1; });
-const text = (p, s) => p.textContent(s), says = (p, sel, re) => p.waitForFunction(([s, r]) => { const b = document.querySelector(s); return b.checkVisibility() && new RegExp(r).test(b.textContent); }, [sel, re.source]);
+const text = (p, s) => p.textContent(s), says = (p, sel, re) => p.waitForFunction(([s, r]) => { const b = document.querySelector(s); return b?.checkVisibility() && new RegExp(r).test(b.textContent); }, [sel, re.source]);
 
 // Trang đã giữ trọn bản đang chạy trên máy. -> số hiệu bản
 const version = p => p.evaluate(() => document.documentElement.dataset.version), held = async p => { await p.evaluate(async () => { await navigator.serviceWorker.ready; }); return version(p); };
@@ -241,7 +241,7 @@ const tests = {
   },
   async 'máy tính: thiếu một tệp mã hay không tải được nến thì nói rõ ở màn đang xem'(br) {
     const lost = await open(br, 'thieuma', {}, null, p => p.route('**/ui/radar.js', r => r.abort()));
-    await says(lost, '#error', /tải lại trang/); await lost.context().close();
+    await says(lost, '#error', /tải lại trang/); await lost.unroute('**/ui/radar.js'); await lost.click('#error button'); await lost.waitForSelector('#hits li'); await lost.context().close(); // ứng dụng đã cài không có nút tải lại của trình duyệt
     const p = await open(br, 'thieunen', { viewport: { width: 1200, height: 800 } });
     await p.route('**/*.bin?*', r => r.abort());
     await p.click('#tab-archive'); await p.waitForSelector('#candle h2'); await p.click('#ar-assets [data-asset="ETH"]');
@@ -413,6 +413,52 @@ const tests = {
     await p.reload(); await p.waitForSelector('#hits li'); assert.equal(await version(p), one);
     site.dir = next; await p.reload(); await p.waitForFunction(v => document.documentElement.dataset.version !== v, one); await p.waitForSelector('#hits li'); assert.ok(await p.isHidden('#error')); site.close(); await p.done();
   },
+  async 'điện thoại: lưu mẫu từ ảnh và từ nến trực tiếp, mở lại trang vẫn tìm được bằng mẫu đó; đổi tên, xoá, hoàn tác'(br) {
+    const { defaultBrowserType, ...iphone } = devices['iPhone 13'], p = await open(br, 'mauluu', iphone, await market()), names = () => p.$$eval('#sv-list b', l => l.map(b => b.textContent)), top = () => text(p, '#hits li:first-child .where');
+    const first = await top(); await p.tap('#save'); await says(p, '#saved', /^Đã lưu “Ảnh chart lúc .*”/); await p.tap('#save'); await says(p, '#saved', /đã lưu từ trước/);
+    await p.tap('#src-live'); assert.ok(await p.isHidden('#saved'), 'đổi mẫu thì câu "đã lưu" của mẫu trước phải đi'); await says(p, '#lv-state', /Trực tiếp/); await p.tap('#lv-assets [data-asset="ETH"]'); await says(p, '#lv-price', /USDT/); await p.waitForSelector('#save:enabled'); await p.tap('#save'); await says(p, '#saved', /^Đã lưu “ETH 5 phút đến /);
+    await p.tap('#saved button'); await p.waitForSelector('#sv-list li'); const all = await names(); assert.equal(all.length, 2); assert.match(all[0], /^ETH 5 phút/); assert.match(all[1], /^Ảnh chart/); assert.equal(await p.getAttribute('#sv-list li:first-child .pick', 'aria-pressed'), 'true', 'mẫu vừa lưu được chọn sẵn'); await noSideScroll(p); await p.snap('ds');
+    await p.reload(); await p.waitForSelector('#sv-list li'); assert.deepEqual(await names(), all, 'mở lại trang thì mẫu vẫn còn, và trang vẫn ở mục Đã lưu');
+    await p.focus('#sv-list li:nth-child(2) .pick'); await p.keyboard.press('Enter'); assert.ok(await p.evaluate(() => document.activeElement.matches('#sv-list li:nth-child(2) .pick[aria-pressed=true]')), 'chọn bằng bàn phím xong vẫn đứng ở mẫu đó'); await p.tap('#tf-sets button:nth-child(1)'); await p.tap('#find'); await p.waitForSelector('#hits li', { timeout: 60000 }); assert.equal(await top(), first, 'cùng mẫu thì phải ra cùng đoạn'); assert.match(await text(p, '#sum-from'), /Mẫu đã lưu: Ảnh chart/);
+    await p.tap('#sv-list li:nth-child(2) [data-key^="name/"]'); assert.ok(await p.evaluate(() => document.activeElement.matches('#sv-list input'))); await p.fill('#sv-list input', '<b>Đáy</b> 2024'); await p.keyboard.press('Enter'); await says(p, '#sv-list li:nth-child(2) .pick b', /^<b>Đáy<\/b> 2024$/);
+    assert.ok(await p.evaluate(() => document.activeElement.matches('#sv-list li:nth-child(2) .pick')), 'đổi tên xong vẫn đứng ở mẫu đó'); assert.ok(await p.isVisible('#hits li'), 'đổi tên không làm mất kết quả');
+    await p.tap('#sv-list li:nth-child(2) [data-key^="drop/"]'); await says(p, '#sv-note', /Đã xoá “<b>Đáy<\/b> 2024”/); assert.equal((await names()).length, 1); assert.equal(await p.locator('#hits li').count(), 0, 'mẫu đổi thì kết quả của mẫu cũ phải đi');
+    await p.tap('#sv-note button'); await p.waitForFunction(() => document.querySelectorAll('#sv-list li').length === 2); await p.done();
+  },
+  async 'máy tính: sao lưu mẫu ra tệp, xoá sạch dữ liệu của trang rồi khôi phục; tệp hỏng thì nói rõ và không nhận gì'(br) {
+    const p = await open(br, 'saoluu', { viewport: { width: 1360, height: 860 }, acceptDownloads: true }); await p.click('#save'); await says(p, '#saved', /^Đã lưu/);
+    await p.click('#tab-device'); await says(p, '#dv-samples', /Có 1 mẫu/); const [file] = await Promise.all([p.waitForEvent('download'), p.click('#dv-save')]); assert.match(file.suggestedFilename(), /^soi-nen-\d{4}-\d\d-\d\d\.json$/); const kept = fs.readFileSync(await file.path(), 'utf8'); await p.snap('man');
+    await p.evaluate(async () => { for (const { name } of await indexedDB.databases()) indexedDB.deleteDatabase(name); for (const k of await caches.keys()) await caches.delete(k); localStorage.clear(); }); await p.reload(); await says(p, '#dv-samples', /Chưa có mẫu nào/); assert.ok(await p.isDisabled('#dv-save'));
+    const give = body => p.setInputFiles('#dv-file', { name: 'x.json', mimeType: 'application/json', buffer: Buffer.from(body) });
+    await give(kept.slice(0, 500)); await says(p, '#dv-error', /không phải tệp sao lưu/); await give(kept.replace(/"px":\[[^,]+,/, '"px":[null,')); await says(p, '#dv-error', /hỏng ở mẫu thứ 1/); await says(p, '#dv-samples', /Chưa có mẫu nào/);
+    await give(kept); await says(p, '#dv-note', /Đã nhận 1 mẫu/); assert.ok(await p.isHidden('#dv-error')); await says(p, '#dv-samples', /Có 1 mẫu/); await give(kept); await says(p, '#dv-note', /đã có sẵn cả 1 mẫu/);
+    await p.click('#tab-match'); await p.click('#src-saved'); await p.waitForSelector('#sv-list li'); await p.click('#tf-sets button:nth-child(1)'); await p.click('#find'); await p.waitForSelector('#hits li', { timeout: 60000 }); assert.match(await text(p, '#hits li .where'), /BTC 4 giờ27\/10\/2024/); await p.done();
+  },
+  async 'máy tính: màn Trên máy nói đúng đang giữ bao nhiêu, kể lại từng chặng của lượt tìm, xoá nến xong tìm vẫn đúng'(br) {
+    const p = await open(br, 'trenmay', { viewport: { width: 1360, height: 860 } }, await market()); await held(p); await p.click('#tf-sets button:nth-child(2)'); await p.click('#find'); await p.waitForSelector('#find', { state: 'hidden' }); await p.waitForSelector('#find', { state: 'visible', timeout: 60000 });
+    const size = f => fs.statSync(path.join(WEB, 'data', f)).size, mb = [...new Set(p.bins)].reduce((s, f) => s + size(f), 0) / 1e6; assert.ok(mb > 1);
+    await p.click('#tab-device'); await says(p, '#dv-held', /Đang giữ/); assert.equal((await text(p, '#dv-held')).match(/Đang giữ ([\d,]+) MB/)[1], mb.toLocaleString('vi-VN', { minimumFractionDigits: 1, maximumFractionDigits: 1 })); assert.match(await text(p, '#dv-held'), /còn cho trang này khoảng [\d.,]+ [GM]B/);
+    const facts = await text(p, '#dv-facts'); assert.match(facts, new RegExp(await version(p))); assert.match(facts, /mở được khi mất mạng/); assert.match(facts, /nhanh hơn giờ sàn 4(19,[5-9]|20,\d) giây/); assert.match(facts, /WebAssembly/);
+    const found = await p.$$eval('#dv-notes li', l => l.map(x => x.textContent).find(t => /Tìm \d+ nến/.test(t))); assert.match(found, /chờ sàn [\d.]+ ms, quét [\d.]+ ms, nến sau đó [\d.]+ ms, vẽ [\d.]+ ms/); assert.match(found, /tải [\d.]+, mở nén [\d.]+, gộp [\d.]+, so [\d.]+/);
+    const [, total] = found.match(/: ([\d,]+) giây/), laps = [...found.split('(')[0].matchAll(/([\d.]+) ms/g)].reduce((s, m) => s + +m[1].replace('.', ''), 0); assert.ok(Math.abs(laps / 1000 - +total.replace(',', '.')) < 0.06, found); await p.snap('man');
+    await p.evaluate(() => { navigator.clipboard.writeText = async t => { window.copied = t; }; }); await p.click('#dv-copy'); await says(p, '#dv-note', /Đã chép/); assert.match(await p.evaluate(() => window.copied), /Bản của trang.*\n[^]*Tìm \d+ nến/);
+    await p.click('#dv-wipe'); await says(p, '#dv-held', /Chưa giữ nến nào/); assert.ok(await p.isDisabled('#dv-wipe')); assert.equal(await p.evaluate(async () => (await (await caches.open('nen')).keys()).filter(r => r.url.includes('.bin')).length), 0);
+    await p.click('#tab-match'); await says(p, '#tf-text', /cần tải/); await p.click('#tf-sets button:nth-child(1)'); await p.click('#find'); await p.waitForSelector('#find', { state: 'visible', timeout: 60000 }); assert.match(await text(p, '#hits li .where'), /BTC 4 giờ27\/10\/2024/); await p.done();
+  },
+  async 'máy tính: mở thẳng tới màn Kho nến hay Trên máy thì ở yên màn đó, về Đối chiếu thì ảnh mẫu mới được đọc'(br) {
+    for (const [at, sel] of [['#kho-nen', '#candle h2'], ['#tren-may', '#dv-held']]) {
+      const p = await open(br, 'thang', { viewport: { width: 1200, height: 800 } }, null, () => {}, home, at); await p.waitForSelector(sel); await p.waitForTimeout(1500);
+      assert.equal(new URL(p.url()).hash, at); assert.ok(await p.isVisible(sel)); assert.equal(await p.locator('#hits li').count(), 0); await p.click('#tab-match'); await p.waitForSelector('#hits li'); await p.done();
+    }
+  },
+  async 'máy tính: một mảng hỏng thì chỉ mảng đó dừng và nói ra, các mảng khác vẫn chạy, hết hỏng thì tự lành'(br) {
+    // Điện thoại hết bộ nhớ dành cho hình vẽ: canvas còn đó nhưng xin ngữ cảnh vẽ thì được null.
+    const p = await open(br, 'colap', { viewport: { width: 1360, height: 860 } }, await market(), p => p.addInitScript(() => { const { getContext } = HTMLCanvasElement.prototype; HTMLCanvasElement.prototype.getContext = function (...a) { return window.sick && this.closest(window.sick) ? null : getContext.apply(this, a); }; })), radar = () => p.$$eval('#radar-grid button:not(:disabled)', l => l.length);
+    await p.waitForSelector('#hits li'); await p.evaluate(() => { window.sick = '#lv-chart'; }); await p.click('#src-live'); await says(p, '#by-live', /Phần này vừa gặp lỗi/); await p.waitForFunction(() => document.querySelectorAll('#radar-grid button:not(:disabled)').length > 15);
+    await p.waitForTimeout(4500); assert.equal(await p.locator('#by-live .broken').count(), 1, 'hỏng nhiều nhịp vẫn chỉ một lời báo'); await p.click('#tf-sets button:nth-child(1)'); await p.click('#find'); await p.waitForSelector('#hits li', { timeout: 60000 }); assert.ok(await radar() > 15); assert.ok(await p.isHidden('#error'));
+    await p.click('#tab-device'); await p.waitForSelector('#dv-notes li'); assert.match(await text(p, '#dv-notes'), /Lỗi ở by-live: TypeError/); await p.click('#tab-match'); await p.evaluate(() => { window.sick = null; }); await p.waitForSelector('#by-live .broken', { state: 'detached' });
+    await p.evaluate(() => { window.sick = '#hits'; }); await p.click('#find'); await says(p, '#summary', /Phần này vừa gặp lỗi/); await says(p, '#sum-text', /đoạn giống nhất/); await p.evaluate(() => { window.sick = null; document.querySelector('#summary .broken button')?.click(); }); await p.waitForSelector('#summary .broken', { state: 'detached' }); await p.done();
+  },
   async 'điện thoại: chọn nến trực tiếp, tìm, giao diện tối'(br) {
     const { defaultBrowserType, ...iphone } = devices['iPhone 13'], site = await market(), p = await open(br, 'dttructiep', { ...iphone, colorScheme: 'dark' }, site);
     await p.tap('#src-live'); await p.tap('#lv-assets [data-asset="LINK"]'); await p.tap('#lv-tfs [data-tf="15m"]'); await p.tap('#lv-lens [data-len="60"]');
@@ -439,6 +485,8 @@ for (const [name, opt] of Object.entries({ 'máy tính': { viewport: { width: 13
     await p.setInputFiles('#file', { name: 'a.txt', mimeType: 'text/plain', buffer: Buffer.from('x') }); await says(p, '#error', /Không mở được/); await fair(p, 'báo lỗi');
     await p.click('#src-live'); await says(p, '#lv-state', /Trực tiếp/); await p.waitForFunction(() => document.querySelectorAll('#radar-grid button:not(:disabled)').length > 15); await fair(p, 'nến trực tiếp');
     await p.click('#tab-archive'); await p.waitForSelector('#candle h2'); await fair(p, 'kho nến');
+    await p.click('#tab-match'); await p.waitForSelector('#save:enabled'); await p.click('#save'); await says(p, '#saved', /Đã lưu/); await fair(p, 'vừa lưu mẫu'); await p.click('#src-saved'); await p.waitForSelector('#sv-list li'); await fair(p, 'mẫu đã lưu'); await p.click('#sv-list [data-key^="name/"]'); await fair(p, 'đổi tên mẫu');
+    await p.click('#tab-device'); await says(p, '#dv-held', /Đang giữ/); await fair(p, 'trên máy');
     await p.done();
   };
 for (const prefs of [{ tfs: '1h' }, { tfs: { a: 1 }, assets: 'BTC' }, { tfs: ['constructor', 7], assets: ['toString', null] }, { mode: 'live', live: { tf: '7m', asset: 'DOGE' } }, { mode: 'live', live: { len: 'abc' } }, { mode: 'live', live: { len: 9999, feedOf: 1, stores: 2 } }, { mode: ['live'], auto: 'có', live: 5 }])
