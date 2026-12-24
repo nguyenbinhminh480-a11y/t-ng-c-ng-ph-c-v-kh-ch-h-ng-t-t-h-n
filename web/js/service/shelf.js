@@ -8,7 +8,7 @@ import { say, hear } from '../io/tabs.js';
 export class Shelf {
   #have = null; #got = new Set(); #sizes = new Map(); #base; #asked = false; #news = false; // got: đã tải từ lúc mở trang, kể cả khi trình duyệt không cho lưu
   full = false; // máy hết chỗ, lượt tìm vừa rồi có khối không giữ lại được
-  onChange = () => {};
+  onChange = () => {}; // những gì đang giữ vừa đổi, ngoài phần do chính lượt tìm đang chạy tải thêm
 
   constructor(base) {
     this.#base = String(base);
@@ -48,6 +48,6 @@ export class Shelf {
 
   // Người dùng vừa bấm tìm và sắp tải nến về: lúc xin giữ bền là hợp lý nhất. Safari xoá dữ liệu của trang 7 ngày không mở.
   async hold() { if (this.#asked || !this.#have) return; this.#asked = true; await persist(); }
-  async clear() { await drop(this.#have ?? []); this.#have &&= new Set(); this.full = false; this.#news = true; this.tell(); }
+  async clear() { await drop(this.#have ?? []); this.#have &&= new Set(); this.full = false; this.#news = true; this.tell(); this.onChange(); }
   tell() { if (this.#news) say('shelf'); this.#news = false; } // để tab khác biết mà ghi lại "cần tải bao nhiêu"
 }

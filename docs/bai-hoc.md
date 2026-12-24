@@ -32,6 +32,9 @@ Mỗi dòng ghi tên bài kiểm sẽ đỏ nếu lỗi quay lại. `tests/rules
 - **Đoạn "giống 90%" mà chỗ nhấn chìm lại là nến nằm trong, chỗ doji lại là nến lớn.** Điểm là trung bình của cả đoạn nên một cây sai hẳn dáng bị mấy chục cây khác che đi: với mẫu 40 nến, 87% số đoạn trong danh sách có ít nhất một cây như vậy. Canh: `đoạn có nhấn chìm đứng trên đoạn giống hơn về đường giá`, `số nến sai dáng đúng như định nghĩa viết lại`.
 - **Tệp nến cụt phần đầu làm trang đứng hình:** số nến ghi trong tệp là bốn tỉ, vòng lặp giải mã tin luôn. Phải kiểm mã của cả tệp trước khi dùng bất cứ số nào trong đó để lặp hay xin bộ nhớ. Canh: `tệp hỏng một bit, bị cụt`.
 - **Chữ số và nhãn trên trục giá bị đọc thành 1 đến 14 cây nến thừa ở cuối ảnh.** Trục giá là chỗ các vạch lưới ngang cùng dừng lại, không phải vạch dọc: nhiều chart không kẻ vạch đó, và vạch lưới dọc cuối cùng trông y hệt. Canh: `ảnh 5-37`.
+- **Mở thẳng tới màn Kho nến thì bị đẩy về màn Đối chiếu.** Ảnh mẫu đi chung đường với ảnh người dùng dán vào, mà đường đó có bước đưa người dùng về màn Đối chiếu. Gộp hai đường làm một thì phải hỏi từng bước có đúng cho cả hai không. Canh: `mở thẳng tới màn Kho nến hay Trên máy`.
+- **Xoá nến đã tải rồi mà màn tìm vẫn ghi "đã có sẵn trên máy".** Kệ nến chỉ báo cho các tab khác, quên chính tab đang bấm. Canh: `màn Trên máy nói đúng đang giữ bao nhiêu`.
+- **Mẫu thiếu mã vẫn lọt qua cửa kiểm tệp sao lưu.** Biểu thức chính quy tự đổi `undefined` thành chữ "undefined", mà chữ đó lại hợp lệ. Kiểm kiểu trước, kiểm nội dung sau. Canh: `tệp sao lưu hỏng ở bất cứ chỗ nào`.
 - **"13 tăng / 7 giảm" đứng một mình thì trông như tín hiệu.** Thống kê nào cũng phải kèm mốc để so. Canh: `mỗi lần tìm kèm mốc để so`, `README nói đúng những con số đã đo`.
 
 ## Đã thử, không ăn thua

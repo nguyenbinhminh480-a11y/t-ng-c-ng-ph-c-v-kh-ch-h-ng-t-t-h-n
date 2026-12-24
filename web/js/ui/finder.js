@@ -3,6 +3,7 @@ import { $ } from './dom.js';
 import { fail, clear } from './notice.js';
 import { int } from './format.js';
 import { search } from '../service/search.js';
+import { stopwatch } from '../service/journal.js';
 
 const AHEADS = [...$('ahead').options].map(o => +o.value).filter(Boolean); // 0: bằng số nến của mẫu
 
@@ -23,12 +24,13 @@ export class Finder {
     if (!sample) return;
     this.tried = sample.key;
     if (asked && this.scope.bytes) this.scope.shelf.hold();
-    const n = sample.px.length / 4, stopper = this.stopper = new AbortController(), t0 = performance.now();
+    const n = sample.px.length / 4, stopper = this.stopper = new AbortController(), t0 = performance.now(), watch = stopwatch('Tìm');
     this.#busy(true);
     try {
       const found = await search(list, this.pool, sample.px, (done, all) => { $('bar').value = done / all; $('bar-text').textContent = `Đã so ${int(done)}/${int(all)} nến`; },
-        stopper.signal, { before: sample.before, aheads: [...new Set([n, ...AHEADS])] });
-      if (round !== this.round || !await this.results.show({ ...found, sample: sample.px, n, text: sample.text, secs: (performance.now() - t0) / 1000 })) return;
+        stopper.signal, { before: sample.before, aheads: [...new Set([n, ...AHEADS])], watch });
+      if (round !== this.round || !await this.results.show({ ...found, sample: sample.px, n, text: sample.text, secs: (performance.now() - t0) / 1000 }, watch)) return;
+      watch.done(`Tìm ${n} nến trong ${int(found.total)} nến`, `mọi luồng cộng lại: ${Object.entries(found.spent).map(([k, v]) => `${k} ${int(v)}`).join(', ')}; ${found.fast ? 'WebAssembly' : 'JavaScript'}`);
       if (asked && matchMedia('(max-width:860px)').matches) $('summary').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' });
     } catch (e) { fail(e); } finally { this.stopper = null; this.#busy(false); this.scope.draw(); }
   }

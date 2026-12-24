@@ -1,6 +1,7 @@
 // Nguồn mẫu thứ hai: những nến mới nhất trên sàn, cập nhật liên tục.
 import { drawLive } from './draw.js';
 import { $, put, reveal, chips } from './dom.js';
+import { panel } from './notice.js';
 import { MIN_LEN, MAX_LEN } from '../core/match.js';
 import { TF_NAME, TF_CHIPS, price, pct, when, clock, day } from './format.js';
 
@@ -19,6 +20,10 @@ export class LiveSample {
     new ResizeObserver(() => this.paint()).observe($('lv-chart').parentElement);
     this.#controls();
   }
+  open = true;
+  hint = 'Chọn đồng, khung và số nến rồi bấm “Tìm đoạn giống”.';
+  get ready() { return !!this.key; }
+  get title() { return `${this.asset} ${TF_NAME[this.tf]} đến ${when(this.tf, this.last.t)}`; }
   get feed() { return this.feedOf(this.asset, this.tf); }
   get n() { return Math.min(this.len, this.feed.rows.length); }
   get last() { return this.feed.rows.at(-1); }
@@ -34,7 +39,7 @@ export class LiveSample {
   #set(pick) {
     const was = this.feed;
     Object.assign(this, pick);
-    this.#controls(); this.show();
+    this.#controls(); this.draw();
     this.onPick({ asset: this.asset, tf: this.tf, len: this.len }, this.feed !== was);
   }
   #controls() {
@@ -45,8 +50,9 @@ export class LiveSample {
     chips($('lv-lens'), 'len', LENS.filter(n => n <= most).map(n => [n, n]), n => +n === this.len);
   }
 
-  show() { this.paint(); reveal($('lv-tfs')); } // gọi khi khung nhìn vừa hiện ra hoặc vừa đổi lựa chọn
-  paint() {
+  draw() { this.paint(); reveal($('lv-tfs')); } // gọi khi khung nhìn vừa hiện ra hoặc vừa đổi lựa chọn
+  paint() { panel('by-live', () => this.#paint()); }
+  #paint() {
     const { feed, n, stores, asset, tf } = this, { rows, form } = feed, canvas = $('lv-chart');
     this.tick();
     if (!canvas.clientWidth) return;

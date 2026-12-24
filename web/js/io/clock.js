@@ -10,6 +10,7 @@ export class Clock {
   constructor(ask) { this.ask = ask; } // ask(): hỏi giờ bên kia, ra mili giây
 
   now() { return this.#at ? performance.now() + this.#at.base : Date.now(); }
+  get off() { return this.#at && this.now() - Date.now(); } // giờ máy chậm hơn giờ kia bao nhiêu mili giây; null khi chưa đo
   sync() {
     const { ask } = this, at = this.#at;
     if (at && performance.now() - at.when < STALE && Math.abs(gap() - at.gap) < JUMP) return Promise.resolve();

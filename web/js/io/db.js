@@ -30,5 +30,6 @@ async function run(box, mode, work) {
 export const get = (box, key) => run(box, 'readonly', s => s.get(key));
 export const all = box => run(box, 'readonly', s => s.getAll());
 export const put = (box, value, key) => run(box, 'readwrite', s => s.put(value, key));
+export const puts = (box, values) => run(box, 'readwrite', s => values.map(v => s.put(v)).at(-1)); // hoặc ghi được hết, hoặc không ghi gì
 export const del = (box, key) => run(box, 'readwrite', s => s.delete(key));
 export const clear = box => run(box, 'readwrite', s => s.clear());

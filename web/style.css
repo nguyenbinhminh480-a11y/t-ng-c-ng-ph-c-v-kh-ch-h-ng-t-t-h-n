@@ -1,7 +1,5 @@
-@font-face{font-family:Inter;font-weight:100 900;font-display:swap;src:url(vendor/fonts/inter-latin.woff2) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
-@font-face{font-family:Inter;font-weight:100 900;font-display:swap;src:url(vendor/fonts/inter-vietnamese.woff2) format("woff2");unicode-range:U+0102-0103,U+0110-0111,U+0128-0129,U+0168-0169,U+01A0-01A1,U+01AF-01B0,U+0300-0301,U+0303-0304,U+0308-0309,U+0323,U+0329,U+1EA0-1EF9,U+20AB}
-@font-face{font-family:"Inter Tight";font-weight:600;font-display:swap;src:url(vendor/fonts/inter-tight-latin.woff2) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
-@font-face{font-family:"Inter Tight";font-weight:600;font-display:swap;src:url(vendor/fonts/inter-tight-vietnamese.woff2) format("woff2");unicode-range:U+0102-0103,U+0110-0111,U+0128-0129,U+0168-0169,U+01A0-01A1,U+01AF-01B0,U+0300-0301,U+0303-0304,U+0308-0309,U+0323,U+0329,U+1EA0-1EF9,U+20AB}
+@font-face{font-family:Inter;font-weight:400 700;font-display:swap;src:url(vendor/fonts/inter-latin.woff2) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face{font-family:Inter;font-weight:400 700;font-display:swap;src:url(vendor/fonts/inter-vietnamese.woff2) format("woff2");unicode-range:U+0102-0103,U+0110-0111,U+0128-0129,U+0168-0169,U+01A0-01A1,U+01AF-01B0,U+0300-0301,U+0303-0304,U+0308-0309,U+0323,U+0329,U+1EA0-1EF9,U+20AB}
 :root{color-scheme:light dark;
   --bg:light-dark(#d5dbe0,#16191c);--panel:light-dark(#ffffff,#202428);--ink:light-dark(#101214,#f1f3f4);--soft:light-dark(#545c63,#a5adb4);
   --line:light-dark(#b9c1c8,#3a4046);--main:light-dark(#101214,#f1f3f4);--on-main:light-dark(#ffffff,#101214);
@@ -10,7 +8,8 @@
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip;font-variant-numeric:tabular-nums}
-h1,h2,.score{font-family:"Inter Tight",Inter,system-ui,sans-serif;font-weight:600;line-height:1.05;margin:0;letter-spacing:-.01em}
+/* Chữ lớn để khít lại: bằng đúng độ khít của phông Inter Tight, khỏi phải tải thêm phông đó. */
+h1,h2,.score{font-weight:600;line-height:1.05;margin:0;letter-spacing:-.048em}
 h1{font-size:26px}h2{font-size:clamp(24px,3vw,34px);text-wrap:balance}p{margin:0}
 /* Đầu trang luôn tối, ở cả hai giao diện. Dòng trạng thái giữ sẵn chỗ cho hai dòng chữ, hoặc cho nút đổi bản, để trang không nhảy khi nó đổi. */
 header{color-scheme:dark;display:flex;flex-wrap:wrap;gap:8px 28px;align-items:center;background:#101214;color:#f1f3f4;padding:12px max(16px,3vw)}
@@ -20,11 +19,11 @@ nav a{color:#c8cfd5;text-decoration:none;padding:10px 14px;border-radius:6px;fon
 nav a[aria-current=page]{background:#f1f3f4;color:#101214}
 #view-match{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:20px;padding:20px max(16px,3vw) 48px;max-width:1500px;margin:auto;align-items:start}
 .bench{position:sticky;top:12px;background:var(--panel);border-radius:10px;padding:14px 14px 0;display:flex;flex-direction:column;gap:12px;max-height:calc(100dvh - 108px);overflow-y:auto}
-#by-photo,#by-live{display:grid;gap:12px}.bench>*{flex-shrink:0}
-.seg{display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--line);border-radius:8px;padding:3px;gap:3px;background:var(--veil)}
-.seg button{border-color:transparent;background:none}
+#by-photo,#by-live,#by-saved{display:grid;gap:12px}.bench>*{flex-shrink:0}
+.seg{display:grid;grid-auto-flow:column;border:1px solid var(--line);border-radius:8px;padding:3px;gap:3px;background:var(--veil)}
+.seg button{border-color:transparent;background:none;padding-inline:4px}
 .ticker{display:flex;flex-wrap:wrap;gap:2px 14px;align-items:baseline;font-size:15px}
-.ticker strong{font:600 26px/1.2 "Inter Tight",Inter,system-ui,sans-serif}
+.ticker strong{font-size:26px;font-weight:600;line-height:1.2;letter-spacing:-.038em}
 #lv-left{color:var(--soft)}
 #lv-state{margin-left:auto;font-size:14px;color:var(--soft)}
 #lv-state.on::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--up);margin-right:6px}
@@ -41,11 +40,11 @@ nav a[aria-current=page]{background:#f1f3f4;color:#101214}
 #after-read{display:grid;gap:14px}
 .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .small{font-size:14px}
-button,.button,select,input[type=date]{font:inherit;font-weight:500;color:inherit;background:var(--panel);border:1px solid var(--line);border-radius:6px;min-height:44px;padding:8px 14px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
+button,.button,select,input[type=date],#sv-list input{font:inherit;font-weight:500;color:inherit;background:var(--panel);border:1px solid var(--line);border-radius:6px;min-height:44px;padding:8px 14px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
 .small button{font-size:14px;padding:8px 12px}
 button:hover,.button:hover{border-color:var(--ink)}
 .main{background:var(--main);color:var(--on-main);border-color:var(--main)}
-.big{width:100%;min-height:54px;font-size:18px;font-weight:600}.big small{margin-left:6px;font-size:14px;font-weight:400;opacity:.8}
+.big{flex:1 1 150px;flex-wrap:wrap;column-gap:6px;min-height:54px;font-size:18px;font-weight:600}.big small{font-size:14px;font-weight:400;opacity:.8}
 .bench::after{content:""}
 /* Nút tìm và báo lỗi luôn nằm trong tầm mắt, dù phần chọn ở trên dài đến đâu. */
 .act{position:sticky;bottom:0;z-index:1;margin:0 -14px -12px;padding:8px 14px 14px;display:grid;gap:8px;background:var(--panel);border-top:1px solid var(--line);border-radius:0 0 10px 10px}
@@ -53,12 +52,12 @@ button:hover,.button:hover{border-color:var(--ink)}
 .quiet{border-color:transparent;background:none;text-decoration:underline;text-underline-offset:3px}
 button[aria-pressed=true]{background:var(--main);color:var(--on-main);border-color:var(--main);text-decoration:none}
 button:disabled{opacity:.45;cursor:default}
-:focus-visible,#file:focus-visible+label{outline:3px solid light-dark(#0b62d6,#7db4ff);outline-offset:2px}
+:focus-visible,.file:focus-visible+label{outline:3px solid light-dark(#0b62d6,#7db4ff);outline-offset:2px}
 #shot:focus-visible{outline-offset:-3px}
 /* Cách dùng phím hiện khi đang dùng phím. Riêng ở khung sửa nến, máy có chuột luôn hiện: nếu lúc ẩn lúc hiện thì các nút bên dưới nhảy chỗ đúng lúc bấm. */
 .keys{display:none}#loupe:focus-visible+.keys,#chart:focus-visible+.keys{display:block}@media(hover:hover){#say{display:block}}
-#file{position:absolute;opacity:0;width:1px;height:1px}
-.hint{font-size:14px;color:var(--soft)}
+.file{position:absolute;opacity:0;width:1px;height:1px}
+.hint{font-size:14px;color:var(--soft)}[role=status]:empty{margin-top:-12px}
 .readout{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline}.readout strong{font-size:20px}.readout span{color:var(--soft);font-size:14px}
 .check{display:inline-flex;gap:8px;align-items:center;min-height:44px}.check input{width:20px;height:20px;accent-color:var(--main)}
 .swatches{display:inline-flex;gap:6px;align-items:center}.swatches i{width:14px;height:14px;border-radius:3px;border:1px solid var(--line)}
@@ -69,8 +68,17 @@ input[type=range]{width:100%;height:32px;accent-color:var(--main)}
 .chips button{min-width:52px;padding:6px 10px;font-size:14px}
 progress{width:100%;height:10px;appearance:none;border:0;border-radius:5px;overflow:hidden;background:var(--veil)}
 progress::-webkit-progress-bar{background:var(--veil)}progress::-webkit-progress-value{background:var(--ink)}progress::-moz-progress-bar{background:var(--ink)}
-#progress{min-height:54px}#progress p{display:flex;justify-content:space-between;align-items:center;font-size:14px}
+#go{display:flex;flex-wrap:wrap;gap:8px}#save{min-height:54px}#saved{flex:1 0 100%}#saved button,#sv-note button{font-size:14px;padding:4px 0;min-height:32px}
+#progress{flex:1 1 200px;min-height:54px}#progress p{display:flex;justify-content:space-between;align-items:center;font-size:14px}
+.alert button{color:var(--ink);margin-left:4px;font-size:14px;min-height:36px;padding:4px 12px}
 .alert{background:var(--down);color:light-dark(#fff,#101214);padding:10px 12px;border-radius:6px;font-weight:500}
+/* Mẫu đã lưu: danh sách dài thì cuộn bên trong, để nút tìm và kết quả không bị đẩy đi xa. */
+#sv-list{list-style:none;margin:0;padding:0;display:grid;gap:6px;max-height:min(420px,60vh);overflow-y:auto}
+#sv-list li{border:1px solid var(--line);border-radius:8px;padding:6px;content-visibility:auto;contain-intrinsic-size:auto 108px}#sv-list li:has([aria-pressed=true]){border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
+#sv-list .pick{width:100%;justify-content:flex-start;gap:12px;text-align:left;border:0;padding:4px;background:none;color:inherit;font-weight:400;font-size:14px}
+#sv-list svg{flex:0 0 112px;width:112px;height:48px;border-radius:4px;background:var(--veil)}#sv-list b{display:block;font-size:15px;font-weight:600;overflow-wrap:anywhere}#sv-list .quiet{min-height:36px;padding:4px 8px}
+svg .u{fill:var(--up);stroke:var(--up)}svg .d{fill:var(--down);stroke:var(--down)}svg path:not([vector-effect]){stroke:none}
+#sv-list form{display:flex;gap:6px;padding:4px}#sv-list input{flex:1}
 .found{display:grid;gap:10px}
 #radar{background:var(--panel);border-radius:8px;padding:14px;display:grid;gap:10px}
 #radar h2{font-size:20px}
@@ -97,6 +105,10 @@ progress::-webkit-progress-bar{background:var(--veil)}progress::-webkit-progress
 .then{grid-column:2;display:flex;flex-wrap:wrap;gap:2px 16px;align-items:center;font-size:14px;color:var(--soft)}
 .then b{font-size:17px;color:var(--ink)}.then .quiet{margin-left:auto;font-size:14px;padding:4px 0}
 .up::before{content:"▲ ";color:var(--up)}.down::before{content:"▼ ";color:var(--down)}
+#view-device{padding:16px max(16px,3vw) 32px;display:grid;gap:12px;max-width:900px;margin:auto}
+.card{background:var(--panel);border-radius:8px;padding:14px 16px;display:grid;gap:10px}.card h2{font-size:20px;line-height:1.2}.card h3{font-size:16px;margin:0}
+#dv-facts{margin:0;display:grid;gap:6px;font-size:14px}#dv-facts div{display:grid;grid-template-columns:110px minmax(0,1fr);gap:12px}#dv-facts dt{color:var(--soft)}#dv-facts dd{margin:0;overflow-wrap:anywhere}
+#dv-notes{margin:0;padding:0;list-style:none;display:grid;gap:6px;font-size:14px}#dv-notes li{overflow-wrap:anywhere;padding-left:10px;border-left:3px solid var(--line)}#dv-notes .bad{border-color:var(--down)}
 #view-archive{padding:16px max(16px,3vw) 32px;display:grid;gap:12px}
 .bar{display:flex;flex-wrap:wrap;gap:10px 24px;align-items:center}
 .bar form{margin-left:auto}
@@ -110,9 +122,10 @@ progress::-webkit-progress-bar{background:var(--veil)}progress::-webkit-progress
   #view-match{grid-template-columns:minmax(0,1fr)}
   .bench{position:static;max-height:none;overflow:visible}
   header p{margin-left:0;width:100%}
-  nav{width:100%}nav a{flex:1;text-align:center}
+  nav{width:100%}nav a{flex:1;text-align:center;padding-inline:8px}
 }
 @media(max-width:560px){
+  .seg button{font-size:15px}
   #hits li{grid-template-columns:auto minmax(0,1fr)}#hits canvas,.then{grid-column:1/-1}
   .chips button{flex:1 0 52px}
   .slide{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin-right:-14px;padding-right:14px}.slide button{flex:0 0 auto}

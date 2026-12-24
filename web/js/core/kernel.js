@@ -9,10 +9,12 @@ const ORDER = Int32Array.from({ length: SIZE }, (_, k) => (k & ~15) | (k & 3) <<
 const LARGE = 300_000, SPARE = 55e5; // chỗ xin trước: khối lớn nhất kèm nến mới, và chỗ tạm lúc giải nén
 const even = x => (x + 15) & ~15;
 
+const code = () => Uint8Array.from(atob(CODE), c => c.charCodeAt(0));
+export const able = () => { try { return WebAssembly.validate(code()); } catch { return false; } }; // trình duyệt này có chạy được nhân không
 let job;
 export const kernel = () => job ??= make().catch(() => null); // dùng chung cho cả worker
 export async function make() {
-  const { instance } = await WebAssembly.instantiate(Uint8Array.from(atob(CODE), c => c.charCodeAt(0)));
+  const { instance } = await WebAssembly.instantiate(code());
   return new Kernel(instance.exports);
 }
 

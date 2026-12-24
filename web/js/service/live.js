@@ -5,6 +5,7 @@
 import { klines, now, sync } from '../io/binance.js';
 import { hear, say, alone } from '../io/tabs.js';
 import { hidden, onWake } from '../io/page.js';
+import { oops } from './journal.js';
 import { prepare, scan, MAX_LEN } from '../core/match.js';
 
 const KEEP = MAX_LEN + 20, BEAT = 2000, TURN = 4, REST = 60000, QUIET = 60000;
@@ -77,6 +78,8 @@ export class Feeds {
     this.stores = stores;
     hear('klines', ({ asset, tf, ...got }) => { try { this.#all.get(`${asset}/${tf}`)?.heard(got); } catch { /* tab kia chạy bản khác: tự hỏi lấy */ } });
   }
+  // Sàn đã ngừng ra nến từ lúc nào; null khi sàn chạy bình thường, hoặc chưa hỏi được.
+  get silent() { return [...this.#all.values()].find(f => f.silent)?.silent ?? null; }
   of(asset, tf) {
     const k = `${asset}/${tf}`;
     if (!this.#all.has(k)) this.#all.set(k, new Feed(this.stores[asset], tf));
@@ -114,7 +117,7 @@ export class Live {
     this.why = this.ok ? null : slow ? 'slow' : res.find(r => r.reason)?.reason.code ?? null;
     this.fails = good ? 0 : this.fails + 1;
     if (slow) { this.rest = performance.now() + REST; say('rest', REST); } // sàn bảo hỏi chậm lại: tính theo địa chỉ mạng, nên mọi tab cùng nghỉ
-    (async () => this.onBeat())().catch(e => console.error(e)); // không chờ: phần vẽ có thể đang đợi tải một khối nến
+    (async () => this.onBeat())().catch(e => oops(e, 'nhịp hỏi sàn')); // không chờ: phần vẽ có thể đang đợi tải một khối nến
     this.busy = false;
     clearTimeout(this.timer);
     this.timer = setTimeout(() => this.#beat(), this.soon ? 0 : Math.min(REST, BEAT * 2 ** this.fails));

@@ -3,14 +3,16 @@ Tập trung vào nhiệm vụ phục vụ khách hàng chủ động
 
 ## Soi nến
 
-Trang web lưu hình dáng chính xác của mọi nến BTC, ETH, BNB, SOL và LINK ở 15 khung thời gian, từ ngày đầu có dữ liệu đến nay, và tìm những đoạn lịch sử giống với mẫu của bạn. Mẫu là ảnh chart, hoặc chính những nến đang chạy trên sàn. Dùng được trên cả máy tính lẫn điện thoại, không cần máy chủ: ảnh được xử lý ngay trên máy người xem và không gửi đi đâu.
+Trang web lưu hình dáng chính xác của mọi nến BTC, ETH, BNB, SOL và LINK ở 15 khung thời gian, từ ngày đầu có dữ liệu đến nay, và tìm những đoạn lịch sử giống với mẫu của bạn. Mẫu là ảnh chart, những nến đang chạy trên sàn, hoặc mẫu bạn đã lưu. Dùng được trên cả máy tính lẫn điện thoại, không cần máy chủ: ảnh được xử lý ngay trên máy người xem và không gửi đi đâu.
 
-- **Đối chiếu ảnh**
+- **Đối chiếu**
   - *Ảnh chart:* dán, chọn hoặc kéo thả ảnh. Trang đọc từng nến và vẽ đè lên ảnh để bạn kiểm tra, sửa.
   - *Nến trực tiếp:* chọn đồng, khung (5 phút, 15 phút hay bất kỳ khung nào) và số nến. Mẫu là những nến vừa đóng trên Binance; mỗi khi có nến mới đóng, trang tự tìm lại.
+  - *Đã lưu:* bấm "Lưu mẫu" để giữ mẫu đang xem, hôm khác mở ra tìm tiếp mà không cần lại tấm ảnh.
   - "Tìm đoạn giống" cho ra 20 đoạn giống nhất trong lịch sử của các đồng và khung đã chọn, kèm ngày giờ, độ giống và diễn biến sau đó.
   - "Giống mẫu ngay lúc này" so mẫu với nến hiện tại của cả 5 đồng ở khung 5 phút, 15 phút, 1 giờ và 4 giờ, cập nhật liên tục.
 - **Kho nến:** xem lại mọi nến của mọi đồng, mọi khung: mở, cao, thấp, đóng, tỷ lệ thân và râu, nguồn dữ liệu. Nến cuối chạy theo sàn.
+- **Trên máy:** trang đang giữ bao nhiêu nến trên máy bạn, sao lưu và khôi phục mẫu đã lưu, và tình trạng của trang: đang chạy bản nào, có gọi được sàn không, lượt tìm vừa rồi mất thời gian ở chặng nào, vừa gặp lỗi gì.
 
 Mọi thao tác trên ảnh và biểu đồ làm được bằng chuột, bằng ngón tay, hoặc chỉ bằng bàn phím: mũi tên trái, phải để chọn nến, Enter để sửa, mũi tên lên, xuống để dời từng mức giá, Esc để thôi. Trang nhắc phím ngay tại chỗ cần dùng.
 
@@ -36,6 +38,13 @@ python3 -m http.server 8000 -d web      # rồi mở http://localhost:8000
 - Cài như một ứng dụng: trên Android và máy tính, chọn "Cài đặt" hoặc "Thêm vào màn hình chính" trong menu của trình duyệt; trên iPhone, bấm nút Chia sẻ rồi "Thêm vào MH chính".
 - Dùng iPhone thì nên cài. Safari xoá mọi thứ một trang đã lưu nếu sau bảy ngày dùng Safari bạn không đụng tới trang đó; trang đã cài thì [không bị](https://webkit.org/tracking-prevention/). Bản cài có chỗ chứa riêng, nên lần đầu phải tải nến lại.
 - Có bản mới thì trang tải ngầm trọn gói rồi mới hiện nút "Có bản mới". Một tệp không đúng mã băm là bỏ cả gói, nên không bao giờ nửa mã cũ nửa mã mới. Không bấm thì lần mở sau trang tự đổi, miễn là không còn tab nào chạy bản cũ.
+
+### Mẫu đã lưu, sao lưu, và khi có gì đó hỏng
+
+- Mẫu đã lưu nằm trên máy bạn, mọi tab dùng chung. Đây là thứ duy nhất mất thì không lấy lại được (nến thì tải lại được), nên thỉnh thoảng hãy vào màn Trên máy bấm "Sao lưu ra tệp", rồi cất tệp ở nơi khác.
+- Lúc khôi phục, trang kiểm từng số trong tệp. Hỏng một chỗ là không nhận gì cả, và nói mẫu thứ mấy hỏng. Mẫu đã có sẵn thì không thêm bản thứ hai.
+- Một phần của trang gặp lỗi, ví dụ điện thoại hết bộ nhớ dành cho hình vẽ, thì chỉ phần đó dừng và nói ra. Các phần khác vẫn chạy, và phần hỏng tự chạy lại khi được.
+- Trang không tự gửi báo lỗi đi đâu. Muốn báo lỗi, vào màn Trên máy bấm "Chép tình trạng" rồi tự gửi.
 
 ### Dữ liệu
 

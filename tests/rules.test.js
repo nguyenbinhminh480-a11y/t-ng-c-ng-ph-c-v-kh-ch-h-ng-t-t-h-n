@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 import { Store } from '../web/js/service/store.js';
 
 const ROOT = path.resolve(import.meta.dirname, '..'), at = f => path.join(ROOT, f), text = f => readFileSync(at(f), 'utf8');
@@ -61,6 +62,12 @@ test('không tệp nào của trang bị bỏ quên, tổng dung lượng dướ
   for (const f of WEB.filter(f => !/LICENSE$|index\.html$/.test(f))) assert.ok(CODE.some(g => g !== f && text(g).includes(path.basename(f))), `${f} không được dùng ở đâu`);
   const kb = WEB.reduce((s, f) => s + statSync(at(f)).size, 0) / 1000, max = MOC['trang']['trần dung lượng, không kể kho nến (KB)'];
   assert.ok(kb <= max, `trang nặng ${kb.toFixed(0)} KB, trần là ${max} KB`);
+});
+
+test('tệp lấy từ ngoài đúng từng byte với bản đã ghi nguồn gốc, và không tệp nào thiếu nguồn', () => {
+  const book = JSON.parse(text('tools/vendor.json'));
+  assert.deepEqual(book.map(x => x['tệp']).sort(), WEB.filter(f => f.startsWith('web/vendor/') && !f.endsWith('LICENSE')).sort());
+  for (const x of book) assert.equal(createHash('sha256').update(readFileSync(at(x['tệp']))).digest('hex'), x.sha256, `${x['tệp']} khác với bản dựng từ ${x['gói']}`);
 });
 
 test('số hiệu cách ghi tệp nến ở trang và ở công cụ dựng kho là một', () => {

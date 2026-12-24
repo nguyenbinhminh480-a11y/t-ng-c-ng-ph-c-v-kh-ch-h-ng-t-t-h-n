@@ -17,7 +17,7 @@ const clock = new Clock(async () => {
   if (!Number.isSafeInteger(serverTime)) throw wrong('giờ sàn');
   return serverTime;
 });
-export const now = () => clock.now(), sync = () => clock.sync();
+export const now = () => clock.now(), sync = () => clock.sync(), skew = () => clock.off == null ? null : { off: clock.off, err: clock.err };
 
 // Câu trả lời thô của sàn -> [{ t: giờ mở, closed, idle, px: [o, h, l, c] }], giá là số nguyên của 10^-digits USD.
 // asked: giờ sàn chắc chắn đã qua khi sàn đưa ra các số này. Nến đóng sau lúc đó thì coi như còn đang chạy.
