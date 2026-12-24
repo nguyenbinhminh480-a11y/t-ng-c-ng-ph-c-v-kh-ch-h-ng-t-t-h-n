@@ -37,6 +37,7 @@ export const groupedChips = (box, key, groups, on) => {
   for (const b of box.querySelectorAll(`[data-${key}]`)) b.setAttribute('aria-pressed', on(b.dataset[key]));
 };
 export const pct = v => `${v > 0 ? '+' : v < 0 ? '−' : ''}${(Math.abs(v) < 10 ? P2 : N1).format(Math.abs(v))}%`;
+export const rangePct = v => `${(Math.abs(v) < 10 ? P2 : N1).format(Math.abs(v))}%`;
 export const score = v => `${N1.format(Math.min(100, Math.max(0, Math.floor(v * 1000) / 10)))}%`;
 export const mb = b => `${b < 1e6 ? P2.format(b / 1e6) : N1.format(b / 1e6)} MB`;
 export const countdown = sec => {

@@ -5,10 +5,41 @@
 import { SIZE, plan, sizeFor } from './fft.js';
 
 export const MIN_LEN = 1;
+export const CTX_LEN = 14;
 const MAX_IDLE = 0.25;
+// Trọng số độ khớp kích thước (biên độ % thật và tỷ lệ so với nến lân cận) cho mẫu ngắn 1–4 nến; từ 5 nến trở lên tương quan nội bộ đủ giữ tỷ lệ hình dáng.
+const SIZE_WEIGHT = [0, 0.55, 0.35, 0.2, 0.1];
+
+// Tính siêu dữ liệu kích thước mẫu từ các nến mẫu và tối đa CTX_LEN nến liền trước (nhân quả, không nhìn tương lai).
+// realPrice = true (nến trực tiếp theo giá sàn dương): tính cả biên độ % thật lẫn tỷ lệ so với ATR cục bộ.
+// realPrice = false (ảnh chụp tọa độ pixel): chỉ tính tỷ lệ so với biên độ nến lân cận (bất biến theo phép co giãn tuyến tính).
+export function contextMeta(sample, beforePx = null, realPrice = false) {
+  if (!sample) return null;
+  const n = sample.length / 4;
+  if (!Number.isInteger(n) || n < MIN_LEN) return null;
+  let segRange = 0, segMid = 0;
+  for (let k = 0; k < n; k++) {
+    const h = sample[4 * k + 1], l = sample[4 * k + 2];
+    segRange += h - l;
+    segMid += (h + l) / 2;
+  }
+  segRange /= n;
+  segMid /= n;
+  if (!Number.isFinite(segRange) || !(segRange > 0)) return null;
+  const amp = realPrice && Number.isFinite(segMid) && segMid > 0 ? segRange / segMid : 0;
+  let rel = 0;
+  if (beforePx && beforePx.length >= 4) {
+    const bn = Math.min(CTX_LEN, Math.floor(beforePx.length / 4)), start = beforePx.length - 4 * bn;
+    let ctxRange = 0;
+    for (let j = start; j < beforePx.length; j += 4) ctxRange += beforePx[j + 1] - beforePx[j + 2];
+    ctxRange /= bn;
+    if (Number.isFinite(ctxRange) && ctxRange > 0) rel = segRange / ctxRange;
+  }
+  return amp > 0 || rel > 0 ? { amp, rel } : null;
+}
 
 // px: mảng [o,h,l,c,...] của mẫu, đơn vị nào cũng được (cent hay pixel lật ngược). Không giới hạn số nến (từ 1 trở lên).
-export function prepare(px) {
+export function prepare(px, meta = null) {
   const m = px.length, n = m / 4;
   if (!Number.isInteger(n) || n < MIN_LEN) throw new RangeError(`Mẫu cần ít nhất ${MIN_LEN} nến`);
   let mean = 0;
@@ -30,11 +61,52 @@ export function prepare(px) {
   }
   st = Math.sqrt(st) || 1;
   for (let k = 0; k < shape.length; k++) shape[k] /= st;
-  return { n, path, shape };
+  let geo = null;
+  if (n === 1) {
+    const [o, h, l, c] = px, r = h - l;
+    if (!Number.isFinite(r) || !(r > 0)) throw new RangeError('Mẫu phẳng, không có hình dạng để so');
+    const top = o > c ? o : c, bot = o > c ? c : o;
+    geo = [(c - o) / r, (h - top) / r, (bot - l) / r];
+  }
+  const amp = meta && Number.isFinite(meta.amp) && meta.amp > 0 ? meta.amp : 0;
+  const rel = meta && Number.isFinite(meta.rel) && meta.rel > 0 ? meta.rel : 0;
+  const wSize = n < SIZE_WEIGHT.length && (amp > 0 || rel > 0) ? SIZE_WEIGHT[n] : 0;
+  return { n, path, shape, geo, amp, rel, wSize };
 }
 
-// Điểm của đoạn bắt đầu ở nến i, tính thẳng theo định nghĩa. Giá không đổi suốt đoạn thì không có hình dạng để so.
-function score({ n, path, shape }, px, i) {
+// Độ khớp kích thước của đoạn bắt đầu ở i (trong (0, 1]) khi mẫu ngắn (< 5 nến) có siêu dữ liệu biên độ / bối cảnh.
+function sizeFidelity({ n, amp, rel }, px, i) {
+  let segRange = 0, segMid = 0;
+  for (let k = 0, j = 4 * i; k < n; k++, j += 4) {
+    const h = px[j + 1], l = px[j + 2];
+    segRange += h - l;
+    segMid += (h + l) / 2;
+  }
+  segRange /= n;
+  segMid /= n;
+  if (!(segRange > 0)) return 0;
+  let ampSim = 1;
+  if (amp > 0) {
+    if (!(segMid > 0)) return 0;
+    const candAmp = segRange / segMid;
+    ampSim = candAmp <= amp ? candAmp / amp : amp / candAmp;
+  }
+  let ctxSim = 1;
+  if (rel > 0 && i > 0) {
+    const k0 = Math.max(0, i - CTX_LEN), cnt = i - k0;
+    let ctxRange = 0;
+    for (let k = k0; k < i; k++) ctxRange += px[4 * k + 1] - px[4 * k + 2];
+    ctxRange /= cnt;
+    if (!(ctxRange > 0)) return 0;
+    const candRel = segRange / ctxRange;
+    ctxSim = candRel <= rel ? candRel / rel : rel / candRel;
+  }
+  if (amp > 0 && rel > 0) return (ampSim ** 0.55) * (ctxSim ** 0.45);
+  return amp > 0 ? ampSim : ctxSim;
+}
+
+// Điểm hình dạng thuần (không tính hệ số kích thước) của đoạn bắt đầu ở nến i.
+function baseScore({ n, path, shape, geo }, px, i) {
   const m = 4 * n, base = 4 * i, x0 = px[base];
   let s = 0, ss = 0, d = 0, e = 0, ee = 0;
   for (let j = 0; j < m; j++) { const v = px[base + j] - x0; s += v; ss += v * v; d += path[j] * v; }
@@ -46,7 +118,23 @@ function score({ n, path, shape }, px, i) {
     e += shape[k] * body + shape[k + 1] * up + shape[k + 2] * down;
     ee += body * body + up * up + down * down;
   }
-  return 0.5 * d / Math.sqrt(spread) + (ee > 0 ? 0.5 * e / Math.sqrt(ee) : 0); // ee = 0: mọi nến đều phẳng, không có thân hay râu để so
+  const pathSim = d / Math.sqrt(spread), shapeSim = ee > 0 ? e / Math.sqrt(ee) : 0;
+  if (!geo) return 0.5 * pathSim + 0.5 * shapeSim;
+  // Mẫu 1 nến: thêm sai khác hình học tuyến tính L1 trên đơn hình (thân/biên độ, râu trên/biên độ, râu dưới/biên độ)
+  // để tránh vùng phẳng bậc hai của cosine quanh 1,0 vốn ép mọi nến na ná nhau thành 99,9%.
+  const o = px[base], h = px[base + 1], l = px[base + 2], c = px[base + 3], r = h - l;
+  if (!Number.isFinite(r) || !(r > 0)) return -Infinity;
+  const top = o > c ? o : c, bot = o > c ? c : o;
+  const diff = Math.min(1, (Math.abs((c - o) / r - geo[0]) + Math.abs((h - top) / r - geo[1]) + Math.abs((bot - l) / r - geo[2])) / 2);
+  return 0.25 * pathSim + 0.25 * shapeSim + 0.5 * (1 - 2 * diff);
+}
+
+// Điểm của đoạn bắt đầu ở nến i, tính thẳng theo định nghĩa. Giá không đổi suốt đoạn thì không có hình dạng để so.
+function score(q, px, i, cut = -Infinity) {
+  const b = baseScore(q, px, i);
+  if (!q.wSize || b <= 0 || b <= cut) return b;
+  const sf = sizeFidelity(q, px, i);
+  return b * (1 - q.wSize + q.wSize * sf);
 }
 
 /* Tính thẳng cho mọi đoạn thì tốn 4n phép nhân mỗi đoạn. Tích của mẫu với mọi đoạn chính là một phép tích chập, nên
@@ -109,11 +197,11 @@ function convolve([aur, aui, avr, avi, bur, bui, bvr, bvi, tr, ti], fft, W) {
 const SLACK = 1e-6; // cộng thêm vào điểm ước lượng để thành chặn trên, lớn hơn sai số của phép biến đổi hàng trăm lần
 const FEW = 32; // ít đoạn thì tính thẳng nhanh hơn
 
-// Quét mọi đoạn bắt đầu trong [0, starts). Trả về tối đa keep đoạn tốt nhất có điểm trên floor, không đoạn nào chồng quá nửa đoạn khác.
-// edges: mảng nhận thêm những đoạn sát hai đầu khối, chưa bỏ đoạn chồng nhau. Giữ đoạn nào trong số đó còn tuỳ khối bên cạnh, xem Best.
-export function scan(q, block, starts, keep = 40, floor = 0, edges) {
-  const { px, n: total } = block, { n } = q, m = 4 * n, last = Math.min(starts, total - n + 1);
-  if (last <= 0) return [];
+// Quét mọi đoạn bắt đầu trong [begin, starts). Trả về tối đa keep đoạn tốt nhất có điểm trên floor, không đoạn nào chồng quá nửa đoạn khác.
+// edges: mảng nhận thêm những đoạn sát hai đầu vùng quét, chưa bỏ đoạn chồng nhau. Giữ đoạn nào trong số đó còn tuỳ khối bên cạnh, xem Best.
+export function scan(q, block, starts, keep = 40, floor = 0, edges, begin = 0) {
+  const { px, n: total } = block, { n } = q, m = 4 * n, last = Math.min(starts, total - n + 1), first = Math.max(0, begin | 0);
+  if (first >= last) return [];
   const fft = plan(sizeFor(n)), W = work(fft.size), { SUM, SQ, EN, QUIET, Zr, Zi } = W;
   const maxIdle = Math.floor(n * MAX_IDLE), apart = Math.ceil(n / 2), step = fft.size - n + 1;
   const top = []; // sắp giảm dần theo điểm
@@ -130,7 +218,7 @@ export function scan(q, block, starts, keep = 40, floor = 0, edges) {
   // Lấy dần từ cao xuống, mỗi lần bỏ những đoạn cách đoạn vừa lấy chưa tới nửa mẫu.
   // Chỉ phải tính đúng điểm của những đoạn có chặn trên không thua đoạn cao nhất đã biết.
   const settle = () => {
-    if (edges && near.length && (near[0].i < apart || near.at(-1).i > last - apart)) rim = rim.concat(near);
+    if (edges && near.length && (near[0].i < first + apart || near.at(-1).i > last - apart)) rim = rim.concat(near);
     near.sort((a, b) => b.most - a.most);
     while (near.length) {
       let best = null;
@@ -146,9 +234,9 @@ export function scan(q, block, starts, keep = 40, floor = 0, edges) {
     near = [];
   };
 
-  // Mẫu 1–2 nến tính thẳng nhanh hơn FFT và tránh lọc thừa khi nhiều nến đạt điểm 1,0.
-  const conv = n > 2 && last > FEW ? kernel(q, fft) : null;
-  for (let from = 0; from < last; from += step) {
+  // Mẫu 1–2 nến tính thẳng nhanh hơn FFT và tránh lọc thừa; với n = 3..4 chặn trên FFT của baseScore vẫn >= điểm sau nhân hệ số kích thước (<= 1).
+  const conv = n > 2 && last - first > FEW ? kernel(q, fft) : null;
+  for (let from = first; from < last; from += step) {
     const size = Math.min(fft.size, total - from), end = Math.min(step, last - from);
     fill(block, from, size, W);
     if (QUIET[size] > size - end + maxIdle) { // đủ nhiều nến im để cả khúc có thể bị bỏ
@@ -162,7 +250,7 @@ export function scan(q, block, starts, keep = 40, floor = 0, edges) {
       if (QUIET[w + n] - QUIET[w] > maxIdle) continue;
       const i = from + w, sum = SUM[w + n] - SUM[w], sq = SQ[w + n] - SQ[w], spread = sq - sum * sum / m, all = EN[w + n] - EN[w];
       const rough = conv && spread > dust && spread > 1e-9 * sq && all > dust;
-      const most = rough ? 0.5 * Zr[w] / Math.sqrt(spread) + 0.5 * Zi[w] / Math.sqrt(all) + SLACK : score(q, px, i);
+      const most = rough ? 0.5 * Zr[w] / Math.sqrt(spread) + 0.5 * Zi[w] / Math.sqrt(all) + SLACK : score(q, px, i, cut);
       if (!(most > cut)) continue;
       if (near.length && i - near.at(-1).i >= apart) { settle(); if (!(most > cut)) continue; } // xa mọi đoạn đang chờ nên không đụng nhau
       near.push({ i, most, score: rough ? undefined : most });

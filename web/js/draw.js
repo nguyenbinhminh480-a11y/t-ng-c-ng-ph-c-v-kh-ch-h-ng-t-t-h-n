@@ -71,23 +71,46 @@ export function drawHit(canvas, hit, sample) {
   if (!w || !h) return;
   g.clearRect?.(0, 0, w, h);
   const { px, n, after } = hit, step = w / (n + Math.max(hit.ahead, after.length / 4));
-  const [up, down, main, veil, soft, sep] = ink(['--up', '--down', '--ink', '--veil', '--soft', '--line-hi']), { y, bars } = axis(h, step, [px, after]);
+  const [up, down, main, veil, soft, sep] = ink(['--up', '--down', '--ink', '--veil', '--soft', '--line-hi']);
+  // Với mẫu 1 nến: ở chế độ giá thật giữ nguyên tỷ lệ biên độ % thật quanh tâm nến khớp; ở chế độ ảnh co giãn dương theo tổng biên độ (không bao giờ lật ngược râu).
+  let ghost = null;
+  if (n === 1) {
+    const sm = (sample[1] + sample[2]) / 2, hm = (px[1] + px[2]) / 2;
+    const k = hit.realPrice && sm > 0 && hm > 0 ? hm / sm : sample[1] > sample[2] ? (px[1] - px[2]) / (sample[1] - sample[2]) : 0;
+    ghost = [hm + (sample[0] - sm) * k, hm + (sample[1] - sm) * k, hm + (sample[2] - sm) * k, hm + (sample[3] - sm) * k];
+  }
+  const { y, bars } = axis(h, step, ghost ? [px, after, ghost] : [px, after]);
   const cut = Math.round(n * step) + 0.5;
   g.fillStyle = veil; g.fillRect(n * step, 0, w - n * step, h);
   g.strokeStyle = sep; g.lineWidth = 1; g.setLineDash([3, 3]); g.beginPath(); g.moveTo(cut, 0); g.lineTo(cut, h); g.stroke(); g.setLineDash([]);
   bars(g, px, 0, up, down);
   bars(g, after, n, up, down);
-  // Co giãn mẫu cho khít nhất theo bình phương tối thiểu.
-  let sq = 0, sp = 0, qq = 0, qp = 0;
-  const m = 4 * n;
-  for (let j = 0; j < m; j++) { sq += sample[j]; sp += px[j]; }
-  sq /= m; sp /= m;
-  for (let j = 0; j < m; j++) { qq += (sample[j] - sq) ** 2; qp += (sample[j] - sq) * (px[j] - sp); }
-  const slope = qq > 1e-12 ? qp / qq : 0;
-  g.strokeStyle = main; g.lineWidth = 1.5; g.lineJoin = 'round'; g.beginPath();
-  for (let k = 0; k < n; k++) g.lineTo((k + 0.5) * step, y(sp + (sample[4 * k + 3] - sq) * slope));
-  g.stroke();
-  if (n === 1) { g.fillStyle = main; g.fillRect(0.5 * step - 2, y(sp + (sample[3] - sq) * slope) - 2, 4, 4); }
+  if (ghost) {
+    const x = 0.5 * step, bw = Math.min(18, Math.max(1, Math.floor(step * 0.72))), fw = bw + 6;
+    const yh = y(ghost[1]), yl = y(ghost[2]), yt = y(Math.max(ghost[0], ghost[3])), yb = y(Math.min(ghost[0], ghost[3])), yc = y(ghost[3]);
+    const prevAlpha = g.globalAlpha;
+    g.globalAlpha = 0.78;
+    g.strokeStyle = main; g.lineWidth = 1.25; g.setLineDash([3, 2]);
+    g.beginPath();
+    g.moveTo(x, yh); g.lineTo(x, yt);
+    g.moveTo(x, yb); g.lineTo(x, yl);
+    g.moveTo(x - fw / 2, yt); g.lineTo(x + fw / 2, yt); g.lineTo(x + fw / 2, Math.max(yt + 1, yb)); g.lineTo(x - fw / 2, Math.max(yt + 1, yb)); g.lineTo(x - fw / 2, yt);
+    g.stroke();
+    g.setLineDash([]);
+    g.globalAlpha = prevAlpha ?? 1;
+    g.fillStyle = main; g.fillRect(x - 2, yc - 2, 4, 4);
+  } else {
+    // Co giãn mẫu cho khít nhất theo bình phương tối thiểu (mẫu nhiều nến).
+    let sq = 0, sp = 0, qq = 0, qp = 0;
+    const m = 4 * n;
+    for (let j = 0; j < m; j++) { sq += sample[j]; sp += px[j]; }
+    sq /= m; sp /= m;
+    for (let j = 0; j < m; j++) { qq += (sample[j] - sq) ** 2; qp += (sample[j] - sq) * (px[j] - sp); }
+    const slope = qq > 1e-12 ? qp / qq : 0;
+    g.strokeStyle = main; g.lineWidth = 1.5; g.lineJoin = 'round'; g.beginPath();
+    for (let k = 0; k < n; k++) g.lineTo((k + 0.5) * step, y(sp + (sample[4 * k + 3] - sq) * slope));
+    g.stroke();
+  }
   if (w - n * step > 60) { g.fillStyle = soft; g.font = '12px Inter, sans-serif'; g.fillText('sau đó', n * step + 7, 15); }
 }
 

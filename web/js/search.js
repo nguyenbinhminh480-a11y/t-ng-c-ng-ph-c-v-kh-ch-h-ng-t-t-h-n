@@ -1,4 +1,4 @@
-import { Best } from './match.js';
+import { Best, CTX_LEN, prepare } from './match.js';
 import { late } from './net.js';
 
 // Tìm trong các dãy nến đã chọn: list = [{ store, tf }]. onProgress(đã quét, tổng số nến).
@@ -18,15 +18,21 @@ export async function search(...args) {
   }
   return once(stopped, ...args); // kho vừa có bản mới trong lúc tìm: làm lại từ đầu với danh mục mới
 }
-async function once(stopped, list, pool, sample, onProgress, signal, { before, keep = 20, aheads = [] } = {}) {
-  const n = sample.length / 4, best = new Best(n, keep);
+async function once(stopped, list, pool, sample, onProgress, signal, { before, keep = 20, aheads = [], meta = null } = {}) {
+  const q = prepare(sample, meta), { n } = q, needCtx = q.wSize > 0 && q.rel > 0, best = new Best(n, keep);
   let stale = 0;
   await Promise.race([stopped, Promise.all(list.map(({ store, tf }) => late(store.refresh(tf), 9000).catch(() => { stale++; })))]);
   const jobs = list.flatMap(({ store, tf }) => {
     const all = store.jobs(tf, list.filter(x => x.store === store).map(x => x.tf));
-    if (before == null) return all;
-    const stop = store.slot(tf, before) - n + 1; // vị trí bắt đầu phải nhỏ hơn mốc này
-    return all.map(j => ({ ...j, starts: Math.max(0, Math.min(j.starts ?? Infinity, stop - j.first)) }));
+    const stop = before == null ? Infinity : store.slot(tf, before) - n + 1; // vị trí bắt đầu phải nhỏ hơn mốc này
+    const shift = needCtx && store.overlap >= CTX_LEN + n - 1 ? CTX_LEN : 0; // tận dụng phần chồng sẵn để giữ đủ 14 nến bối cảnh qua ranh giới khối
+    return all.map(j => {
+      const starts = before == null ? j.starts : Math.max(0, Math.min(j.starts ?? Infinity, stop - j.first));
+      if (!needCtx || all.length <= 1) return before == null ? j : { ...j, starts };
+      const begin = j.first > 0 ? CTX_LEN : 0;
+      const scanStarts = j.starts == null ? starts : Math.max(0, Math.min(j.starts + shift, stop - j.first));
+      return { ...j, starts, begin, scanStarts };
+    });
   });
   const base = jobs.filter(j => j.url), total = jobs.reduce((s, j) => s + weight(j), 0);
   for (const d of jobs) if (!d.url) { // khung gộp: phần thứ k của nó nằm ở khối under[k] của khung nhỏ
@@ -38,7 +44,7 @@ async function once(stopped, list, pool, sample, onProgress, signal, { before, k
   onProgress(0, total);
   const run = async j => {
     const { store: _, wait, next = [], under, root, tf, ...task } = j; // những gì worker không cần thì không gửi
-    const found = await pool.run('scan', () => [{ ...task, sample, keep: 2 * keep, floor: best.floor, aheads }], !j.url); // khung gộp đi trước, để nến của nó sớm rời bộ nhớ
+    const found = await pool.run('scan', () => [{ ...task, sample, meta, keep: 2 * keep, floor: best.floor, aheads }], !j.url); // khung gộp đi trước, để nến của nó sớm rời bộ nhớ
     const sum = table.get(key(j.store, j.tf)) ?? aheads.map(() => [0, 0]);
     table.set(key(j.store, j.tf), sum.map(([a, b], k) => [a + found.rise[k][0], b + found.rise[k][1]]));
     best.add(found.hits.map(h => ({ store: j.store, tf: j.tf, i: j.first + h.i, score: h.score })));
@@ -49,16 +55,18 @@ async function once(stopped, list, pool, sample, onProgress, signal, { before, k
     await Promise.all(next.filter(([d, k]) => { d.parts[k] = found.folds[d.tf]; return !--d.wait; }).map(([d]) => run(d)));
   };
   await Promise.race([stopped, Promise.all(base.map(run))]);
-  // Khi mẫu dài hơn phần chồng sẵn giữa hai khối (overlap + 1), quét bổ sung đúng các đoạn vắt qua ranh giới khối để không sót hạng nào.
+  // Khi mẫu dài hơn phần chồng sẵn giữa hai khối (overlap + 1) hoặc cần thêm bối cảnh ở ranh giới với overlap nhỏ, quét bổ sung đúng các đoạn vắt qua ranh giới khối.
   const scanSlice = async (store, tf, from, starts) => {
-    const seg = await store.range(tf, from, starts + n - 1, signal);
-    if (seg.n < n || signal?.aborted) return;
-    const found = await pool.run('scan', () => [{ raw: { px: seg.px, idle: seg.idle, n: seg.n }, sample, starts: Math.min(starts, seg.n - n + 1), keep: 2 * keep, floor: best.floor, aheads: [] }], true);
+    const ctx = needCtx ? Math.min(CTX_LEN, from) : 0;
+    const seg = await store.range(tf, from - ctx, ctx + starts + n - 1, signal);
+    if (seg.n - ctx < n || signal?.aborted) return;
+    const found = await pool.run('scan', () => [{ raw: { px: seg.px, idle: seg.idle, n: seg.n }, sample, meta, begin: ctx, starts: Math.min(ctx + starts, seg.n - n + 1), keep: 2 * keep, floor: best.floor, aheads: [] }], true);
     best.add(found.hits.map(h => ({ store, tf, i: seg.i + h.i, score: h.score })));
   };
   const extra = [];
   for (const { store, tf } of list) {
-    if (n <= store.overlap + 1) continue;
+    const needCtxSlice = needCtx && store.overlap < CTX_LEN + n - 1;
+    if (n <= store.overlap + 1 && !needCtxSlice) continue;
     const totalCount = store.size(tf), limit = before == null ? totalCount - n + 1 : Math.min(totalCount - n + 1, store.slot(tf, before) - n + 1);
     if (limit <= 0) continue;
     if (n > store.block + store.overlap) {
@@ -67,7 +75,9 @@ async function once(stopped, list, pool, sample, onProgress, signal, { before, k
     } else {
       const blocks = store.tf[tf].blocks.length;
       for (let b = 0; b < blocks - 1; b++) {
-        const gapStart = (b + 1) * store.block + store.overlap - n + 1, gapEnd = Math.min((b + 1) * store.block, limit);
+        const seam = (b + 1) * store.block;
+        const gapStart = Math.min(seam, seam + store.overlap - n + 1);
+        const gapEnd = Math.min(seam + (needCtxSlice ? CTX_LEN : 0), limit);
         if (gapEnd > gapStart) extra.push(() => scanSlice(store, tf, gapStart, gapEnd - gapStart));
       }
     }

@@ -166,6 +166,59 @@ test('nhiều đoạn giống nằm hai bên ranh giới khối: vẫn đúng 20
   assert.deepEqual(wrong, []);
 });
 
+test('mẫu 1–4 nến kèm siêu dữ liệu bối cảnh qua nhiều ranh giới khối (overlap lớn lẫn overlap nhỏ): khớp tuyệt đối vét cạn và không đếm trùng rise()', async () => {
+  const { contextMeta } = await import('../web/js/match.js');
+  // Đặt ứng viên giống hệt mẫu ngay tại biên khối i=500 (local 0 của khối 5) sau 14 nến biên độ lớn gấp 10 lần.
+  let seed = 7919, p = 5e6;
+  const r = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+  const rows = Array.from({ length: 1000 }, (_, idx) => {
+    const step = idx >= 486 && idx < 500 ? 120000 : 12000;
+    const o = p, c = Math.round(o + (r() - 0.5) * step);
+    p = Math.max(1e6, c);
+    return [o, Math.max(o, c) + Math.round(step * 0.3), Math.min(o, c) - Math.round(step * 0.3), c];
+  });
+  rows[250] = [5000000, 5003000, 4991000, 4994000];
+  rows[500] = [5000000, 5003000, 4991000, 4994000];
+  const all = { px: rows.flat(), idle: new Uint8Array(rows.length), n: rows.length };
+  const close = rows.map(x => x[3]), riseWant = ahead => {
+    let up = 0, down = 0;
+    for (let i = 0; i + ahead < rows.length; i++) if (close[i + ahead] > close[i]) up++; else if (close[i + ahead] < close[i]) down++;
+    return [up, down];
+  };
+
+  for (const overlap of [60, 8]) { // 60: tận dụng phần chồng sẵn (0 slice phụ); 8: tự cắt slice bối cảnh ở ranh giới
+    const e = edition(rows, { block: 100, overlap });
+    serve(e); shelf.clear(); how = body => new Response(body); sea = new FakeBinance(e.manifest, () => START + rows.length * HOUR); sea.status = 500;
+    const s = (await Store.open(new URL(`http://kho${name++}.test/data/`))).BTC;
+
+    for (const n of [1, 2, 3, 4]) {
+      const sample = flat(rows, 250, 250 + n);
+      const meta = contextMeta(sample, flat(rows, 236, 250), true);
+      const { hits, rise } = await search([{ store: s, tf: '1h' }], pool, sample, () => {}, undefined, { meta, aheads: [1, 5] });
+      const want = best(allScores(sample, all, meta), n, 20);
+      assert.equal(hits.length, want.length, `overlap=${overlap}, n=${n}`);
+      hits.forEach((h, k) => {
+        assert.equal(h.i, want[k].i, `overlap=${overlap}, n=${n}, hạng ${k}: ${h.i} vs ${want[k].i}`);
+        assert.ok(Math.abs(h.score - want[k].score) < 1e-9, `overlap=${overlap}, n=${n}, hạng ${k}: ${h.score} vs ${want[k].score}`);
+      });
+      if (n === 1) {
+        // Đặc biệt khẳng định nến tại biên khối i=500 không bị thổi thành 100% do mất 14 nến bối cảnh.
+        const h500 = hits.find(h => h.i === 500);
+        assert.ok(!h500 || h500.score < 0.75, `i=500 phải bị phạt theo ATR khối trước, thực tế ${h500?.score}`);
+        assert.deepEqual(rise(s, '1h', 1), riseWant(1), 'dịch ranh giới quét không được đếm trùng rise()');
+        assert.deepEqual(rise(s, '1h', 5), riseWant(5), 'dịch ranh giới quét không được đếm trùng rise()');
+      }
+    }
+
+    // Mốc before cắt ngang ngay bên trong vùng đệm ranh giới (505): vẫn khớp vét cạn tuyệt đối.
+    const sample1 = flat(rows, 250, 251), meta1 = contextMeta(sample1, flat(rows, 236, 250), true);
+    const { hits: cutHits } = await search([{ store: s, tf: '1h' }], pool, sample1, () => {}, undefined, { meta: meta1, before: START + 505 * HOUR });
+    const cutWant = best(allScores(sample1, all, meta1).slice(0, 505), 1, 20);
+    assert.deepEqual(cutHits.map(h => h.i), cutWant.map(h => h.i), `before giữa ranh giới với overlap=${overlap}`);
+    cutHits.forEach((h, k) => assert.ok(Math.abs(h.score - cutWant[k].score) < 1e-9));
+  }
+});
+
 test('bấm Dừng đúng lúc trang đang lấy danh mục mới: dừng ngay, không tìm tiếp', async () => {
   const rows = candles(1600, 6e6), s = await visit(rows, 1000), stop = new AbortController();
   let open, waiting = false, scans = 0;

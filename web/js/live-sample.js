@@ -1,7 +1,7 @@
 // Nguồn mẫu trực tiếp của mục đối chiếu: những nến mới nhất trên sàn, cập nhật liên tục.
 import { drawLive } from './draw.js';
 import { now } from './binance.js';
-import { MIN_LEN } from './match.js';
+import { MIN_LEN, CTX_LEN, contextMeta } from './match.js';
 import { TF_NAME, price, pct, put, countdown, parseIntRange } from './format.js';
 import { AssetPicker, TimeframePicker } from './popover.js';
 
@@ -37,6 +37,12 @@ export class LiveSample {
   get key() { return this.last && `${this.asset}/${this.tf}/${this.n}/${this.last.t}`; }
   get summary() { return `${this.n || this.len} nến`; }
   sample() { return this.feed.rows.slice(-this.n).flatMap(r => r.px); }
+  meta() {
+    const rows = this.feed.rows, n = this.n;
+    if (!n) return null;
+    const before = rows.slice(Math.max(0, rows.length - n - CTX_LEN), rows.length - n).flatMap(r => r.px);
+    return contextMeta(this.sample(), before, true);
+  }
 
   select(asset, tf) {
     const next = {};
