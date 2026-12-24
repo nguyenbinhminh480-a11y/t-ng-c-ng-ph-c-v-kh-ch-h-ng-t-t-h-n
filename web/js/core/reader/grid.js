@@ -2,6 +2,8 @@
 // và để paint.js học màu; số đo cuối cùng do fit.js làm lại từ điểm ảnh.
 import { median } from './color.js';
 
+const mid = b => (b.x0 + b.x1 + 1) / 2; // tâm của một mảnh
+
 // Nhịp ngang: tâm nến = x0 + p·k. Dò p cộng hưởng mạnh nhất với tâm các mảnh (mảnh lớn nặng ký hơn),
 // nên vài mảnh lạc hay nến thiếu không làm lệch pha.
 export function grids(m, parts) {
@@ -13,8 +15,8 @@ export function grids(m, parts) {
   for (const bw of new Set([widths[0], widths.find(w => Math.abs(w - widths[0]) > 2) ?? widths[0]])) {
     const good = parts.filter(b => b.w >= bw * 0.7 && b.w <= bw * 1.3 + 1);
     if (good.length < 4) continue;
-    const cs = good.map(b => (b.x0 + b.x1 + 1) / 2), ws = good.map(b => Math.min(b.n, bw * 20));
-    const sum = ws.reduce((a, b) => a + b, 0), left = Math.min(...cs), span = Math.max(...cs) - left;
+    const cs = good.map(mid), ws = good.map(b => Math.min(b.n, bw * 20)), sum = ws.reduce((a, b) => a + b, 0);
+    const left = cs.reduce((a, b) => Math.min(a, b)), span = cs.reduce((a, b) => Math.max(a, b)) - left; // ảnh nhiều hạt có cả trăm nghìn mảnh, Math.min(...cs) sẽ tràn
     if (span < bw * 4) continue;
     const wave = p => {
       let re = 0, im = 0;
@@ -41,9 +43,9 @@ export function grids(m, parts) {
   return out;
 }
 
-// Đo sơ một nến trong ô nhịp có tâm cx. top, bottom: mép thân; high, low: đầu râu; sure = false khi chỉ thấy râu.
-function measure(m, band, cx, bw, parts) {
-  const { w, h, lab, ink } = m, own = parts.filter(b => Math.abs((b.x0 + b.x1 + 1) / 2 - cx) < bw * 0.45 + 0.6 && b.w <= bw * 1.35 + 1).sort((a, b) => b.n - a.n)[0];
+// Đo sơ một nến trong ô nhịp có tâm cx. top, bottom: mép thân; high, low: đầu râu; sure = false khi chỉ thấy râu. at[x]: các mảnh có tâm ở cột x.
+function measure(m, band, cx, bw, at) {
+  const { w, h, lab, ink } = m, near = bw * 0.45 + 0.6, own = at.slice(Math.max(0, Math.floor(cx - near)), Math.max(0, Math.floor(cx + near) + 1)).flat().filter(b => Math.abs(mid(b) - cx) < near).reduce((a, b) => !a || b.n > a.n || (b.n === a.n && b.y0 < a.y0) ? b : a, null);
   const exact = own && own.w >= bw * 0.7, x0 = exact ? own.x0 : Math.round(cx - bw / 2), L = Math.max(0, x0), R = Math.min(w - 1, exact ? own.x1 : x0 + bw - 1);
   const W = R - L + 1, { y0, y1 } = band, rows = [0, new Uint16Array(y1 - y0 + 1), new Uint16Array(y1 - y0 + 1)], sum = [0, 0, 0];
   for (let y = y0; y <= y1; y++) for (let q = y * w + L; q <= y * w + R; q++) if (lab[q]) { rows[lab[q]][y - y0]++; sum[lab[q]]++; }
@@ -103,12 +105,13 @@ function chain(cs) {
 
 // Dãy nến sơ bộ theo một nhịp, hoặc null.
 export function extract(m, band, grid) {
-  const inBand = m.blobs.filter(b => b.y1 >= band.y0 && b.y0 <= band.y1);
+  const at = Array.from({ length: m.w }, () => []); // xếp mảnh theo cột trước, để mỗi ô nhịp khỏi phải dò qua mọi mảnh
+  for (const b of m.blobs) if (b.y1 >= band.y0 && b.y0 <= band.y1 && b.w <= grid.bw * 1.35 + 1) at[Math.floor(mid(b))].push(b);
   const from = Math.ceil((grid.bw / 2 - grid.x0) / grid.p - 0.35), to = Math.floor((m.w - grid.bw / 2 - grid.x0) / grid.p + 0.35);
   if (to - from > 3000) return null;
   let cs = [];
   for (let k = from; k <= to; k++) {
-    const c = measure(m, band, grid.x0 + k * grid.p, grid.bw, inBand);
+    const c = measure(m, band, grid.x0 + k * grid.p, grid.bw, at);
     if (c && c.L > 0 && c.R < m.w - 1) cs.push({ ...c, slot: k });
   }
   if (cs.length < 3) return null;

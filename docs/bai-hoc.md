@@ -35,6 +35,11 @@ Mỗi dòng ghi tên bài kiểm sẽ đỏ nếu lỗi quay lại. `tests/rules
 - **Mở thẳng tới màn Kho nến thì bị đẩy về màn Đối chiếu.** Ảnh mẫu đi chung đường với ảnh người dùng dán vào, mà đường đó có bước đưa người dùng về màn Đối chiếu. Gộp hai đường làm một thì phải hỏi từng bước có đúng cho cả hai không. Canh: `mở thẳng tới màn Kho nến hay Trên máy`.
 - **Xoá nến đã tải rồi mà màn tìm vẫn ghi "đã có sẵn trên máy".** Kệ nến chỉ báo cho các tab khác, quên chính tab đang bấm. Canh: `màn Trên máy nói đúng đang giữ bao nhiêu`.
 - **Mẫu thiếu mã vẫn lọt qua cửa kiểm tệp sao lưu.** Biểu thức chính quy tự đổi `undefined` thành chữ "undefined", mà chữ đó lại hợp lệ. Kiểm kiểu trước, kiểm nội dung sau. Canh: `tệp sao lưu hỏng ở bất cứ chỗ nào`.
+- **Bấm "dùng bản mới" mà vài phút không thấy gì,** chỉ lộ ra khi máy rất bận (2 trong 40 lần). Service worker mới chỉ được lên thay khi bản cũ rảnh, mà Chrome dựng bản cũ dậy mỗi khi trang xin một tệp, và trang hỏi sàn 2 giây một lần. Hai lần sửa đầu đều đoán sai, chỉ thấy khi cho cả trang lẫn service worker ghi nhật ký từng bước. Canh: `bản cũ còn dở việc nên trình duyệt chưa cho bản mới lên thay`, `có bản mới thì báo`.
+- **Trang hỏng, bấm "Tải lại trang" vẫn ra trang hỏng.** Trang nạp lại trước khi bỏ xong bản giữ trên máy. Canh: `bản mới hỏng ngay lúc mở`.
+- **Chính sách "chỉ nối tới sàn" không có tác dụng trong worker, nơi đọc ảnh.** Worker mở thẳng từ một tệp thì theo chính sách gửi kèm tệp đó, mà GitHub Pages không gửi gì; phải mở qua địa chỉ `blob:`. Lúc thử tấn công cũng phải chạy như mã của trang: lệnh `evaluate` của Playwright được miễn lệnh cấm `eval` nên cho kết quả sai. Canh: `mã lạ trong trang hay trong worker`.
+- **Ảnh toàn nhiễu làm trang bận 24 giây rồi hiện "Maximum call stack size exceeded".** `Math.min(...mảng)` tràn ngăn xếp khi mảng có cỡ trăm nghìn số, dùng `reduce`. Canh: `ảnh không phải chart thì từ chối nhanh`.
+- **Địa chỉ `#constructor` ra trang trống.** Bảng tra bằng chữ từ ngoài vào phải có `__proto__: null`. Canh: `mở thẳng tới màn Kho nến hay Trên máy`.
 - **"13 tăng / 7 giảm" đứng một mình thì trông như tín hiệu.** Thống kê nào cũng phải kèm mốc để so. Canh: `mỗi lần tìm kèm mốc để so`, `README nói đúng những con số đã đo`.
 
 ## Đã thử, không ăn thua
@@ -51,6 +56,8 @@ Ghi kèm số đo, để lần sau biết khi nào đáng thử lại.
 - **Nhận nhãn giá bằng cách xét từng hàng của mỗi cách đọc:** mỗi ảnh chậm thêm 100 ms mà chỉ cứu 1 trong 320 ảnh. Cắt trục giá một lần ngay từ đầu tốn 8 ms và sửa được cả 26 ảnh thừa nến.
 - **Quét hai lượt trong nhân WebAssembly (lượt đầu thô, lượt sau kỹ):** 3,7 đến 5,0 ms một khối, bằng đúng một lượt, vì phần đắt là FFT chứ không phải phần tính thẳng.
 - **Giải nén nhanh hẳn lên bằng WebAssembly:** chỉ từ 13,3 xuống 11,9 ms một khối. Mỗi ký hiệu phải đợi ký hiệu trước giải xong (khoảng 20 đến 40 nhịp máy) nên SIMD không giúp gì. Muốn nhanh gấp đôi thì phải đổi định dạng sang nhiều dòng nén chạy song song.
+- **Cấm mã lạ gửi ra ngoài bằng WebRTC hay bằng cách chuyển trang:** Chromium của Playwright 1.63 báo không hiểu lệnh `webrtc 'block'`, và máy lạ vẫn nhận đủ 4 gói tin; lệnh cấm chuyển trang thì đã bị bỏ khỏi chuẩn. Hàng rào thật là không cho mã lạ chạy.
+- **Cài lại service worker ngay sau khi bỏ, để khỏi phải nạp trang hai lần:** Chrome dựng lại đúng bản vừa bỏ, 10 giây sau vẫn là nó. Phải nạp trang cho thoát khỏi bản cũ rồi mới cài.
 - **Soát kiểu bằng TypeScript (`checkJs`, không strict):** 189 ghi chú, chỗ nào xem cũng là nhiễu.
 - **Thu nhỏ khung nhìn cho bộ đo đọc ảnh chạy nhanh hơn:** 20,6 giây so với 21, vì gần hết thời gian là đọc ảnh.
 

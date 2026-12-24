@@ -11,7 +11,8 @@ export class Archive {
     Object.assign(this, { stores, onError, onFine, asset: Object.keys(stores)[0], tf: '1d', from: 0, to: 0, at: 0, data: [], span: null, job: null, ready: null, busy: false });
     const fmt = t => when(this.tf, t * 1000);
     this.chart = LWC.createChart($('chart'), {
-      autoSize: true, localization: { locale: 'vi-VN', timeFormatter: fmt },
+      autoSize: true, layout: { attributionLogo: false }, // logo chèn bằng chuỗi HTML nên bị chính sách của trang chặn; tên TradingView ghi ở cuối màn
+      localization: { locale: 'vi-VN', timeFormatter: fmt },
       timeScale: { timeVisible: true, rightOffset: 4, minBarSpacing: 1, tickMarkFormatter: (t, kind) => kind === 0 ? String(new Date(t * 1000).getUTCFullYear()) : kind < 3 ? fmt(t).slice(0, this.tf === '1M' ? 7 : 5) : fmt(t).slice(-5) },
       crosshair: { mode: 0 },
     });

@@ -10,6 +10,7 @@ import { extract, grids } from './reader/grid.js';
 import { axis, candleBand, dropPriceLine, dropVolume, gather, label, spots } from './reader/mask.js';
 
 export class ReadError extends Error {}
+const SHREDS = 20000; // cặp màu vỡ thành nhiều mảnh hơn thế thì không phải nến: ảnh chart nhiều hạt nhất từng đo có 6.729 mảnh, ảnh nhiễu có cả trăm nghìn và mất cả chục giây
 
 // Vùng cần đọc, thành một mảng điểm ảnh liền. Từ đây mọi bước chỉ nói về điểm thứ i, không phải lo vùng cắt.
 function view(img, crop) {
@@ -35,6 +36,7 @@ function continuity(cs, up) {
 function* readings(m, v, bg, pair, vivid) {
   label(m, v.d, bg, pair, vivid);
   dropPriceLine(m); gather(m);
+  if (m.blobs.length > SHREDS) return;
   let band = candleBand(m);
   if (band && dropVolume(m, band)) { gather(m); band = candleBand(m); }
   if (!band) return;
@@ -60,7 +62,8 @@ function habit({ pair, up }) {
 export function readChart(img, crop, colors) {
   let v = view(img, crop); const right = axis(v, palette(v)[0].c);
   if (right < v.w) v = { ...v, w: right, d: cut(v.d, v.w, 0, 0, right, v.h) };
-  const found = colorPairs(palette(v), v.w * v.h), { bg, vivid } = found, tries = colors ? [colors] : found.pairs;
+  const pal = palette(v), found = colorPairs(pal, v.w * v.h), { bg, vivid } = found, tries = colors ? [colors] : found.pairs;
+  if (pal[0].n < 0.25 * v.w * v.h) throw new ReadError('Ảnh này không giống ảnh chụp màn hình chart: không có nền một màu. Hãy khoanh sát phần nến, hoặc chọn ảnh khác.'); // ảnh chart thật: nền chiếm ít nhất 77%
   if (!tries.length) throw new ReadError('Không thấy hai màu nến trong ảnh. Hãy khoanh sát phần nến, hoặc tự chỉ màu nến.');
   const m = spots(v, bg), all = tries.flatMap(pair => [...readings(m, v, bg, pair, vivid)]).sort((a, b) => b.quality - a.quality), first = all[0];
   const sound = r => r.cs.length >= 5 && r.fill >= 0.6 && r.smooth >= 0.15 && r.cover >= 0.3;

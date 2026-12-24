@@ -1,4 +1,5 @@
 # Chạy đúng những bước của `npm run check`, chia ra ba máy cho nhanh. Bước nào làm gì: xem tools/check.mjs.
+# Mã ngoài ghim bằng mã băm của đúng bản đã xem, vì tên bản có thể bị trỏ sang mã khác. Dependabot đổi giúp khi có bản mới.
 name: Kiểm tra
 on:
   pull_request:
@@ -15,12 +16,12 @@ jobs:
       fail-fast: false
       matrix: { steps: [ruff oxlint js py, web, anh] }
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v6
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with: { node-version: 24, cache: npm }
       - run: npm ci --ignore-scripts
       - if: contains(matrix.steps, 'py')
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with: { python-version: '3.13' }
       - if: contains(matrix.steps, 'py')
         run: pip install -r tools/requirements.txt
@@ -39,10 +40,3 @@ jobs:
       - run: pip install fonttools==4.60.1 brotli==1.1.0
       - run: python3 tools/vendor.py
       - run: node tools/kernel/build.mjs --check
-  tam: # chỉ để GitHub in ra mã băm của hai bước đăng trang (chưa từng chạy), rồi ghim ở commit sau. Bỏ ngay sau đó
-    runs-on: ubuntu-latest
-    steps:
-      - if: false
-        uses: actions/upload-pages-artifact@v5
-      - if: false
-        uses: actions/deploy-pages@v5

@@ -2,6 +2,7 @@
 import * as edition from './io/edition.js';
 import * as install from './io/install.js';
 import * as prefs from './io/prefs.js';
+import { script } from './io/trust.js';
 import { oops, stopwatch } from './service/journal.js';
 import { Library } from './service/library.js';
 import { Store } from './service/store.js';
@@ -12,9 +13,9 @@ import { $, h, put } from './ui/dom.js';
 import { fail, clear } from './ui/notice.js';
 import { TFS, int, day, clock } from './ui/format.js';
 
-const worker = { url: new URL('./worker.js', import.meta.url), here: async () => (await import('./service/jobs.js')).run };
+const worker = { url: script('js/worker.js'), here: async () => (await import('./service/jobs.js')).run };
 const cores = navigator.hardwareConcurrency || 2, threads = Math.max(1, Math.min(4, (navigator.deviceMemory ?? 8) <= 2 ? 1 : cores - 1));
-const VIEWS = { 'doi-chieu': 'match', 'kho-nen': 'archive', 'tren-may': 'device' }, NONE = [], library = new Library(), watch = stopwatch('Mở trang');
+const VIEWS = { __proto__: null, 'doi-chieu': 'match', 'kho-nen': 'archive', 'tren-may': 'device' }, NONE = [], library = new Library(), watch = stopwatch('Mở trang');
 let stores = null, feeds = null, live = null, archive = null, device = null, jump = null, fresh = false, view = 'match';
 const match = new MatchScreen({ pool: new Pool(threads, worker), reader: new Pool(1, worker), prefs, library, onFollow: follow,
   demo: async () => { const res = await fetch(new URL('../sample.webp', import.meta.url)); return res.ok && res.blob(); },
@@ -74,4 +75,4 @@ try {
   await route();
   watch.lap('dựng màn'); watch.done('Mở trang');
 } catch (e) { if (!await edition.rescue()) { $('status').textContent = 'Không mở được kho nến'; fail(e); } }
-edition.keep(() => { fresh = true; $('status').replaceChildren(h('button.quiet', { onclick: edition.swap }, 'Có bản mới, bấm để dùng')); }).catch(() => {}); // không giữ được thì trang vẫn chạy như thường, chỉ là không mở được khi mất mạng
+edition.keep(() => { fresh = true; $('status').replaceChildren(h('button.quiet', { onclick: () => { $('status').textContent = 'Đang đổi sang bản mới…'; edition.swap(); } }, 'Có bản mới, bấm để dùng')); }).catch(() => {}); // không giữ được thì trang vẫn chạy như thường, chỉ là không mở được khi mất mạng
