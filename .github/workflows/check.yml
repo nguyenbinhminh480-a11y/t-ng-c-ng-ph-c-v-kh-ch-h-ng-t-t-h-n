@@ -15,12 +15,12 @@ jobs:
       fail-fast: false
       matrix: { steps: [ruff oxlint js py, web, anh] }
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v6
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with: { node-version: 24, cache: npm }
       - run: npm ci --ignore-scripts
       - if: contains(matrix.steps, 'py')
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@v7
         with: { python-version: '3.13' }
       - if: contains(matrix.steps, 'py')
         run: pip install -r tools/requirements.txt
