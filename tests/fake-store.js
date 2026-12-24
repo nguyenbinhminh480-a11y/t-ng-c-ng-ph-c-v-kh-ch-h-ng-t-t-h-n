@@ -29,7 +29,7 @@ export function candles(n, price, seed = 3) {
 // Vài quãng sàn ngừng: nến phẳng ở giá đóng trước đó.
 export const halt = (rows, ...spans) => { for (const [a, b] of spans) for (let i = a; i < b; i++) { const c = rows[i - 1][3]; rows[i] = [c, c, c, c, 1]; } return rows; };
 
-// Gộp theo đúng định nghĩa, từng nến một, để đối chiếu với web/js/core/frame.js. next(ms): giờ mở của ô nến lớn kế tiếp ô chứa ms.
+// Gộp theo đúng định nghĩa, từng nến một, để đối chiếu với web/js/frame.js. next(ms): giờ mở của ô nến lớn kế tiếp ô chứa ms.
 export function gather(rows, start, step, next) {
   const out = [];
   let end = -Infinity;

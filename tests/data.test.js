@@ -4,17 +4,13 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import path from 'node:path';
-import './fake-browser.js';
+import { Store } from '../web/js/store.js';
+import { decode } from '../web/js/codec.js';
+import { weave } from '../web/js/frame.js';
+import { prepare, scan } from '../web/js/match.js';
+import { search } from '../web/js/search.js';
+import { run } from '../web/js/worker.js';
 import { allScores, best } from './oracle.js';
-
-// Trình duyệt cấm lưu trữ, như trong khung nhúng: cả tệp này chạy như thế, vì chỉ đọc kho thật.
-globalThis.caches = { open: async () => { throw new DOMException('Bị chặn', 'SecurityError'); } };
-const { Store } = await import('../web/js/service/store.js');
-const { decode } = await import('../web/js/core/codec.js');
-const { weave } = await import('../web/js/core/frame.js');
-const { prepare, scan } = await import('../web/js/core/match.js');
-const { search } = await import('../web/js/service/search.js');
-const { run } = await import('../web/js/service/jobs.js');
 
 const dir = path.resolve(import.meta.dirname, '../web/data') + '/';
 const real = globalThis.fetch;
@@ -107,6 +103,7 @@ test('mất mạng: báo lỗi nhưng kho tĩnh vẫn dùng được', async () 
 });
 
 test('trình duyệt cấm lưu trữ: tìm xong thì xem các đoạn cũng chỉ đọc lại tệp đã tải, không tải thêm khung lớn', async () => {
+  assert.equal(typeof caches, 'undefined'); // Node không có Cache Storage, y như khung nhúng bị cấm lưu trữ
   const s = await store('SOL'), list = ['15m', '1h', '4h', '1d'].map(tf => ({ store: s, tf })), { px } = await s.range('15m', 9000, 40); binance = async () => { throw new TypeError('offline'); };
   const { hits } = await search(list, { run: async (op, args) => run({ op, args: args() }), stop() {} }, px, () => {}); asked = [];
   for (const h of [...hits, { tf: '4h', i: 5000 }, { tf: '1d', i: 700 }]) await s.range(h.tf, h.i, 80);
