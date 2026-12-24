@@ -38,7 +38,7 @@ export class Finder {
   // Đang dùng bàn phím thì đi theo từ nút Tìm sang nút Dừng rồi quay lại.
   #busy(on) {
     const [from, to] = on ? ['find', 'stop'] : ['stop', 'find'], keys = $(from).matches(':focus-visible');
-    this.running = on; $('find').hidden = on; $('progress').hidden = !on;
+    this.running = on; $('find').hidden = on; $('progress').hidden = !on; this.results.wait(on);
     if (keys) $(to).focus();
     if (on) { $('bar').value = 0; $('bar-text').textContent = 'Đang lấy nến mới nhất…'; }
   }

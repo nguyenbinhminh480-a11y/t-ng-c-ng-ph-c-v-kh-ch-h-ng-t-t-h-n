@@ -96,6 +96,31 @@ const fair = async (p, where) => {
   const bad = await p.evaluate(async () => (await axe.run({ runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'] })).violations.flatMap(v => v.nodes.map(n => `${v.id}: ${n.target}`)));
   await p.$eval('.act', b => { b.style.position = ''; }); assert.deepEqual(bad, [], where);
 };
+// Đi hết màn hình bằng phím Tab. -> những chỗ mà cái đang được chọn bị che, dù chỉ một góc (WCAG 2.4.11 và 2.4.12; axe không kiểm được)
+const covered = async p => {
+  const bad = [], seen = new Set(); await p.evaluate(() => { document.activeElement?.blur(); scrollTo(0, 0); });
+  for (let k = 0; k < 160; k++) {
+    await p.keyboard.press('Tab');
+    const v = await p.evaluate(async () => {
+      await new Promise(ok => { requestAnimationFrame(ok); }); let e = document.activeElement; if (e === document.body) return null;
+      const name = e.id || `${e.closest('[id]').id} ${e.textContent.slice(0, 16)}`; if (e.matches('.file')) e = e.nextElementSibling;
+      const r = e.getBoundingClientRect(), y = Math.min(r.height, 60); // khối cao hơn cả màn hình thì chỉ cần thấy phần đầu
+      return { name, ok: [[0.1, 0.15], [0.9, 0.15], [0.5, 0.5], [0.1, 0.85], [0.9, 0.85]].every(([a, b]) => { const t = document.elementFromPoint(r.left + a * r.width, r.top + b * y); return t && (e.contains(t) || t.contains(e)) && !(t.closest('.act') && !e.closest('.act')); }) };
+    });
+    if (!v) break; if (!v.ok && !seen.has(v.name)) bad.push(v.name); seen.add(v.name);
+  }
+  assert.ok(seen.size > 4, 'phím Tab không đi được đâu cả'); return bad;
+};
+// Chữ trong một nút có nhìn ra được trên ảnh chụp không. Nền là màu chiếm nhiều chỗ nhất; đi ngang một hàng điểm ảnh, chữ thật thì đổi qua đổi lại
+// giữa nền và màu tương phản với nền nhiều lần, chữ bị khối trơn che thì chỉ hai lần. -> { ok, base: độ sáng của nền }
+const legible = async (p, sel) => p.locator(sel).first().evaluate(async (el, url) => {
+  const b = Object.assign(new Image(), { src: url }); await b.decode(); const w = b.width - 8, h = b.height - 8, g = new OffscreenCanvas(w, h).getContext('2d'); g.drawImage(b, -4, -4); const d = g.getImageData(0, 0, w, h).data, n = new Map();
+  const light = [], one = v => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4);
+  for (let i = 0; i < d.length; i += 4) { const x = 0.2126 * one(d[i]) + 0.7152 * one(d[i + 1]) + 0.0722 * one(d[i + 2]) + 0.05; light.push(x); n.set(x, (n.get(x) ?? 0) + 1); }
+  const [[base]] = [...n].sort((a, b) => b[1] - a[1]), marked = x => Math.max(x, base) / Math.min(x, base) >= 4.5;
+  let most = 0; for (let y = 0; y < h; y++) { let k = 0; for (let x = 1; x < w; x++) k += marked(light[y * w + x]) !== marked(light[y * w + x - 1]); most = Math.max(most, k); }
+  return { ok: most >= el.innerText.trim().length, base };
+}, `data:image/png;base64,${(await p.locator(sel).first().screenshot()).toString('base64')}`);
 const inView = (p, sel) => p.$eval(sel, b => { const r = b.getBoundingClientRect(), box = b.parentElement.getBoundingClientRect(); return r.width > 0 && b.getAttribute('aria-pressed') === 'true' && r.left >= box.left - 1 && r.right <= Math.min(box.right, innerWidth) + 1; });
 const text = (p, s) => p.textContent(s), says = (p, sel, re) => p.waitForFunction(([s, r]) => { const b = document.querySelector(s); return b?.checkVisibility() && new RegExp(r).test(b.textContent); }, [sel, re.source]);
 
@@ -506,6 +531,65 @@ const tests = {
     await p.waitForTimeout(4500); assert.equal(await p.locator('#by-live .broken').count(), 1, 'hỏng nhiều nhịp vẫn chỉ một lời báo'); await p.click('#tf-sets button:nth-child(1)'); await p.click('#find'); await p.waitForSelector('#hits li', { timeout: 60000 }); assert.ok(await radar() > 15); assert.ok(await p.isHidden('#error'));
     await p.click('#tab-device'); await p.waitForSelector('#dv-notes li'); assert.match(await text(p, '#dv-notes'), /Lỗi ở by-live: TypeError/); await p.click('#tab-match'); await p.evaluate(() => { window.sick = null; }); await p.waitForSelector('#by-live .broken', { state: 'detached' });
     await p.evaluate(() => { window.sick = '#hits'; }); await p.click('#find'); await says(p, '#summary', /Phần này vừa gặp lỗi/); await says(p, '#sum-text', /đoạn giống nhất/); await p.evaluate(() => { window.sick = null; document.querySelector('#summary .broken button')?.click(); }); await p.waitForSelector('#summary .broken', { state: 'detached' }); await p.done();
+  },
+  async 'hai khổ màn hình: đi bằng phím Tab thì chỗ đang đứng không bao giờ bị che'(br) {
+    await Promise.all([{ viewport: { width: 1280, height: 720 } }, { viewport: { width: 320, height: 640 }, isMobile: true, hasTouch: true }].map(async opt => {
+      const p = await open(br, `tab${opt.viewport.width}`, opt), at = async where => assert.deepEqual(await covered(p), [], `${opt.viewport.width}: ${where}`);
+      await at('ảnh và kết quả'); await p.focus('#shot'); await p.keyboard.press('ArrowRight'); await p.waitForSelector('#editor', { state: 'visible' }); await at('sửa nến');
+      await p.click('#src-live'); await says(p, '#lv-price', /USDT/); await at('nến trực tiếp');
+      await p.click('#tab-archive'); await p.waitForSelector('#candle h2'); await at('kho nến');
+      await noSideScroll(p); await p.done();
+    }));
+  },
+  async 'máy tính: chế độ tương phản cao của Windows: biểu đồ vẫn ra hình, nhìn ra nút đang chọn'(br) {
+    const p = await open(br, 'tuongphan', { viewport: { width: 1280, height: 860 }, forcedColors: 'active' });
+    // Phần hình nào cũng phải có nền, nến tăng và nến giảm khác màu nhau. -> tỉ lệ của màu chiếm nhiều chỗ nhất
+    const seen = sel => p.$eval(sel, c => { const g = new OffscreenCanvas(c.width, c.height).getContext('2d'); g.drawImage(c, 0, 0); const d = g.getImageData(0, 0, c.width, c.height).data, n = new Map(); for (let i = 0; i < d.length; i += 4) { const k = `${d[i]},${d[i + 1]},${d[i + 2]}`; if (d[i + 3] > 250) n.set(k, (n.get(k) ?? 0) + 1); } return [...n].filter(([, v]) => v > 40).map(([k]) => k.split(',').map(Number)); });
+    const hues = async (sel, where) => { const all = await seen(sel); assert.ok(all.some(([r, g, b]) => r > 1.5 * g && r > 1.5 * b) && all.some(([r, g]) => g > 1.3 * r), `${where}: chỉ thấy những màu ${JSON.stringify(all.slice(0, 5))}`); };
+    const differ = async (a, b) => { const [x, y] = [(await legible(p, a)).base, (await legible(p, b)).base]; assert.ok(Math.max(x, y) / Math.min(x, y) >= 3, `nền của ${a} trông như ${b}`); };
+    await hues('#hits canvas', 'kết quả'); await differ('#src-photo', '#src-live'); await differ('#tab-match', '#tab-archive'); await differ('#tf-chips [aria-pressed=true]', '#tf-chips [aria-pressed=false]'); await p.snap('ketqua');
+    for (const b of ['#tab-match', '#tab-archive', '#src-photo', '#src-live', 'label[for=file]', '#crop', '#find', '#save', '#swap', '#sum-bar .u', '#sum-bar .d', '#sum-bar .n', '#hits .quiet']) assert.ok((await legible(p, b)).ok, `không đọc được chữ ở ${b}`);
+    await p.click('#src-live'); await says(p, '#lv-price', /USDT/); await hues('#lv-chart', 'nến trực tiếp');
+    await p.click('#tab-archive'); await p.waitForSelector('#candle h2'); await p.waitForTimeout(300); await hues('#chart tr:first-child td:nth-child(2) canvas', 'kho nến'); await differ('#ar-tfs [aria-pressed=true]', '#ar-tfs [aria-pressed=false]'); await p.snap('kho');
+    await p.done();
+  },
+  // CLS của Core Web Vitals. Tệp nào cũng tới chậm để thấy đủ các bước nửa chừng, thứ mà ở máy chủ ngay cạnh thì gộp lại trong một khung hình.
+  async 'hai khổ màn hình: mạng chậm, mở trang, đọc ảnh, tìm, qua từng màn mà trang không nhảy'(br) {
+    const { defaultBrowserType, ...phone } = devices['Pixel 7'];
+    await Promise.all([['điện thoại', phone], ['máy tính', { viewport: { width: 1360, height: 860 } }]].map(async ([who, opt]) => {
+      const site = await market(), p = await open(br, 'nhay', { ...opt, serviceWorkers: 'block' }, site, async p => {
+        await p.route(u => u.origin === new URL(home.url).origin, async r => { await new Promise(ok => { setTimeout(ok, /sample|manifest|js.ui/.test(r.request().url()) ? 250 : 60); }); await r.continue().catch(() => {}); });
+        await p.addInitScript(() => { window.jumps = []; new PerformanceObserver(l => { for (const e of l.getEntries()) if (!e.hadRecentInput) window.jumps.push([+e.value.toFixed(4), e.sources.map(s => s.node?.id || s.node?.className || s.node?.nodeName).join(' ')]); }).observe({ type: 'layout-shift', buffered: true }); });
+      });
+      const still = async where => { await p.waitForTimeout(400); const all = await p.evaluate(() => window.jumps.splice(0)), sum = all.reduce((s, x) => s + x[0], 0); assert.ok(sum <= 0.01, `${who}, ${where}: trang nhảy ${sum.toFixed(3)}, ở ${JSON.stringify(all)}`); };
+      await p.waitForSelector('#hits li', { timeout: 30000 }); await p.waitForFunction(() => document.querySelectorAll('#radar-grid button:not(:disabled)').length > 15); await still('mở trang, đọc ảnh mẫu, tìm lần đầu');
+      await p.click('#find'); await p.waitForSelector('#find', { state: 'visible', timeout: 60000 }); await still('bấm tìm');
+      await p.click('#src-live'); await says(p, '#lv-state', /Trực tiếp/); await still('nến trực tiếp');
+      await p.evaluate(() => { location.hash = '#kho-nen'; }); await p.waitForSelector('#candle h2'); await still('kho nến');
+      await p.evaluate(() => { location.hash = '#tren-may'; }); await p.waitForSelector('#dv-facts dd'); await still('trên máy');
+      await p.done();
+    }));
+  },
+  async 'điện thoại: đang bật tiết kiệm dữ liệu thì không tự tải nến, bấm tìm mới tải'(br) {
+    const { defaultBrowserType, ...phone } = devices['Pixel 7'], p = await open(br, 'tietkiem', phone, null, p => p.addInitScript(() => { Object.defineProperty(NetworkInformation.prototype, 'saveData', { get: () => true }); }));
+    await says(p, '#read-count', /Đọc được 64 nến/); await p.waitForTimeout(1000); assert.deepEqual(p.bins, []); assert.match(await text(p, '#sum-title'), /Chưa có kết quả/);
+    await p.tap('#tf-sets [data-set="0"]'); await p.tap('#find'); await p.waitForSelector('#hits li'); assert.ok(p.bins.length); await p.done();
+  },
+  async 'điện thoại: hàng khung giờ trượt ngang: chạm vào nút mới ló ra một phần vẫn trúng nút đó; danh mục kho chỉ xin một lần'(br) {
+    const ask = [], p = await open(br, 'truotngang', { viewport: { width: 320, height: 700 }, hasTouch: true, isMobile: true }, BARE, p => p.on('request', r => { if (r.url().endsWith('manifest.json')) ask.push(r.url()); }));
+    await p.waitForSelector('#hits li'); assert.equal(ask.length, 1); await p.tap('#tab-archive'); await p.waitForSelector('#candle h2');
+    const at = await p.$$eval('#ar-tfs button', all => { const box = all[0].parentElement, { right } = box.getBoundingClientRect(); box.scrollLeft = 0; for (const b of all) { const r = b.getBoundingClientRect(); if (r.left < right - 5 && r.right > right) return { tf: b.dataset.tf, x: right - 4, y: r.top + r.height / 2 }; } });
+    assert.ok(at, 'phải có một nút bị cắt ngang ở mép, để người dùng biết hàng này trượt được'); await p.touchscreen.tap(Math.min(at.x, 316), at.y); await p.waitForSelector(`#ar-tfs [data-tf="${at.tf}"][aria-pressed=true]`); await p.done();
+  },
+  async 'điện thoại: chỉ vẽ những hình gần tầm mắt, cuộn tới đâu thấy hình tới đó, in ra thì đủ cả'(br) {
+    const { defaultBrowserType, ...phone } = devices['Pixel 7'], p = await open(br, 'luoi', phone);
+    const drawn = () => p.$$eval('#hits canvas', all => all.map(c => c.width > 1 && c.getContext('2d').getImageData(0, 0, c.width, c.height).data.some(v => v)).map(Number).join('')), wait = re => p.waitForFunction(r => new RegExp(r).test([...document.querySelectorAll('#hits canvas')].map(c => +(c.width > 1)).join('')), re.source);
+    await p.evaluate(() => scrollTo(0, 0)); await wait(/0{16}$/); assert.match(await drawn(), /^1{0,4}0{16,}$/);
+    await p.locator('#hits li').nth(10).scrollIntoViewIfNeeded(); await wait(/^0{4,}1+0{4,}$/); assert.match(await drawn(), /^0{4,}1{3,9}0{4,}$/, 'hình đã đi xa thì trả lại bộ nhớ');
+    // Dải nền xám của đoạn khớp phải đổi theo giao diện: nhạt khi nền sáng, đậm khi nền tối.
+    const grey = () => p.$$eval('#hits canvas', all => { const c = all.find(c => c.width > 1), { data } = c.getContext('2d').getImageData(0, 0, c.width, c.height), v = []; for (let i = 0; i < data.length; i += 4) if (data[i + 3] > 200 && Math.max(data[i], data[i + 1], data[i + 2]) - Math.min(data[i], data[i + 1], data[i + 2]) < 24) v.push(data[i]); return v.reduce((s, x) => s + x, 0) / v.length; });
+    const day = await grey(); await p.emulateMedia({ colorScheme: 'dark' }); await p.waitForTimeout(100); assert.match(await drawn(), /^0{4,}1{3,9}0{4,}$/); const night = await grey(); assert.ok(night < day - 60, `xám ${day.toFixed(0)} thành ${night.toFixed(0)}`);
+    await p.evaluate(() => { dispatchEvent(new Event('beforeprint')); }); assert.equal(await drawn(), '1'.repeat(20)); await p.done();
   },
   async 'điện thoại: chọn nến trực tiếp, tìm, giao diện tối'(br) {
     const { defaultBrowserType, ...iphone } = devices['iPhone 13'], site = await market(), p = await open(br, 'dttructiep', { ...iphone, colorScheme: 'dark' }, site);

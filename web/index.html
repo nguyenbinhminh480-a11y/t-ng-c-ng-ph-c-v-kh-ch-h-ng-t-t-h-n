@@ -95,18 +95,19 @@
     <div class="act">
       <p id="error" class="alert" role="alert" hidden></p>
       <div id="go" hidden>
-        <button id="find" class="main big">Tìm đoạn giống</button><button id="save">Lưu mẫu</button>
-        <p id="saved" class="hint" role="status" hidden></p>
+        <button id="find" class="main big">Tìm đoạn giống</button>
         <div id="progress" hidden><progress id="bar" max="1" value="0" aria-label="Đang tìm"></progress><p><span id="bar-text"></span> <button id="stop" class="quiet">Dừng</button></p></div>
+        <button id="save">Lưu mẫu</button>
+        <p id="saved" class="hint" role="status" hidden></p>
       </div>
     </div>
   </section>
 
   <section class="found" aria-label="Kết quả">
-    <div id="radar" hidden>
+    <div id="radar">
       <h2>Giống mẫu ngay lúc này</h2>
       <table id="radar-grid"></table>
-      <p id="radar-note"></p>
+      <p id="radar-note">Đang lấy nến từ Binance…</p>
     </div>
     <div id="summary">
       <h2 id="sum-title" aria-live="polite">Chưa có kết quả</h2>
@@ -138,6 +139,51 @@
 </main>
 
 <main id="view-device" hidden><p id="dv-error" class="alert" role="alert" hidden></p></main>
+<!-- Những tệp lần mở đầu cần, xin một lượt thay vì chờ từng bậc import. guard.js mở khuôn này khi style.css đã tới, để không giành mạng với chữ đầu tiên. tests/rules.test.js giữ cho danh sách luôn đúng. -->
+<template id="next">
+<link rel="modulepreload" href="js/core/backup.js">
+<link rel="modulepreload" href="js/core/candles.js">
+<link rel="modulepreload" href="js/core/catalog.js">
+<link rel="modulepreload" href="js/core/codec.js">
+<link rel="modulepreload" href="js/core/fft.js">
+<link rel="modulepreload" href="js/core/frame.js">
+<link rel="modulepreload" href="js/core/match.js">
+<link rel="modulepreload" href="js/core/shape.js">
+<link rel="modulepreload" href="js/core/stats.js">
+<link rel="modulepreload" href="js/io/binance.js">
+<link rel="modulepreload" href="js/io/blocks.js">
+<link rel="modulepreload" href="js/io/clock.js">
+<link rel="modulepreload" href="js/io/db.js">
+<link rel="modulepreload" href="js/io/edition.js">
+<link rel="modulepreload" href="js/io/install.js">
+<link rel="modulepreload" href="js/io/net.js">
+<link rel="modulepreload" href="js/io/page.js">
+<link rel="modulepreload" href="js/io/prefs.js">
+<link rel="modulepreload" href="js/io/space.js">
+<link rel="modulepreload" href="js/io/tabs.js">
+<link rel="modulepreload" href="js/io/trust.js">
+<link rel="modulepreload" href="js/service/journal.js">
+<link rel="modulepreload" href="js/service/library.js">
+<link rel="modulepreload" href="js/service/live.js">
+<link rel="modulepreload" href="js/service/pool.js">
+<link rel="modulepreload" href="js/service/search.js">
+<link rel="modulepreload" href="js/service/shelf.js">
+<link rel="modulepreload" href="js/service/store.js">
+<link rel="modulepreload" href="js/ui/dom.js">
+<link rel="modulepreload" href="js/ui/draw.js">
+<link rel="modulepreload" href="js/ui/editor.js">
+<link rel="modulepreload" href="js/ui/finder.js">
+<link rel="modulepreload" href="js/ui/format.js">
+<link rel="modulepreload" href="js/ui/live-sample.js">
+<link rel="modulepreload" href="js/ui/match-screen.js">
+<link rel="modulepreload" href="js/ui/notice.js">
+<link rel="modulepreload" href="js/ui/photo-sample.js">
+<link rel="modulepreload" href="js/ui/photo.js">
+<link rel="modulepreload" href="js/ui/radar.js">
+<link rel="modulepreload" href="js/ui/results.js">
+<link rel="modulepreload" href="js/ui/saved-sample.js">
+<link rel="modulepreload" href="js/ui/scope.js">
+</template>
 <script src="js/guard.js"></script>
 <script type="module" src="js/main.js"></script>
 </body>

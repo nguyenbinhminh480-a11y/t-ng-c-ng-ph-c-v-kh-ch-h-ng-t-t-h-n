@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
+import { gzipSync } from 'node:zlib';
 import { createHash } from 'node:crypto';
 import { Store } from '../web/js/service/store.js';
 
@@ -21,7 +22,7 @@ const LAYERS = {
   ui: { may: ['core', 'service', 'ui'], bans: `${NET}|${KEEP}` },
 };
 const ENTRIES = ['web/js/main.js', 'web/js/worker.js', 'web/js/guard.js', 'web/sw.js'], OURS = WEB.filter(f => f.endsWith('.js')), layer = f => f.match(/^web\/js\/(\w+)\//)?.[1];
-const needs = f => [...text(f).matchAll(/^(?:import|export)[^'"]*?from ['"](\.[^'"]+)['"]|^import ['"](\.[^'"]+)['"]|\bimport\(['"](\.[^'"]+)['"]\)/gm)].map(m => path.posix.join(path.posix.dirname(f), m[1] ?? m[2] ?? m[3]));
+const needs = (f, lazy = true) => [...text(f).matchAll(/^(?:import|export)[^'"]*?from ['"](\.[^'"]+)['"]|^import ['"](\.[^'"]+)['"]|\bimport\(['"](\.[^'"]+)['"]\)/gm)].filter(m => lazy || !m[3]).map(m => path.posix.join(path.posix.dirname(f), m[1] ?? m[2] ?? m[3])); // lazy: kể cả mã chỉ tải khi cần
 const plain = f => text(f).replace(/\/\*[^]*?\*\/|(?<![:'"])\/\/.*$/gm, ''); // bỏ lời chú
 
 test('mỗi tệp mã thuộc một tầng, và tầng chỉ gọi những tầng bên dưới', () => {
@@ -47,11 +48,11 @@ test('mã không nạp vòng tròn, và phần chạy trong worker không đụn
   for (const f of inWorker) assert.doesNotMatch(plain(f), /\b(document|window|localStorage)\b/, `${f} chạy trong worker, ở đó không có trang`);
 });
 
-test('trang chỉ biết một địa chỉ bên ngoài: Binance, và chỉ ra mạng bằng fetch ở bốn chỗ', () => {
+test('trang chỉ biết một địa chỉ bên ngoài: Binance, và chỉ ra mạng bằng fetch ở năm chỗ', () => {
   const link = '<a href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer">'; // giấy phép của thư viện biểu đồ bắt phải ghi. Người xem bấm mới mở, trang không tự gọi
   const hosts = new Set(CODE.flatMap(f => [...text(f).replace(link, '').matchAll(/https?:\/\/([\w.-]+)/g)].map(m => m[1])));
   assert.deepEqual([...hosts].sort(), ['data-api.binance.vision', 'www.w3.org']); // w3.org là tên không gian của SVG, không phải lời gọi
-  assert.deepEqual(OURS.filter(f => /\bfetch\(/.test(plain(f))).sort(), ['web/js/io/binance.js', 'web/js/io/net.js', 'web/js/main.js', 'web/sw.js']);
+  assert.deepEqual(OURS.filter(f => /\bfetch\(/.test(plain(f))).sort(), ['web/js/guard.js', 'web/js/io/binance.js', 'web/js/io/net.js', 'web/js/main.js', 'web/sw.js']);
   for (const f of OURS) assert.doesNotMatch(plain(f), /\b(?:XMLHttpRequest|WebSocket|EventSource|sendBeacon|WebTransport|RTCPeerConnection|importScripts)\b/, f);
 });
 
@@ -59,6 +60,19 @@ test('tệp nào trang, kiểu chữ hay bản khai báo cài đặt nhắc tớ
   const app = JSON.parse(text('web/manifest.webmanifest')), named = [...app.icons.map(i => i.src), app.start_url, ...app.shortcuts.map(s => s.url), ...[...text('web/index.html').matchAll(/(?:src|href)="(?!data:|#|https:)([^"]+)"/g), ...text('web/style.css').matchAll(/url\(([^)]+)\)/g)].map(m => m[1])];
   assert.ok(named.length > 10);
   for (const f of named) assert.ok(!f.startsWith('/') && existsSync(at(`web/${f.split('#')[0]}`)), `${f} không có, hoặc không tính từ thư mục của trang`);
+});
+
+test('trang xin sớm đúng những tệp mà lần mở đầu cần, và gói tải lần đầu dưới trần', () => {
+  const reach = (...from) => { for (const f of from) for (const g of needs(f, false)) if (!from.includes(g)) from.push(g); return from; };
+  const page = text('web/index.html'), early = page.match(/<template id="next">([^]*?)<\/template>/)?.[1] ?? assert.fail('không còn danh sách xin sớm');
+  const main = reach('web/js/main.js').slice(1).map(f => f.slice(4)).sort(), want = main.map(f => `<link rel="modulepreload" href="${f}">`).join('\n');
+  assert.equal(early.trim(), want, `danh sách đúng là:\n${want}`);
+  assert.ok(page.indexOf('</template>') < page.indexOf('js/guard.js')); assert.match(text('web/js/guard.js'), /document\.head\.append\(document\.getElementById\('next'\)\.content\)/);
+  // Từ lúc mở tới lúc đọc xong ảnh mẫu, máy chủ nén gzip. Hai màn kia và thư viện biểu đồ không được lẫn vào đây.
+  const all = new Set(['web/index.html', 'web/style.css', 'web/js/guard.js', 'web/data/manifest.json', 'web/sample.webp', ...reach('web/js/main.js'), ...reach('web/js/worker.js'), ...WEB.filter(f => f.endsWith('.woff2'))]);
+  for (const f of all) assert.doesNotMatch(f, /lightweight|ui\/(?:archive|device)\.js/);
+  const kb = [...all].reduce((s, f) => s + (/woff2|webp/.test(f) ? statSync(at(f)).size : gzipSync(readFileSync(at(f)), { level: 6 }).length), 0) / 1000, max = MOC['trang']['trần tải lần mở đầu, đã nén (KB)'];
+  assert.ok(kb <= max, `lần mở đầu phải tải ${kb.toFixed(1)} KB, trần là ${max} KB`);
 });
 
 test('không tệp nào của trang bị bỏ quên, tổng dung lượng dưới trần', () => {

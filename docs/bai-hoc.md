@@ -40,6 +40,10 @@ Mỗi dòng ghi tên bài kiểm sẽ đỏ nếu lỗi quay lại. `tests/rules
 - **Chính sách "chỉ nối tới sàn" không có tác dụng trong worker, nơi đọc ảnh.** Worker mở thẳng từ một tệp thì theo chính sách gửi kèm tệp đó, mà GitHub Pages không gửi gì; phải mở qua địa chỉ `blob:`. Lúc thử tấn công cũng phải chạy như mã của trang: lệnh `evaluate` của Playwright được miễn lệnh cấm `eval` nên cho kết quả sai. Canh: `mã lạ trong trang hay trong worker`.
 - **Ảnh toàn nhiễu làm trang bận 24 giây rồi hiện "Maximum call stack size exceeded".** `Math.min(...mảng)` tràn ngăn xếp khi mảng có cỡ trăm nghìn số, dùng `reduce`. Canh: `ảnh không phải chart thì từ chối nhanh`.
 - **Địa chỉ `#constructor` ra trang trống.** Bảng tra bằng chữ từ ngoài vào phải có `__proto__: null`. Canh: `mở thẳng tới màn Kho nến hay Trên máy`.
+- **Bật tương phản cao của Windows thì biểu đồ là một khối đen.** Màu vẽ được hỏi qua một phần tử thử, mà ở chế độ này trình duyệt ép mọi phần tử về cùng một màu chữ. Phần tử thử, và nút nào tự tô nền, phải khai `forced-color-adjust:none`. Canh: `chế độ tương phản cao của Windows`.
+- **Đi bằng phím Tab thì chỗ đang đứng nằm khuất sau thanh nút dính cuối màn,** tới 13 chỗ trên điện thoại nhỏ. Bài soát tiếp cận không thấy, vì chính nó cho thanh đó đứng yên trước khi soát. Hàng nút trượt ngang cũng vậy: nút mới ló ra vài điểm ảnh thì Chrome coi là đã thấy. Canh: `đi bằng phím Tab thì chỗ đang đứng không bao giờ bị che`.
+- **Trang nhảy lúc đang nạp (CLS 0,22 lúc mở, 0,46 ở màn Trên máy).** Nhảy mạnh nhất là khối dựng rỗng trước rồi mới điền chữ; điền xong hẵng cho hiện. Khối nào chắc chắn sẽ có thì chừa sẵn chỗ. Canh: `qua từng màn mà trang không nhảy`.
+- **Xin sớm danh mục bằng `<link rel="preload">` thì nhận bản cũ tới 10 phút.** Kiểu đó dùng cả bản trình duyệt đang nhớ tạm, dù mã đã xin bằng `no-cache`. Giờ `web/js/guard.js` tự xin đúng kiểu và `web/js/io/net.js` dùng câu trả lời đó. Canh: `kho đổi cách ghi thì tự sang bản đọc được`.
 - **"13 tăng / 7 giảm" đứng một mình thì trông như tín hiệu.** Thống kê nào cũng phải kèm mốc để so. Canh: `mỗi lần tìm kèm mốc để so`, `README nói đúng những con số đã đo`.
 
 ## Đã thử, không ăn thua
@@ -59,6 +63,8 @@ Ghi kèm số đo, để lần sau biết khi nào đáng thử lại.
 - **Cấm mã lạ gửi ra ngoài bằng WebRTC hay bằng cách chuyển trang:** Chromium của Playwright 1.63 báo không hiểu lệnh `webrtc 'block'`, và máy lạ vẫn nhận đủ 4 gói tin; lệnh cấm chuyển trang thì đã bị bỏ khỏi chuẩn. Hàng rào thật là không cho mã lạ chạy.
 - **Cài lại service worker ngay sau khi bỏ, để khỏi phải nạp trang hai lần:** Chrome dựng lại đúng bản vừa bỏ, 10 giây sau vẫn là nó. Phải nạp trang cho thoát khỏi bản cũ rồi mới cài.
 - **Soát kiểu bằng TypeScript (`checkJs`, không strict):** 189 ghi chú, chỗ nào xem cũng là nhiễu.
+- **Xin sớm mọi tệp mã ngay sau `style.css`:** đo với 4G chậm và máy chậm 4 lần, dùng được sớm hơn (1.800 → 1.355 ms) nhưng chữ đầu tiên hiện muộn hơn (492 → 1.004 ms), vì mã giành mạng với phông chữ. Để cuối trang hay hạ ưu tiên thì vẫn muộn 330 đến 520 ms. Cách đang dùng đợi `style.css` tới rồi mới xin: 1.495 ms, chữ đầu tiên giữ nguyên. Xin sớm thêm 11 tệp chỉ worker cần thì mất gần hết phần được.
+- **Vẽ bằng WebGL hay WebGPU:** chưa cần. Canvas 2D vẽ 391 nến trực tiếp mất 1,1 ms trên máy chậm 4 lần (chậm nhất 2,8 ms), vẽ liên tục vẫn đủ 60 khung hình mỗi giây, mà trang chỉ vẽ lại 2 giây một lần. Chỗ nặng thật là vẽ cả 20 hình kết quả cùng lúc; giờ chỉ vẽ hình gần tầm mắt.
 - **Thu nhỏ khung nhìn cho bộ đo đọc ảnh chạy nhanh hơn:** 20,6 giây so với 21, vì gần hết thời gian là đọc ảnh.
 
 ## Bẫy khi chạy thử
@@ -69,5 +75,6 @@ Ghi kèm số đo, để lần sau biết khi nào đáng thử lại.
 - `route()` của Playwright không thấy những tệp do service worker trả, và bật nó lên thì trình duyệt thôi nhớ tạm. Bài nào chặn một tệp của trang rồi tải lại thì phải mở với `serviceWorkers: 'block'`; bài nào thử việc nhớ tạm thì không được dùng `route()`.
 - Mở mọi kịch bản trình duyệt cùng lúc thì 17 trong 18 kịch bản hết giờ dù trang không có lỗi. `tests/e2e.cjs` chạy mỗi nhân một kịch bản; đừng chạy thêm việc nặng bên cạnh.
 - Mốc là con số cố định thì đề bài cũng phải cố định. Bộ ảnh đo từng do trình duyệt vẽ lại mỗi lần, và chốt phông chữ vẫn chưa đủ: hai bản Chromium vẽ 240 ảnh mà không ảnh nào giống hệt nhau, nên cùng một bộ đọc được 239 và 137 ở máy này, 238 và 128 trên GitHub. Đưa cùng một ảnh cho cả hai bản thì kết quả đọc giống nhau tới từng chữ số. Giờ 240 ảnh đó cất trong `tests/bench/anh`; ảnh vẽ mới chỉ dùng để so hai bản mã trên cùng một bộ.
+- Kiểm "chữ có nhìn ra được không" ở chế độ tương phản cao thì phải đo trên ảnh chụp và đếm nét chữ. So màu tính ra thì nền trong suốt khác nền trắng dù nhìn y hệt; lấy độ tương phản lớn nhất trong nút thì chữ trắng trên nền trắng vẫn qua, nhờ cái viền.
 - Bài kiểm mới phải đỏ trên mã cũ rồi mới đáng tin. Không có mã cũ thì gài lỗi vào mã rồi xem bài có đỏ không.
 - Trang riêng trên claude.ai không gọi được Binance, không có service worker, và chèn mã của nó vào trang. Vì vậy chính sách kết nối và số hiệu bản (`tools/stamp.mjs`) chỉ được gắn lúc đăng lên GitHub Pages, không ghi vào `web/index.html`; không có số hiệu thì trang không bật service worker.
