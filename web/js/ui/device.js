@@ -17,13 +17,13 @@ export class Device {
   constructor({ now, library, install, threads }) {
     Object.assign(this, { now, library, install, threads });
     const act = (id, text, f) => h('button', { id, onclick: () => { clear(); put($('dv-note'), ''); f().catch(fail); } }, text), card = (title, ...kids) => h('section.card', null, h('h2', null, title), ...kids);
-    $('view-device').append(
+    $('view-device').append(h('div', { id: 'dv-cards', hidden: true }, // hiện ra khi đã có số để điền, không thì các thẻ rỗng phình ra và trang nhảy
       h('p.hint', { id: 'dv-note', role: 'status' }),
       card('Nến đã tải', h('p', { id: 'dv-held' }), h('p.hint', { id: 'dv-safe' }), h('div.row', null, act('dv-keep', 'Xin giữ lâu dài', () => this.#keep()), act('dv-wipe', 'Xoá nến đã tải', () => this.#wipe()))),
       card('Mẫu đã lưu', h('p', { id: 'dv-samples' }), h('div.row', null, act('dv-save', 'Sao lưu ra tệp', () => this.#save()),
         h('input.file', { type: 'file', id: 'dv-file', accept: '.json,application/json', onchange: e => { const [f] = e.target.files; e.target.value = ''; clear(); if (f) this.#load(f).catch(fail); } }), h('label.button', { for: 'dv-file' }, 'Khôi phục từ tệp'))),
       h('section.card', { id: 'dv-app' }, h('h2', null, 'Cài ra màn hình chính'), h('p', { id: 'dv-how' }), h('div.row', null, act('dv-install', 'Cài ứng dụng', () => this.#install()))),
-      card('Tình trạng', h('dl', { id: 'dv-facts' }), h('h3', null, 'Vừa xảy ra'), h('ol', { id: 'dv-notes' }), h('p.hint', null, 'Phần này chỉ nằm trên máy bạn. Muốn báo lỗi thì chép lại rồi tự gửi.'), h('div.row', null, act('dv-copy', 'Chép tình trạng', () => this.#copy()))));
+      card('Tình trạng', h('dl', { id: 'dv-facts' }), h('h3', null, 'Vừa xảy ra'), h('ol', { id: 'dv-notes' }), h('p.hint', null, 'Phần này chỉ nằm trên máy bạn. Muốn báo lỗi thì chép lại rồi tự gửi.'), h('div.row', null, act('dv-copy', 'Chép tình trạng', () => this.#copy())))));
     library.watch(() => this.#again());
   }
   async #again() { if (!$('view-device').hidden) await this.show().catch(fail); }
@@ -47,6 +47,7 @@ export class Device {
     ];
     $('dv-facts').replaceChildren(...this.facts.map(([k, v]) => h('div', null, h('dt', null, k), h('dd', null, v))));
     $('dv-notes').replaceChildren(...notes().map(n => h('li', { class: n.bad ? 'bad' : null }, line(n))));
+    $('dv-cards').hidden = false;
   }
 
   async #keep() { const ok = await persist(); await this.show(); put($('dv-note'), ok ? 'Trình duyệt đã đồng ý giữ lâu dài.' : 'Trình duyệt chưa đồng ý. Cài trang ra màn hình chính, hoặc dùng trang thường xuyên hơn, rồi thử lại.'); }

@@ -44,7 +44,7 @@ export class Archive {
 
   theme() {
     const [panel, text, line, up, down, grid] = ink(['--panel', '--ink', '--line', '--up', '--down', '--veil']);
-    this.chart.applyOptions({ layout: { background: { color: panel }, textColor: text, fontFamily: 'Inter, sans-serif', fontSize: 13 }, grid: { vertLines: { visible: false }, horzLines: { color: grid } }, rightPriceScale: { borderColor: line } });
+    this.chart.applyOptions({ layout: { background: { color: panel }, textColor: text, fontFamily: 'Inter, sans-serif', fontSize: 13 }, grid: { vertLines: { visible: false }, horzLines: { color: grid } }, rightPriceScale: { borderColor: line, minimumWidth: 88 } });
     this.chart.applyOptions({ timeScale: { borderColor: line } });
     this.series.applyOptions({ upColor: up, downColor: down, wickUpColor: up, wickDownColor: down });
     this.colors = { text };

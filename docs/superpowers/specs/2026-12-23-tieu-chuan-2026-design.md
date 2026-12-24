@@ -103,7 +103,7 @@ Bốn điểm vào ghép các tầng lại: `main.js` (trang), `worker.js` (tín
 7. Bộ màu cho người mù màu, bố cục không nhảy, ngân sách Core Web Vitals.
 8. Chạy kịch bản trên Chromium, Firefox, WebKit và nhiều khổ máy; kiểm sau khi đăng.
 
-**Không làm, và lý do:** tài khoản, đồng bộ qua máy chủ (phá luật 1 và 5); tín hiệu mua bán (luật 4); WebGL/WebGPU cho biểu đồ (Canvas 2D vẽ một nhịp dưới 5 ms, không có gì để sửa); SharedWorker (Safari cũ và chế độ riêng tư không có, BroadcastChannel và Web Locks đủ).
+**Không làm, và lý do:** tài khoản, đồng bộ qua máy chủ (phá luật 1 và 5); tín hiệu mua bán (luật 4); WebGL/WebGPU cho biểu đồ (đo rồi: Canvas 2D vẽ 391 nến mất 1,1 ms trên máy chậm 4 lần, chậm nhất 2,8 ms); SharedWorker (Safari cũ và chế độ riêng tư không có, BroadcastChannel và Web Locks đủ).
 
 **Thất bại cần tránh:** tầng lớp cho đẹp mà không luật nào canh; bản mới nhanh hơn nhưng ra danh sách khác vét cạn; dữ liệu trên máy người dùng mất khi đổi định dạng; service worker giữ người dùng mãi ở bản cũ.
 

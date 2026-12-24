@@ -18,13 +18,14 @@ export const put = (el, text) => { if (el.textContent !== text) el.textContent =
 // Chỉ dựng lại khi danh sách đổi: thay nút đang được chọn bằng nút mới thì người dùng bàn phím mất chỗ đang đứng.
 export const chips = (box, key, list, on) => {
   const sign = JSON.stringify(list);
+  if (!box.drawn) box.addEventListener('focusin', e => { if (e.target.matches(':focus-visible')) reveal(box, e.target); }); // chỉ khi đi bằng phím: đang chạm mà hàng chạy đi thì lại trúng chip khác
   if (box.drawn !== sign) { box.drawn = sign; box.replaceChildren(...list.map(([v, text, name]) => h('button', { [`data-${key}`]: v, 'aria-label': name && `${text}, ${name}` }, String(text)))); }
   for (const b of box.children) b.setAttribute('aria-pressed', on(b.dataset[key]));
 };
 
-// Hàng chip trượt ngang trên điện thoại: cuộn cho chip đang chọn hiện ra nếu nó đang khuất.
-export const reveal = box => {
-  const b = box.querySelector('[aria-pressed=true]'), at = b?.offsetLeft - box.offsetLeft;
+// Hàng chip trượt ngang trên điện thoại: cuộn cho chip b hiện ra trọn vẹn nếu nó đang khuất. Không nói b thì là chip đang chọn.
+export const reveal = (box, b = box.querySelector('[aria-pressed=true]')) => {
+  const at = b?.offsetLeft - box.offsetLeft;
   if (b && (at < box.scrollLeft || at + b.offsetWidth > box.scrollLeft + box.clientWidth)) box.scrollLeft = at - (box.clientWidth - b.offsetWidth) / 2;
 };
 

@@ -1,6 +1,7 @@
 // Tải trọn một tệp của trang. Mạng yếu có thể treo mãi mà không báo lỗi, nên im lặng quá STALL thì bỏ và thử lại một lần.
 const STALL = 20000, REST = 1000;
 const wait = ms => new Promise(ok => setTimeout(ok, ms));
+const early = globalThis.early ?? {}, first = url => { const p = early[url]; delete early[url]; return p; }; // tệp mà guard.js đã xin sớm, dùng được một lần
 
 // Chờ p tối đa ms mili giây, quá thì báo lỗi. Xong sớm thì dọn luôn hẹn giờ.
 export function late(p, ms) {
@@ -26,7 +27,7 @@ async function once(url, init) {
   const alive = () => { clearTimeout(timer); timer = setTimeout(() => stop.abort(), STALL); };
   try {
     alive();
-    const res = await fetch(url, { ...init, signal: stop.signal });
+    const res = await first(url) ?? await fetch(url, { ...init, signal: stop.signal });
     if (res.status === 404) throw stale();
     if (!res.ok) throw new Error(`máy chủ trả lời ${res.status}`);
     const parts = [], body = res.body.getReader();

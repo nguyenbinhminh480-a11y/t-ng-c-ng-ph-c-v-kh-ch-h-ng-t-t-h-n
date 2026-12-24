@@ -1,11 +1,15 @@
 export const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-// Màu đã phân giải theo giao diện sáng/tối (canvas không hiểu light-dark()).
+// Màu đã phân giải theo giao diện sáng/tối (canvas không hiểu light-dark()). Nhớ lại cho các lần vẽ sau; đổi giao diện thì gọi newInk().
+let inks = new Map();
+export const newInk = () => { inks = new Map(); };
 export function ink(names) {
+  if (names.every(n => inks.has(n))) return names.map(n => inks.get(n));
   const probe = document.createElement('i');
+  probe.style.forcedColorAdjust = 'none'; // không thì ở chế độ tương phản cao, màu nào cũng thành màu chữ và biểu đồ là một khối đen
   document.body.append(probe);
-  const out = names.map(n => { probe.style.color = `var(${n})`; return getComputedStyle(probe).color; });
+  for (const n of names) { probe.style.color = `var(${n})`; inks.set(n, getComputedStyle(probe).color); }
   probe.remove();
-  return out;
+  return names.map(n => inks.get(n));
 }
 export function fit(canvas, height) {
   const k = Math.min(3, devicePixelRatio || 1), w = canvas.clientWidth, h = height ?? canvas.clientHeight;
@@ -43,11 +47,12 @@ function axis(h, step, lists) {
   return { y, bars };
 }
 
-// Đoạn khớp, phần sau đó trên nền sẫm hơn, và đường giá đóng của mẫu chồng lên.
+// Đoạn khớp, phần sau đó trên nền sẫm hơn và sau một vạch chia, và đường giá đóng của mẫu chồng lên.
 export function drawHit(canvas, hit, sample) {
   const { g, w, h } = fit(canvas), { px, n, after } = hit, step = w / (n + Math.max(hit.ahead, after.length / 4));
-  const [up, down, main, veil, soft] = ink(['--up', '--down', '--ink', '--veil', '--soft']), { y, bars } = axis(h, step, [px, after]);
+  const [up, down, main, veil, soft, line] = ink(['--up', '--down', '--ink', '--veil', '--soft', '--line']), { y, bars } = axis(h, step, [px, after]);
   g.fillStyle = veil; g.fillRect(n * step, 0, w - n * step, h);
+  g.fillStyle = line; g.fillRect(n * step, 0, 1, h);
   bars(g, px, 0, up, down);
   bars(g, after, n, up, down);
   // Co giãn mẫu cho khít nhất theo bình phương tối thiểu.

@@ -22,14 +22,12 @@ export class Radar {
   // sample: [mở, cao, thấp, đóng, ...] hoặc null; own: dãy nến đang làm mẫu, không so với chính nó; ok: lần hỏi sàn vừa rồi có được không.
   update(sample, own, ok) { panel('radar', () => this.#update(sample, own, ok)); }
   #update(sample, own, ok) {
-    $('radar').hidden = !sample;
-    if (!sample) return;
-    const q = quick(sample), off = ok === false && !this.feeds.some(f => f.live);
+    const q = sample && quick(sample), off = ok === false && !this.feeds.some(f => f.live);
     let best = null;
     for (const c of this.cells) {
       const { feed, box } = c, m = c.found = q && feed !== own ? feed.match(q) : null;
       c.n = q?.n ?? 0;
-      put(box, feed === own ? 'mẫu' : m ? whole(m.score) : feed.live ? '–' : '…'); // –: nến gần đây không đủ để so
+      put(box, feed === own ? 'mẫu' : m ? whole(m.score) : feed.live ? '–' : '…'); // –: chưa có mẫu, hoặc nến gần đây không đủ để so
       box.disabled = !m;
       box.className = m && m.score >= hot(q.n) ? 'hot' : '';
       box.setAttribute('aria-label', `${name(feed)}: ${feed === own ? 'đang làm mẫu' : m ? `giống ${whole(m.score)}` : 'chưa có'}`);
@@ -37,7 +35,7 @@ export class Radar {
     }
     $('radar-grid').hidden = off;
     put($('radar-note'), off ? 'Trang này không gọi được Binance nên chưa so được mẫu với nến đang chạy.'
-      : !best ? 'Đang lấy nến từ Binance…'
+      : !q ? 'Có mẫu thì bảng này so mẫu với nến đang chạy của từng đồng.' : !best ? 'Đang lấy nến từ Binance…'
       : `${best.found.score >= hot(q.n) ? `${name(best.feed)} đang giống mẫu nhất, ${whole(best.found.score)}.` : 'Chưa có đồng nào giống mẫu rõ rệt.'} Ô đậm (từ ${Math.ceil(hot(q.n) * 100)}%) là mức hiếm khi trùng hợp. Chạm vào ô để xem.`);
   }
 }

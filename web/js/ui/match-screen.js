@@ -15,9 +15,9 @@ import { Radar } from './radar.js';
 const SOURCES = ['photo', 'live', 'saved'], NONE = [], IMAGE = f => f.type.startsWith('image/');
 
 export class MatchScreen {
-  // pool, reader: hai nhóm worker. demo(): lấy ảnh mẫu. onFollow(): những dãy nến cần hỏi sàn đã đổi. onOpen(đồng, khung, lúc, số nến): xem trong kho nến.
-  constructor({ pool, reader, prefs, library, demo, onFollow, onOpen }) {
-    Object.assign(this, { prefs, library, demo, onFollow, onOpen, mode: 'photo', live: null, radar: null, ok: null, calm: 0 });
+  // pool, reader: hai nhóm worker. demo(): lấy ảnh mẫu. eager: có được tự tải nến để tìm thử với ảnh mẫu không. onFollow(): những dãy nến cần hỏi sàn đã đổi. onOpen(đồng, khung, lúc, số nến): xem trong kho nến.
+  constructor({ pool, reader, prefs, library, demo, eager, onFollow, onOpen }) {
+    Object.assign(this, { prefs, library, demo, eager, onFollow, onOpen, mode: 'photo', live: null, radar: null, ok: null, calm: 0 });
     this.photo = new PhotoSample(reader, { onChange: (fresh, err) => this.#read(fresh, err), onSpan: () => this.#compare(), onWait: () => this.#gate() });
     this.saved = new SavedSample(library, prefs, () => { if (this.mode === 'saved') { this.#fresh(); this.#turn(); } });
     this.scope = new Scope(prefs);
@@ -27,6 +27,7 @@ export class MatchScreen {
     $('lv-auto').checked = prefs.get('auto', v => typeof v === 'boolean', true);
     $('lv-auto').onchange = () => { prefs.set('auto', $('lv-auto').checked); this.#auto(); };
     setInterval(() => { if (this.mode === 'live' && !document.hidden) this.live?.tick(); }, 1000);
+    new ResizeObserver(([e]) => document.documentElement.style.setProperty('--act', `${e.target.offsetHeight}px`)).observe(document.querySelector('.act'));
     this.#receive();
   }
 
@@ -52,7 +53,7 @@ export class MatchScreen {
     const image = await load();
     if (!image || !idle()) return;
     await this.show(image, 'Đây là ảnh mẫu, hãy thay bằng ảnh của bạn');
-    if (!this.finder.results.found && !this.finder.running && this.mode === 'photo') await this.finder.find(this.scope.light);
+    if (this.eager && !this.finder.results.found && !this.finder.running && this.mode === 'photo') await this.finder.find(this.scope.light);
   }
 
   get from() { return this[this.mode]; } // nguồn đang chọn; nến trực tiếp là null khi kho nến chưa mở

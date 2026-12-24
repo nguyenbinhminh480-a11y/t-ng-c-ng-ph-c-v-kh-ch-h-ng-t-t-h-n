@@ -13,7 +13,7 @@ h1,h2,.score{font-weight:600;line-height:1.05;margin:0;letter-spacing:-.048em}
 h1{font-size:26px}h2{font-size:clamp(24px,3vw,34px);text-wrap:balance}p{margin:0}
 /* Đầu trang luôn tối, ở cả hai giao diện. Dòng trạng thái giữ sẵn chỗ cho hai dòng chữ, hoặc cho nút đổi bản, để trang không nhảy khi nó đổi. */
 header{color-scheme:dark;display:flex;flex-wrap:wrap;gap:8px 28px;align-items:center;background:#101214;color:#f1f3f4;padding:12px max(16px,3vw)}
-header p{margin-left:auto;font-size:14px;color:#b6bec5;min-height:44px;display:flex;align-items:center}header .quiet{padding-inline:0}
+header p{flex:1 1 300px;justify-content:flex-end;font-size:14px;color:#b6bec5;min-height:44px;display:flex;align-items:center}header .quiet{padding-inline:0}
 nav{display:flex;gap:4px}
 nav a{color:#c8cfd5;text-decoration:none;padding:10px 14px;border-radius:6px;font-weight:500}
 nav a[aria-current=page]{background:#f1f3f4;color:#101214}
@@ -29,7 +29,7 @@ nav a[aria-current=page]{background:#f1f3f4;color:#101214}
 #lv-state.on::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--up);margin-right:6px}
 #lv-chart{display:block;width:100%;height:260px;border-radius:6px}
 .shot{position:relative;background:var(--veil);border-radius:6px;overflow:hidden;min-height:180px}
-.shot canvas{display:block;width:100%}
+.shot canvas{display:block;width:100%;aspect-ratio:45/26} /* khổ của ảnh mẫu; có ảnh rồi thì theo ảnh */
 /* Dấu cộng dời bằng bàn phím: để trống ở tâm cho thấy đúng màu đang chỉ. */
 #aim{position:absolute;width:48px;height:48px;margin:-24px;pointer-events:none;scroll-margin:24px 24px 96px;filter:drop-shadow(0 0 1px #000) drop-shadow(0 0 1px #000);background:
   linear-gradient(#fff,#fff) 50% 0/2px 18px,linear-gradient(#fff,#fff) 50% 100%/2px 18px,linear-gradient(#fff,#fff) 0/18px 2px,linear-gradient(#fff,#fff) 100%/18px 2px;background-repeat:no-repeat}
@@ -46,7 +46,8 @@ button:hover,.button:hover{border-color:var(--ink)}
 .main{background:var(--main);color:var(--on-main);border-color:var(--main)}
 .big{flex:1 1 150px;flex-wrap:wrap;column-gap:6px;min-height:54px;font-size:18px;font-weight:600}.big small{font-size:14px;font-weight:400;opacity:.8}
 .bench::after{content:""}
-/* Nút tìm và báo lỗi luôn nằm trong tầm mắt, dù phần chọn ở trên dài đến đâu. */
+/* Nút tìm và báo lỗi luôn nằm trong tầm mắt, dù phần chọn ở trên dài đến đâu. --act là chiều cao thanh này, do match-screen.js đo: đi bằng phím Tab thì trang cuộn đủ để thanh không che chỗ đang đứng. */
+:root,.bench{scroll-padding-bottom:calc(var(--act,0px) + 8px)}
 .act{position:sticky;bottom:0;z-index:1;margin:0 -14px -12px;padding:8px 14px 14px;display:grid;gap:8px;background:var(--panel);border-top:1px solid var(--line);border-radius:0 0 10px 10px}
 .act:not(:has(>:not([hidden]))){display:none}
 .quiet{border-color:transparent;background:none;text-decoration:underline;text-underline-offset:3px}
@@ -81,6 +82,7 @@ svg .u{fill:var(--up);stroke:var(--up)}svg .d{fill:var(--down);stroke:var(--down
 #sv-list form{display:flex;gap:6px;padding:4px}#sv-list input{flex:1}
 .found{display:grid;gap:10px}
 #radar{background:var(--panel);border-radius:8px;padding:14px;display:grid;gap:10px}
+#radar:has(#radar-grid:empty){min-height:314px;align-content:space-between}#radar-note{min-height:42px} /* chừa sẵn chỗ cho bảng */
 #radar h2{font-size:20px}
 #radar-note{font-size:14px;color:var(--soft)}
 #radar table{width:100%;border-collapse:separate;border-spacing:3px;table-layout:fixed}#radar thead td{width:62px}
@@ -105,31 +107,46 @@ svg .u{fill:var(--up);stroke:var(--up)}svg .d{fill:var(--down);stroke:var(--down
 .then{grid-column:2;display:flex;flex-wrap:wrap;gap:2px 16px;align-items:center;font-size:14px;color:var(--soft)}
 .then b{font-size:17px;color:var(--ink)}.then .quiet{margin-left:auto;font-size:14px;padding:4px 0}
 .up::before{content:"▲ ";color:var(--up)}.down::before{content:"▼ ";color:var(--down)}
-#view-device{padding:16px max(16px,3vw) 32px;display:grid;gap:12px;max-width:900px;margin:auto}
+#view-device{padding:16px max(16px,3vw) 32px;display:grid;gap:12px;max-width:900px;margin:auto}#dv-cards{display:contents}
 .card{background:var(--panel);border-radius:8px;padding:14px 16px;display:grid;gap:10px}.card h2{font-size:20px;line-height:1.2}.card h3{font-size:16px;margin:0}
 #dv-facts{margin:0;display:grid;gap:6px;font-size:14px}#dv-facts div{display:grid;grid-template-columns:110px minmax(0,1fr);gap:12px}#dv-facts dt{color:var(--soft)}#dv-facts dd{margin:0;overflow-wrap:anywhere}
 #dv-notes{margin:0;padding:0;list-style:none;display:grid;gap:6px;font-size:14px}#dv-notes li{overflow-wrap:anywhere;padding-left:10px;border-left:3px solid var(--line)}#dv-notes .bad{border-color:var(--down)}
 #view-archive{padding:16px max(16px,3vw) 32px;display:grid;gap:12px}
 .bar{display:flex;flex-wrap:wrap;gap:10px 24px;align-items:center}
-.bar form{margin-left:auto}
+/* Hai hàng nút dựng xong sau khi màn đã hiện: khai trước bề rộng để lúc còn rỗng chúng cũng xuống dòng y như khi đầy. */
+.bar .chips{min-height:44px}#ar-assets{flex:0 1 300px}#ar-tfs{flex:1 1 864px}
+.bar form{flex:1 0 100%;justify-content:flex-end}
 #ar-go{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 @media(max-width:480px){#ar-go label{flex:1 0 100%;display:flex;align-items:center;gap:8px}#ar-go input{flex:1}#ar-go button{flex:1}}
 #chart{height:clamp(320px,62vh,760px);background:var(--panel);border-radius:8px;overflow:hidden}
 #candle{background:var(--panel);border-radius:8px;padding:14px 16px;display:flex;flex-wrap:wrap;gap:14px 32px;align-items:center;min-height:86px}
 #candle dl{margin:0;display:flex;flex-wrap:wrap;gap:8px 26px}#candle dt{font-size:14px;color:var(--soft)}#candle dd{margin:0;font-weight:600;font-size:17px}
 #candle h2{font-size:20px;line-height:1.2}#candle h2 small{display:block;font:400 14px/1.4 Inter,sans-serif;color:var(--soft)}
+/* Chế độ tương phản cao (Windows): dùng bảng màu của người dùng. Màu nến giữ nguyên vì nó mang thông tin, nút đang chọn lấy màu "đang chọn" của máy. */
+@media(forced-colors:active){
+  :root{--bg:Canvas;--panel:Canvas;--veil:Canvas;--ink:CanvasText;--soft:CanvasText;--line:CanvasText;--main:Highlight;--on-main:HighlightText}
+  button[aria-pressed=true],.main,nav a[aria-current=page],#radar td .hot,progress,.swatches i,#sum-bar span{forced-color-adjust:none}
+  #sum-bar .n{background:Canvas;border:1px solid CanvasText}
+  nav a[aria-current=page]{background:Highlight;color:HighlightText}
+  #sv-list .pick{forced-color-adjust:auto}#sv-list li:has([aria-pressed=true]){outline:3px solid Highlight}
+  .bench,#radar,.card,#candle,#hits li,progress{border:1px solid CanvasText}
+}
 @media(max-width:860px){
   #view-match{grid-template-columns:minmax(0,1fr)}
   .bench{position:static;max-height:none;overflow:visible}
-  header p{margin-left:0;width:100%}
+  header p{flex-basis:100%;justify-content:flex-start}
+  /* Trước khi đọc xong ảnh, phần chọn mẫu đã chiếm trọn màn hình: các mục sắp hiện ra không đẩy phần kết quả đi. */
+  .bench:has(#by-photo:not([hidden])>#after-read[hidden]){min-height:100lvh}
   nav{width:100%}nav a{flex:1;text-align:center;padding-inline:8px}
 }
 @media(max-width:560px){
   .seg button{font-size:15px}
   #hits li{grid-template-columns:auto minmax(0,1fr)}#hits canvas,.then{grid-column:1/-1}
   .chips button{flex:1 0 52px}
-  .slide{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin-right:-14px;padding-right:14px}.slide button{flex:0 0 auto}
-  .bar form,.bar .chips{margin-left:0;width:100%}
+  .bar form,.bar .chips{flex:1 0 100%}
   #lv-chart{height:220px}
   #radar{padding:12px 8px}#radar td button{min-height:44px;font-size:14px}
+}
+@media(max-width:900px){ /* mười lăm khung không vừa một hàng nữa: trượt ngang */
+  .slide{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin-right:-14px;padding-right:14px}.slide button{flex:0 0 auto}
 }

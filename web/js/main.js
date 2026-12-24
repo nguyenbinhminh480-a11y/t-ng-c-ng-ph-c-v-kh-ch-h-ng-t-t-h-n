@@ -1,6 +1,7 @@
 // Điểm vào của trang: mở kho nến, dựng các màn, nối chúng với nhịp hỏi sàn và thanh địa chỉ.
 import * as edition from './io/edition.js';
 import * as install from './io/install.js';
+import { thrifty } from './io/page.js';
 import * as prefs from './io/prefs.js';
 import { script } from './io/trust.js';
 import { oops, stopwatch } from './service/journal.js';
@@ -10,6 +11,7 @@ import { Pool } from './service/pool.js';
 import { Feeds, Live } from './service/live.js';
 import { MatchScreen } from './ui/match-screen.js';
 import { $, h, put } from './ui/dom.js';
+import { newInk } from './ui/draw.js';
 import { fail, clear } from './ui/notice.js';
 import { TFS, int, day, clock } from './ui/format.js';
 
@@ -17,7 +19,7 @@ const worker = { url: script('js/worker.js'), here: async () => (await import('.
 const cores = navigator.hardwareConcurrency || 2, threads = Math.max(1, Math.min(4, (navigator.deviceMemory ?? 8) <= 2 ? 1 : cores - 1));
 const VIEWS = { __proto__: null, 'doi-chieu': 'match', 'kho-nen': 'archive', 'tren-may': 'device' }, NONE = [], library = new Library(), watch = stopwatch('Mở trang');
 let stores = null, feeds = null, live = null, archive = null, device = null, jump = null, fresh = false, view = 'match';
-const match = new MatchScreen({ pool: new Pool(threads, worker), reader: new Pool(1, worker), prefs, library, onFollow: follow,
+const match = new MatchScreen({ pool: new Pool(threads, worker), reader: new Pool(1, worker), prefs, library, eager: !thrifty(), onFollow: follow,
   demo: async () => { const res = await fetch(new URL('../sample.webp', import.meta.url)); return res.ok && res.blob(); },
   onOpen: (asset, tf, ms, n) => { jump = { asset, tf, ms, n }; location.hash = '#kho-nen'; } });
 
@@ -57,9 +59,9 @@ function status() {
 }
 
 addEventListener('hashchange', () => route().catch(fail));
-const retheme = () => { match.paint(); archive?.theme(); };
+const retheme = () => { newInk(); match.paint(); archive?.theme(); };
 new MutationObserver(retheme).observe(document.documentElement, { attributeFilter: ['data-theme'] });
-matchMedia('(prefers-color-scheme:dark)').addEventListener('change', retheme);
+for (const q of ['(prefers-color-scheme:dark)', '(forced-colors:active)']) matchMedia(q).addEventListener('change', retheme);
 
 window.started();
 addEventListener('error', e => oops(e.error ?? e.message, 'trang'));
