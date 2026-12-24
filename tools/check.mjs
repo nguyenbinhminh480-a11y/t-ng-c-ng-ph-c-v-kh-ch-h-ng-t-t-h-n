@@ -2,6 +2,7 @@
 //     npm test                        phần nhanh (js, py): vài giây, chỉ cần Node và numpy
 //     npm run check                   mọi bước, khoảng 1 phút. Đạt hết mới được coi là xong việc
 //     node tools/check.mjs web anh    chỉ vài bước
+// Hai bước firefox và webkit (nhân của Safari) chạy đúng các kịch bản của bước web trên trình duyệt khác. Chúng cần cài thêm trình duyệt nên chỉ chạy khi gọi tên; GitHub luôn chạy.
 // Hỏng thì hỏng hẳn: thiếu công cụ, không có bài nào chạy hay có bài bị bỏ qua đều tính là hỏng. Bước đạt in một dòng, bước hỏng chỉ in phần hỏng.
 import { spawn } from 'node:child_process';
 import path from 'node:path';
@@ -15,6 +16,8 @@ const STEPS = {
   js: { what: 'kiểm thử JavaScript', run: ['node', '--test', '--test-timeout=60000', '--test-reporter=spec', 'tests/*.test.js'], proof: /pass ([1-9]\d*)/, need: '' },
   py: { what: 'kiểm thử Python', run: ['python3', '-m', 'unittest', 'tests/test_build.py'], proof: /Ran ([1-9]\d*) test/, need: PIP },
   web: { what: 'thao tác thật trong trình duyệt', run: ['node', 'tests/e2e.cjs'], proof: /([1-9]\d*) kịch bản đạt/, need: `${NPM} && ${PW}`, heavy: true },
+  firefox: { what: 'thao tác thật trong Firefox', run: ['node', 'tests/e2e.cjs', '', '', 'firefox'], proof: /([1-9]\d*) kịch bản đạt/, need: `${NPM} && ${PW} -- firefox`, heavy: true, extra: true },
+  webkit: { what: 'thao tác thật trong WebKit', run: ['node', 'tests/e2e.cjs', '', '', 'webkit'], proof: /([1-9]\d*) kịch bản đạt/, need: `${NPM} && ${PW} -- webkit`, heavy: true, extra: true },
   anh: { what: 'bộ đọc ảnh trên 240 ảnh', run: ['node', 'tests/bench/run.mjs', 'moc'], proof: /tìm lại đúng ở hạng 1: (\d+)/, need: `${NPM} && ${PW}`, heavy: true },
 };
 const NOISE = /^\s*(?:✔|ok |\(node:\d+\) Experimental|\(Use `node --trace|ℹ (?!fail)|at .*\(node:internal)|^\s*$/, SKIPPED = /\b(?:skipped|todo|cancelled)[ =][1-9]/, MISSING = /Cannot find (?:module|package)|No module named|Executable doesn't exist|ENOENT/;
@@ -37,7 +40,7 @@ function step(name) {
   });
 }
 
-const names = process.argv.slice(2), chosen = names.length ? names : Object.keys(STEPS), odd = names.filter(n => !Object.hasOwn(STEPS, n));
+const names = process.argv.slice(2), chosen = names.length ? names : Object.keys(STEPS).filter(n => !STEPS[n].extra), odd = names.filter(n => !Object.hasOwn(STEPS, n));
 if (odd.length) { console.error(`Không có bước ${odd.join(', ')}. Các bước: ${Object.keys(STEPS).join(', ')}`); process.exit(2); }
 const t0 = Date.now(), results = await Promise.all(chosen.filter(n => !STEPS[n].heavy).map(step));
 for (const n of chosen.filter(n => STEPS[n].heavy)) results.push(await step(n));

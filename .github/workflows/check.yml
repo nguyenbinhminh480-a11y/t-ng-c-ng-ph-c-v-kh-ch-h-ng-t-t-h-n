@@ -1,4 +1,4 @@
-# Chạy đúng những bước của `npm run check`, chia ra ba máy cho nhanh. Bước nào làm gì: xem tools/check.mjs.
+# Chạy đúng những bước của `npm run check`, chia ra nhiều máy cho nhanh, và thêm hai trình duyệt khác. Bước nào làm gì: xem tools/check.mjs.
 # Mã ngoài ghim bằng mã băm của đúng bản đã xem, vì tên bản có thể bị trỏ sang mã khác. Dependabot đổi giúp khi có bản mới.
 name: Kiểm tra
 on:
@@ -14,7 +14,7 @@ jobs:
     timeout-minutes: 15
     strategy:
       fail-fast: false
-      matrix: { steps: [ruff oxlint js py, web, anh] }
+      matrix: { steps: [ruff oxlint js py, web, anh, firefox, webkit] }
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
@@ -26,8 +26,21 @@ jobs:
       - if: contains(matrix.steps, 'py')
         run: pip install -r tools/requirements.txt
       - if: ${{ !contains(matrix.steps, 'py') }}
-        run: npm run browser
+        run: npm run browser -- ${{ (matrix.steps == 'firefox' || matrix.steps == 'webkit') && matrix.steps || '' }}
       - run: node tools/check.mjs ${{ matrix.steps }}
+  safari:
+    name: Safari trên ${{ matrix.kind }}
+    runs-on: macos-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix: { kind: [mac, iphone] }
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with: { node-version: 24 }
+      - run: sudo safaridriver --enable
+      - run: node tests/safari.mjs ${{ matrix.kind }}
   nguon:
     # Mã máy WebAssembly và thư viện đã đóng gói là hai thứ mắt người không đọc được, nên dựng lại từ nguồn rồi so từng byte với tệp trong repo.
     name: nguồn gốc

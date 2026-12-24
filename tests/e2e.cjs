@@ -1,31 +1,6 @@
-// Thử toàn bộ thao tác trong trình duyệt thật, khổ máy tính và điện thoại.   node tests/e2e.cjs [thư mục ảnh chụp] [lọc theo tên]
-const { chromium, devices } = require('playwright'), assert = require('assert/strict'), http = require('http'), fs = require('fs'), os = require('os'), path = require('path'), zlib = require('zlib');
-const WEB = path.resolve(__dirname, '../web'), FX = path.resolve(__dirname, 'fixtures'), OUT = process.argv[2];
-const mime = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.webp': 'image/webp', '.woff2': 'font/woff2' };
-const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'soi-nen-'));
-// Một bản đã đóng dấu như lúc đăng thật. change(thư mục): sửa gì trước khi đóng dấu. -> thư mục
-async function publish(change) {
-  const { stamp } = await import('../tools/stamp.mjs'), dir = fs.mkdtempSync(path.join(TMP, 'ban-')), data = path.join(WEB, 'data');
-  fs.cpSync(WEB, dir, { recursive: true, filter: f => f !== data }); fs.mkdirSync(`${dir}/data`);
-  for (const f of fs.readdirSync(data)) fs.symlinkSync(path.join(data, f), `${dir}/data/${f}`);
-  change?.(dir); await stamp(dir);
-  return dir;
-}
-// Máy chủ như GitHub Pages: trang nằm trong một thư mục con, tệp nào cũng cho trình duyệt nhớ tạm 10 phút. Đổi dir là vừa đăng bản khác, close() là mất mạng.
-class Host {
-  static all = []; // kịch bản hỏng giữa chừng thì không tự đóng máy chủ của nó, và máy chủ còn mở thì tiến trình không bao giờ thoát
-  constructor(dir) {
-    this.dir = dir; Host.all.push(this);
-    this.srv = http.createServer((q, r) => {
-      const [, name] = decodeURIComponent(q.url.split('?')[0]).match(/^\/soi-nen\/(.*)$/) ?? [], f = path.join(this.dir, name || 'index.html');
-      const shy = name === 'sample.webp'; // tệp duy nhất trình duyệt không được nhớ tạm, để bài kiểm chọn được lúc nó tới máy chủ
-      if (shy && this.stuck === true) { this.stuck = r; return; } // đúng một lần: nhận lời gọi rồi im luôn, như mạng nghẽn
-      fs.readFile(f, (e, b) => { r.statusCode = e || name === undefined ? 404 : 200; r.setHeader('content-type', mime[path.extname(f)] || 'application/octet-stream'); r.setHeader('cache-control', shy ? 'no-store' : 'max-age=600'); r.end(r.statusCode === 200 ? b : ''); });
-    });
-  }
-  async open() { await new Promise(ok => { this.srv.listen(this.port ?? 0, ok); }); this.port = this.srv.address().port; this.url = `http://127.0.0.1:${this.port}/soi-nen/`; return this; }
-  close() { this.srv.close(); this.srv.closeAllConnections(); }
-}
+// Thử toàn bộ thao tác trong trình duyệt thật, khổ máy tính và điện thoại.   node tests/e2e.cjs [thư mục ảnh chụp] [lọc theo tên] [chromium | firefox | webkit]
+const { devices, ...engines } = require('playwright'), assert = require('assert/strict'), http = require('http'), fs = require('fs'), os = require('os'), path = require('path'), zlib = require('zlib'), { WEB, Host, publish, close } = require('./site.cjs');
+const FX = path.resolve(__dirname, 'fixtures'), OUT = process.argv[2], ENGINE = process.argv[4] || 'chromium';
 let home; // máy chủ chung của các kịch bản
 const MAN = JSON.parse(fs.readFileSync(path.join(WEB, 'data/manifest.json'))).assets, API = 'https://data-api.binance.vision/**', M = 60000;
 // Không bài nào gọi Binance thật: hoặc chặn hẳn, hoặc trả lời bằng sàn giả. Lời gọi nào lọt qua cũng chỉ tới một cổng không ai nghe.
@@ -52,6 +27,7 @@ async function market() {
 
 // first(p): việc cần làm trước khi trang mở, ví dụ chặn một tệp. host: máy chủ riêng, khi kịch bản cần đổi bản hay cắt mạng.
 async function open(br, name, opt, site, first, host = home, at = '') {
+  if (ENGINE === 'firefox') { opt = { ...opt }; delete opt.isMobile; } // Firefox của Playwright không có kiểu điện thoại, chỉ có khổ màn hình và ngón tay
   const ctx = await br.newContext({ locale: 'vi-VN', timezoneId: 'Asia/Ho_Chi_Minh', proxy: NOWHERE, ...opt }), p = await ctx.newPage();
   p.setDefaultTimeout(12000);
   p.errors = [];
@@ -461,7 +437,7 @@ const tests = {
     const q = await p.context().newPage(); await q.goto(site.url); await q.waitForSelector('#hits li');
     site.dir = b; await p.reload(); await p.waitForSelector('#status button'); assert.equal(await version(p), one, 'chưa bấm thì vẫn là bản cũ'); assert.deepEqual(await p.evaluate(async () => (await (await fetch('js/ui/results.js')).text()).includes('bản sau')), false);
     const via = await p.evaluate(() => Object.fromEntries(['/js/', '/data/'].map(d => [d, performance.getEntriesByType('resource').filter(r => r.name.includes(d)).map(r => r.workerMatchedRouterSource)])));
-    assert.ok(via['/js/'].length && via['/js/'].every(v => v === '')); assert.ok(via['/data/'].length && via['/data/'].every(v => v === 'network'), 'kho nến và sàn phải đi thẳng, không đánh thức service worker');
+    assert.deepEqual([...new Set(via['/js/'])], ['']); assert.deepEqual([...new Set(via['/data/'])], ['network'], 'kho nến và sàn phải đi thẳng, không đánh thức service worker');
     await p.click('#status button'); for (const t of [p, q]) { await t.waitForFunction(v => document.documentElement.dataset.version !== v, one); await t.waitForSelector('#hits li'); }
     assert.equal(await version(p), await version(q)); assert.deepEqual(await shelf(p), listed(b)); assert.equal(await p.locator('#status button').count(), 0); site.close(); await p.done();
   },
@@ -694,13 +670,13 @@ for (const prefs of [{ tfs: '1h' }, { tfs: { a: 1 }, assets: 'BTC' }, { tfs: ['c
 // Mỗi nhân một kịch bản một lúc: mở hết cùng lúc thì trang nào cũng chậm và bài thử hỏng oan.
 (async () => {
   home = await new Host(await publish()).open();
-  const br = await chromium.launch(), queue = Object.entries(tests).filter(([n]) => !only || n.includes(only)), total = queue.length; let bad = 0;
+  const br = await engines[ENGINE].launch(), queue = Object.entries(tests).filter(([n]) => !only || n.includes(only)), total = queue.length; let bad = 0;
   await Promise.all(Array.from({ length: Math.max(2, os.availableParallelism()) }, async () => {
     for (let next; (next = queue.shift());) {
       const [name, f] = next, t = Date.now(), took = () => `${((Date.now() - t) / 1000).toFixed(1)} s`;
       try { await f(br); console.log(`ok ${took()} ${name}`); } catch (e) { bad++; console.log(`HỎNG ${took()} ${name}\n${e.stack.split('\n').slice(0, 6).join('\n')}`); }
     }
   }));
-  await br.close(); for (const h of Host.all) h.close(); fs.rmSync(TMP, { recursive: true }); process.exitCode = bad || !total ? 1 : 0;
+  await br.close(); close(); process.exitCode = bad || !total ? 1 : 0;
   console.log(total ? `${total - bad} kịch bản đạt, ${bad} hỏng` : `không có kịch bản nào tên có "${only}"`);
 })();
