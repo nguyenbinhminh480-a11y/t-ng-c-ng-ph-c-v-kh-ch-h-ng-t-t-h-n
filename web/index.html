@@ -8,21 +8,17 @@
 <meta name="description" content="Kho nến BTC, ETH, BNB, SOL, LINK đầy đủ và công cụ tìm đoạn lịch sử giống ảnh chart hoặc giống nến đang chạy trên sàn.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4.5 1v14M11.5 1v14' stroke='%23888'/%3E%3Cpath d='M2.5 5h4v7h-4z' fill='%2300806a'/%3E%3Cpath d='M9.5 3h4v6h-4z' fill='%23e8251a'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="style.css">
-<link rel="manifest" href="manifest.webmanifest">
-<link rel="apple-touch-icon" href="icons/icon-180.png">
-<meta name="theme-color" content="#101214">
-<meta name="referrer" content="no-referrer">
 </head>
 <body>
 <header>
   <h1>Soi nến</h1>
-  <nav aria-label="Màn hình"><a href="#doi-chieu" id="tab-match">Đối chiếu</a><a href="#kho-nen" id="tab-archive">Kho nến</a><a href="#tren-may" id="tab-device">Trên máy</a></nav>
+  <nav aria-label="Màn hình"><a href="#doi-chieu" id="tab-match">Đối chiếu ảnh</a><a href="#kho-nen" id="tab-archive">Kho nến</a></nav>
   <p id="status" role="status">Đang mở kho nến…</p>
 </header>
 
 <main id="view-match">
-  <section class="bench card" aria-label="Mẫu để so">
-    <div class="seg" role="group" aria-label="Lấy mẫu từ"><button id="src-photo" aria-pressed="true">Ảnh chart</button><button id="src-live" aria-pressed="false">Nến trực tiếp</button><button id="src-saved" aria-pressed="false">Đã lưu</button></div>
+  <section class="bench" aria-label="Mẫu để so">
+    <div class="seg" role="group" aria-label="Lấy mẫu từ"><button id="src-photo" aria-pressed="true">Ảnh chart</button><button id="src-live" aria-pressed="false">Nến trực tiếp</button></div>
 
     <div id="by-photo">
     <div class="shot" id="drop">
@@ -31,7 +27,7 @@
       <p id="shot-wait" hidden>Đang đọc nến trong ảnh…</p>
     </div>
     <div class="row">
-      <input type="file" class="file" id="file" accept="image/*"><label class="button main" for="file">Chọn ảnh chart</label>
+      <input type="file" id="file" accept="image/*"><label class="button main" for="file">Chọn ảnh chart</label>
       <button id="crop" aria-pressed="false">Khoanh vùng nến</button>
       <button id="whole" hidden>Bỏ khoanh vùng</button>
     </div>
@@ -42,7 +38,6 @@
       <div class="row small">
         <label class="check"><input type="checkbox" id="show-marks" checked> Vẽ nến đọc được lên ảnh</label>
         <span class="swatches"><i id="sw-up"></i> tăng <i id="sw-down"></i> giảm</span>
-        <button id="unsure" hidden>Xem nến chưa rõ</button>
         <button id="swap" class="quiet">Đổi chỗ hai màu</button>
         <button id="pick" class="quiet" aria-pressed="false">Tự chỉ màu nến</button>
       </div>
@@ -55,7 +50,6 @@
           <button id="ed-flip">Đổi tăng/giảm</button><button id="ed-add">Thêm nến sau</button><button id="ed-del">Xoá nến</button>
           <button id="ed-undo">Hoàn tác</button><button id="ed-done">Xong</button>
         </div>
-        <p class="hint" id="ed-shape" aria-live="polite"></p>
       </div>
 
       <fieldset class="span">
@@ -80,12 +74,6 @@
       <label class="check small"><input type="checkbox" id="lv-auto"> Tự tìm lại mỗi khi có nến mới, trong lúc trang đang mở</label>
     </div>
 
-    <div id="by-saved" hidden>
-      <p class="hint" id="sv-none" hidden></p>
-      <p class="hint" id="sv-note" role="status"></p>
-      <ul id="sv-list" aria-label="Mẫu đã lưu"></ul>
-    </div>
-
     <div id="scope" hidden>
       <fieldset class="tfs">
         <legend>Tìm trong <b id="tf-text"></b></legend>
@@ -99,27 +87,24 @@
       <div id="go" hidden>
         <button id="find" class="main big">Tìm đoạn giống</button>
         <div id="progress" hidden><progress id="bar" max="1" value="0" aria-label="Đang tìm"></progress><p><span id="bar-text"></span> <button id="stop" class="quiet">Dừng</button></p></div>
-        <button id="save">Lưu mẫu</button>
-        <p id="saved" class="hint" role="status" hidden></p>
       </div>
     </div>
   </section>
 
   <section class="found" aria-label="Kết quả">
-    <div id="radar" class="card">
+    <div id="radar" hidden>
       <h2>Giống mẫu ngay lúc này</h2>
       <table id="radar-grid"></table>
-      <p id="radar-note">Đang lấy nến từ Binance…</p>
+      <p id="radar-note"></p>
     </div>
     <div id="summary">
       <h2 id="sum-title" aria-live="polite">Chưa có kết quả</h2>
       <p id="sum-from" hidden></p>
       <p id="sum-text">Đưa ảnh vào, kiểm tra các nến đọc được rồi bấm “Tìm đoạn giống”.</p>
       <div id="sum-bar" hidden></div>
-      <p id="sum-shape" class="hint" hidden></p>
       <div id="caveat" hidden>
         <p id="sum-base"></p>
-        <p>Đây là thống kê quá khứ, không phải dự báo hay lời khuyên mua bán. Thử ở 5.980 thời điểm bất kỳ từ 2021 đến 2026, đi theo số đông của 20 đoạn đúng 50% số lần, ngang tung đồng xu.</p>
+        <p>Đây là thống kê quá khứ, không phải dự báo hay lời khuyên mua bán. Thử ở 1.494 thời điểm bất kỳ từ 2021 đến 2026, đi theo số đông của 20 đoạn đúng 51% số lần, ngang tung đồng xu.</p>
       </div>
       <label id="ahead-row" hidden>Xem tiếp <select id="ahead"><option value="0">số nến bằng mẫu</option><option value="10">10 nến</option><option value="20">20 nến</option><option value="50">50 nến</option><option value="100">100 nến</option></select> sau đoạn giống</label>
     </div>
@@ -136,14 +121,10 @@
   <p id="ar-error" class="alert" role="alert" hidden></p>
   <div id="chart" tabindex="0" role="application" aria-label="Biểu đồ nến" aria-describedby="ar-keys"></div>
   <p class="hint keys" id="ar-keys">Mũi tên trái, phải để xem từng nến, giữ Shift để đi 10 nến, phím + và − để phóng to, thu nhỏ.</p>
-  <section id="candle" class="card" aria-live="polite"></section>
+  <section id="candle" aria-live="polite"></section>
   <p class="hint" id="ar-info"></p>
-  <p class="hint">Biểu đồ vẽ bằng <a href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer">TradingView</a> Lightweight Charts™. Copyright (c) 2025 TradingView, Inc.</p>
 </main>
-
-<main id="view-device" hidden><p id="dv-error" class="alert" role="alert" hidden></p></main>
-<!-- data-next: những tệp mã mà lần mở đầu cần, guard.js xin một lượt thay vì chờ từng bậc import. Đặt ở đây, sau style.css, để không giành mạng với chữ đầu tiên. tests/rules.test.js giữ cho danh sách luôn đúng. -->
-<script src="js/guard.js" data-next="core/backup core/candles core/catalog core/codec core/fft core/frame core/match core/shape core/stats io/binance io/blocks io/clock io/db io/edition io/install io/net io/page io/prefs io/space io/tabs io/trust service/journal service/library service/live service/pool service/search service/shelf service/store ui/dom ui/draw ui/editor ui/finder ui/format ui/live-sample ui/match-screen ui/notice ui/photo ui/photo-sample ui/radar ui/results ui/saved-sample ui/scope"></script>
-<script type="module" src="js/main.js"></script>
+<script src="js/guard.js"></script>
+<script type="module" src="js/app.js"></script>
 </body>
 </html>

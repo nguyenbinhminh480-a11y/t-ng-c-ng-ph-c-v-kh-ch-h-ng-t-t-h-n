@@ -10,22 +10,21 @@ Người dùng đọc tiếng Việt: trả lời bằng tiếng Việt, kết q
 npm test                               # 10 giây, chạy sau mỗi lần sửa
 npm run check                          # 1 phút, mọi thứ. Đạt mới được nói là xong
 node tests/e2e.cjs "" "bàn phím"        # chỉ những kịch bản trình duyệt có tên chứa chữ này
-npm run dev                            # mở trang ở http://localhost:3000
+python3 -m http.server 8000 -d web     # mở trang
 ```
 
 ## Bản đồ
 
 | Việc | Tệp |
 |---|---|
-| So và chấm điểm; mốc "chọn bừa" | `web/js/core/match.js`, `web/js/core/fft.js`; `web/js/core/stats.js`. Lời giải vét cạn để đối chiếu là `tests/oracle.js` |
-| Đọc nến từ ảnh | `web/js/core/reader.js` ghép các bước trong `web/js/core/reader/` |
-| Nén nến (đọc và mô tả định dạng; nén); gộp khung nhỏ thành khung lớn | `web/js/core/codec.js`, `tools/codec.mjs`; `web/js/core/frame.js` |
-| Tìm nhanh bằng WebAssembly; dáng từng cây nến | `tools/kernel/scan.c` → `web/js/core/kernel.js`; `web/js/core/shape.js` |
-| Mạng, sàn, nơi lưu trên máy | `web/js/io/`, mỗi tệp một thứ |
-| Kho nến: nối nến mới, tự lành khi lệch bản | `web/js/service/store.js` |
-| Một lượt tìm | `web/js/service/search.js` → `web/js/service/pool.js` → `web/js/worker.js` → `web/js/service/jobs.js` |
-| Nến đang chạy | `web/js/service/live.js` |
-| Màn Đối chiếu; màn Kho nến | `web/js/ui/match-screen.js` ghép các mảng trong `web/js/ui/`; `web/js/ui/archive.js` |
+| So và chấm điểm | `web/js/match.js`, `web/js/fft.js`; lời giải vét cạn để đối chiếu là `tests/oracle.js` |
+| Đọc nến từ ảnh | `web/js/reader.js` |
+| Kho nến: tải, nối nến mới, tự lành khi lệch bản | `web/js/store.js`, `web/js/net.js`, `web/js/binance.js` |
+| Nén nến (đọc và mô tả định dạng; nén); gộp khung nhỏ thành khung lớn | `web/js/codec.js`, `tools/codec.mjs`; `web/js/frame.js` |
+| Một lượt tìm | `web/js/search.js` → `web/js/pool.js` → `web/js/worker.js` |
+| Mốc "chọn bừa", số thời điểm khác nhau | `web/js/stats.js` |
+| Nến đang chạy, bảng "ngay lúc này" | `web/js/live.js`, `web/js/live-sample.js`, `web/js/radar.js` |
+| Màn Đối chiếu ảnh, sửa nến; màn Kho nến | `web/js/app.js`, `web/js/photo.js`; `web/js/archive.js` |
 | Dựng và kiểm dữ liệu | `tools/fetch.py` → `tools/build.py` → `tools/verify.py` |
 
 ## Luật không được phá
@@ -33,7 +32,7 @@ npm run dev                            # mở trang ở http://localhost:3000
 1. **Ảnh không rời máy người dùng.** Trang chỉ gọi chính nó và `data-api.binance.vision`.
 2. **Thà báo lỗi còn hơn hiện số sai.** Tệp nến không khớp danh mục thì tải lại, vẫn không khớp thì nói ra. Không đoán, không điền tạm.
 3. **"20 đoạn giống nhất" là lời hứa chính xác.** Cách quét nhanh nào cũng phải ra đúng kết quả của lời giải vét cạn.
-4. **Thống kê không phải lời khuyên.** Số đoạn tăng, giảm luôn đi cùng mốc để so. Không làm tín hiệu mua bán hay dự báo: đã đo, chỉ đúng 50%.
+4. **Thống kê không phải lời khuyên.** Số đoạn tăng, giảm luôn đi cùng mốc để so. Không làm tín hiệu mua bán hay dự báo: đã đo, chỉ đúng 51%.
 5. **Không thêm thư viện, bước dựng hay máy chủ** khi chưa có phép đo cho thấy cần.
 6. **Mốc trong `tests/moc.json` chỉ được tốt lên.** Không nới mốc, không bỏ bài kiểm để qua cửa.
 

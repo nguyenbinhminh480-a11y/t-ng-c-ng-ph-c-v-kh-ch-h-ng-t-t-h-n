@@ -7,8 +7,7 @@ const price = (a, t) => {
 
 export class FakeBinance {
   // now(): giờ sàn. paint['ETH/5m'] = { from: số ô nến, px: [o,h,l,c,...] } thay nến công thức bằng nến cho sẵn; holes: Set các ô không có nến.
-  // halt: từ lúc này sàn ngừng khớp lệnh, không sinh nến nữa; twist(rows): bóp méo câu trả lời.
-  constructor(manifest, now) { Object.assign(this, { man: manifest, now, paint: {}, holes: {}, calls: [], status: 200, halt: Infinity, twist: null }); }
+  constructor(manifest, now) { Object.assign(this, { man: manifest, now, paint: {}, holes: {}, calls: [], status: 200 }); }
   meta(a, tf) { return this.man.assets[a].tf[tf]; }
   open(a, tf, i) {
     const m = this.meta(a, tf);
@@ -21,7 +20,7 @@ export class FakeBinance {
     return m.step ? Math.floor((ms - m.start) / m.step) : months(ms) - months(m.start);
   }
   candle(a, tf, i) {
-    const t = this.open(a, tf, i), next = this.open(a, tf, i + 1), end = Math.min(next, this.now(), this.halt), p = this.paint[`${a}/${tf}`], k = p ? i - p.from : -1;
+    const t = this.open(a, tf, i), next = this.open(a, tf, i + 1), end = Math.min(next, this.now()), p = this.paint[`${a}/${tf}`], k = p ? i - p.from : -1;
     let v;
     if (k >= 0 && 4 * k < p.px.length) v = p.px.slice(4 * k, 4 * k + 4);
     else { const s = Array.from({ length: 9 }, (_, j) => price(a, t + (end - t) * j / 8)); v = [s[0], Math.max(...s), Math.min(...s), s[8]]; }
@@ -33,11 +32,11 @@ export class FakeBinance {
     this.calls.push(url.href);
     if (this.status !== 200) return { status: this.status, body: { code: -1003, msg: 'Too much request weight used' } };
     if (url.pathname.endsWith('/time')) return { status: 200, body: { serverTime: this.now() } };
-    const a = q.get('symbol').replace('USDT', ''), tf = q.get('interval'), limit = +(q.get('limit') ?? 500), last = this.slot(a, tf, Math.min(this.now(), this.halt));
+    const a = q.get('symbol').replace('USDT', ''), tf = q.get('interval'), limit = +(q.get('limit') ?? 500), last = this.slot(a, tf, this.now());
     let i = last - limit + 1;
     if (q.has('startTime')) { const t = +q.get('startTime'); i = this.slot(a, tf, t); if (this.open(a, tf, i) < t) i++; }
     const rows = [];
     for (; i <= last && rows.length < limit; i++) if (!this.holes[`${a}/${tf}`]?.has(i)) rows.push(this.candle(a, tf, i));
-    return { status: 200, body: this.twist?.(rows) ?? rows };
+    return { status: 200, body: rows };
   }
 }

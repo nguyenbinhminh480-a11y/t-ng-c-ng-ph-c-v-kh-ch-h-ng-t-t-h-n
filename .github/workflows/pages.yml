@@ -18,31 +18,27 @@ jobs:
     needs: live
     if: needs.live.outputs.yes || github.event_name != 'schedule'
     uses: ./.github/workflows/check.yml
-  build: # chạy mã và tải gói từ ngoài, nên không có quyền ghi gì
+  deploy:
     needs: [live, check]
     if: needs.live.outputs.yes
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    permissions: { contents: read, pages: write, id-token: write }
+    environment: { name: github-pages, url: '${{ steps.d.outputs.page_url }}' }
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v6
         with: { node-version: 24 }
-      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+      - uses: actions/setup-python@v6
         with: { python-version: '3.13' }
       - name: Nối nến mới rồi so với sàn (hỏng thì đăng bản đang có, trang tự lấy nến mới khi mở)
         continue-on-error: true
         run: |
           pip install -r tools/requirements.txt
           python3 tools/build.py update && node --test tests/data.test.js && python3 tools/verify.py || { git checkout -- web/data; git clean -fdq web/data; exit 1; }
-      - run: node tools/stamp.mjs web
-      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5
+      - run: node tools/csp.mjs web/index.html
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v4
         with: { path: web }
-  deploy: # chỉ bước này được đổi trang, và nó không chạy lệnh nào của repo
-    needs: build
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions: { pages: write, id-token: write }
-    environment: { name: github-pages, url: '${{ steps.d.outputs.page_url }}' }
-    steps:
       - id: d
-        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5
+        uses: actions/deploy-pages@v4

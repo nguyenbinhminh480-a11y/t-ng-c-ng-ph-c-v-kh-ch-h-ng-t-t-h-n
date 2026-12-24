@@ -1,9 +1,8 @@
 // Mốc để so cho phần "sau đó": kiểm bằng cách liệt kê mọi khả năng, và bằng cách đếm thẳng trên cả dãy nến.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { groups, byChance, hot } from '../web/js/core/stats.js';
-import { tops } from './bench/radar.mjs';
-import { rises } from '../web/js/core/match.js';
+import { groups, byChance } from '../web/js/stats.js';
+import { rises } from '../web/js/match.js';
 
 test('chọn bừa 20 đoạn, mỗi đoạn tăng hay giảm như tung đồng xu: 6 đến 14 đoạn tăng', () => {
   assert.deepEqual(byChance(Array(20).fill(0.5), [...Array(20).keys()]), [6, 14]); // bảng nhị thức: P(≤5) = 2,1%, P(≤6) = 5,8%
@@ -29,11 +28,6 @@ test('khoảng chọn bừa đúng như liệt kê mọi khả năng, kể cả 
   }
 });
 
-test('ô đậm trong bảng "Giống mẫu ngay lúc này": mẫu chẳng liên quan thì chỉ khoảng 5% số bảng có, đo trên nến thật bằng cách chấm điểm đang dùng', () => {
-  for (const n of [5, 10, 20, 40, 100]) { const all = tops(n, 1200), rate = all.filter(v => v >= hot(n)).length / 1200; assert.ok(rate > 0.02 && rate < 0.075, `mẫu ${n} nến: ${(100 * rate).toFixed(1)}%`); }
-  for (let n = 5; n <= 300; n++) { const v = hot(n); assert.ok(v > 0.4 && v < 0.91 && Math.abs(100 * v - Math.round(100 * v)) < 1e-9 && v <= hot(Math.max(5, n - 1)) + 0.011, `mức ${v} với mẫu ${n} nến`); }
-});
-
 test('những đoạn có phần sau trùng nhau quá nửa là một lần quan sát', () => {
   assert.deepEqual(groups([[0, 10], [2, 12], [100, 110], [9, 19]]), [0, 0, 1, 2]);
   assert.deepEqual(groups([[0, 1000], [10, 20], [30, 40]]), [0, 1, 2], 'nến tháng trùm lên nến giờ thì vẫn là hai chuyện khác nhau');
@@ -43,7 +37,7 @@ test('những đoạn có phần sau trùng nhau quá nửa là một lần quan
 
 test('tỉ lệ tăng của đoạn bất kỳ đúng như đếm thẳng trên cả dãy, không tính hai lần phần chồng giữa các khối', () => {
   let s = 9, p = 5000; const r = () => (s = s * 16807 % 2147483647) / 2147483647, close = Array.from({ length: 2300 }, () => p += Math.round((r() - 0.48) * 8));
-  const block = (a, b) => ({ n: b - a, px: Int32Array.from(close.slice(a, b).flatMap(c => [c, c, c, c])) });
+  const block = (a, b) => ({ n: b - a, px: Float32Array.from(close.slice(a, b).flatMap(c => [c, c, c, c])) });
   for (const ahead of [1, 10, 100]) {
     const parts = [[0, 1000], [1000, 1000], [2000, Infinity]].map(([a, starts]) => rises(block(a, Math.min(2300, a + 1000 + 150)), starts, ahead));
     const moves = close.slice(ahead).map((c, i) => c - close[i]);
