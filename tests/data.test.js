@@ -5,17 +5,23 @@ import { readFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import path from 'node:path';
 import './fake-browser.js';
-import { Store } from '../web/js/service/store.js';
-import { decode } from '../web/js/io/blocks.js';
-import { prepare, scan } from '../web/js/core/match.js';
 import { allScores, best } from './oracle.js';
+
+// Trình duyệt cấm lưu trữ, như trong khung nhúng: cả tệp này chạy như thế, vì chỉ đọc kho thật.
+globalThis.caches = { open: async () => { throw new DOMException('Bị chặn', 'SecurityError'); } };
+const { Store } = await import('../web/js/service/store.js');
+const { decode } = await import('../web/js/core/codec.js');
+const { weave } = await import('../web/js/core/frame.js');
+const { prepare, scan } = await import('../web/js/core/match.js');
+const { search } = await import('../web/js/service/search.js');
+const { run } = await import('../web/js/service/jobs.js');
 
 const dir = path.resolve(import.meta.dirname, '../web/data') + '/';
 const real = globalThis.fetch;
-let binance = null; // giả lập API
+let binance = null, asked = []; // giả lập API; những tệp nến đã đọc
 globalThis.fetch = async (u, o) => {
   u = String(u);
-  if (u.startsWith('file:')) return new Response(await readFile(new URL(u.split('?')[0])));
+  if (u.startsWith('file:')) { asked.push(u.split('/data/')[1].split('?')[0]); return new Response(await readFile(new URL(u.split('?')[0]))); }
   if (u.startsWith('https://data-api.binance.vision')) return binance(new URL(u));
   return real(u, o);
 };
@@ -52,10 +58,7 @@ test('nến đã biết của từng đồng: ngày niêm yết và đỉnh lị
     assert.deepEqual(await at(a, '1d', first), px);
   }
   for (const [a, day, high] of KNOWN.high) assert.equal((await at(a, '1d', day))[1], high);
-  for (const [a, t, px] of KNOWN.minute) { // những khối lưu theo bước giá lớn hơn
-    assert.ok(all[a].tf['1m'].blocks[Math.floor(all[a].indexOf('1m', Date.parse(t)) / all[a].block)].unit > 1);
-    assert.deepEqual(await at(a, '1m', t), px);
-  }
+  for (const [a, t, px] of KNOWN.minute) assert.deepEqual(await at(a, '1m', t), px); // sau khi sàn đổi bước giá
   // Lưới 3 ngày tính từ ngày niêm yết, nên SOL và LINK lệch pha với BTC.
   for (const a in all) for (const tf in all[a].tf) for (const i of [0, 7, all[a].tf[tf].count - 1]) assert.equal(all[a].indexOf(tf, all[a].timeOf(tf, i)), i, `${a} ${tf}`);
   assert.equal(new Date(all.SOL.timeOf('3d', 0)).toISOString(), '2020-08-11T00:00:00.000Z');
@@ -66,6 +69,21 @@ test('đọc vắt qua hai khối liền mạch', async () => {
   const a = await s.range('5m', B - 3, 6), b = await s.range('5m', B, 3);
   assert.equal(a.n, 6);
   assert.deepEqual([...a.px.subarray(12)], [...b.px]);
+});
+
+test('cả kho: khung lớn gộp từ nến 1 phút y hệt tệp của chính khung đó, từng khối, từng nến', async () => {
+  const sample = [1, 2, 1, 2, 2, 3, 2, 3, 3, 4, 3, 4, 4, 5, 4, 5, 5, 6, 5, 6];
+  for (const s of Object.values(await open())) {
+    const tfs = Object.keys(s.tf), folds = []; let seen = 0;
+    assert.deepEqual(s.needs(tfs), ['1m'], s.asset);
+    for (const { store: _, ...j } of s.jobs('1m', tfs)) folds.push((await run({ op: 'scan', args: [{ ...j, sample, starts: 0, keep: 1, floor: 0, aheads: [] }] })).folds); // starts 0: chỉ gộp, không quét
+    for (const tf of tfs.slice(1)) for (const [b, { under, first, n, seam }] of s.jobs(tf, tfs).entries()) {
+      const got = weave(under.map(k => folds[k][tf]), first, n, seam), want = decode(await readFile(new URL(s.url(tf, b).split('?')[0])));
+      let i = 0; while (i < 4 * n && got.px[i] === want.px[i] && got.idle[i >> 2] === want.idle[i >> 2]) i++;
+      assert.ok(want.n === n && i === 4 * n, `${s.asset} ${tf}: nến ${new Date(s.timeOf(tf, first + (i >> 2))).toISOString()} gộp lại ra ${got.px.slice(i & ~3, (i & ~3) + 4)}, trong tệp là ${want.px.slice(i & ~3, (i & ~3) + 4)}`); seen += n;
+    }
+    assert.ok(seen > 1e6);
+  }
 });
 
 test('nối nến mới từ Binance: tách nến đang chạy, điền chỗ hổng ngay sau kho', async () => {
@@ -88,12 +106,19 @@ test('mất mạng: báo lỗi nhưng kho tĩnh vẫn dùng được', async () 
   assert.equal((await s.range('1d', 100, 5)).n, 5);
 });
 
+test('trình duyệt cấm lưu trữ: tìm xong thì xem các đoạn cũng chỉ đọc lại tệp đã tải, không tải thêm khung lớn', async () => {
+  const s = await store('SOL'), list = ['15m', '1h', '4h', '1d'].map(tf => ({ store: s, tf })), { px } = await s.range('15m', 9000, 40); binance = async () => { throw new TypeError('offline'); };
+  const { hits } = await search(list, { run: async (op, args) => run({ op, args: args() }), stop() {} }, px, () => {}); asked = [];
+  for (const h of [...hits, { tf: '4h', i: 5000 }, { tf: '1d', i: 700 }]) await s.range(h.tf, h.i, 80);
+  assert.ok(asked.every(f => f.startsWith('sol/15m-')), asked.join(' '));
+});
+
 test('mẫu cắt từ kho thật tìm lại đúng chỗ, hạng 1', async () => {
   const s = await store();
   for (const [tf, day] of [['4h', Date.UTC(2021, 3, 14)], ['1d', Date.UTC(2013, 10, 1)], ['1h', Date.UTC(2024, 2, 5)]]) {
     const i = s.indexOf(tf, day), q = await s.range(tf, i, 30);
     const job = s.jobs(tf).find(j => i >= j.first && i < j.first + (j.starts ?? Infinity));
-    const blk = await decode(await (await fetch(job.url)).arrayBuffer(), job.unit);
+    const blk = decode(await (await fetch(job.url)).arrayBuffer(), job.hash);
     const [hit] = scan(prepare(q.px), blk, job.starts ?? blk.n);
     assert.equal(hit.i + job.first, i);
     assert.ok(hit.score > 0.999999);

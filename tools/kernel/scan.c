@@ -10,7 +10,7 @@
 // JavaScript (web/js/core/kernel.js) lo bộ nhớ: khối nến, phổ của mẫu, hệ số xoay. Trước PX phải có chỗ cho một nến, sau PX và idle cho bốn.
 #include <wasm_simd128.h>
 
-typedef signed int i32; typedef unsigned int u32; typedef unsigned char u8; typedef unsigned long long u64; typedef float f32; typedef double f64; typedef v128_t v;
+typedef signed int i32; typedef unsigned int u32; typedef unsigned short u16; typedef unsigned char u8; typedef unsigned long long u64; typedef float f32; typedef double f64; typedef v128_t v;
 #define N 1024
 #define ROW __attribute__((aligned(16))) f32
 #define API(name) __attribute__((export_name(name)))
@@ -38,33 +38,56 @@ static ROW EDGE[3][304]; // với từng nến của mẫu: sai dáng khi thân 
 static i32 AT[2 * N]; static f32 MOST[2 * N]; static i32 next;
 
 API("heap") u32 heap(void) { return (u32)&__heap_base; }
-API("slot") u32 slot(i32 k) { void *a[] = { TW, KP, KS, MP, MS, EDGE, AT, MOST, &next }; return (u32)a[k]; }
 API("sample") void sample(i32 len, i32 quiet, f32 cost) { n = len; max_idle = quiet; fine = cost; }
 API("block") void block(i32 *px, u8 *idle, i32 count) { PX = px; IDLE = idle; total = count; }
 
-/* ---------- giải mã tệp nến, định dạng ở tools/codec.py ---------- */
-// Một số được ghi 7 bit một byte, bit cao báo còn nữa. Đọc 8 byte một lần rồi ghép, không rẽ nhánh theo độ dài.
-static inline u32 number(const u8 **p) {
-  u64 w = ((const struct { u64 v; } __attribute__((packed, aligned(1))) *)*p)->v, stop = ~w & 0x8080808080808080ull;
-  *p += (__builtin_ctzll(stop) >> 3) + 1;
-  w &= stop ^ (stop - 1);
-  return (u32)((w & 0x7f) | (w >> 1 & 0x3f80) | (w >> 2 & 0x1fc000) | (w >> 3 & 0xfe00000) | (w >> 4 & 0x7f0000000ull));
-}
-// -> số nến, hoặc -1 nếu các cột không khớp độ dài ghi ở đầu tệp. Sau raw phải còn ít nhất 8 byte đọc được.
-API("decode") i32 decode(const u8 *raw, u32 length, i32 unit, i32 *px, u8 *idle) {
-  const u32 *head = (const u32 *)raw; const u32 count = head[0]; i32 prev = (i32)head[1];
-  const u8 *at[4], *end[4]; const u8 *p = raw + 24;
-  for (int k = 0; k < 4; k++) { at[k] = p; p += head[2 + k]; end[k] = p; }
-  if (length < 24 || p != raw + length) return -1;
-  for (u32 i = 0; i < count; i++, px += 4) {
-    const u32 g = number(&at[0]), b = number(&at[1]), u = number(&at[2]), d = number(&at[3]);
-    const i32 o = prev + (i32)(g >> 1 ^ -(g & 1)), c = o + (i32)(b >> 1 ^ -(b & 1)), top = o > c ? o : c, bot = o > c ? c : o;
-    px[0] = o * unit; px[1] = (top + (i32)(u >> 1)) * unit; px[2] = (bot - (i32)d) * unit; px[3] = c * unit;
-    idle[i] = u & 1; prev = c;
+/* ---------- giải mã tệp nến ---------- */
+// Định dạng tệp và phần đọc đầu tệp ở web/js/core/codec.js; ba hàm dưới đây là ba vòng lặp cùng tên ở đó, từng phép tính một.
+#define CAP ((1 << 22) - 1)
+typedef struct { i32 least, bits; } Kind; // của mỗi ký hiệu: số nhỏ nhất của mức, và số bit lẻ
+static Kind KIND[3][240];                  // ONE, SIGN, PAIR trong codec.js, JavaScript điền
+static u32 state, bit; static const u16 *word; static const u8 *BITS; static const i32 *T, *MAP;
+static i32 mean, edge;                     // gaps() phải nhớ hai số này từ quãng bước giá này sang quãng sau
+API("begin") void begin(u32 x, u32 at, const u16 *words, const u8 *bits, const i32 *tables, const i32 *map) { state = x; bit = at; word = words; BITS = bits; T = tables; MAP = map; mean = edge = 0; }
+API("state") u32 now(void) { return state; }
+
+static inline i32 rank(u32 a) { i32 k = 29 - __builtin_clz(a | 4); return (k << 2) + (a >> k); } // level() trong codec.js
+#define SYMBOL(map, about) ({ const u32 e = T[(map)[about] + (x & 1023)]; x = (e >> 20) * (x >> 10) + (e >> 8 & 4095); const i32 z = (i32)(x - 32768) >> 31; x = x << (z & 16) | (*w & z); w -= z; e & 255; })
+#define SPARE(k) ({ const u32 b = ((const struct { u64 v; } __attribute__((packed, aligned(1))) *)(BITS + (at >> 3)))->v >> (at & 7) & ((1u << (k)) - 1); at += (k); b; })
+#define OPEN u32 x = state, at = bit; const u16 *w = word
+#define SHUT state = x; bit = at; word = w
+
+API("ranges") void ranges(i32 count, i32 *out) {
+  OPEN; i32 fast = 0, mid = 0, slow = 0;
+  for (i32 i = 0; i < count; i++) {
+    const Kind k = KIND[0][SYMBOL(MAP, rank((9 * fast + 5 * mid + (slow << 1)) >> 4))];
+    out[i] = k.least + SPARE(k.bits);
+    const i32 r = (k.least < CAP ? k.least : CAP) << 4; fast += (r - fast) >> 2; mid += (r - mid) >> 4; slow += (r - slow) >> 6;
   }
-  for (int k = 0; k < 4; k++) if (at[k] != end[k]) return -1;
-  return (i32)count;
+  SHUT;
 }
+API("within") void within(i32 count, i32 *room, i32 *out, i32 sign) {
+  OPEN; const Kind *kind = KIND[sign ? 1 : 2]; const i32 *map = MAP + (sign ? 120 : 240);
+  for (i32 i = 0; i < count; i++) {
+    const i32 v = room[i]; const Kind k = kind[SYMBOL(map, rank(v))]; const u32 b = SPARE(k.bits);
+    const i32 d = (k.least >> 1) + (i32)(b >> sign), y = d + ((v - (d << 1)) & -(k.least & 1)), g = -(i32)(b & sign);
+    out[i] = (y ^ g) - g; room[i] = v - y;
+  }
+  SHUT;
+}
+API("gaps") void gaps(const i32 *body, const i32 *up, const i32 *down, i32 from, i32 to, i32 close, i32 unit, i32 *px) {
+  OPEN; i32 m = mean, s = edge; const i32 *map = MAP + 360;
+  for (i32 i = from; i < to; i++) {
+    const Kind k = KIND[2][SYMBOL(map, rank(m) + (s & 1) * 120)];
+    const i32 a = k.least >> 1, g = a + (i32)SPARE(k.bits), f = -(k.least & 1) ^ s >> 31, o = close + ((g ^ f) - f), t = body[i], c = o + t, h = (t > 0 ? c : o) + up[i], b = (t < 0 ? c : o) - down[i];
+    px[4 * i] = o * unit; px[4 * i + 1] = h * unit; px[4 * i + 2] = b * unit; px[4 * i + 3] = c * unit;
+    m += (((a < CAP ? a : CAP) << 4) - m) >> 3; s = (c == b) - (c == h); close = c;
+  }
+  mean = m; edge = s;
+  SHUT;
+}
+
+API("slot") u32 slot(i32 k) { void *a[] = { TW, KP, KS, MP, MS, EDGE, AT, MOST, &next, KIND }; return (u32)a[k]; }
 
 /* ---------- mốc để so: bao nhiêu nến mà ahead nến sau giá đóng cao hơn, bao nhiêu thấp hơn ---------- */
 static inline v closes(const i32 *p) { return wasm_i32x4_shuffle(wasm_i32x4_shuffle(L(p), L(p + 4), 3, 7, 3, 7), wasm_i32x4_shuffle(L(p + 8), L(p + 12), 3, 7, 3, 7), 0, 1, 4, 5); }

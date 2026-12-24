@@ -6,7 +6,7 @@ import { room, persist } from '../io/space.js';
 import { say, hear } from '../io/tabs.js';
 
 export class Shelf {
-  #have = null; #sizes = new Map(); #base; #asked = false; #news = false;
+  #have = null; #got = new Set(); #sizes = new Map(); #base; #asked = false; #news = false; // got: đã tải từ lúc mở trang, kể cả khi trình duyệt không cho lưu
   full = false; // máy hết chỗ, lượt tìm vừa rồi có khối không giữ lại được
   onChange = () => {};
 
@@ -18,6 +18,7 @@ export class Shelf {
   async look(sizes = this.#sizes) { this.#sizes = sizes; this.#have = await prune(sizes.keys(), this.#base).catch(() => null); }
 
   has(url) { return !!this.#have?.has(url); }
+  near(url) { return this.has(url) || this.#got.has(url); } // mở lại được ngay, không phải tải thêm bao nhiêu
   get used() { return [...this.#have ?? []].reduce((s, u) => s + this.#sizes.get(u), 0); }
   get able() { return !!this.#have; } // trình duyệt có cho lưu không
 
@@ -29,6 +30,7 @@ export class Shelf {
   }
   // Một khối vừa dùng xong, kept như io/blocks.js trả về.
   async note(url, kept, urls) {
+    this.#got.add(url);
     if (kept === true && this.#have && !this.has(url)) { this.#have.add(url); this.#news = true; }
     if (kept !== 'full' || this.full) return;
     this.full = true;

@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
+import { Store } from '../web/js/service/store.js';
 
 const ROOT = path.resolve(import.meta.dirname, '..'), at = f => path.join(ROOT, f), text = f => readFileSync(at(f), 'utf8');
 const files = (dir, skip) => readdirSync(at(dir), { withFileTypes: true }).flatMap(e => e.name === skip ? [] : e.isDirectory() ? files(`${dir}/${e.name}`, skip) : [`${dir}/${e.name}`]);
@@ -57,7 +58,7 @@ test('không tệp nào của trang bị bỏ quên, tổng dung lượng dướ
 });
 
 test('bảng dữ liệu và dung lượng tải trong README khớp với kho nến', () => {
-  const { assets } = JSON.parse(text('web/data/manifest.json')), all = Object.values(assets), readme = text('README.md'), order = Object.keys(all[0].tf);
+  const man = JSON.parse(text('web/data/manifest.json')), { assets } = man, all = Object.values(assets), readme = text('README.md'), order = Object.keys(all[0].tf);
   const count = list => list.reduce((s, m) => s + m.count, 0) / 1e6, size = list => list.flatMap(m => m.blocks).reduce((s, b) => s + b.bytes, 0) / 1e6;
   const cells = readme.split('\n').filter(l => /^\| [A-Z0-9]+ \|/.test(l)).map(l => l.split('|').map(s => s.trim())), source = a => cells.find(c => c[1] === a)?.[3] ?? `Binance ${a}/USDT`;
   const rows = Object.entries(assets).map(([a, { tf }]) => {
@@ -65,9 +66,11 @@ test('bảng dữ liệu và dung lượng tải trong README khớp với kho n
     return `| ${a} | ${t.slice(8, 10)}/${t.slice(5, 7)}/${t.slice(0, 4)} ${t.slice(11, 16)} | ${source(a)} | ${vi(count(Object.values(tf)), 2)} triệu | ${vi(size(Object.values(tf)), 1)} MB |`;
   });
   says(readme, rows.join('\n'));
-  const every = all.flatMap(v => Object.values(v.tf)), from = tf => vi(size(all.flatMap(v => order.slice(order.indexOf(tf)).map(k => v.tf[k]))), 1);
+  const every = all.flatMap(v => Object.values(v.tf)), from = tf => vi(Object.keys(assets).reduce((s, a) => s + new Store('https://x.test/', man, a).left(order.slice(order.indexOf(tf))), 0) / 1e6, 1);
   says(readme, `| **Cả ${all.length}** | | | **${vi(count(every), 2)} triệu** | **${vi(size(every), 0)} MB** |`);
-  says(readme, `tìm trên cả ${all.length} đồng từ khung 1 giờ cần ${from('1h')} MB, từ 15 phút ${from('15m')} MB, từ 5 phút ${from('5m')} MB`);
+  says(readme, `tìm trên cả ${all.length} đồng từ khung 1 giờ cần ${from('1h')} MB, từ 15 phút ${from('15m')} MB, từ 5 phút ${from('5m')} MB, cả 15 khung ${from('1m')} MB`);
+  const bits = 8 * size(every) / count(every), max = MOC['kho nến']['trần dung lượng (bit mỗi nến)'];
+  assert.ok(bits <= max, `kho tốn ${vi(bits, 2)} bit mỗi nến, trần là ${vi(max, 2)}`);
 });
 
 test('README nói đúng những con số đã đo', () => {

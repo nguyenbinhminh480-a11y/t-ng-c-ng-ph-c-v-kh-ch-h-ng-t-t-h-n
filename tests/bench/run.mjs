@@ -13,7 +13,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 const { chromium } = createRequire(import.meta.url)('playwright');
 const S = import.meta.dirname, ROOT = path.resolve(S, '../..'), WEB = path.join(ROOT, 'web');
-const { decode } = await import(`${WEB}/js/io/blocks.js`), { prepare, scan } = await import(`${WEB}/js/core/match.js`);
+const { decode } = await import(`${WEB}/js/core/codec.js`), { prepare, scan } = await import(`${WEB}/js/core/match.js`);
 
 const [mode, arg] = process.argv.slice(2), { SO, SEED = '1' } = process.env, FIX = mode === 'fixtures', MOC = mode === 'moc', CAT = mode === 'cat', ONE = !FIX && arg != null;
 const seeds = SEED.split(',').map(Number), count = ONE ? 1 : +mode || 80, KHO = `${S}/anh`;
@@ -31,7 +31,7 @@ const srv = http.createServer(async (q, r) => {
 await new Promise(r => srv.on('listening', r));
 
 const blocks = {}, UNTIL = { '1h-00': 134000, '4h-00': 33000, '1d-00': 5600 }; // khối cuối dài ra theo thời gian: chốt lại để các lần đo dùng cùng bộ ảnh
-for (const f of ['1h-00', '4h-00', '1d-00', '15m-01']) blocks[f] = await decode(await readFile(`${WEB}/data/btc/${f}.bin`));
+for (const f of ['1h-00', '4h-00', '1d-00', '15m-01']) blocks[f] = decode(await readFile(`${WEB}/data/btc/${f}.bin`));
 const rng = s => () => { s |= 0; s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 const pick = (r, a) => a[Math.floor(r() * a.length)];
 // Một ảnh đo: đoạn nến, sàn, màu, khung, độ nét, mức nén đều do cặp số (bộ, ảnh) quyết định. Đổi thứ tự các lần gọi r() là đổi mọi ảnh.

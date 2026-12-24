@@ -7,7 +7,7 @@ Người dùng đọc tiếng Việt: trả lời bằng tiếng Việt, kết q
 ## Lệnh
 
 ```sh
-npm test                               # 5 giây, chạy sau mỗi lần sửa
+npm test                               # 10 giây, chạy sau mỗi lần sửa
 npm run check                          # 1 phút, mọi thứ. Đạt mới được nói là xong
 node tests/e2e.cjs "" "bàn phím"        # chỉ những kịch bản trình duyệt có tên chứa chữ này
 python3 -m http.server 8000 -d web     # mở trang
@@ -18,7 +18,9 @@ python3 -m http.server 8000 -d web     # mở trang
 | Việc | Tệp |
 |---|---|
 | So và chấm điểm; mốc "chọn bừa" | `web/js/core/match.js`, `web/js/core/fft.js`; `web/js/core/stats.js`. Lời giải vét cạn để đối chiếu là `tests/oracle.js` |
-| Đọc nến từ ảnh | `web/js/core/reader.js` |
+| Đọc nến từ ảnh | `web/js/core/reader.js` ghép các bước trong `web/js/core/reader/` |
+| Nén nến (đọc và mô tả định dạng; nén); gộp khung nhỏ thành khung lớn | `web/js/core/codec.js`, `tools/codec.mjs`; `web/js/core/frame.js` |
+| Tìm nhanh bằng WebAssembly; dáng từng cây nến | `tools/kernel/scan.c` → `web/js/core/kernel.js`; `web/js/core/shape.js` |
 | Mạng, sàn, nơi lưu trên máy | `web/js/io/`, mỗi tệp một thứ |
 | Kho nến: nối nến mới, tự lành khi lệch bản | `web/js/service/store.js` |
 | Một lượt tìm | `web/js/service/search.js` → `web/js/service/pool.js` → `web/js/worker.js` → `web/js/service/jobs.js` |

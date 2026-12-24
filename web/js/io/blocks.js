@@ -1,48 +1,34 @@
-// Khối nến: tải, kiểm mã băm, giải nén, và giữ lại trong Cache Storage cho lần sau.
+// Khối nến: tải, kiểm, và giữ lại trong Cache Storage cho lần sau.
 import { pull, stale } from './net.js';
 import { after } from './tabs.js';
-import { count, decodeRaw } from '../core/candles.js';
-
-export async function gunzip(buf) {
-  const stream = new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'));
-  return new Uint8Array(await new Response(stream).arrayBuffer());
-}
-export const decode = async (buf, unit) => decodeRaw(await gunzip(buf), unit);
-// Đúng số nến thì trả lại, không thì null. gzip tự kiểm nội dung, nên tệp hỏng giữa chừng cũng ra null.
-const sound = async (buf, n) => { const raw = await gunzip(buf).catch(() => null); return raw && count(raw) === n ? raw : null; };
-
-// Nội dung phải đúng mã băm trong danh mục; trang không chạy trên https thì trình duyệt không cho băm, khi đó chỉ kiểm số nến.
-async function genuine(buf, hash) {
-  if (!globalThis.crypto?.subtle) return true;
-  const sum = new Uint8Array(await crypto.subtle.digest('SHA-256', buf));
-  return [...sum.subarray(0, hash.length / 2)].map(b => b.toString(16).padStart(2, '0')).join('') === hash;
-}
+import { check, count, unpack } from '../core/codec.js';
 
 const box = (async () => { try { return await caches.open('nen'); } catch { return null; } })();
-// Địa chỉ khối có mã băm nên nội dung không bao giờ cũ: giữ lại để các lần tìm sau (nhất là khi tự tìm lại theo nến trực tiếp) khỏi tải.
-async function kept(c, { url, n }) {
-  const hit = await c?.match(url).catch(() => null);
+// Đúng tệp trong danh mục và đủ nến thì trả lại, không thì null.
+const sound = (buf, { hash, n }) => { const words = check(buf, hash); return words && count(words) === n ? words : null; };
+
+// Địa chỉ khối có mã kiểm nên nội dung không bao giờ cũ: giữ lại để các lần tìm sau (nhất là khi tự tìm lại theo nến trực tiếp) khỏi tải.
+async function kept(c, part) {
+  const hit = await c?.match(part.url).catch(() => null);
   if (!hit) return null;
-  const raw = await sound(await hit.arrayBuffer(), n);
-  if (raw) return { raw, kept: true };
-  await c.delete(url); // bản lưu hỏng thì tải lại
+  const file = sound(await hit.arrayBuffer(), part);
+  if (file) return { file, kept: true };
+  await c.delete(part.url); // bản lưu hỏng thì tải lại
   return null;
 }
 const keep = (c, url, buf) => c ? c.put(url, new Response(buf)).then(() => true, e => e.name === 'QuotaExceededError' ? 'full' : false) : false;
 
-// n: số nến phải có. Tệp thiếu nến mà vẫn dùng thì nến thiếu thành giá 0, thừa nến thì các đoạn bị ghi lệch ngày.
-// -> { raw: khối đã giải nén, kept: đã giữ được trên máy chưa (true), hay máy hết chỗ ('full'), hay trình duyệt không cho lưu (false) }
-export async function bytes(part) {
+// part: { url, hash, n }. n: số nến phải có. Tệp thiếu nến mà vẫn dùng thì nến thiếu thành giá 0, thừa nến thì các đoạn bị ghi lệch ngày.
+// -> { file: tệp đã kiểm, kept: đã giữ được trên máy chưa (true), hay máy hết chỗ ('full'), hay trình duyệt không cho lưu (false) }
+export async function fetched(part) {
   const c = await box;
   return await kept(c, part) ?? after(part.url, 30000, async () => await kept(c, part) ?? fresh(c, part)); // tab khác đang tải đúng khối này thì chờ dùng chung
 }
-export async function block(part) { const { raw, kept: saved } = await bytes(part); return { ...decodeRaw(raw, part.unit), kept: saved }; }
-async function fresh(c, { url, hash, n }) {
+export async function block(part) { const { file, kept: saved } = await fetched(part); return { ...unpack(file), kept: saved }; }
+async function fresh(c, part) {
   for (const cache of ['default', 'reload']) { // reload: phòng khi trình duyệt hay trạm trung chuyển còn giữ bản cũ
-    const buf = await pull(url, { cache });
-    if (!await genuine(buf, hash)) continue;
-    const raw = await sound(buf, n);
-    if (raw) return { raw, kept: await keep(c, url, buf) };
+    const buf = await pull(part.url, { cache }), file = sound(buf, part);
+    if (file) return { file, kept: await keep(c, part.url, buf) };
   }
   throw stale();
 }

@@ -18,8 +18,7 @@ globalThis.fetch = async (u, init = {}) => {
   return f ? how(f, init) : new Response('', { status: 404 });
 };
 const { Store } = await import('../web/js/service/store.js');
-const { gunzip } = await import('../web/js/io/blocks.js');
-const { decodeRaw } = await import('../web/js/core/candles.js');
+const { decode } = await import('../web/js/core/codec.js');
 const { Pool } = await import('../web/js/service/pool.js');
 const { search } = await import('../web/js/service/search.js');
 const { run } = await import('../web/js/service/jobs.js');
@@ -123,11 +122,11 @@ test('máy hết chỗ: không nhận là đã có sẵn, dọn khối không d�
   const find = before => search([{ store: s, tf: '1h' }], pool, flat(rows, 700, 730), () => {}, undefined, { before }), held = () => sum(all.filter(b => shelf.has(b.url)));
   disk.quota = sum(all.slice(0, 2)) + 10; // chỉ đủ chỗ cho hai khối trong sáu
   await find();
-  assert.equal(shelf.size, 2); assert.equal(s.left('1h'), sum(all) - held(), 'còn phải tải đúng phần chưa giữ được'); assert.equal(s.shelf.full, true);
+  assert.equal(shelf.size, 2); assert.equal(s.left(['1h']), sum(all) - held(), 'còn phải tải đúng phần chưa giữ được'); assert.equal(s.shelf.full, true);
   await find(); assert.equal(shelf.size, 2, 'mọi khối đều cần thì không bỏ khối đang giữ để giữ khối khác');
   // Kho khác trên cùng máy chủ (ví dụ bản thử của trang) không bị động tới; khối thừa của kho này thì được dọn.
-  shelf.clear(); disk.quota = Infinity; await s.shelf.look(); await find(); assert.equal(s.left('1h'), 0); assert.equal(s.shelf.full, false);
-  assert.equal(s.shelf.used, sum(all)); await s.shelf.clear(); assert.equal(shelf.size, 0); assert.equal(s.left('1h'), sum(all));
+  shelf.clear(); disk.quota = Infinity; await s.shelf.look(); await find(); assert.equal(s.left(['1h']), 0); assert.equal(s.shelf.full, false);
+  assert.equal(s.shelf.used, sum(all)); await s.shelf.clear(); assert.equal(shelf.size, 0); assert.equal(s.left(['1h']), sum(all));
 });
 
 test('thiếu chỗ thì bỏ khối của khung khác trước, và chỉ bỏ vừa đủ', async () => {
@@ -138,7 +137,7 @@ test('thiếu chỗ thì bỏ khối của khung khác trước, và chỉ bỏ 
   const s = (await Store.open(new URL(`http://kho${name++}.test/data/`))).BTC, of = tf => s.tf[tf].blocks.filter((_, k) => shelf.has(s.url(tf, k))).length, find = tf => search([{ store: s, tf }], pool, flat(rows, 700, 730), () => {});
   disk.quota = Infinity; await find('1h'); assert.equal(of('1h'), 6);
   disk.quota = Math.round(s.bytes('1h') * 1.5); await find('2h'); // còn chỗ cho nửa số khối
-  assert.equal(of('2h'), 6); assert.equal(s.left('2h'), 0); assert.ok(of('1h') >= 2 && of('1h') < 6, `giữ lại ${of('1h')} khối của khung kia`);
+  assert.equal(of('2h'), 6); assert.equal(s.left(['2h']), 0); assert.ok(of('1h') >= 2 && of('1h') < 6, `giữ lại ${of('1h')} khối của khung kia`);
   disk.quota = Infinity;
 });
 
@@ -204,8 +203,7 @@ test('đang tải thì mạng nghẽn: bỏ sau 20 giây im lặng rồi thử l
 test('giá cao (BTC trên 167.772 USD, quá sức chứa của số thực 32 bit): đúng từng cent trong tệp, phần nối và lúc tìm', async () => {
   const rows = candles(1100, 17_000_001), s = await visit(rows, 1000);
   assert.ok(rows.flat().some(v => v > 2 ** 24 && v % 2), 'dữ liệu thử phải có giá lẻ trên 2^24');
-  const raw = decodeRaw(await gunzip(pack(rows)));
-  assert.deepEqual([...raw.px], rows.flat());
+  assert.deepEqual([...decode(pack(rows)).px], rows.flat());
   await s.refresh('1h');
   assert.deepEqual([...(await s.range('1h', 0, 1100)).px], rows.flat());
   const { hits } = await search([{ store: s, tf: '1h' }], pool, flat(rows, 990, 1010), () => {});

@@ -3,7 +3,7 @@
 // Hệ điều hành có thể giết worker mà không báo (điện thoại hết bộ nhớ), và một ảnh lạ có thể làm phép tính chạy mãi. Nên worker nào
 // đang có việc thì được gọi hỏi đều đặn; im lặng quá lâu thì thay worker mới và giao lại việc, lần thứ hai vẫn thế thì báo lỗi.
 const CALL = 5000, MISSES = 4;
-const DEEP = 2; // mỗi worker nhận sẵn chừng này việc: việc sau tải và giải nén trong lúc việc trước tính
+const DEEP = 2; // mỗi worker nhận sẵn chừng này việc: việc sau tải tệp trong lúc việc trước tính. So với nhận từng việc: nhanh hơn 8%, trang giữ thêm 17 MB nến gộp
 const inputs = job => typeof job.args === 'function' ? job.args() : job.args; // tính vào lúc giao để dùng ngưỡng điểm mới nhất
 export class Pool {
   // url: tệp của worker. here(): nạp hàm run({ op, args }) để tự làm khi không có worker.
@@ -78,7 +78,8 @@ export class Pool {
     if (!this.wait.size) clearTimeout(this.calling); else if (quiet) this.#call();
   }
 
-  run(op, args) { return new Promise((resolve, reject) => { this.queue.push({ op, args, resolve, reject, hung: 0 }); this.#pump(); }); }
+  // soon: làm trước những việc đang đợi.
+  run(op, args, soon) { return new Promise((resolve, reject) => { this.queue[soon ? 'unshift' : 'push']({ op, args, resolve, reject, hung: 0 }); this.#pump(); }); }
 
   stop() {
     clearTimeout(this.calling);

@@ -13,6 +13,7 @@ Con số không nhúc nhích thì thay đổi đó vô ích, dù nghe hợp lý 
 | Thời gian một lượt tìm cả kho | `node tests/bench/speed.cjs` (20 giây) | `README.md` | Khoảng 20%: đo bản cũ và bản mới sát nhau |
 | Khả năng báo trước giá | `node tests/bench/forecast.mjs 1500` (6 phút) | 51% | Khoảng 3 điểm |
 | Dung lượng trang | `npm test` | Trần trong `tests/moc.json` | Không |
+| Dung lượng kho nến | `npm test` | 21,9 bit mỗi nến, trần trong `tests/moc.json` | Không: cùng nến thì cùng số byte |
 
 1. **Đo trước khi sửa.** Commit hoặc cất mọi việc khác, để bản đã commit là bản gốc đem so.
 2. **Xem tận mắt ba ca hỏng.** Với ảnh: `node tests/bench/run.mjs moc` in tên những ảnh chưa đúng, `node tests/bench/run.mjs moc 2-56` in chi tiết một ảnh, còn chính ảnh đó nằm ở `tests/bench/anh/2-56.webp`.

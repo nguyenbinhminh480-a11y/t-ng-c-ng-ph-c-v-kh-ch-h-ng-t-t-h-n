@@ -1,8 +1,8 @@
 // Danh mục của kho nến (data/manifest.json): kiểm cho kỹ trước khi dùng, vì mọi ngày giờ trên trang và mọi tệp tải về đều dựa vào nó.
-import { MOST } from './candles.js';
+import { MOST, sane } from './candles.js';
 
 const whole = (v, from = 0, to = Number.MAX_SAFE_INTEGER) => Number.isSafeInteger(v) && v >= from && v <= to;
-const FILE = /^[a-z0-9]+\/[a-z0-9]+-\d+\.bin$/, HASH = /^[0-9a-f]{10,64}$/;
+const FILE = /^[a-z0-9]+\/[a-z0-9]+-\d+\.bin$/, HASH = /^[0-9a-f]{16}$/;
 
 // Chữ trong tệp -> danh mục. tfs: những khung mà đồng nào cũng phải có.
 export function catalog(text, tfs = []) {
@@ -18,8 +18,9 @@ export function catalog(text, tfs = []) {
     for (const [tf, t] of Object.entries(a.tf)) {
       const at = `${name} ${tf}`;
       need(whole(t?.count, 1) && whole(t.start) && whole(t.step) && t.step % 60000 === 0 && whole(t.binanceFrom, 0, t.count) && whole(t.close, 1, MOST), at);
+      need(whole(t.end, t.start + 1) && (t.seam === undefined || (Array.isArray(t.seam) && t.seam.length === 4 && t.seam.every(v => whole(v, 1)) && sane(...t.seam) && t.binanceFrom > 0)), `${at}, chỗ đổi sàn`);
       need(Array.isArray(t.blocks) && t.blocks.length === Math.ceil(t.count / man.block), `${at}, số khối`);
-      need(t.blocks.every(b => FILE.test(b?.file) && HASH.test(b.hash) && whole(b.bytes, 1) && whole(b.unit ?? 1, 1)), `${at}, tên tệp`);
+      need(t.blocks.every(b => FILE.test(b?.file) && HASH.test(b.hash) && whole(b.bytes, 1)), `${at}, tên tệp`);
     }
   }
   return man;
