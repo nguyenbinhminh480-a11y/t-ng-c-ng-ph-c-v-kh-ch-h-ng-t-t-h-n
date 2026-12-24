@@ -37,7 +37,11 @@ async function fresh(c, part) {
 export async function prune(urls, base) {
   const c = await box, want = new Set(urls), have = new Set();
   if (!c) return null;
-  for (const r of await c.keys()) if (want.has(r.url)) have.add(r.url); else if (r.url.startsWith(base)) await c.delete(r);
+  for (const r of await c.keys()) if (want.has(r.url)) have.add(r.url); else if (r.url.startsWith(base) && r.url.includes('.bin?')) await c.delete(r);
   return have;
 }
 export async function drop(urls) { const c = await box; for (const u of urls) await c?.delete(u); }
+
+// Danh mục của lần mở trước, để mất mạng vẫn mở được kho: mọi khối đang giữ trên máy đều thuộc danh mục đó.
+export const recall = async url => { try { return await (await (await box).match(url)).text(); } catch { return null; } };
+export const remember = async (url, text) => { try { await (await box).put(url, new Response(text)); } catch { /* hết chỗ, hoặc không được lưu */ } };

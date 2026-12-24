@@ -36,7 +36,7 @@ jobs:
         run: |
           pip install -r tools/requirements.txt
           python3 tools/build.py update && node --test tests/data.test.js && python3 tools/verify.py || { git checkout -- web/data; git clean -fdq web/data; exit 1; }
-      - run: node tools/csp.mjs web/index.html
+      - run: node tools/stamp.mjs web
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v4
         with: { path: web }

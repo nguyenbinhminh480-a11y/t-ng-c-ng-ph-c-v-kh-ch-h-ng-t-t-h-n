@@ -12,8 +12,9 @@
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip;font-variant-numeric:tabular-nums}
 h1,h2,.score{font-family:"Inter Tight",Inter,system-ui,sans-serif;font-weight:600;line-height:1.05;margin:0;letter-spacing:-.01em}
 h1{font-size:26px}h2{font-size:clamp(24px,3vw,34px);text-wrap:balance}p{margin:0}
-header{display:flex;flex-wrap:wrap;gap:8px 28px;align-items:center;background:light-dark(#101214,#0c0e10);color:#f1f3f4;padding:12px max(16px,3vw)}
-header p{margin-left:auto;font-size:14px;color:#b6bec5}
+/* Đầu trang luôn tối, ở cả hai giao diện. Dòng trạng thái giữ sẵn chỗ cho hai dòng chữ, hoặc cho nút đổi bản, để trang không nhảy khi nó đổi. */
+header{color-scheme:dark;display:flex;flex-wrap:wrap;gap:8px 28px;align-items:center;background:#101214;color:#f1f3f4;padding:12px max(16px,3vw)}
+header p{margin-left:auto;font-size:14px;color:#b6bec5;min-height:44px;display:flex;align-items:center}header .quiet{padding-inline:0}
 nav{display:flex;gap:4px}
 nav a{color:#c8cfd5;text-decoration:none;padding:10px 14px;border-radius:6px;font-weight:500}
 nav a[aria-current=page]{background:#f1f3f4;color:#101214}

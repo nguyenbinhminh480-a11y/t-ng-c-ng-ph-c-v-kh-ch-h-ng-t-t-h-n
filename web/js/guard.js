@@ -6,6 +6,7 @@ function broken(e) {
   const box = document.getElementById('error');
   box.textContent = 'Trang chưa nạp đủ, có thể do mạng yếu hoặc trang vừa có bản mới. Hãy tải lại trang.';
   box.hidden = false;
+  navigator.serviceWorker?.getRegistration().then(r => r?.unregister()); // lần tải lại tới lấy mọi thứ từ máy chủ, phòng khi bản giữ trên máy hỏng
 }
 window.started = () => removeEventListener('error', broken, true);
 addEventListener('error', broken, true);
