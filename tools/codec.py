@@ -1,4 +1,4 @@
-"""Nén và giải tệp nến bằng chính mã của trang, chạy trong Node: phần đọc và mô tả định dạng ở web/js/codec.js, phần nén ở tools/codec.mjs."""
+"""Nén và giải tệp nến bằng chính mã của trang, chạy trong Node: phần đọc và mô tả định dạng ở web/js/core/codec.js, phần nén ở tools/codec.mjs."""
 import pathlib
 import subprocess
 

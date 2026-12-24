@@ -9,5 +9,5 @@
     "unicorn/no-new-array": "off",
     "unicorn/no-thenable": "off"
   },
-  "overrides": [{ "files": ["tests/e2e.cjs"], "globals": { "axe": "readonly", "trail": "readonly" } }]
+  "overrides": [{ "files": ["web/js/**"], "rules": { "no-shadow": "error" } }, { "files": ["tests/e2e.cjs"], "globals": { "axe": "readonly", "trail": "readonly" } }]
 }
