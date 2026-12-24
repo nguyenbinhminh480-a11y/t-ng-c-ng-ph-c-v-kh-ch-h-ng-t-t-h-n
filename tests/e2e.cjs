@@ -1,5 +1,5 @@
 // Thử toàn bộ thao tác trong trình duyệt thật, khổ máy tính và điện thoại.   node tests/e2e.cjs [thư mục ảnh chụp] [lọc theo tên]
-const { chromium, devices } = require('playwright'), assert = require('assert/strict'), http = require('http'), fs = require('fs'), os = require('os'), path = require('path');
+const { chromium, devices } = require('playwright'), assert = require('assert/strict'), http = require('http'), fs = require('fs'), os = require('os'), path = require('path'), zlib = require('zlib');
 const WEB = path.resolve(__dirname, '../web'), FX = path.resolve(__dirname, 'fixtures'), OUT = process.argv[2];
 const mime = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.webp': 'image/webp', '.woff2': 'font/woff2' };
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'soi-nen-'));
@@ -18,7 +18,9 @@ class Host {
     this.dir = dir; Host.all.push(this);
     this.srv = http.createServer((q, r) => {
       const [, name] = decodeURIComponent(q.url.split('?')[0]).match(/^\/soi-nen\/(.*)$/) ?? [], f = path.join(this.dir, name || 'index.html');
-      fs.readFile(f, (e, b) => { r.statusCode = e || name === undefined ? 404 : 200; r.setHeader('content-type', mime[path.extname(f)] || 'application/octet-stream'); r.setHeader('cache-control', 'max-age=600'); r.end(r.statusCode === 200 ? b : ''); });
+      const shy = name === 'sample.webp'; // tệp duy nhất trình duyệt không được nhớ tạm, để bài kiểm chọn được lúc nó tới máy chủ
+      if (shy && this.stuck === true) { this.stuck = r; return; } // đúng một lần: nhận lời gọi rồi im luôn, như mạng nghẽn
+      fs.readFile(f, (e, b) => { r.statusCode = e || name === undefined ? 404 : 200; r.setHeader('content-type', mime[path.extname(f)] || 'application/octet-stream'); r.setHeader('cache-control', shy ? 'no-store' : 'max-age=600'); r.end(r.statusCode === 200 ? b : ''); });
     });
   }
   async open() { await new Promise(ok => { this.srv.listen(this.port ?? 0, ok); }); this.port = this.srv.address().port; this.url = `http://127.0.0.1:${this.port}/soi-nen/`; return this; }
@@ -69,6 +71,24 @@ async function open(br, name, opt, site, first, host = home, at = '') {
 }
 const upload = async (p, f) => { await p.setInputFiles('#file', path.join(FX, f)); await p.waitForFunction(() => document.getElementById('shot-wait').hidden); };
 const noSideScroll = async p => assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'trang bị tràn ngang');
+// Ảnh PNG một màu w×h: tệp bé tí mà mở ra thì khổng lồ.
+const plain = (w, h) => {
+  const u32 = (...a) => { const b = Buffer.alloc(4 * a.length); a.forEach((v, i) => b.writeUInt32BE(v, 4 * i)); return b; }, chunk = (kind, data) => { const b = Buffer.concat([Buffer.from(kind), data]); return Buffer.concat([u32(data.length), b, u32(zlib.crc32(b))]); };
+  return Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), chunk('IHDR', Buffer.concat([u32(w, h), Buffer.from([1, 0, 0, 0, 0])])), chunk('IDAT', zlib.deflateSync(Buffer.alloc((Math.ceil(w / 8) + 1) * h))), chunk('IEND', Buffer.alloc(0))]);
+};
+// Mọi cách mà mã lạ có thể dùng để gửi một thứ tới địa chỉ khác, trong trang và trong worker.
+const LEAKS = {
+  page: {
+    fetch: u => fetch(u), beacon: u => navigator.sendBeacon(u, 'x'), socket: u => new WebSocket(u.replace('http', 'ws')), stream: u => new EventSource(u), xhr: u => { const x = new XMLHttpRequest(); x.open('POST', u); x.send('x'); },
+    img: u => { new Image().src = u; }, css: u => { document.body.style.backgroundImage = `url(${u})`; }, module: u => import(u), script: u => { document.body.append(Object.assign(document.createElement('script'), { src: u })); },
+    frame: u => { document.body.append(Object.assign(document.createElement('iframe'), { src: u })); }, style: u => { document.head.append(Object.assign(document.createElement('link'), { rel: 'stylesheet', href: u })); },
+    form: u => { const f = Object.assign(document.createElement('form'), { action: u, method: 'post', target: 'ra' }); document.body.append(f); f.submit(); },
+    worker: u => { new Worker(URL.createObjectURL(new Blob([`fetch('${u}')`], { type: 'text/javascript' }))); },
+  },
+  worker: { fetch: u => fetch(u), socket: u => new WebSocket(u.replace('http', 'ws')), stream: u => new EventSource(u), xhr: u => { const x = new XMLHttpRequest(); x.open('POST', u); x.send('x'); } },
+};
+// Chạy như mã của chính trang chứ không phải lệnh từ bộ thử: lệnh từ bộ thử được miễn vài điều cấm.
+const act = (where, f, arg) => where.evaluate(`new Promise(ok => setTimeout(() => { let r; try { r = (${f})(${JSON.stringify(arg)}); } catch (e) { ok('chặn: ' + e.name); return; } Promise.resolve(r).then(() => ok('được'), e => ok('chặn: ' + e.name)); setTimeout(ok, 1500, 'được'); }))`);
 // Mọi thứ đang hiện trên màn hình đạt WCAG 2.2 mức AA theo axe-core.
 const AXE = fs.readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8');
 const fair = async (p, where) => {
@@ -211,6 +231,7 @@ const tests = {
     const p = await open(br, 'loi', { viewport: { width: 1000, height: 800 } });
     await p.setInputFiles('#file', { name: 'a.txt', mimeType: 'text/plain', buffer: Buffer.from('không phải ảnh') });
     await p.waitForSelector('#error', { state: 'visible' }); assert.match(await text(p, '#error'), /Không mở được tệp/);
+    await p.setInputFiles('#file', { name: 'to.png', mimeType: 'image/png', buffer: plain(16320, 12240) }); await says(p, '#error', /quá lớn, 16\.320×12\.240 điểm/); assert.ok(await p.isVisible('#hits li'), 'ảnh bị từ chối thì ảnh và kết quả đang có vẫn còn'); // mở hẳn ra thì tốn 800 MB
     const blank = Buffer.from(await p.evaluate(async () => { const c = new OffscreenCanvas(400, 300), g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, 400, 300); return [...new Uint8Array(await (await c.convertToBlob()).arrayBuffer())]; }));
     await p.setInputFiles('#file', { name: 'b.png', mimeType: 'image/png', buffer: blank });
     await p.waitForFunction(() => /Không thấy hai màu/.test(document.getElementById('error').textContent)); assert.ok(await p.isDisabled('#find') || await p.isHidden('#find'));
@@ -219,6 +240,19 @@ const tests = {
     for (const k of await p.$$eval('#as-chips [aria-pressed=true]', l => l.map(b => b.dataset.asset))) await p.click(`#as-chips [data-asset="${k}"]`);
     assert.match(await text(p, '#tf-text'), /chưa chọn/); await p.click('#find'); assert.match(await text(p, '#error'), /ít nhất một đồng/);
     await p.done();
+  },
+  // Xem docs/bao-mat.md. Mã lạ có thể vào trang vì mình viết sai, hay vì thư viện biểu đồ bị cài thêm.
+  async 'máy tính: mã lạ trong trang hay trong worker không gửi được gì ra ngoài, không chèn được HTML, không chạy được tệp khác'(br) {
+    const heard = [], spy = http.createServer((q, r) => { heard.push(q.url); r.setHeader('access-control-allow-origin', '*'); r.end(); }).on('upgrade', (q, s) => { heard.push(q.url); s.destroy(); }); Host.all.push({ close: () => { spy.close(); spy.closeAllConnections(); } });
+    await new Promise(ok => { spy.listen(0, '127.0.0.1', ok); }); const to = `http://127.0.0.1:${spy.address().port}/`;
+    const p = await open(br, 'tancong', {}), free = await p.context().newPage(); await free.goto(`${to}trang`); await free.evaluate(() => { new Worker(URL.createObjectURL(new Blob(['']))); }); await free.waitForTimeout(100);
+    for (const [who, list] of Object.entries(LEAKS)) for (const [way, f] of Object.entries(list)) {
+      heard.length = 0; await act(who === 'page' ? free : free.workers()[0], f, `${to}${way}`); await free.waitForTimeout(120); assert.ok(heard.some(u => u.startsWith(`/${way}`)), `${who} ${way}: ở trang không có chính sách thì phải gửi được, không thì bài này không thử được gì`);
+      heard.length = 0; await act(who === 'page' ? p : p.workers()[0], f, `${to}${way}`); await p.waitForTimeout(120); assert.deepEqual(heard, [], `${who} ${way}: gửi được ra ngoài`);
+    }
+    const doors = [() => { document.createElement('div').innerHTML = '<b>x</b>'; }, () => { document.body.insertAdjacentHTML('beforeend', '<b>x</b>'); }, () => Reflect.get(window, 'eval')('1'), () => new Function('return 1')(), () => new Worker('js/guard.js'), () => navigator.serviceWorker.register('js/guard.js'), () => { document.createElement('script').src = 'js/guard.js'; }, () => trustedTypes.createPolicy('soi-nen', {}), () => trustedTypes.createPolicy('khác', {})];
+    for (const f of doors) assert.match(await act(p, f), /^chặn/, String(f));
+    p.errors.length = 0; await p.done();
   },
   async 'máy tính: đổi ảnh thì kết quả của ảnh cũ biến mất, kể cả khi đang tìm'(br) {
     const p = await open(br, 'doianh', { viewport: { width: 1360, height: 860 } });
@@ -393,8 +427,20 @@ const tests = {
     await p.reload(); await p.waitForSelector('#hits li'); assert.deepEqual(await shelf(p), listed(a)); assert.equal(await p.locator('#status button').count(), 0);
     const q = await p.context().newPage(); await q.goto(site.url); await q.waitForSelector('#hits li');
     site.dir = b; await p.reload(); await p.waitForSelector('#status button'); assert.equal(await version(p), one, 'chưa bấm thì vẫn là bản cũ'); assert.deepEqual(await p.evaluate(async () => (await (await fetch('js/ui/results.js')).text()).includes('bản sau')), false);
+    const via = await p.evaluate(() => Object.fromEntries(['/js/', '/data/'].map(d => [d, performance.getEntriesByType('resource').filter(r => r.name.includes(d)).map(r => r.workerMatchedRouterSource)])));
+    assert.ok(via['/js/'].length && via['/js/'].every(v => v === '')); assert.ok(via['/data/'].length && via['/data/'].every(v => v === 'network'), 'kho nến và sàn phải đi thẳng, không đánh thức service worker');
     await p.click('#status button'); for (const t of [p, q]) { await t.waitForFunction(v => document.documentElement.dataset.version !== v, one); await t.waitForSelector('#hits li'); }
     assert.equal(await version(p), await version(q)); assert.deepEqual(await shelf(p), listed(b)); assert.equal(await p.locator('#status button').count(), 0); site.close(); await p.done();
+  },
+  async 'máy tính: bản cũ còn dở việc nên trình duyệt chưa cho bản mới lên thay: vẫn đổi được sau vài giây, ở mọi tab'(br) {
+    const a = home.dir, b = await publish(edit('js/ui/results.js', 'export', '/* bản sau */ export')), site = await new Host(a).open(), p = await open(br, 'conban', {}, BARE, null, site), one = await held(p);
+    await p.reload(); await p.waitForSelector('#hits li'); const q = await p.context().newPage(); await q.goto(site.url); await q.waitForSelector('#hits li');
+    site.dir = b; await p.reload(); await p.waitForSelector('#status button');
+    site.stuck = true; await p.evaluate(async () => { const c = await caches.open('trang'); for (const r of await c.keys()) if (r.url.includes('sample.webp')) await c.delete(r); fetch('sample.webp').catch(() => {}); }); while (site.stuck === true) await p.waitForTimeout(20); // bản cũ đang chờ một tệp mãi không về
+    await p.click('#status button'); await says(p, '#status', /Đang đổi sang bản mới/);
+    for (const t of [p, q]) await t.waitForFunction(v => document.documentElement.dataset.version !== v, one);
+    site.stuck.destroy(); for (const t of [p, q]) { await t.waitForFunction(() => navigator.serviceWorker.controller); await t.waitForSelector('#hits li'); } // có service worker cầm lái: mọi tệp lấy từ một bản đã so mã băm
+    assert.equal(await version(p), await version(q)); assert.deepEqual(await shelf(p), listed(b)); site.close(); await p.done();
   },
   async 'máy tính: bản mới tải xong từ lần trước thì lần mở sau tự đổi; mới đăng được nửa chừng thì vẫn dùng bản cũ nguyên vẹn'(br) {
     const a = home.dir, b = await publish(edit('js/ui/results.js', 'export', '/* bản sau */ export')), half = await publish(), site = await new Host(a).open(), p = await open(br, 'nuachung', {}, BARE, null, site), one = await held(p);
@@ -405,8 +451,9 @@ const tests = {
   },
   async 'máy tính: bản mới hỏng ngay lúc mở thì tải lại là lấy thẳng từ máy chủ; kho đổi cách ghi thì tự sang bản đọc được'(br) {
     const a = home.dir, dead = await publish(edit('js/main.js', 'window.started();', 'throw new Error("hỏng");')), site = await new Host(a).open(), p = await open(br, 'banhong', {}, BARE, null, site); await held(p);
+    await p.addInitScript(() => { const { unregister } = ServiceWorkerRegistration.prototype; ServiceWorkerRegistration.prototype.unregister = async function () { await new Promise(ok => { setTimeout(ok, 500); }); return unregister.call(this); }; }); // máy bận thì bỏ một bản cũng mất thời gian
     site.dir = dead; await p.reload(); await p.click('#status button'); await says(p, '#error', /Hãy tải lại trang/); p.errors.length = 0;
-    site.dir = a; await p.reload(); await p.waitForSelector('#hits li'); const one = await held(p);
+    site.dir = a; await p.click('#error button'); await p.waitForSelector('#hits li'); const one = await held(p); // nút trong trang phải bỏ xong bản hỏng rồi mới tải lại
     const next = await publish(dir => {
       edit('js/core/catalog.js', 'const FORMAT = 1;', 'const FORMAT = 2;')(dir); const f = `${dir}/data/manifest.json`, man = JSON.parse(fs.readFileSync(f)); fs.rmSync(f); fs.writeFileSync(f, JSON.stringify({ ...man, format: 2, built: man.built + 1 }));
     });
@@ -450,6 +497,7 @@ const tests = {
       const p = await open(br, 'thang', { viewport: { width: 1200, height: 800 } }, null, () => {}, home, at); await p.waitForSelector(sel); await p.waitForTimeout(1500);
       assert.equal(new URL(p.url()).hash, at); assert.ok(await p.isVisible(sel)); assert.equal(await p.locator('#hits li').count(), 0); await p.click('#tab-match'); await p.waitForSelector('#hits li'); await p.done();
     }
+    await (await open(br, 'lac', {}, null, null, home, '#constructor')).done(); // địa chỉ lạ thì mở màn Đối chiếu, không ra trang trống
   },
   async 'máy tính: một mảng hỏng thì chỉ mảng đó dừng và nói ra, các mảng khác vẫn chạy, hết hỏng thì tự lành'(br) {
     // Điện thoại hết bộ nhớ dành cho hình vẽ: canvas còn đó nhưng xin ngữ cảnh vẽ thì được null.

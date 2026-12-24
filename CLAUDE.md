@@ -10,7 +10,7 @@ Người dùng đọc tiếng Việt: trả lời bằng tiếng Việt, kết q
 npm test                               # 10 giây, chạy sau mỗi lần sửa
 npm run check                          # 1 phút, mọi thứ. Đạt mới được nói là xong
 node tests/e2e.cjs "" "bàn phím"        # chỉ những kịch bản trình duyệt có tên chứa chữ này
-python3 -m http.server 8000 -d web     # mở trang
+npm run dev                            # mở trang ở http://localhost:3000
 ```
 
 ## Bản đồ

@@ -5,10 +5,11 @@ function broken(e) {
   document.getElementById('status').textContent = 'Không mở được trang';
   const box = document.getElementById('error');
   box.textContent = 'Trang chưa nạp đủ, có thể do mạng yếu hoặc trang vừa có bản mới. Hãy tải lại trang.';
+  // Bỏ bản giữ trên máy, để lần tải lại tới lấy mọi thứ từ máy chủ. Phải bỏ xong rồi mới tải lại, không thì lại nhận đúng bản đang hỏng.
+  const gone = Promise.race([navigator.serviceWorker?.getRegistration().then(r => r?.unregister()).catch(() => {}), new Promise(ok => { setTimeout(ok, 3000); })]);
   const again = document.createElement('button');
-  again.textContent = 'Tải lại trang'; again.onclick = () => location.reload(); box.append(' ', again); // trang đã cài ra màn hình chính thì không có nút tải lại của trình duyệt
+  again.textContent = 'Tải lại trang'; again.onclick = () => gone.then(() => location.reload()); box.append(' ', again); // trang đã cài ra màn hình chính thì không có nút tải lại của trình duyệt
   box.hidden = false;
-  navigator.serviceWorker?.getRegistration().then(r => r?.unregister()); // lần tải lại tới lấy mọi thứ từ máy chủ, phòng khi bản giữ trên máy hỏng
 }
 window.started = () => removeEventListener('error', broken, true);
 addEventListener('error', broken, true);

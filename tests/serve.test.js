@@ -35,9 +35,13 @@ test('máy chủ tĩnh phục vụ đúng tệp web/ và chặn truy cập trái
     assert.equal(head.body.length, 0);
     assert.equal(Number(head.headers['content-length']), home.body.length);
 
-    const js = await request(port, '/js/app.js');
+    const js = await request(port, '/js/main.js');
     assert.equal(js.status, 200);
     assert.match(js.headers['content-type'], /^text\/javascript/);
+
+    const app = await request(port, '/manifest.webmanifest');
+    assert.equal(app.status, 200);
+    assert.match(app.headers['content-type'], /^application\/manifest\+json/);
 
     const manifest = await request(port, '/data/manifest.json?v=1');
     assert.equal(manifest.status, 200);

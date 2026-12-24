@@ -13,10 +13,15 @@ async function pull(f) {
   }
   throw new Error(`${f} trên máy chủ không phải của bản này`);
 }
-self.oninstall = e => e.waitUntil((async () => {
+self.oninstall = e => {
+  // Lời hỏi sàn và kho nến không cần qua đây. Nói trước thì trình duyệt khỏi đánh thức service worker 2 giây một lần (mới có Chrome hiểu).
+  e.addRoutes?.([`${HOME}data/*`, 'https://data-api.binance.vision/*'].map(urlPattern => ({ condition: { urlPattern }, source: 'network' }))).catch(() => {});
+  e.waitUntil(fill());
+};
+async function fill() {
   const c = await box();
   await Promise.all(Object.keys(FILES).map(async f => { if (!await c.match(key(f))) await c.put(key(f), await pull(f)); }));
-})());
+}
 // Tới đây là không còn tab nào chạy bản trước, hoặc người dùng vừa bấm dùng bản mới.
 self.onactivate = e => e.waitUntil((async () => {
   const c = await box(), want = new Set(Object.keys(FILES).map(key));
@@ -24,8 +29,8 @@ self.onactivate = e => e.waitUntil((async () => {
 })());
 // Trang nhắn 'đổi' khi người dùng bấm dùng bản mới; nhắn 'đổi nếu một mình' lúc vừa mở, khi chưa ai làm gì. Trả lời: có đổi không.
 self.onmessage = e => e.waitUntil((async () => {
-  const tabs = (await self.clients.matchAll({ type: 'window', includeUncontrolled: true })).filter(c => c.url.startsWith(HOME));
-  const go = e.data === 'đổi' || (e.data === 'đổi nếu một mình' && tabs.length < 2);
+  const alone = async () => (await self.clients.matchAll({ type: 'window', includeUncontrolled: true })).filter(c => c.url.startsWith(HOME)).length < 2;
+  const go = e.data === 'đổi' || (e.data === 'đổi nếu một mình' && await alone()); // người dùng đã bấm thì đổi ngay, khỏi đếm tab: lúc máy bận, đếm mất vài giây
   e.ports[0]?.postMessage(go);
   if (go) await self.skipWaiting();
 })());

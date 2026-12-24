@@ -2,11 +2,19 @@
 // Việc gì cũng làm được bằng cả ba cách: kéo, chạm từng điểm, hoặc chỉ dùng bàn phím.
 import { fit } from './draw.js';
 import { $, track, WAY } from './dom.js';
+import { int } from './format.js';
 import { panel } from './notice.js';
 import { Editor } from './editor.js';
 import { stopwatch } from '../service/journal.js';
 
-const clip = (v, hi) => Math.max(0, Math.min(hi, v)), MAX_SIDE = 2400;
+const clip = (v, hi) => Math.max(0, Math.min(hi, v)), MAX_SIDE = 2400, MOST = 60e6; // điểm ảnh: ảnh chụp 50 triệu điểm của điện thoại vẫn mở được
+
+// Khổ ảnh, xem từ phần đầu tệp chứ chưa mở hẳn: một tệp 24 KB có thể mở ra 200 triệu điểm, tốn 800 MB và làm chết trang trên điện thoại.
+async function extent(blob) {
+  const img = new Image(), url = URL.createObjectURL(blob);
+  await new Promise(ok => { img.onload = img.onerror = ok; img.src = url; }); URL.revokeObjectURL(url);
+  return [img.naturalWidth, img.naturalHeight]; // không xem được thì là 0, để bước mở hẳn quyết định
+}
 const HINT = {
   null: ['Có thể dán (Ctrl+V) hoặc kéo thả ảnh vào đây. Ảnh được xử lý ngay trên máy bạn, không gửi đi đâu.'],
   crop: ['Kéo trên ảnh, hoặc chạm hai góc đối diện, để khoanh sát phần có nến, bỏ khối lượng và chỉ báo bên dưới.', 'Giờ chạm vào góc đối diện.'],
@@ -40,6 +48,8 @@ export class Photo {
     const turn = this.turn = {};
     let bmp;
     this.#wait(true);
+    const [w, h] = await extent(blob);
+    if (turn === this.turn && w * h > MOST) { this.#wait(false); throw new Error(`Ảnh này quá lớn, ${int(w)}×${int(h)} điểm. Hãy chụp màn hình phần chart rồi dùng ảnh đó.`); }
     try { bmp = await createImageBitmap(blob); } catch { bmp = null; }
     if (turn !== this.turn) return; // người dùng đã chọn ảnh khác
     if (!bmp) { this.#wait(false); throw new Error('Không mở được tệp này. Hãy chọn ảnh PNG, JPEG hoặc WebP.'); }

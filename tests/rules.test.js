@@ -47,13 +47,16 @@ test('mã không nạp vòng tròn, và phần chạy trong worker không đụn
   for (const f of inWorker) assert.doesNotMatch(plain(f), /\b(document|window|localStorage)\b/, `${f} chạy trong worker, ở đó không có trang`);
 });
 
-test('trang chỉ biết một địa chỉ bên ngoài: Binance', () => {
-  const hosts = new Set(CODE.flatMap(f => [...text(f).matchAll(/https?:\/\/([\w.-]+)/g)].map(m => m[1])));
+test('trang chỉ biết một địa chỉ bên ngoài: Binance, và chỉ ra mạng bằng fetch ở bốn chỗ', () => {
+  const link = '<a href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer">'; // giấy phép của thư viện biểu đồ bắt phải ghi. Người xem bấm mới mở, trang không tự gọi
+  const hosts = new Set(CODE.flatMap(f => [...text(f).replace(link, '').matchAll(/https?:\/\/([\w.-]+)/g)].map(m => m[1])));
   assert.deepEqual([...hosts].sort(), ['data-api.binance.vision', 'www.w3.org']); // w3.org là tên không gian của SVG, không phải lời gọi
+  assert.deepEqual(OURS.filter(f => /\bfetch\(/.test(plain(f))).sort(), ['web/js/io/binance.js', 'web/js/io/net.js', 'web/js/main.js', 'web/sw.js']);
+  for (const f of OURS) assert.doesNotMatch(plain(f), /\b(?:XMLHttpRequest|WebSocket|EventSource|sendBeacon|WebTransport|RTCPeerConnection|importScripts)\b/, f);
 });
 
 test('tệp nào trang, kiểu chữ hay bản khai báo cài đặt nhắc tới cũng có thật', () => {
-  const app = JSON.parse(text('web/manifest.webmanifest')), named = [...app.icons.map(i => i.src), app.start_url, ...app.shortcuts.map(s => s.url), ...[...text('web/index.html').matchAll(/(?:src|href)="(?!data:|#)([^"]+)"/g), ...text('web/style.css').matchAll(/url\(([^)]+)\)/g)].map(m => m[1])];
+  const app = JSON.parse(text('web/manifest.webmanifest')), named = [...app.icons.map(i => i.src), app.start_url, ...app.shortcuts.map(s => s.url), ...[...text('web/index.html').matchAll(/(?:src|href)="(?!data:|#|https:)([^"]+)"/g), ...text('web/style.css').matchAll(/url\(([^)]+)\)/g)].map(m => m[1])];
   assert.ok(named.length > 10);
   for (const f of named) assert.ok(!f.startsWith('/') && existsSync(at(`web/${f.split('#')[0]}`)), `${f} không có, hoặc không tính từ thư mục của trang`);
 });
@@ -68,6 +71,21 @@ test('tệp lấy từ ngoài đúng từng byte với bản đã ghi nguồn g�
   const book = JSON.parse(text('tools/vendor.json'));
   assert.deepEqual(book.map(x => x['tệp']).sort(), WEB.filter(f => f.startsWith('web/vendor/') && !f.endsWith('LICENSE')).sort());
   for (const x of book) assert.equal(createHash('sha256').update(readFileSync(at(x['tệp']))).digest('hex'), x.sha256, `${x['tệp']} khác với bản dựng từ ${x['gói']}`);
+});
+
+test('quy trình trên GitHub: mã ngoài ghim đúng bản, quyền ghi chỉ có ở bước đăng, và bước đó không chạy lệnh nào', () => {
+  const flows = files('.github/workflows'), jobs = f => text(f).split(/^jobs:\n/m)[1].split(/^(?= {2}\w+:)/m);
+  assert.ok(flows.length >= 2);
+  for (const f of flows) {
+    const doc = text(f);
+    assert.match(doc, /^permissions: \{ contents: read \}$/m, `${f}: mặc định chỉ được đọc`);
+    assert.doesNotMatch(doc, /pull_request_target|workflow_run|secrets\.|\$\{\{[^}]*(?:head_ref|\.title|\.body|\.message)/, `${f}: người ngoài mở PR là chen được lệnh vào`);
+    for (const [, u] of doc.matchAll(/\buses: (.+)/g)) assert.match(u, /^(?:\.\/\.github\/workflows\/\w+\.yml|actions\/[\w-]+@[0-9a-f]{40} # v\d+)$/, `${f}: tên bản có thể bị trỏ sang mã khác, mã băm thì không`);
+    for (const [cmd] of doc.matchAll(/\b(?:npm (?:ci|i|install)|pip install)\b.*/g)) assert.match(cmd, /^npm ci --ignore-scripts$|^pip install -r tools\/requirements\.txt$|^pip install(?: [\w-]+==[\d.]+)+$/, f);
+    for (const job of jobs(f).filter(j => /: write\b/.test(j))) { assert.doesNotMatch(job, /\brun:/); assert.deepEqual([...job.matchAll(/uses: (.+?)@/g)].map(m => m[1]), ['actions/deploy-pages']); }
+  }
+  for (const [, spec] of text('tools/requirements.txt').matchAll(/^(\w[^\\]*)/gm)) assert.match(spec, /^[\w-]+==[\d.]+ $/); // và gói nào cũng kèm mã băm, nên pip tự từ chối tệp lạ
+  assert.equal((text('tools/requirements.txt').match(/^\w/gm)).length, (text('tools/requirements.txt').match(/^\w.*\\\n +--hash=sha256:/gm)).length);
 });
 
 test('số hiệu cách ghi tệp nến ở trang và ở công cụ dựng kho là một', () => {
@@ -108,8 +126,16 @@ test('lệnh và đường dẫn trong tài liệu đều có thật', () => {
   assert.deepEqual(missing, []);
 });
 
+const TESTS = () => [...files('tests', 'fixtures').filter(f => /\.(js|cjs|py)$/.test(f) && !f.endsWith('rules.test.js')).map(text), text('tests/rules.test.js').match(/^test\('.*'/gm).join('\n'), ...files('tests/fixtures').map(f => `ảnh ${path.parse(f).name}`)].join('\n');
+
+test('mô hình đe doạ: chỗ chặn nào cũng có bài kiểm canh, và bài đó còn sống', () => {
+  const rows = text('docs/bao-mat.md').split('\n').filter(l => /^\| .* \| [GSCLNV](?:, [GSCLNV])* \| /.test(l)), tests = TESTS();
+  assert.ok(rows.length >= 18); assert.deepEqual([...new Set(rows.flatMap(l => l.split(' | ')[1].split(', ')))].sort().join(''), 'CGLNSV'); // đủ sáu loại của STRIDE
+  for (const l of rows) { const names = [...l.split(' | ')[3].matchAll(/`([^`]+)`/g)].map(m => m[1]); assert.ok(names.length, l); for (const n of names) assert.ok(tests.includes(n), `không còn bài "${n}"`); }
+});
+
 test('sổ bài học: bài kiểm được nhắc tên vẫn còn đó, hướng đã thử phải kèm số đo', () => {
-  const items = part => text('docs/bai-hoc.md').split(/^## /m).find(s => s.startsWith(part))?.split('\n').filter(l => l.startsWith('- ')) ?? [], tests = [...files('tests', 'fixtures').filter(f => /\.(js|cjs|py)$/.test(f)).map(text), ...files('tests/fixtures').map(f => `ảnh ${path.parse(f).name}`)].join('\n');
+  const items = part => text('docs/bai-hoc.md').split(/^## /m).find(s => s.startsWith(part))?.split('\n').filter(l => l.startsWith('- ')) ?? [], tests = TESTS();
   const guarded = items('Đã sai'), tried = items('Đã thử');
   assert.ok(guarded.length && tried.length);
   for (const l of guarded) { const names = [...(l.split('Canh:')[1] ?? '').matchAll(/`([^`]+)`/g)].map(m => m[1]); assert.ok(names.length, `thiếu "Canh: \`tên bài kiểm\`": ${l}`); for (const n of names) assert.ok(tests.includes(n), `không còn bài kiểm "${n}" mà sổ nói đang canh: ${l}`); }

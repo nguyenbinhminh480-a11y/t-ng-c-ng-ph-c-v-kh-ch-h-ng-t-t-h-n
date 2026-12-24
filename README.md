@@ -21,7 +21,7 @@ Số liệu "sau đó tăng/giảm" là thống kê quá khứ, không phải d�
 ### Chạy thử
 
 ```sh
-python3 -m http.server 8000 -d web      # rồi mở http://localhost:8000
+npm run dev      # rồi mở http://localhost:3000
 ```
 
 ### Nến trực tiếp
@@ -38,6 +38,13 @@ python3 -m http.server 8000 -d web      # rồi mở http://localhost:8000
 - Cài như một ứng dụng: trên Android và máy tính, chọn "Cài đặt" hoặc "Thêm vào màn hình chính" trong menu của trình duyệt; trên iPhone, bấm nút Chia sẻ rồi "Thêm vào MH chính".
 - Dùng iPhone thì nên cài. Safari xoá mọi thứ một trang đã lưu nếu sau bảy ngày dùng Safari bạn không đụng tới trang đó; trang đã cài thì [không bị](https://webkit.org/tracking-prevention/). Bản cài có chỗ chứa riêng, nên lần đầu phải tải nến lại.
 - Có bản mới thì trang tải ngầm trọn gói rồi mới hiện nút "Có bản mới". Một tệp không đúng mã băm là bỏ cả gói, nên không bao giờ nửa mã cũ nửa mã mới. Không bấm thì lần mở sau trang tự đổi, miễn là không còn tab nào chạy bản cũ.
+
+### Ảnh của bạn ở lại trên máy
+
+- Trang chỉ nối tới hai nơi: máy chủ chứa chính nó, và Binance để hỏi giá. Bản đăng lên mang theo lệnh cho trình duyệt chặn việc nối tới nơi khác, ở cả phần đọc ảnh, nên lời hứa này không chỉ dựa vào mã của trang.
+- Không tài khoản, không cookie, không đếm người xem.
+- Tệp ảnh nhỏ mà mở ra khổng lồ, hay ảnh không phải chart, thì trang từ chối ngay thay vì đứng máy.
+- Chuyện xấu nào có thể xảy ra, cái gì chặn lại, và chỗ nào chưa chặn được: `docs/bao-mat.md`.
 
 ### Mẫu đã lưu, sao lưu, và khi có gì đó hỏng
 
@@ -129,11 +136,12 @@ python3 tools/build.py update                     # nối nến mới vào web/d
 python3 tools/fetch.py && python3 tools/build.py  # dựng lại kho từ đầu (tải khoảng 2 GB)
 python3 tools/verify.py                           # so mẫu ngẫu nhiên với API của sàn, khoảng 40 giây
 python3 tools/verify.py all                       # so mọi nến Binance với API của sàn, khoảng 20 phút
+python3 tools/vendor.py                           # dựng lại thư viện biểu đồ và phông chữ từ gói gốc rồi so từng byte
 ```
 
-`npm run check` đạt thì mới coi là xong. Thiếu công cụ (thường là Playwright) thì nó báo hỏng và in sẵn lệnh cài, chứ không bỏ qua. `.github/workflows/check.yml` chạy đúng những bước đó cho mỗi pull request.
+`npm run check` đạt thì mới coi là xong. Thiếu công cụ (thường là Playwright) thì nó báo hỏng và in sẵn lệnh cài, chứ không bỏ qua. `.github/workflows/check.yml` chạy đúng những bước đó cho mỗi pull request, và dựng lại mã máy với thư viện từ nguồn để chắc không ai lén đổi.
 
-`CLAUDE.md` là cách làm việc trong repo này, `docs/bai-hoc.md` ghi những lỗi đã gặp và những hướng đã thử mà không ăn thua. Cả hai viết cho người lẫn AI. Mốc đo nằm trong `tests/moc.json` và chỉ được tốt lên.
+`CLAUDE.md` là cách làm việc trong repo này, `docs/bai-hoc.md` ghi những lỗi đã gặp và những hướng đã thử mà không ăn thua, `docs/bao-mat.md` là mô hình đe doạ. Tất cả viết cho người lẫn AI. Mốc đo nằm trong `tests/moc.json` và chỉ được tốt lên.
 
 Muốn thêm một đồng có cặp USDT trên Binance:
 

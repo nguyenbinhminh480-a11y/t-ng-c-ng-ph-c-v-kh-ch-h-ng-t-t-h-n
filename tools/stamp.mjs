@@ -3,15 +3,16 @@
 //      duyệt giữ, không chỉ do mã tự giác. GitHub Pages không cho đặt header nên phải ghi vào trang.
 //   2. Ghi số hiệu bản vào index.html, và danh sách mọi tệp kèm mã băm vào sw.js. Có số hiệu thì trang mới bật service worker.
 // Đừng ghi sẵn những thứ này vào web/ trong repo: claude.ai chèn thêm mã của nó vào trang và không có service worker, nên chính sách sẽ
-// chặn mất trang. Trình duyệt không áp thẻ meta vào worker; phần đó do bài thử trình duyệt canh, vì nó bắt lỗi mọi lời gọi ra ngoài.
+// chặn mất trang.
 import { createHash } from 'node:crypto';
 import { readFile, readdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 export const CSP = [
-  "default-src 'none'", "script-src 'self'", "worker-src 'self'", "manifest-src 'self'", "img-src 'self' data:", "font-src 'self'",
-  "style-src 'self' 'sha256-3pRED1tOXas1FXFoPb9TGCjmYe9XQsmO9OV23khV2nY='", // mã băm: kiểu chữ của logo TradingView mà Lightweight Charts tự thêm vào
-  "connect-src 'self' https://data-api.binance.vision", "base-uri 'none'", "form-action 'none'",
+  "default-src 'none'", "connect-src 'self' https://data-api.binance.vision", "style-src 'self'", "font-src 'self'", "manifest-src 'self'", "base-uri 'none'", "form-action 'none'",
+  "script-src 'self' 'wasm-unsafe-eval'", // worker theo cùng chính sách, và nhân tìm nhanh là WebAssembly. eval của JavaScript vẫn bị cấm
+  "worker-src 'self' blob:", "img-src 'self' data: blob:", // blob: chỉ là thứ do chính trang tạo ra, xem js/io/trust.js và lúc xem khổ ảnh trong js/ui/photo.js
+  "require-trusted-types-for 'script'", 'trusted-types soi-nen', // không chỗ nào được ghép chuỗi thành HTML hay thành địa chỉ mã, kể cả thư viện biểu đồ
 ].join('; ');
 const put = (text, spot, more) => { if (text.split(spot).length !== 2) throw new Error(`phải có đúng một chỗ ghi ${spot}`); return text.replace(spot, () => more); };
 export const lock = html => put(html, '<meta charset="utf-8">', `<meta charset="utf-8">\n<meta http-equiv="Content-Security-Policy" content="${CSP}">`);
