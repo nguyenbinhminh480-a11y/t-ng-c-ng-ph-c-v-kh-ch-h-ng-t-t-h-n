@@ -46,6 +46,11 @@ Mỗi dòng ghi tên bài kiểm sẽ đỏ nếu lỗi quay lại. `tests/rules
 - **Xin sớm danh mục bằng `<link rel="preload">` thì nhận bản cũ tới 10 phút.** Kiểu đó dùng cả bản trình duyệt đang nhớ tạm, dù mã đã xin bằng `no-cache`. Giờ `web/js/guard.js` tự xin đúng kiểu và `web/js/io/net.js` dùng câu trả lời đó. Canh: `kho đổi cách ghi thì tự sang bản đọc được`.
 - **Xem từng nến bằng phím mũi tên thì cứ ba cây sót một,** từ lúc biểu đồ bắt đầu cuộn. Thư viện biểu đồ giữ chữ thập theo chỗ trên màn hình, nên cuộn xong nó đứng ở nến bên cạnh và báo ngược lại cho trang. Bài kiểm cũ chỉ bấm vài phím ở giữa biểu đồ. Canh: `đi từng nến bằng phím mũi tên qua mép biểu đồ không bỏ sót nến nào`.
 - **Bảng "Giống mẫu ngay lúc này" không bao giờ có ô đậm với mẫu từ 40 nến.** Cách chấm điểm đã đổi (trừ nến trái dáng) mà mức "hiếm khi trùng hợp" vẫn là số đo theo cách cũ: chỉ 0,2% số bảng có ô đậm, đích là 5%. Con số nào đo ra từ cách chấm điểm thì phải có bài kiểm đo lại nó. Canh: `ô đậm trong bảng "Giống mẫu ngay lúc này"`.
+- **Nến bé trên màn hình thường nhoè thành vệt mờ, không ra doji hay búa nữa.** Cạnh nến rơi vào giữa hai điểm ảnh thì cả hai cùng nhạt đi. Phải làm tròn theo điểm ảnh thật của màn hình, và râu với thân phải cùng chẵn hoặc cùng lẻ thì râu mới đứng giữa. Canh: `chỉ vẽ những hình gần tầm mắt`.
+- **Đường mẫu vẽ đè lên thì xoá mất nến bé,** nhất là khi thêm viền sáng cho đường nổi lên. Nến là thứ cần xem nên phải vẽ sau cùng. Canh: `bật nến dễ phân biệt thì nến tăng rỗng`.
+- **Nến tăng vẽ rỗng thì nhãn giá cuối trên trục cũng rỗng, không đọc được.** Thư viện biểu đồ lấy màu ruột nến làm nền nhãn; muốn khác phải khai `priceLineColor`. Canh: `bật nến dễ phân biệt thì nến tăng rỗng`.
+- **Nút đang chọn trông như mọi nút khác sau khi sắp lại `style.css`.** Hai luật cùng độ ưu tiên thì luật viết sau thắng, nên kiểu của trạng thái phải đứng sau kiểu của từng loại nút. Canh: `chế độ tương phản cao của Windows`.
+- **Hàng nút khung giờ trượt được mà không ai biết,** vì ở nhiều cỡ điện thoại (320, 375, 390, 393 điểm) nút cuối nằm vừa khít mép màn hình. Đừng trông vào nút bị cắt ngang để báo còn nữa. Canh: `hàng khung giờ trượt ngang`.
 - **"13 tăng / 7 giảm" đứng một mình thì trông như tín hiệu.** Thống kê nào cũng phải kèm mốc để so. Canh: `mỗi lần tìm kèm mốc để so`, `README nói đúng những con số đã đo`.
 
 ## Đã thử, không ăn thua

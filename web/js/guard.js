@@ -1,8 +1,8 @@
 // Nạp trước mã chính. Nếu mã chính không tải được, hay hỏng ngay lúc đầu (ví dụ trình duyệt còn giữ vài tệp của bản cũ),
 // thì nói ra thay vì để trang đứng im ở "Đang mở kho nến…". Mã chính gọi started() khi đã chạy được.
-// Xin sớm những tệp sắp cần: mã (xem cuối index.html), và danh mục kho nến. Danh mục phải hỏi lại máy chủ nên không dùng <link rel=preload> được:
+// Xin sớm những tệp sắp cần: mã (danh sách ở cuối index.html), và danh mục kho nến. Danh mục phải hỏi lại máy chủ nên không dùng <link rel=preload> được:
 // kiểu đó lấy cả bản trình duyệt đang nhớ tạm, có thể đã cũ. net.js dùng câu trả lời này cho lần xin đầu tiên.
-document.head.append(document.getElementById('next').content);
+for (const f of document.currentScript.dataset.next.split(' ')) { const a = document.createElement('link'); a.rel = 'modulepreload'; a.href = `js/${f}.js`; document.head.append(a); }
 const menu = new URL('data/manifest.json', document.baseURI).href;
 window.early = { [menu]: fetch(menu, { cache: 'no-cache', signal: AbortSignal.timeout(20000) }).catch(() => null) };
 function broken(e) {

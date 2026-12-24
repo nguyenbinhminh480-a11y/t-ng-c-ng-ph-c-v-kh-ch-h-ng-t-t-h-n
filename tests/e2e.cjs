@@ -121,6 +121,9 @@ const legible = async (p, sel) => p.locator(sel).first().evaluate(async (el, url
   let most = 0; for (let y = 0; y < h; y++) { let k = 0; for (let x = 1; x < w; x++) k += marked(light[y * w + x]) !== marked(light[y * w + x - 1]); most = Math.max(most, k); }
   return { ok: most >= el.innerText.trim().length, base };
 }, `data:image/png;base64,${(await p.locator(sel).first().screenshot()).toString('base64')}`);
+// Những màu chiếm hơn least điểm ảnh của một hình, và màu của vài tên trong bảng giá trị chung như người xem thấy. -> ['r,g,b']
+const paints = (p, sel, least = 40) => p.$eval(sel, (c, least) => { const g = new OffscreenCanvas(c.width, c.height).getContext('2d'); g.drawImage(c, 0, 0); const d = g.getImageData(0, 0, c.width, c.height).data, n = new Map(); for (let i = 0; i < d.length; i += 4) { const k = `${d[i]},${d[i + 1]},${d[i + 2]}`; if (d[i + 3] > 250) n.set(k, (n.get(k) ?? 0) + 1); } return [...n].filter(([, v]) => v > least).map(([k]) => k); }, least);
+const inks = (p, ...names) => p.evaluate(names => { const i = document.body.appendChild(document.createElement('i')); i.style.forcedColorAdjust = 'none'; const out = names.map(n => { i.style.color = `var(--${n})`; return getComputedStyle(i).color.match(/\d+/g).join(); }); i.remove(); return out; }, names);
 const inView = (p, sel) => p.$eval(sel, b => { const r = b.getBoundingClientRect(), box = b.parentElement.getBoundingClientRect(); return r.width > 0 && b.getAttribute('aria-pressed') === 'true' && r.left >= box.left - 1 && r.right <= Math.min(box.right, innerWidth) + 1; });
 const text = (p, s) => p.textContent(s), says = (p, sel, re) => p.waitForFunction(([s, r]) => { const b = document.querySelector(s); return b?.checkVisibility() && new RegExp(r).test(b.textContent); }, [sel, re.source]);
 
@@ -171,6 +174,9 @@ const tests = {
     await p.mouse.click(box.x + box.width * 0.4, box.y + box.height * 0.5);
     await p.waitForSelector('#editor', { state: 'visible' });
     await p.snap('nen');
+    // Nến chưa chắc thì nói bằng chữ và có nút tìm tới, không chỉ khác màu viền. Thêm hai nến, vì ảnh này nến nào cũng đọc rõ.
+    assert.ok(await p.isHidden('#unsure')); const name = () => text(p, '#ed-name'), at = +(await name()).match(/\d+/)[0]; await p.click('#ed-add'); await p.click('#ed-next'); await p.click('#ed-add'); assert.match(await text(p, '#read-note'), /^2 nến .*nhìn chưa rõ/); await p.click('#ed-next'); assert.match(await text(p, '#ed-shape'), /^Dáng/);
+    for (const k of [at + 1, at + 3, at + 1]) { await p.click('#unsure'); assert.equal(await name(), `Nến ${k}/${n + 2}`); assert.match(await text(p, '#ed-shape'), /^Nhìn chưa rõ, .*Dáng/); } await p.click('#ed-undo'); await p.click('#ed-undo'); assert.ok(await p.isHidden('#unsure'));
     await p.click('#ed-add'); assert.match(await text(p, '#read-count'), new RegExp(`${n + 1} nến`));
     await p.click('#ed-del'); await p.click('#ed-del'); assert.match(await text(p, '#read-count'), new RegExp(`${n - 1} nến`));
     for (let i = 0; i < 3; i++) await p.click('#ed-undo');
@@ -545,9 +551,7 @@ const tests = {
   },
   async 'máy tính: chế độ tương phản cao của Windows: biểu đồ vẫn ra hình, nhìn ra nút đang chọn'(br) {
     const p = await open(br, 'tuongphan', { viewport: { width: 1280, height: 860 }, forcedColors: 'active' });
-    // Phần hình nào cũng phải có nền, nến tăng và nến giảm khác màu nhau. -> tỉ lệ của màu chiếm nhiều chỗ nhất
-    const seen = sel => p.$eval(sel, c => { const g = new OffscreenCanvas(c.width, c.height).getContext('2d'); g.drawImage(c, 0, 0); const d = g.getImageData(0, 0, c.width, c.height).data, n = new Map(); for (let i = 0; i < d.length; i += 4) { const k = `${d[i]},${d[i + 1]},${d[i + 2]}`; if (d[i + 3] > 250) n.set(k, (n.get(k) ?? 0) + 1); } return [...n].filter(([, v]) => v > 40).map(([k]) => k.split(',').map(Number)); });
-    const hues = async (sel, where) => { const all = await seen(sel); assert.ok(all.some(([r, g, b]) => r > 1.5 * g && r > 1.5 * b) && all.some(([r, g]) => g > 1.3 * r), `${where}: chỉ thấy những màu ${JSON.stringify(all.slice(0, 5))}`); };
+    const candles = await inks(p, 'up', 'down'), hues = async (sel, where) => { const all = await paints(p, sel); assert.ok(candles.every(c => all.includes(c)), `${where}: tìm ${candles.join(' và ')}, chỉ thấy ${all.slice(0, 5).join(' | ')}`); };
     const differ = async (a, b) => { const [x, y] = [(await legible(p, a)).base, (await legible(p, b)).base]; assert.ok(Math.max(x, y) / Math.min(x, y) >= 3, `nền của ${a} trông như ${b}`); };
     await hues('#hits canvas', 'kết quả'); await differ('#src-photo', '#src-live'); await differ('#tab-match', '#tab-archive'); await differ('#tf-chips [aria-pressed=true]', '#tf-chips [aria-pressed=false]'); await p.snap('ketqua');
     for (const b of ['#tab-match', '#tab-archive', '#src-photo', '#src-live', 'label[for=file]', '#crop', '#find', '#save', '#swap', '#sum-bar .u', '#sum-bar .d', '#sum-bar .n', '#hits .quiet']) assert.ok((await legible(p, b)).ok, `không đọc được chữ ở ${b}`);
@@ -555,16 +559,38 @@ const tests = {
     await p.click('#tab-archive'); await p.waitForSelector('#candle h2'); await p.waitForTimeout(300); await hues('#chart tr:first-child td:nth-child(2) canvas', 'kho nến'); await differ('#ar-tfs [aria-pressed=true]', '#ar-tfs [aria-pressed=false]'); await p.snap('kho');
     await p.done();
   },
+  async 'máy tính: bật nến dễ phân biệt thì nến tăng rỗng, nến giảm đặc ở mọi hình; tab khác đổi theo, mở lại vẫn nhớ'(br) {
+    const wide = { viewport: { width: 1360, height: 860 } }, p = await open(br, 'nende', wide), q = await p.context().newPage(), on = (p, yes) => p.waitForFunction(yes => document.documentElement.hasAttribute('data-easy') === yes, yes);
+    await offline(q); await q.goto(`${home.url}#tren-may`); await q.waitForSelector('#dv-easy'); assert.ok(!await q.isChecked('#dv-easy'));
+    await p.click('#lasts [data-last="20"]'); await p.click('#find'); await says(p, '#hits .where', /Khớp dáng 20\/20/); const { px } = await cut('BTC', '4h', '2024-11-03T08:00Z', 40);
+    // Xem tận nơi từng nến của đoạn đầu, chỉ xét nến có thân đủ cao: màu nến gặp đầu tiên khi đi từ mép trái vào, và màu ở giữa thân.
+    const bodies = colors => p.$eval('#hits canvas', (c, [px, colors]) => {
+      const k = c.width / c.clientWidth, g = c.getContext('2d'), h = c.clientHeight, step = c.clientWidth / 40, hi = Math.max(...px.filter((_, j) => j % 4 === 1)), lo = Math.min(...px.filter((_, j) => j % 4 === 2)), y = v => 6 + (hi - v) / (hi - lo) * (h - 12);
+      const at = (x, y) => [...g.getImageData(Math.floor(x * k), Math.floor(y * k), 1, 1).data].slice(0, 3).join();
+      return Array.from({ length: 40 }, (_, j) => ({ o: px[4 * j], c: px[4 * j + 3], x: (j + 0.5) * step })).filter(b => Math.abs(y(b.o) - y(b.c)) > 5).map(b => { const m = (y(b.o) + y(b.c)) / 2; const row = Array.from({ length: Math.floor(step) }, (_, x) => at(b.x - step / 2 + x + 0.5, m)); return { up: b.c > b.o, back: b.x > c.clientWidth / 2 ? 'veil' : 'panel', edge: row.find(v => colors.includes(v)), mid: at(b.x + 2, m) }; });
+    }, [px, colors]);
+    const check = async open => { const [up, down, panel, veil] = await inks(p, 'up', 'down', 'panel', 'veil'), all = await bodies([up, down]); assert.ok(all.filter(b => b.up).length > 5 && all.filter(b => !b.up).length > 5);
+      for (const b of all) { assert.equal(b.edge, b.up ? up : down); assert.equal(b.mid, !b.up ? down : !open ? up : { panel, veil }[b.back], JSON.stringify(b)); } return [up, down]; };
+    const plain = await check(false); await q.check('#dv-easy'); await on(p, true); const easy = await check(true); assert.notDeepEqual(easy, plain); await p.snap('ketqua');
+    await p.click('#save'); await p.click('#src-saved'); await p.waitForSelector('#sv-list .thumb'); const [inner, rim] = await p.$eval('#sv-list .thumb .u:not([vector-effect])', b => [getComputedStyle(b).fill, getComputedStyle(b).stroke].map(v => v.match(/\d+/g).join())); assert.deepEqual([inner, rim], [(await inks(p, 'veil'))[0], easy[0]]);
+    await p.click('#tab-archive'); await p.waitForSelector('#candle h2'); await p.waitForTimeout(300); const chart = '#chart tr:first-child td', body = await paints(p, `${chart}:nth-child(2) canvas`);
+    assert.ok(easy.every(c => body.includes(c)) && !plain.some(c => body.includes(c)), body.join(' | ')); assert.ok((await paints(p, `${chart}:nth-child(3) canvas`, 1000)).includes((await inks(p, 'ink'))[0]), 'nhãn giá cuối phải có nền'); await p.snap('kho');
+    await p.reload(); await on(p, true); await p.click('#tab-device'); await p.waitForSelector('#dv-easy'); assert.ok(await p.isChecked('#dv-easy')); await p.uncheck('#dv-easy'); await on(q, false); await p.done();
+    const s = await open(br, 'dam', { ...wide, contrast: 'more' }); await on(s, true); await s.click('#tab-device'); await s.waitForSelector('#dv-easy'); assert.ok(await s.isChecked('#dv-easy'), 'máy để tương phản cao thì bật sẵn'); await s.uncheck('#dv-easy'); await on(s, false); await s.reload(); await on(s, false); await s.done();
+  },
   // CLS của Core Web Vitals. Tệp nào cũng tới chậm để thấy đủ các bước nửa chừng, thứ mà ở máy chủ ngay cạnh thì gộp lại trong một khung hình.
   async 'hai khổ màn hình: mạng chậm, mở trang, đọc ảnh, tìm, qua từng màn mà trang không nhảy'(br) {
     const { defaultBrowserType, ...phone } = devices['Pixel 7'];
+    const early = fs.readFileSync(path.join(home.dir, 'index.html'), 'utf8').match(/data-next="([^"]*)"/)[1].split(' ').map(f => `js/${f}.js`);
     await Promise.all([['điện thoại', phone], ['máy tính', { viewport: { width: 1360, height: 860 } }]].map(async ([who, opt]) => {
+      const asked = new Set(); let late;
       const site = await market(), p = await open(br, 'nhay', { ...opt, serviceWorkers: 'block' }, site, async p => {
+        p.on('request', q => asked.add(q.url().slice(home.url.length))); p.on('requestfinished', q => { if (q.url().endsWith('js/main.js')) late ??= early.filter(f => !asked.has(f)); }); // main.js về tới nơi thì mọi tệp nó cần phải được xin cả rồi
         await p.route(u => u.origin === new URL(home.url).origin, async r => { await new Promise(ok => { setTimeout(ok, /sample|manifest|js.ui/.test(r.request().url()) ? 250 : 60); }); await r.continue().catch(() => {}); });
         await p.addInitScript(() => { window.jumps = []; new PerformanceObserver(l => { for (const e of l.getEntries()) if (!e.hadRecentInput) window.jumps.push([+e.value.toFixed(4), e.sources.map(s => s.node?.id || s.node?.className || s.node?.nodeName).join(' ')]); }).observe({ type: 'layout-shift', buffered: true }); });
       });
       const still = async where => { await p.waitForTimeout(400); const all = await p.evaluate(() => window.jumps.splice(0)), sum = all.reduce((s, x) => s + x[0], 0); assert.ok(sum <= 0.01, `${who}, ${where}: trang nhảy ${sum.toFixed(3)}, ở ${JSON.stringify(all)}`); };
-      await p.waitForSelector('#hits li', { timeout: 30000 }); await p.waitForFunction(() => document.querySelectorAll('#radar-grid button:not(:disabled)').length > 15); await still('mở trang, đọc ảnh mẫu, tìm lần đầu');
+      await p.waitForSelector('#hits li', { timeout: 30000 }); assert.deepEqual(late, [], `${who}: mã phải được xin một lượt, không chờ từng bậc import`); await p.waitForFunction(() => document.querySelectorAll('#radar-grid button:not(:disabled)').length > 15); await still('mở trang, đọc ảnh mẫu, tìm lần đầu');
       await p.click('#find'); await p.waitForSelector('#find', { state: 'visible', timeout: 60000 }); await still('bấm tìm');
       await p.click('#src-live'); await says(p, '#lv-state', /Trực tiếp/); await still('nến trực tiếp');
       await p.evaluate(() => { location.hash = '#kho-nen'; }); await p.waitForSelector('#candle h2'); await still('kho nến');
@@ -608,14 +634,21 @@ const tests = {
   async 'điện thoại: hàng khung giờ trượt ngang: chạm vào nút mới ló ra một phần vẫn trúng nút đó; danh mục kho chỉ xin một lần'(br) {
     const ask = [], p = await open(br, 'truotngang', { viewport: { width: 320, height: 700 }, hasTouch: true, isMobile: true }, BARE, p => p.on('request', r => { if (r.url().endsWith('manifest.json')) ask.push(r.url()); }));
     await p.waitForSelector('#hits li'); assert.equal(ask.length, 1); await p.tap('#tab-archive'); await p.waitForSelector('#candle h2');
-    const at = await p.$$eval('#ar-tfs button', all => { const box = all[0].parentElement, { right } = box.getBoundingClientRect(); box.scrollLeft = 0; for (const b of all) { const r = b.getBoundingClientRect(); if (r.left < right - 5 && r.right > right) return { tf: b.dataset.tf, x: right - 4, y: r.top + r.height / 2 }; } });
-    assert.ok(at, 'phải có một nút bị cắt ngang ở mép, để người dùng biết hàng này trượt được'); await p.touchscreen.tap(Math.min(at.x, 316), at.y); await p.waitForSelector(`#ar-tfs [data-tf="${at.tf}"][aria-pressed=true]`); await p.done();
+    const at = await p.$$eval('#ar-tfs button', all => { const box = all[0].parentElement; box.scrollLeft = 0; const b = all.find(b => b.getBoundingClientRect().right > innerWidth), r = b.getBoundingClientRect(); box.scrollLeft = r.left - innerWidth + 12; return { tf: b.dataset.tf, seen: innerWidth - b.getBoundingClientRect().left, y: r.top + r.height / 2 }; });
+    assert.equal(Math.round(at.seen), 12, 'hàng nút phải tràn tới sát mép màn hình'); await p.touchscreen.tap(316, at.y); await p.waitForSelector(`#ar-tfs [data-tf="${at.tf}"][aria-pressed=true]`);
+    // Nút có khi nằm vừa khít mép màn hình, nên phải có mép mờ mới biết là còn nút khuất. Không còn thì không mờ.
+    const edges = async at => p.$eval('#ar-tfs', async (b, at) => { b.scrollLeft = at; await new Promise(ok => { requestAnimationFrame(() => requestAnimationFrame(ok)); }); const s = getComputedStyle(b); return s.maskImage.includes('gradient') && [s.getPropertyValue('--from'), s.getPropertyValue('--to')]; }, at);
+    for (const width of [320, 360, 390, 430, 768]) { await p.setViewportSize({ width, height: 700 }); assert.deepEqual([await edges(0), await edges(1e4)], [['0px', '32px'], ['32px', '0px']], `${width}`); }
+    await p.done();
   },
   async 'điện thoại: chỉ vẽ những hình gần tầm mắt, cuộn tới đâu thấy hình tới đó, in ra thì đủ cả'(br) {
     const { defaultBrowserType, ...phone } = devices['Pixel 7'], p = await open(br, 'luoi', phone);
     const drawn = () => p.$$eval('#hits canvas', all => all.map(c => c.width > 1 && c.getContext('2d').getImageData(0, 0, c.width, c.height).data.some(v => v)).map(Number).join('')), wait = re => p.waitForFunction(r => new RegExp(r).test([...document.querySelectorAll('#hits canvas')].map(c => +(c.width > 1)).join('')), re.source);
     await p.evaluate(() => scrollTo(0, 0)); await wait(/0{16}$/); assert.match(await drawn(), /^1{0,4}0{16,}$/);
     await p.locator('#hits li').nth(10).scrollIntoViewIfNeeded(); await wait(/^0{4,}1+0{4,}$/); assert.match(await drawn(), /^0{4,}1{3,9}0{4,}$/, 'hình đã đi xa thì trả lại bộ nhớ');
+    // Màn hình này một điểm trang là 2,625 điểm ảnh, vậy mà cạnh nến vẫn phải khít điểm ảnh: phần "sau đó" chỉ có đúng hai màu nến, không có màu pha nào ở rìa.
+    const mixed = await p.$$eval('#hits canvas', (all, [up, down]) => all.filter(c => c.width > 1).map(c => { const x = Math.ceil(c.width / 2) + 2, { data: d } = c.getContext('2d').getImageData(x, 0, c.width - x, c.height); let ok = 0, bad = 0; for (let i = 0; i < d.length; i += 4) { const [r, g, b] = d.subarray(i, i + 3); if (Math.max(r, g, b) - Math.min(r, g, b) > 24) [up, down].includes(`${r},${g},${b}`) ? ok++ : bad++; } return [ok > 500, bad]; }), await inks(p, 'up', 'down'));
+    assert.ok(mixed.length > 2); for (const m of mixed) assert.deepEqual(m, [true, 0], 'nến bị nhoè');
     // Dải nền xám của đoạn khớp phải đổi theo giao diện: nhạt khi nền sáng, đậm khi nền tối.
     const grey = () => p.$$eval('#hits canvas', all => { const c = all.find(c => c.width > 1), { data } = c.getContext('2d').getImageData(0, 0, c.width, c.height), v = []; for (let i = 0; i < data.length; i += 4) if (data[i + 3] > 200 && Math.max(data[i], data[i + 1], data[i + 2]) - Math.min(data[i], data[i + 1], data[i + 2]) < 24) v.push(data[i]); return v.reduce((s, x) => s + x, 0) / v.length; });
     const day = await grey(); await p.emulateMedia({ colorScheme: 'dark' }); await p.waitForTimeout(100); assert.match(await drawn(), /^0{4,}1{3,9}0{4,}$/); const night = await grey(); assert.ok(night < day - 60, `xám ${day.toFixed(0)} thành ${night.toFixed(0)}`);

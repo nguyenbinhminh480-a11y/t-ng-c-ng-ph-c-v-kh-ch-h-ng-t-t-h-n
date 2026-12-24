@@ -1,10 +1,10 @@
 // Khung sửa nến: chọn từng nến, dời bốn mức giá trong kính phóng to, thêm, xoá, hoàn tác.
 // Làm việc trên một tờ ảnh (Photo): đọc image, pitch, width, shape() và sửa thẳng vào candles của tờ đó.
-import { fit } from './draw.js';
+import { fit, FONT, MARKS } from './draw.js';
 import { $, put, track, WAY } from './dom.js';
 import { shapeName } from './format.js';
 
-const MARK = '#d400d4', GUESS = '#ff8a00', CHOSEN = '#101214', MOST_UNDO = 50;
+const MOST_UNDO = 50;
 
 export class Editor {
   // redraw(): vẽ lại ảnh; edited(): nến đã đổi; leave(): trả bàn phím về ảnh.
@@ -50,7 +50,7 @@ export class Editor {
   // Vẽ đè một nến lên ảnh hoặc lên kính phóng to: k là tỉ lệ, (ox, oy) là góc trên trái.
   mark(g, c, k, ox, oy, lw) {
     const x = (c.x - ox) * k, y = v => (-v - oy) * k, bw = Math.max(2, this.sheet.width * k), top = Math.max(c.o, c.c), bot = Math.min(c.o, c.c);
-    g.strokeStyle = c.guess ? GUESS : MARK; g.lineWidth = lw;
+    g.strokeStyle = c.guess ? MARKS.guess : MARKS.read; g.lineWidth = lw;
     g.beginPath(); g.moveTo(x, y(c.h)); g.lineTo(x, y(top)); g.moveTo(x, y(bot)); g.lineTo(x, y(c.l)); g.stroke();
     g.strokeRect(x - bw / 2, y(top), bw, Math.max(1, y(bot) - y(top)));
   }
@@ -77,16 +77,16 @@ export class Editor {
     g.clearRect(0, 0, w, h);
     g.drawImage(image, -ox * k, -oy * k, image.width * k, image.height * k);
     this.mark(g, c, k, ox, oy, 2);
-    g.font = '600 13px Inter, sans-serif'; g.textBaseline = 'middle';
+    g.font = `600 ${FONT}`; g.textBaseline = 'middle';
     levels.forEach(([t, v], i) => {
       const y = (-v - oy) * k, left = i === 1 || i === 2, x = left ? 8 : w - 8, on = keys && i === this.level;
-      g.strokeStyle = on ? CHOSEN : MARK; g.lineWidth = on ? 2 : 1; g.setLineDash([4, 4]);
+      g.strokeStyle = on ? MARKS.chosen : MARKS.read; g.lineWidth = on ? 2 : 1; g.setLineDash([4, 4]);
       g.beginPath(); g.moveTo(left ? 0 : w / 2, y); g.lineTo(left ? w / 2 : w, y); g.stroke(); g.setLineDash([]);
       const tw = g.measureText(t).width + 12;
-      g.fillStyle = on ? CHOSEN : MARK; g.fillRect(left ? x - 4 : x - tw + 4, y - 10, tw, 20);
-      g.fillStyle = '#fff'; g.textAlign = left ? 'left' : 'right'; g.fillText(t, left ? x + 2 : x - 2, y);
+      g.fillStyle = on ? MARKS.chosen : MARKS.read; g.fillRect(left ? x - 4 : x - tw + 4, y - 11, tw, 22);
+      g.fillStyle = MARKS.text; g.textAlign = left ? 'left' : 'right'; g.fillText(t, left ? x + 2 : x - 2, y);
     });
-    put($('ed-shape'), `Dáng: ${shapeName(this.sheet.shape(this.sel))}`);
+    put($('ed-shape'), `${c.guess ? 'Nhìn chưa rõ, hãy so lại với ảnh. ' : ''}Dáng: ${shapeName(this.sheet.shape(this.sel))}`);
     put($('say'), `Đang chỉnh vạch ${levels[this.level][0]}. Kéo vạch, hoặc dùng phím mũi tên: lên, xuống để dời, trái, phải để sang vạch khác. Enter để về ảnh, Esc để xong.`);
   }
 

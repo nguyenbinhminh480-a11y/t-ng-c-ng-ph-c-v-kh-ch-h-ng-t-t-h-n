@@ -64,7 +64,7 @@ export class Results {
       : `${clean ? `${clean} đoạn không có nến nào trái dáng với mẫu. Ở các đoạn còn lại, v` : 'V'}ạch dưới đáy hình chỉ ra nến trái dáng: doji gặp nến thân lớn, nhấn chìm gặp nến nằm trong, thân lớn trái màu, râu dài trái phía.`;
     $('hits').replaceChildren(...hits.map((x, k) => {
       const [from, to] = [0, n - 1].map(j => when(x.tf, x.store.timeOf(x.tf, x.i + j))), o = x.then, fit = `${n - x.odd.length}/${n}`;
-      return h('li', null,
+      return h('li.card', null,
         h('div', null, h('div.score', null, score(x.score)), h('div.where', null, h('b', null, at(x)), h('span', null, from), h('span', null, `đến ${to}`), h('span', null, `Khớp dáng ${fit}`))),
         h('canvas', { role: 'img', 'data-at': k, 'aria-label': `Đoạn giống ${score(x.score)}, ${at(x)}, bắt đầu ${from}, khớp dáng ${fit} nến${x.odd.length ? `, trái dáng ở nến ${x.odd.slice(0, 5).map(j => j + 1).join(', ')}${x.odd.length > 5 ? '…' : ''}` : ''}` }),
         h('div.then', null, o ? [h('b', { class: tone(o.change) }, pct(o.change)), h('span', null, `sau ${o.bars} nến`), h('span', null, `cao nhất ${pct(o.high)}`), h('span', null, `thấp nhất ${pct(o.low)}`)] : h('span', null, 'Đoạn mới nhất, chưa có nến sau đó'),

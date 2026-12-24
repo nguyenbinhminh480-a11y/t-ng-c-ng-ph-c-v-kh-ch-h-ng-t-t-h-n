@@ -1,6 +1,6 @@
 // Màn Kho nến: xem mọi nến của mọi đồng, mọi khung. Tải dần khi kéo, nến cuối chạy theo sàn.
 import * as LWC from '../../vendor/lightweight-charts-5.4.0.mjs';
-import { ink } from './draw.js';
+import { FONT, hollow, ink } from './draw.js';
 import { $, h, reveal, chips } from './dom.js';
 import { TF_NAME, TF_CHIPS, when, price, dec, int, mb, zone, day, shapeName } from './format.js';
 import { looks } from '../core/shape.js';
@@ -47,9 +47,10 @@ export class Archive {
 
   theme() {
     const [panel, text, line, up, down, grid] = ink(['--panel', '--ink', '--line', '--up', '--down', '--veil']);
-    this.chart.applyOptions({ layout: { background: { color: panel }, textColor: text, fontFamily: 'Inter, sans-serif', fontSize: 13 }, grid: { vertLines: { visible: false }, horzLines: { color: grid } }, rightPriceScale: { borderColor: line, minimumWidth: 88 } });
+    this.chart.applyOptions({ layout: { background: { color: panel }, textColor: text, fontFamily: FONT.slice(FONT.indexOf(' ') + 1), fontSize: parseInt(FONT) }, grid: { vertLines: { visible: false }, horzLines: { color: grid } }, rightPriceScale: { borderColor: line, minimumWidth: 88 } });
     this.chart.applyOptions({ timeScale: { borderColor: line } });
-    this.series.applyOptions({ upColor: up, downColor: down, wickUpColor: up, wickDownColor: down });
+    // Nến tăng rỗng thì vạch giá cuối không mượn màu ruột của nó được nữa.
+    this.series.applyOptions({ upColor: hollow() ? panel : up, downColor: down, wickUpColor: up, wickDownColor: down, borderVisible: hollow(), borderUpColor: up, borderDownColor: down, priceLineColor: hollow() ? text : '' });
     this.colors = { text };
   }
 
