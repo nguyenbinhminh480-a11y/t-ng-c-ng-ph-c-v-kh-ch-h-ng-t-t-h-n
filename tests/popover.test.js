@@ -1,0 +1,373 @@
+// Kiểm thử đơn vị toàn diện cho giao diện hợp nhất 1 ô, bảng nổi, cấu hình gộp, tương phản màu OKX và vẽ canvas an toàn.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { TF_NAME, TF_GROUPS, countdown, liveStatus, findLabel, parseIntRange } from '../web/js/format.js';
+import { placePopover, summarizeScope, summarizeSpan, summarizeConfig } from '../web/js/popover.js';
+import { ink, fit, drawHit } from '../web/js/draw.js';
+
+const ROOT = path.resolve(import.meta.dirname, '..');
+const read = f => readFileSync(path.join(ROOT, f), 'utf8');
+
+test('TF_GROUPS phủ đủ, đúng thứ tự và không trùng lặp cả 15 khung thời gian', () => {
+  const flat = TF_GROUPS.flatMap(([, list]) => list);
+  assert.equal(flat.length, Object.keys(TF_NAME).length);
+  assert.deepEqual(flat, Object.keys(TF_NAME));
+  assert.equal(new Set(flat).size, flat.length);
+  assert.equal(TF_GROUPS.length, 3, 'phân thành đúng 3 nhóm: Phút, Giờ, Ngày & dài hạn');
+});
+
+test('placePopover đặt dưới nút neo khi đủ chỗ và giữ trong mép khung nhìn', () => {
+  const pos = placePopover(
+    { top: 80, bottom: 114, left: 20, right: 160 },
+    { width: 320, height: 220 },
+    1440, 900, { align: 'start', gap: 6, pad: 8 },
+  );
+  assert.equal(pos.placement, 'bottom');
+  assert.equal(pos.top, 120);
+  assert.equal(pos.left, 20);
+  assert.ok(pos.maxHeight >= 220);
+});
+
+test('placePopover tự lật lên trên khi chạm đáy khung nhìn', () => {
+  const pos = placePopover(
+    { top: 760, bottom: 798, left: 16, right: 240 },
+    { width: 380, height: 280 },
+    1440, 860, { align: 'start', gap: 6, pad: 8 },
+  );
+  assert.equal(pos.placement, 'top');
+  assert.equal(pos.top, 760 - 6 - 280);
+  assert.ok(pos.top >= 8);
+});
+
+test('placePopover kẹp ngang chuẩn trên điện thoại 390px kể cả align end', () => {
+  const pos = placePopover(
+    { top: 140, bottom: 176, left: 260, right: 378 },
+    { width: 410, height: 240 },
+    390, 844, { align: 'end', gap: 6, pad: 8 },
+  );
+  assert.equal(pos.left, 8);
+  assert.ok(pos.left + Math.min(410, 390 - 16) <= 390 - 8);
+});
+
+test('summarizeScope xử lý đủ mọi trường hợp biên và ưu tiên nhãn gọn', () => {
+  const all = ['BTC', 'ETH', 'BNB', 'SOL', 'LINK'];
+  const allTfs = Object.keys(TF_NAME);
+  const sets = [['Từ 1 giờ', allTfs.slice(5), '≥1h'], ['Từ 5 phút', allTfs.slice(2), '≥5m'], ['Cả 15 khung', allTfs, '15 khung']];
+  assert.equal(summarizeScope([], all, allTfs, sets), 'Chưa chọn phạm vi');
+  assert.equal(summarizeScope(all, all, [], sets), 'Chưa chọn phạm vi');
+  assert.equal(summarizeScope(all, all, allTfs.slice(2), sets), '5 đồng · ≥5m');
+  assert.equal(summarizeScope(['BTC'], all, ['4h'], sets), 'BTC · 4h');
+  assert.equal(summarizeScope(['BTC', 'ETH'], all, ['5m', '15m', '1h'], sets), 'BTC, ETH · 3 khung');
+  assert.equal(summarizeScope(['BTC', 'ETH', 'SOL'], all, allTfs, sets), '3/5 đồng · 15 khung');
+  assert.equal(summarizeScope(all, all, allTfs.slice(5), [['Từ 1 giờ', allTfs.slice(5)]]), '5 đồng · Từ 1 giờ');
+});
+
+test('summarizeSpan và summarizeConfig gộp gọn mẫu đang so, xem tiếp và phạm vi tìm', () => {
+  assert.equal(summarizeSpan(0, 0, 0), '');
+  assert.equal(summarizeSpan(0, 63, 64), '64 nến');
+  assert.equal(summarizeSpan(44, 63, 64), '20/64 cuối');
+  assert.equal(summarizeSpan(5, 24, 64), '20 nến (#6–25)');
+  assert.equal(summarizeConfig('5 nến', '5 đồng · 15 khung'), '5 nến · 5 đồng · 15 khung');
+  assert.equal(summarizeConfig('5 nến', '5 đồng · ≥5m', 20), '5→20 nến · 5 đồng · ≥5m');
+  assert.equal(summarizeConfig('20/64 cuối', '5 đồng · ≥5m', 10), '20/64 cuối · +10n · 5 đồng · ≥5m');
+  assert.equal(summarizeConfig('', '5 đồng · ≥5m'), '5 đồng · ≥5m');
+  assert.equal(summarizeConfig('40 nến', ''), '40 nến');
+  assert.equal(summarizeConfig('', ''), 'Cấu hình tìm');
+});
+
+test('index.html bỏ tiêu đề/tab Đối chiếu/tab Kho nến, hợp nhất bộ chọn 1 ô, nút quét ảnh SVG, bảng cấu hình gộp và đạt CSP', () => {
+  const html = read('web/index.html');
+  assert.doesNotMatch(html, /\sstyle\s*=/i, 'CSP cấm inline style attribute trong HTML');
+  assert.doesNotMatch(html, /<header\b|<nav\b|id="tab-match"|id="tab-archive"|id="view-archive"/i, 'đã bỏ hẳn thanh tiêu đề, tab Đối chiếu và tab Kho nến');
+  assert.doesNotMatch(html, /class="seg"|Nến trực tiếp/, 'đã bỏ thanh chuyển tab cũ và tiêu đề thừa');
+  assert.doesNotMatch(html, /id="lv-tf-more"|id="ar-tf-more"|id="lv-len-btn"/, 'không còn nút Khác hay nút số nến rời rạc');
+  assert.match(html, /<h1 class="sr-only">Soi nến<\/h1>/, 'vẫn giữ h1 ẩn cho trình đọc màn hình để đạt WCAG 2.2 AA');
+
+  const ids = new Set([...html.matchAll(/\bid="([^"]+)"/g)].map(m => m[1]));
+  for (const need of ['lv-asset-btn', 'lv-tf-btn', 'src-photo', 'src-live', 'scope-btn', 'scope-pop', 'cfg-live', 'cfg-photo']) {
+    assert.ok(ids.has(need), `thiếu phần tử hợp nhất #${need}`);
+  }
+  assert.match(html, /id="src-photo"[^>]*aria-label="Quét ảnh chart"/, 'nút quét ảnh phải có nhãn tiếp cận rõ ràng');
+  const refs = [...html.matchAll(/\baria-controls="([^"]+)"/g)].map(m => m[1]);
+  assert.ok(refs.length >= 4, 'mọi bộ chọn và bảng nổi phải khai báo aria-controls');
+  for (const r of refs) assert.ok(ids.has(r), `aria-controls="${r}" không có id tương ứng`);
+});
+
+test('bảng màu đen OKX đạt tương phản WCAG 2.2 AA (>= 4.5:1) cho chữ chính, chữ phụ và màu tăng/giảm', () => {
+  const css = read('web/style.css');
+  const hex = name => {
+    const m = css.match(new RegExp(`--${name}:(#[0-9a-f]{6})`, 'i'));
+    assert.ok(m, `thiếu biến --${name}`);
+    return m[1];
+  };
+  const lum = h => {
+    const [r, g, b] = [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255)
+      .map(v => v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((u, v) => v - u); return (x + 0.05) / (y + 0.05); };
+
+  const bg = hex('bg'), panel = hex('panel'), surface = hex('surface');
+  const inkC = hex('ink'), soft = hex('soft'), main = hex('main'), onMain = hex('on-main');
+  const up = hex('up'), down = hex('down');
+
+  assert.equal(bg, '#000000', 'nền gốc phải là đen thuần phong cách OKX');
+  assert.ok(ratio(inkC, panel) >= 12, `ink/panel: ${ratio(inkC, panel).toFixed(2)}`);
+  assert.ok(ratio(soft, panel) >= 4.5, `soft/panel: ${ratio(soft, panel).toFixed(2)}`);
+  assert.ok(ratio(soft, surface) >= 4.5, `soft/surface: ${ratio(soft, surface).toFixed(2)}`);
+  assert.ok(ratio(main, onMain) >= 15, `main/on-main: ${ratio(main, onMain).toFixed(2)}`);
+  assert.ok(ratio(up, panel) >= 4.5, `up/panel: ${ratio(up, panel).toFixed(2)}`);
+  assert.ok(ratio(down, panel) >= 4.5, `down/panel: ${ratio(down, panel).toFixed(2)}`);
+  assert.ok(ratio('#000000', up) >= 4.5, `black/up: ${ratio('#000000', up).toFixed(2)}`);
+  assert.ok(ratio('#000000', down) >= 4.5, `black/down: ${ratio('#000000', down).toFixed(2)}`);
+});
+
+test('ink() đọc trực tiếp màu hex mà không tạo DOM probe, và có lớp màu dự phòng khi CSS chưa sẵn sàng', () => {
+  const vars = { '--bg': '#000000', '--ink': '#f5f5f7', '--up': '#00c087', '--down': '#f6465d', '--veil': '#17171b' };
+  let created = 0;
+  const prevDoc = globalThis.document, prevStyle = globalThis.getComputedStyle;
+  globalThis.document = {
+    documentElement: { dataset: {} },
+    createElement() { created++; throw new Error('không nên tạo probe cho màu hex cụ thể'); },
+    body: { append() {} },
+  };
+  globalThis.getComputedStyle = () => ({ getPropertyValue: n => vars[n] ?? '' });
+  try {
+    assert.deepEqual(ink(['--bg', '--ink', '--up', '--down', '--veil']), ['#000000', '#f5f5f7', '#00c087', '#f6465d', '#17171b']);
+    assert.equal(created, 0);
+    // Khi trình duyệt trả chuỗi rỗng (CSS chưa kịp áp dụng), lớp dự phòng phải trả đúng màu nền tối và màu tăng/giảm.
+    globalThis.getComputedStyle = () => ({ getPropertyValue: () => '' });
+    assert.deepEqual(ink(['--bg', '--panel', '--up', '--down']), ['#000000', '#0a0a0c', '#00c087', '#f6465d']);
+    globalThis.document.documentElement.dataset.theme = 'light';
+    assert.deepEqual(ink(['--bg', '--panel', '--up', '--down']), ['#f4f5f7', '#ffffff', '#008a64', '#d92d43']);
+  } finally {
+    globalThis.document = prevDoc; globalThis.getComputedStyle = prevStyle;
+  }
+});
+
+test('ink() tách probe riêng cho từng biến CSS động để không bị dính màu phần tử đầu trên iOS WebKit', () => {
+  const vars = { '--bg': 'light-dark(#fff, #000)', '--up': 'light-dark(#0a0, #00c087)', '--down': 'light-dark(#c00, #f6465d)' };
+  const resolved = { 'var(--bg)': 'rgb(0, 0, 0)', 'var(--up)': 'rgb(0, 192, 135)', 'var(--down)': 'rgb(246, 70, 93)' };
+  const cache = new WeakMap();
+  const prevDoc = globalThis.document, prevStyle = globalThis.getComputedStyle;
+  let removed = 0;
+  globalThis.document = {
+    documentElement: { isRoot: true, dataset: {} },
+    createElement: () => ({ style: { color: '' }, remove() { removed++; } }),
+    body: { append() {} },
+  };
+  // Mô phỏng đúng lỗi iOS WebKit: getComputedStyle() trên cùng 1 DOM node luôn trả lại màu lần đầu tiên đọc.
+  globalThis.getComputedStyle = el => {
+    if (el.isRoot) return { getPropertyValue: n => vars[n] ?? '' };
+    if (!cache.has(el)) cache.set(el, resolved[el.style.color]);
+    return { color: cache.get(el) };
+  };
+  try {
+    assert.deepEqual(ink(['--bg', '--up', '--down']), ['rgb(0, 0, 0)', 'rgb(0, 192, 135)', 'rgb(246, 70, 93)']);
+    assert.equal(removed, 3);
+  } finally {
+    globalThis.document = prevDoc; globalThis.getComputedStyle = prevStyle;
+  }
+});
+
+test('drawHit không phát sinh NaN với mẫu phẳng và giới hạn bề rộng thân nến khi mẫu ngắn (5 nến)', () => {
+  const rects = [], lines = [];
+  const ctx = {
+    setTransform() {}, beginPath() {}, moveTo() {}, stroke() {}, setLineDash() {}, fillText() {},
+    fillRect(x, y, w, h) { rects.push({ x, y, w, h, color: this.fillStyle }); },
+    lineTo(x, y) { lines.push({ x, y }); },
+  };
+  const canvas = { clientWidth: 360, clientHeight: 132, getContext: () => ctx };
+  const prevDoc = globalThis.document, prevStyle = globalThis.getComputedStyle, prevDpr = globalThis.devicePixelRatio;
+  const vars = { '--up': '#00c087', '--down': '#f6465d', '--ink': '#f5f5f7', '--veil': '#17171b', '--soft': '#8e929b', '--line-hi': '#35353e' };
+  globalThis.devicePixelRatio = 2;
+  globalThis.document = { documentElement: { dataset: {} }, body: { append() {} } };
+  globalThis.getComputedStyle = () => ({ getPropertyValue: n => vars[n] ?? '' });
+  try {
+    const flat = Array.from({ length: 5 }, () => [100, 100, 100, 100]).flat();
+    const hit = { n: 5, ahead: 5, px: [100, 105, 98, 104, 104, 106, 99, 100, 100, 102, 95, 96, 96, 101, 95, 100, 100, 104, 99, 103], after: [103, 107, 102, 106, 106, 108, 101, 102] };
+    drawHit(canvas, hit, flat);
+    assert.ok(lines.length === 6 && lines.every(p => Number.isFinite(p.x) && Number.isFinite(p.y)), 'đường chia và đường mẫu không được có NaN');
+    assert.equal(lines[0].x, 180.5, 'vạch phân cách phải nằm đúng ranh giới nến mẫu và phần sau đó');
+    const bodies = rects.filter(r => r.color === '#00c087' || r.color === '#f6465d').map(r => r.w);
+    assert.ok(bodies.includes(18) && Math.max(...bodies) <= 18, `bề rộng thân nến mẫu ngắn phải <= 18px, thực tế ${Math.max(...bodies)}`);
+    assert.ok(rects.some(r => r.color === '#00c087') && rects.some(r => r.color === '#f6465d'), 'phải vẽ đủ cả nến tăng và nến giảm');
+  } finally {
+    globalThis.document = prevDoc; globalThis.getComputedStyle = prevStyle; globalThis.devicePixelRatio = prevDpr;
+  }
+});
+
+test('mọi quy tắc :hover trong style.css đều nằm trong @media(hover:hover) để tránh kẹt hover tối chữ trên cảm ứng', () => {
+  const css = read('web/style.css');
+  const outside = css.replace(/@media\(hover:hover\)\{[\s\S]*?\}\}/g, '');
+  assert.doesNotMatch(outside, /:hover\b/, 'không được có quy tắc :hover bên ngoài @media(hover:hover)');
+  assert.match(css, /:hover:not\(:disabled\):not\(\[aria-pressed=true\]\)/, 'hover mặc định phải loại trừ nút đang chọn [aria-pressed=true]');
+});
+
+test('chống nháy sáng: meta nền tối lúc tải trang, tái sử dụng bộ đệm canvas và backdrop trong suốt', () => {
+  const html = read('web/index.html'), css = read('web/style.css');
+  assert.match(html, /<meta name="color-scheme" content="dark">/, 'phải khai báo color-scheme tối trước khi nạp CSS');
+  assert.match(html, /<meta name="theme-color" content="#000000">/, 'phải khai báo theme-color đen thuần');
+  assert.match(css, /html,body\{[^}]*background:var\(--bg\)/, 'nền html phải đen để tránh nháy trắng khi kéo overscroll');
+  assert.match(css, /\.pop-panel::backdrop\{background:transparent\}/, 'backdrop của popover không được chớp nền mặc định');
+
+  // fit() không được gán lại width/height khi kích thước giữ nguyên (tránh giải phóng GPU backing store mỗi 2 giây).
+  let writes = 0, cw = 0, ch = 0;
+  const prevDpr = globalThis.devicePixelRatio;
+  globalThis.devicePixelRatio = 2;
+  const fakeCanvas = {
+    clientWidth: 320, clientHeight: 160,
+    get width() { return cw; }, set width(v) { writes++; cw = v; },
+    get height() { return ch; }, set height(v) { writes++; ch = v; },
+    getContext: () => ({ setTransform() {} }),
+  };
+  try {
+    fit(fakeCanvas);
+    assert.equal(writes, 2, 'lần đầu phải cấp kích thước canvas');
+    fit(fakeCanvas);
+    fit(fakeCanvas);
+    assert.equal(writes, 2, 'lần vẽ sau cùng kích thước không được gán lại width/height');
+  } finally {
+    globalThis.devicePixelRatio = prevDpr;
+  }
+});
+
+test('cô lập vùng chạm: mọi phần tử position:absolute đều không chặn chạm và #file không đè nút thoát ←', () => {
+  const html = read('web/index.html'), css = read('web/style.css');
+  // Mọi khối CSS có position:absolute trong toàn dự án phải mang pointer-events:none để không cướp chạm nút bên dưới.
+  const absRules = [...css.matchAll(/([^{}]+)\{([^{}]*position\s*:\s*absolute[^{}]*)\}/g)];
+  assert.ok(absRules.length >= 4, 'phải kiểm đủ các khối position:absolute (.sr-only, #file, #aim, #shot-wait)');
+  for (const [, sel, body] of absRules) {
+    assert.match(body, /pointer-events\s*:\s*none/, `khối "${sel.trim()}" có position:absolute nhưng thiếu pointer-events:none`);
+  }
+  assert.match(css, /\.file-pick\{[^}]*position:relative/, '.file-pick phải tạo khung định vị riêng cho #file');
+  assert.match(css, /#file\{[^}]*clip-path:inset\(50%\)[^}]*pointer-events:none|#file\{[^}]*pointer-events:none[^}]*clip-path:inset\(50%\)/, '#file phải cắt gọn và vô hiệu hóa pointer-events');
+  assert.match(html, /<span class="file-pick"><input type="file" id="file"[^>]*><label[^>]*for="file">/, '#file và label Chọn ảnh phải nằm liền nhau trong .file-pick, tách khỏi nút #src-live');
+});
+
+test('countdown và liveStatus gọn sạch: bỏ chữ "đóng nến sau" và chỉ hiển thị chấm trạng thái/cảnh báo', () => {
+  assert.equal(countdown(NaN), '');
+  assert.equal(countdown(Infinity), '');
+  assert.equal(countdown(-12), '00:00');
+  assert.equal(countdown(0), '00:00');
+  assert.equal(countdown(59), '00:59');
+  assert.equal(countdown(60), '01:00');
+  assert.equal(countdown(275), '04:35');
+  assert.equal(countdown(3599), '59:59');
+  assert.equal(countdown(3600), '01:00:00');
+  assert.equal(countdown(86399), '23:59:59');
+  assert.equal(countdown(86400), '1d 00:00:00');
+  assert.equal(countdown(2 * 86400 + 3 * 3600 + 4 * 60 + 5), '2d 03:04:05');
+
+  assert.deepEqual(liveStatus(null, false), ['init', 'Đang kết nối…']);
+  assert.deepEqual(liveStatus(true, true), ['live', 'Trực tiếp']);
+  assert.deepEqual(liveStatus(false, true), ['retry', 'Mất kết nối, đang thử lại']);
+  assert.deepEqual(liveStatus(false, false), ['offline', 'Không gọi được Binance, dùng dữ liệu có sẵn']);
+});
+
+test('thanh đầu trực tiếp gói gọn 1 hàng: giá, biến động, đếm ngược và chấm cảnh báo nằm trong .lv-bar, không còn .ticker thừa', () => {
+  const html = read('web/index.html'), css = read('web/style.css'), liveJs = read('web/js/live-sample.js');
+  assert.doesNotMatch(html, /class="ticker"/, 'không được tách riêng hàng .ticker gây thừa khoảng trống');
+  assert.doesNotMatch(css, /\.ticker\b/, 'CSS không còn quy tắc .ticker thừa');
+  assert.doesNotMatch(liveJs, /đóng nến sau /, 'không hiện chữ thừa "đóng nến sau" trước bộ đếm ngược');
+  const lvBar = html.match(/<div class="lv-bar">[\s\S]*?<\/div>\s*<div id="lv-asset-pop"/)?.[0] ?? '';
+  assert.ok(lvBar, 'phải có khối .lv-bar');
+  for (const id of ['lv-asset-btn', 'lv-tf-btn', 'lv-state', 'lv-price', 'lv-num', 'lv-unit', 'lv-move', 'lv-left', 'src-photo']) {
+    assert.ok(lvBar.includes(`id="${id}"`), `#${id} phải nằm gọn bên trong .lv-bar`);
+  }
+  assert.match(lvBar, /id="lv-state" class="lv-dot"[^>]*><span class="sr-only">/, 'chấm trạng thái chỉ hiện hình tròn, chữ dành cho trình đọc màn hình');
+  assert.match(css, /\.lv-bar\{[^}]*container-type:inline-size/, '.lv-bar phải thích ứng theo container-type:inline-size');
+  assert.match(css, /\.lv-dot\[data-state=live\]/, 'phải có màu chấm khi trực tiếp');
+  assert.match(css, /\.lv-dot\[data-state=retry\]/, 'phải có màu chấm cảnh báo khi mất nối đang thử lại');
+  assert.match(css, /\.lv-dot\[data-state=offline\]/, 'phải có màu chấm cảnh báo đỏ khi ngoại tuyến');
+});
+
+test('nút Tìm ngắn gọn và luôn nằm chung 1 hàng với ô phạm vi trên cả máy tính lẫn điện thoại', () => {
+  assert.deepEqual(findLabel(0), ['Tìm', '', 'Tìm đoạn giống']);
+  assert.deepEqual(findLabel(-5), ['Tìm', '', 'Tìm đoạn giống']);
+  assert.deepEqual(findLabel(500_000), ['Tìm', '0,50 MB', 'Tìm đoạn giống (tải 0,50 MB)']);
+  assert.deepEqual(findLabel(15_900_000), ['Tìm', '15,9 MB', 'Tìm đoạn giống (tải 15,9 MB)']);
+
+  const html = read('web/index.html'), css = read('web/style.css'), appJs = read('web/js/app.js');
+  assert.match(html, /id="find"[^>]*>Tìm<\/button>/, 'nút tìm mặc định chỉ ghi "Tìm"');
+  assert.doesNotMatch(appJs, /`Tìm đoạn giống/, 'app.js không được ghi lại chữ dài "Tìm đoạn giống" lên nút');
+  assert.match(css, /\.act-row\{[^}]*grid-template-columns:minmax\(0,1fr\) auto/, 'hàng hành động phải đặt ô phạm vi + nút Tìm trên cùng 1 hàng');
+  assert.doesNotMatch(css, /\.big\{[^}]*width:100%/, 'nút Tìm không kéo dãn full chiều rộng tạo khoảng trống thừa');
+  const mobile = css.match(/@media\(max-width:560px\)\{([\s\S]*?)\n@media/)?.[1] ?? '';
+  assert.doesNotMatch(mobile, /\.act-row\{grid-template-columns:minmax\(0,1fr\)/, 'trên điện thoại không được bẻ .act-row xuống 2 hàng khi đang chờ bấm Tìm');
+});
+
+test('parseIntRange hỗ trợ không giới hạn trên (từ 1 trở lên) và chặn mọi đầu vào không hợp lệ', () => {
+  assert.equal(parseIntRange('1', 1), 1);
+  assert.equal(parseIntRange('  40 ', 1), 40);
+  assert.equal(parseIntRange('0', 1), 1);
+  assert.equal(parseIntRange('50000', 1), 50000);
+  assert.equal(parseIntRange('0', 0), 0);
+  assert.equal(parseIntRange('123456', 0), 123456);
+  assert.equal(parseIntRange('9999', 5, 300), 300);
+  assert.equal(parseIntRange('999999999999999999999', 1), null);
+  assert.equal(parseIntRange('', 1), null);
+  assert.equal(parseIntRange('   ', 0), null);
+  assert.equal(parseIntRange('-10', 0), null);
+  assert.equal(parseIntRange('12.5', 1), null);
+  assert.equal(parseIntRange('abc', 1), null);
+  assert.equal(parseIntRange('1e3', 1), null);
+  assert.equal(parseIntRange(null, 1), null);
+  assert.equal(parseIntRange(undefined, 1), null);
+  assert.equal(parseIntRange(NaN, 1), null);
+});
+
+test('drawHit vẽ an toàn với mẫu 1 nến và gộp theo cột điểm ảnh O(width) khi số nến lên tới hàng nghìn', () => {
+  const rects = [];
+  const ctx = {
+    setTransform() {}, beginPath() {}, moveTo() {}, lineTo() {}, stroke() {}, setLineDash() {}, fillText() {}, clearRect() {},
+    fillRect(x, y, w, h) { rects.push({ x, y, w, h, color: this.fillStyle }); },
+  };
+  const canvas = { clientWidth: 360, clientHeight: 132, getContext: () => ctx };
+  const prevDoc = globalThis.document, prevStyle = globalThis.getComputedStyle, prevDpr = globalThis.devicePixelRatio;
+  const vars = { '--up': '#00c087', '--down': '#f6465d', '--ink': '#f5f5f7', '--veil': '#17171b', '--soft': '#8e929b', '--line-hi': '#35353e' };
+  globalThis.devicePixelRatio = 2;
+  globalThis.document = { documentElement: { dataset: {} }, body: { append() {} } };
+  globalThis.getComputedStyle = () => ({ getPropertyValue: n => vars[n] ?? '' });
+  try {
+    // 1 nến mẫu + 1 nến xem tiếp: vẽ sạch, có chấm đánh dấu nến mẫu và không NaN.
+    const one = [100, 110, 95, 108];
+    drawHit(canvas, { n: 1, ahead: 1, px: one, after: [108, 112, 104, 111] }, one);
+    assert.ok(rects.length > 0 && rects.every(r => Number.isFinite(r.x) && Number.isFinite(r.y) && Number.isFinite(r.w) && Number.isFinite(r.h)));
+    assert.ok(rects.some(r => r.color === '#f5f5f7' && r.w === 4 && r.h === 4), 'mẫu 1 nến phải vẽ điểm đánh dấu đường giá đóng');
+
+    // 2000 nến mẫu + 2000 nến sau đó trên khung 360px: gộp theo cột điểm ảnh nên số fillRect <= 2 * 360 + 20 thay vì 8000.
+    rects.length = 0;
+    const big = Array.from({ length: 2000 }, (_, i) => [100 + (i % 7), 110 + (i % 7), 95 + (i % 7), 102 + (i % 5)]).flat();
+    drawHit(canvas, { n: 2000, ahead: 2000, px: big, after: big }, big);
+    assert.ok(rects.length < 900, `gộp cột điểm ảnh phải giữ số lệnh vẽ O(width), thực tế ${rects.length}`);
+  } finally {
+    globalThis.document = prevDoc; globalThis.getComputedStyle = prevStyle; globalThis.devicePixelRatio = prevDpr;
+  }
+});
+
+test('Mẫu đối chiếu và Xem tiếp dùng ô nhập số thủ công không giới hạn (từ 1 trở lên), bỏ hẳn thanh trượt/nút bấm sẵn và bỏ toàn bộ khối tóm tắt + Giống ngay lúc này', () => {
+  const html = read('web/index.html'), css = read('web/style.css'), appJs = read('web/js/app.js'), liveJs = read('web/js/live-sample.js');
+  // Không còn thanh trượt #lv-len dạng range hay dãy nút bấm sẵn #lv-lens / #ahead-chips
+  assert.doesNotMatch(html, /type="range"[^>]*id="lv-len"|id="lv-len"[^>]*type="range"/, '#lv-len không còn là thanh trượt range');
+  assert.doesNotMatch(html, /id="lv-lens"|id="ahead-chips"|id="lv-len-text"/, 'không còn nút chọn nhanh số nến hay xem tiếp');
+  assert.match(html, /<input type="number" id="lv-len" inputmode="numeric" min="1" step="1">/, '#lv-len nhận số nguyên từ 1 và không có thuộc tính max');
+  assert.match(html, /<input type="number" id="ahead" inputmode="numeric" min="0" step="1" placeholder="= mẫu">/, '#ahead nhận số nguyên từ 0 và không có thuộc tính max');
+  assert.doesNotMatch(appJs, /MAX_LEN|MAX_AHEAD/, 'app.js không còn trần giả MAX_LEN/MAX_AHEAD');
+  assert.doesNotMatch(liveJs, /MAX_LEN/, 'live-sample.js không còn trần giả MAX_LEN');
+
+  // Chống Safari iOS tự phóng to khi chạm ô nhập trên điện thoại
+  const mobile = css.match(/@media\(max-width:560px\)\{([\s\S]*?)\n@media/)?.[1] ?? '';
+  assert.match(mobile, /\.num-wrap input\{font-size:16px\}/, 'ô nhập số trên điện thoại phải có cỡ chữ 16px để không bị tự zoom');
+
+  // Bỏ hẳn toàn bộ khối tóm tắt (#summary, #sum-bar, #caveat) và bảng Giống ngay lúc này (#radar, #radar-grid)
+  assert.doesNotMatch(html, /id="summary"|id="sum-bar"|id="sum-text"|id="sum-from"|id="caveat"|id="radar"|id="radar-grid"|id="radar-note"|class="found-head"|Giống ngay lúc này|Lưu ý thống kê/, 'không còn khối #summary hay #radar trong HTML');
+  assert.doesNotMatch(css, /#summary|#sum-bar|#sum-text|#sum-from|#caveat|#radar|\.found-head/, 'không còn CSS thừa của #summary hay #radar');
+  assert.doesNotMatch(appJs, /radar\.js|stats\.js|sum-bar|sum-text|sum-from|caveat|radar-grid|radar-note|ahead-chips/, 'app.js không còn tham chiếu tới radar/stats/summary');
+  assert.doesNotMatch(liveJs, /lv-lens|lv-len-text/, 'live-sample.js không còn tham chiếu tới #lv-lens hay #lv-len-text');
+});
+
+
+

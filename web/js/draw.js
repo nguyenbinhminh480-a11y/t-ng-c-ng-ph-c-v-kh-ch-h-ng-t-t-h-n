@@ -1,0 +1,113 @@
+export const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+const PLAIN = /^(?:#[0-9a-f]{3,8}|(?:rgba?|hsla?)\([^)]+\))$/i;
+const FALLBACK = {
+  dark: { '--bg': '#000000', '--panel': '#0a0a0c', '--veil': '#17171b', '--ink': '#f5f5f7', '--soft': '#8e929b', '--line': '#202026', '--line-hi': '#35353e', '--up': '#00c087', '--down': '#f6465d' },
+  light: { '--bg': '#f4f5f7', '--panel': '#ffffff', '--veil': '#eceef2', '--ink': '#0d0e11', '--soft': '#525864', '--line': '#dfe2e8', '--line-hi': '#bfc5cf', '--up': '#008a64', '--down': '#d92d43' },
+};
+// Màu đã phân giải theo giao diện: đọc thẳng màu cụ thể (tránh lỗi cache 1 phần tử trên iOS WebKit), có lớp dự phòng chắc chắn.
+export function ink(names) {
+  const root = getComputedStyle(document.documentElement);
+  const light = document.documentElement.dataset?.theme === 'light' || (!document.documentElement.dataset?.theme && globalThis.matchMedia?.('(prefers-color-scheme: light)')?.matches);
+  const pal = FALLBACK[light ? 'light' : 'dark'];
+  const raw = names.map(n => root.getPropertyValue(n).trim() || pal[n] || '');
+  if (raw.every(v => PLAIN.test(v))) return raw;
+  const probes = names.map((n, i) => {
+    if (PLAIN.test(raw[i])) return null;
+    const el = document.createElement('i');
+    el.style.color = `var(${n})`;
+    return el;
+  });
+  const live = probes.filter(Boolean);
+  document.body.append(...live);
+  const out = raw.map((v, i) => (probes[i] ? getComputedStyle(probes[i]).color : v) || pal[names[i]] || '#f5f5f7');
+  for (const el of live) el.remove();
+  return out;
+}
+export function fit(canvas, height) {
+  const k = Math.min(3, devicePixelRatio || 1), w = canvas.clientWidth, h = height ?? canvas.clientHeight;
+  const pw = Math.round(w * k), ph = Math.round(h * k);
+  if (canvas.width !== pw || canvas.height !== ph) { canvas.width = pw; canvas.height = ph; }
+  const g = canvas.getContext('2d');
+  g.setTransform(k, 0, 0, k, 0, 0);
+  return { g, w, h };
+}
+
+// Trục giá cho các dãy nến, và hàm vẽ một dãy bắt đầu từ ô thứ at.
+function axis(h, step, lists) {
+  let hi = -Infinity, lo = Infinity;
+  for (const a of lists) for (let j = 0; j < a.length; j += 4) { hi = Math.max(hi, a[j + 1]); lo = Math.min(lo, a[j + 2]); }
+  if (!Number.isFinite(hi) || !Number.isFinite(lo)) { hi = 1; lo = 0; }
+  const pad = 6, y = v => pad + (hi - v) / (hi - lo || 1) * (h - 2 * pad), bw = Math.min(18, Math.max(1, Math.floor(step * 0.72))), t = Math.min(1.5, Math.max(0.8, bw / 5));
+  const bars = (g, a, at, up, down) => {
+    if (step >= 1) {
+      for (let j = 0, x = (at + 0.5) * step; j < a.length; j += 4, x += step) {
+        const o = a[j], c = a[j + 3];
+        g.fillStyle = c >= o ? up : down;
+        g.fillRect(x - t / 2, y(a[j + 1]), t, Math.max(1, y(a[j + 2]) - y(a[j + 1])));
+        g.fillRect(x - bw / 2, y(Math.max(o, c)), bw, Math.max(1, Math.abs(y(o) - y(c))));
+      }
+      return;
+    }
+    // Khi hàng nghìn nến nằm gọn trong một khung hẹp (step < 1px), gộp theo từng cột điểm ảnh để vẽ tức thời O(width).
+    for (let j = 0, k = 0; j < a.length;) {
+      const col = Math.floor((at + k + 0.5) * step), o = a[j];
+      let hi = a[j + 1], lo = a[j + 2], c = a[j + 3];
+      for (j += 4, k++; j < a.length && Math.floor((at + k + 0.5) * step) === col; j += 4, k++) {
+        if (a[j + 1] > hi) hi = a[j + 1];
+        if (a[j + 2] < lo) lo = a[j + 2];
+        c = a[j + 3];
+      }
+      g.fillStyle = c >= o ? up : down;
+      g.fillRect(col, y(hi), 1, Math.max(1, y(lo) - y(hi)));
+      g.fillRect(col, y(Math.max(o, c)), 1, Math.max(1, Math.abs(y(o) - y(c))));
+    }
+  };
+  return { y, bars };
+}
+
+// Đoạn khớp, phần sau đó trên nền sẫm hơn, và đường giá đóng của mẫu chồng lên.
+export function drawHit(canvas, hit, sample) {
+  const { g, w, h } = fit(canvas);
+  if (!w || !h) return;
+  g.clearRect?.(0, 0, w, h);
+  const { px, n, after } = hit, step = w / (n + Math.max(hit.ahead, after.length / 4));
+  const [up, down, main, veil, soft, sep] = ink(['--up', '--down', '--ink', '--veil', '--soft', '--line-hi']), { y, bars } = axis(h, step, [px, after]);
+  const cut = Math.round(n * step) + 0.5;
+  g.fillStyle = veil; g.fillRect(n * step, 0, w - n * step, h);
+  g.strokeStyle = sep; g.lineWidth = 1; g.setLineDash([3, 3]); g.beginPath(); g.moveTo(cut, 0); g.lineTo(cut, h); g.stroke(); g.setLineDash([]);
+  bars(g, px, 0, up, down);
+  bars(g, after, n, up, down);
+  // Co giãn mẫu cho khít nhất theo bình phương tối thiểu.
+  let sq = 0, sp = 0, qq = 0, qp = 0;
+  const m = 4 * n;
+  for (let j = 0; j < m; j++) { sq += sample[j]; sp += px[j]; }
+  sq /= m; sp /= m;
+  for (let j = 0; j < m; j++) { qq += (sample[j] - sq) ** 2; qp += (sample[j] - sq) * (px[j] - sp); }
+  const slope = qq > 1e-12 ? qp / qq : 0;
+  g.strokeStyle = main; g.lineWidth = 1.5; g.lineJoin = 'round'; g.beginPath();
+  for (let k = 0; k < n; k++) g.lineTo((k + 0.5) * step, y(sp + (sample[4 * k + 3] - sq) * slope));
+  g.stroke();
+  if (n === 1) { g.fillStyle = main; g.fillRect(0.5 * step - 2, y(sp + (sample[3] - sq) * slope) - 2, 4, 4); }
+  if (w - n * step > 60) { g.fillStyle = soft; g.font = '12px Inter, sans-serif'; g.fillText('sau đó', n * step + 7, 15); }
+}
+
+// Nến trực tiếp: mẫu trên nền đen chuẩn, phần không đem so (nến trước mẫu, nến đang chạy) trên nền phụ.
+export function drawLive(canvas, before, sample, form) {
+  const { g, w, h } = fit(canvas);
+  if (!w || !h) return;
+  const a = before.length / 4, n = sample.length / 4, step = w / (a + n + 2.5);
+  const [up, down, main, veil, panel, sep] = ink(['--up', '--down', '--ink', '--veil', '--panel', '--line-hi']);
+  g.fillStyle = veil; g.fillRect(0, 0, w, h);
+  if (!a && !n && !form) return;
+  const { y, bars } = axis(h, step, [before, sample, form ?? []]);
+  g.fillStyle = panel; g.fillRect(a * step, 0, n * step, h);
+  g.strokeStyle = sep; g.lineWidth = 1; g.setLineDash([2, 3]); g.beginPath();
+  if (a) { const x0 = Math.round(a * step) + 0.5; g.moveTo(x0, 0); g.lineTo(x0, h); }
+  const x1 = Math.round((a + n) * step) + 0.5; g.moveTo(x1, 0); g.lineTo(x1, h); g.stroke(); g.setLineDash([]);
+  g.globalAlpha = 0.45; bars(g, before, 0, up, down); g.globalAlpha = 1;
+  bars(g, sample, a, up, down);
+  if (!form) return;
+  bars(g, form, a + n + 0.5, up, down);
+  const p = Math.round(y(form[3])) + 0.5;
+  g.globalAlpha = 0.72; g.strokeStyle = main; g.lineWidth = 1; g.setLineDash([2, 3]); g.beginPath(); g.moveTo(0, p); g.lineTo(w, p); g.stroke(); g.setLineDash([]); g.globalAlpha = 1;
+}

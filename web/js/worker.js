@@ -1,8 +1,25 @@
-// Điểm vào của worker: nhận việc, trả kết quả. Việc gì, làm ra sao thì xem service/jobs.js.
-import { run, gifts } from './service/jobs.js';
+import { block as load, join } from './codec.js';
+import { fold, weave } from './frame.js';
+import { prepare, scan, rises } from './match.js';
+import { readChart } from './reader.js';
 
-self.onmessage = async ({ data }) => {
-  if (data.call) { self.postMessage({ call: true }); return; } // trang gọi hỏi xem worker còn sống không
-  try { const ok = await run(data); self.postMessage({ id: data.id, ok }, gifts(ok)); }
-  catch (e) { self.postMessage({ id: data.id, error: e.message || String(e), name: e.name, code: e.code }); }
-};
+// Quét một khối của một khung. Khối tự chứa phần chồng nên không cần khối bên cạnh.
+// Khối có tệp thì tải, rồi gộp luôn thành các khung lớn trong into. Khối của khung gộp thì ghép từ parts, những phần đã gộp như thế.
+async function scanBlock({ raw, url, hash, first, n, parts, seam, grid, into = [], tail, sample, starts, keep, floor, aheads }) {
+  let block = raw ?? (parts ? weave(parts, first, n, seam) : await load({ url, hash, n }));
+  const folds = {};
+  for (const c of into) folds[c.tf] = c.of in folds ? fold(folds[c.of], into.find(x => x.tf === c.of), c) : fold({ first, ...block }, grid, c);
+  if (tail) block = join(block, tail);
+  const closed = { px: block.px, n: block.n - (tail?.form ? 1 : 0) }; // nến đang chạy chưa tính là diễn biến sau
+  const edges = [], hits = scan(prepare(sample), block, starts ?? block.n, keep, floor, edges);
+  return { folds, hits: [...hits, ...edges], rise: aheads.map(k => rises(closed, starts ?? block.n, k)) };
+}
+
+export const run = ({ op, args }) => op === 'read' ? readChart(...args) : scanBlock(args[0]);
+
+if (typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScope) {
+  self.onmessage = async ({ data }) => {
+    try { const ok = await run(data); self.postMessage({ id: data.id, ok }, Object.values(ok.folds ?? {}).flatMap(p => [p.px.buffer, p.idle.buffer])); }
+    catch (e) { self.postMessage({ id: data.id, error: e.message || String(e), code: e.code }); }
+  };
+}

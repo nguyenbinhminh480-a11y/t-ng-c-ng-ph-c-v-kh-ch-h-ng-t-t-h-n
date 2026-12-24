@@ -1,7 +1,7 @@
 // Cách nén nến: giải ra phải đúng từng số, và tệp hỏng dù chỉ một bit cũng phải bị phát hiện.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { decode } from '../web/js/core/codec.js';
+import { decode } from '../web/js/codec.js';
 import { encode } from '../tools/codec.mjs';
 
 let seed = 20261223;
@@ -45,6 +45,11 @@ test('những ca khó nhất vẫn đúng: cú nhảy hết cỡ, toàn nến kh
   const full = 262_144 + 600;
   same(any(full, { wild: 0.01, quiet: i => i % 2 === 1 }), 'khối đầy, cứ hai nến lại có một nến không giao dịch');
   same(any(full, { price: 2e8, wild: 0.2, step: i => i % 24 < 12 ? 10000 : 1 }), 'khối đầy, 12 nến đổi bước giá một lần');
+});
+
+test('giá vừa sức Float32 thì dùng loại gọn, cao hơn thì Float64', () => {
+  const at = p => same({ n: 2, px: [p, p, p, p, p, p, p, p], idle: Uint8Array.of(0, 1) }).px.constructor;
+  assert.equal(at(2 ** 24), Float32Array); assert.equal(at(2 ** 24 + 1), Float64Array);
 });
 
 test('nến vô lý thì không nén và nói rõ vì sao, vì giải ra sẽ thành nến khác', () => {

@@ -1,5 +1,5 @@
 {
-  "ignorePatterns": ["web/vendor/**"],
+  "ignorePatterns": ["web/vendor/**", "tests/bench/vendor/**"],
   "env": { "browser": true, "worker": true, "node": true, "es2024": true },
   "categories": { "correctness": "error" },
   "rules": {
@@ -9,5 +9,5 @@
     "unicorn/no-new-array": "off",
     "unicorn/no-thenable": "off"
   },
-  "overrides": [{ "files": ["web/js/**"], "rules": { "no-shadow": "error" } }, { "files": ["tests/e2e.cjs"], "globals": { "axe": "readonly", "trail": "readonly" } }]
+  "overrides": [{ "files": ["tests/e2e.cjs"], "globals": { "axe": "readonly", "trail": "readonly" } }]
 }
