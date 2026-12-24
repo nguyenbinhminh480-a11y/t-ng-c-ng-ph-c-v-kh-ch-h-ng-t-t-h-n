@@ -27,3 +27,22 @@ jobs:
       - if: ${{ !contains(matrix.steps, 'py') }}
         run: npm run browser
       - run: node tools/check.mjs ${{ matrix.steps }}
+  nguon:
+    # Mã máy WebAssembly và thư viện đã đóng gói là hai thứ mắt người không đọc được, nên dựng lại từ nguồn rồi so từng byte với tệp trong repo.
+    name: nguồn gốc
+    runs-on: ubuntu-24.04 # có sẵn clang 18 và lld 18, đúng bản đã dùng để dịch
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with: { python-version: '3.13' }
+      - run: pip install fonttools==4.60.1 brotli==1.1.0
+      - run: python3 tools/vendor.py
+      - run: node tools/kernel/build.mjs --check
+  tam: # chỉ để GitHub in ra mã băm của hai bước đăng trang (chưa từng chạy), rồi ghim ở commit sau. Bỏ ngay sau đó
+    runs-on: ubuntu-latest
+    steps:
+      - if: false
+        uses: actions/upload-pages-artifact@v5
+      - if: false
+        uses: actions/deploy-pages@v5
