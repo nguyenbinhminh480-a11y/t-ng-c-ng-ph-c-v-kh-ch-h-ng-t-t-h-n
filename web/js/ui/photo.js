@@ -6,6 +6,7 @@ import { int } from './format.js';
 import { panel } from './notice.js';
 import { Editor } from './editor.js';
 import { stopwatch } from '../service/journal.js';
+import { looks } from '../core/shape.js';
 
 const clip = (v, hi) => Math.max(0, Math.min(hi, v)), MAX_SIDE = 2400, MOST = 60e6; // điểm ảnh: ảnh chụp 50 triệu điểm của điện thoại vẫn mở được
 
@@ -203,4 +204,6 @@ export class Photo {
 
   // Mẫu [o,h,l,c,...] của các nến từ a đến b (tính cả b).
   sample(a, b) { return this.candles.slice(a, b + 1).flatMap(c => [c.o, c.h, c.l, c.c]); }
+  // Dáng của nến i, đo như lúc đem so: bằng thước của phần chọn làm mẫu. Nến nằm ngoài phần đó thì so với cả ảnh.
+  shape(i) { const [a, b] = this.span, [from, to] = i >= a && i <= b ? this.span : [0, this.candles.length - 1]; return looks(this.sample(from, to), 0, to - from + 1)[i - from]; }
 }

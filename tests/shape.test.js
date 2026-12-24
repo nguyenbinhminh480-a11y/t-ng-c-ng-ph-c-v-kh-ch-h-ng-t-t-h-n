@@ -1,9 +1,10 @@
 // Dáng nến: nhận đúng từng dáng, và đoạn sai dáng không được đứng trên đoạn đúng dáng.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { TINY, BIG, UP, DOWN, SOLID, ENGULF, INSIDE, HAMMER, STAR, looks, banned, clashes, against } from '../web/js/core/shape.js';
+import { TINY, BIG, UP, DOWN, SOLID, ENGULF, INSIDE, HAMMER, STAR, looks, banned, clashes, against, unlike } from '../web/js/core/shape.js';
 import { prepare, scan } from '../web/js/core/match.js';
-import { clashes as judge } from './oracle.js';
+import { shapeName } from '../web/js/ui/format.js';
+import { clashes as judge, shapes, named } from './oracle.js';
 
 const NAMES = { doji: TINY, lớn: BIG, đặc: SOLID, 'nhấn chìm': ENGULF, 'nằm trong': INSIDE, búa: HAMMER, 'sao băng': STAR, tăng: UP, giảm: DOWN };
 const say = f => Object.keys(NAMES).filter(k => f & NAMES[k]).join(', ');
@@ -26,6 +27,16 @@ test('gọi đúng tên từng dáng nến dựng tay', () => {
   ]) assert.equal(say(last(...candles)), name);
 });
 
+test('tên dáng ghi trên trang đúng với hình: nhấn chìm không thành nằm trong, doji không thành nến lớn', () => {
+  const r = dice(21), seen = new Set();
+  for (let round = 0; round < 3000; round++) {
+    const n = 5 + Math.floor(r() * 16), a = tiny(n, r), want = shapes(a).map(named), got = [...looks(a, 0, n)].map(shapeName);
+    assert.deepEqual(got, want); got.forEach(s => seen.add(s));
+  }
+  for (const s of ['bình thường', 'doji', 'thân lớn', 'thân rất lớn', 'nhấn chìm tăng, thân rất lớn', 'nhấn chìm giảm, thân rất lớn', 'nằm trong nến trước', 'nằm trong nến trước, doji', 'râu dưới dài', 'doji, râu trên dài']) assert.ok(seen.has(s), s);
+  for (const s of seen) assert.doesNotMatch(s, /nhấn chìm.*nằm trong|doji.*thân|râu dưới.*râu trên/);
+});
+
 test('đổi mức giá hay đơn vị thì dáng không đổi; lật ngược chart thì tăng thành giảm, búa thành sao băng, còn nhấn chìm vẫn là nhấn chìm', () => {
   const px = tiny(400, dice(3)), was = [...looks(px, 0, 400)];
   assert.deepEqual([...looks(px.map(v => 1e9 + 7 * v), 0, 400)], was);
@@ -40,6 +51,7 @@ test('số nến sai dáng đúng như định nghĩa viết lại trong oracle.
     const want = judge(a, b), marks = looks(a, 0, n), got = looks(b, 0, n);
     assert.equal(clashes(banned(marks), px, 3), want);
     assert.equal(marks.reduce((s, f, k) => s + against(f, got[k]), 0), want);
+    assert.deepEqual(unlike(a, b, n), [...marks.keys()].filter(k => against(marks[k], got[k]))); // những nến được chỉ ra trên hình kết quả
     assert.equal(judge(b, a), want, 'nói ngược là chuyện của cả hai bên');
     assert.equal(judge(a, a), 0, 'không đoạn nào nói ngược với chính nó');
     seen[want] = (seen[want] ?? 0) + 1;

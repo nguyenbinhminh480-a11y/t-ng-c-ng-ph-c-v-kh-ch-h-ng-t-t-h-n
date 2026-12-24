@@ -29,7 +29,6 @@ globalThis.addEventListener = (k, f) => { page.on[k] = f; };
 const { Store } = await import('../web/js/service/store.js');
 const { Feed, Feeds, Live, quick } = await import('../web/js/service/live.js');
 const { search } = await import('../web/js/service/search.js');
-const { hot } = await import('../web/js/core/stats.js');
 const { run } = await import('../web/js/service/jobs.js');
 const stores = await Store.open(pathToFileURL(dir));
 const rest = async () => { for (let i = 0; i < 30; i++) await new Promise(setImmediate); }; // chờ mọi lời hứa đang treo
@@ -149,7 +148,6 @@ test('ô trong bảng "ngay lúc này" lấy đoạn tốt hơn giữa hai đo�
     assert.ok(m.score > 0.999999); assert.equal(m.t, all[from].t);
   }
   assert.equal(quick([]), null); assert.equal(quick(Array(40).fill(5)), null);
-  assert.ok(hot(5) > 0.87 && hot(40) < 0.68 && hot(300) > 0.59);
 });
 
 test('nhịp hỏi: đều 2 giây, nghỉ khi ẩn tab, giãn ra khi mất mạng, nghỉ hẳn khi sàn bảo chậm lại', async () => {

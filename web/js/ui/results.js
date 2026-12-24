@@ -4,6 +4,7 @@ import { fail, panel } from './notice.js';
 import { drawHit } from './draw.js';
 import { TF_NAME, when, int, pct, score, dec } from './format.js';
 import { aftermath, chance } from '../service/search.js';
+import { unlike } from '../core/shape.js';
 
 const at = x => `${x.store.asset} ${TF_NAME[x.tf]}`, tone = v => v > 0 ? 'up' : v < 0 ? 'down' : null;
 
@@ -25,7 +26,7 @@ export class Results {
     const turn = this.turn = {}, ahead = +$('ahead').value || found.n, hits = await aftermath(found.hits, found.n, ahead);
     if (turn !== this.turn) return false;
     watch?.lap('nến sau đó');
-    this.found = { ...found, hits, ahead };
+    this.found = { ...found, ahead, hits: hits.map(x => ({ ...x, odd: unlike(found.sample, x.px, found.n) })) }; // odd: những nến trái dáng với mẫu
     this.#draw();
     watch?.lap('vẽ');
     return true;
@@ -37,7 +38,7 @@ export class Results {
   clear(hint) {
     this.turn = {}; this.found = null; this.eye.disconnect(); this.near.clear();
     $('hits').replaceChildren();
-    $('caveat').hidden = $('ahead-row').hidden = $('sum-bar').hidden = $('sum-from').hidden = true;
+    for (const id of ['caveat', 'ahead-row', 'sum-bar', 'sum-shape', 'sum-from']) $(id).hidden = true;
     $('sum-title').textContent = 'Chưa có kết quả';
     $('sum-text').textContent = hint; $('sum-text').hidden = false;
   }
@@ -45,12 +46,12 @@ export class Results {
   #draw() {
     const { hits, n, total, secs, text, ahead, rise } = this.found;
     const full = hits.filter(x => x.full), up = full.filter(x => x.then.change > 0), down = full.filter(x => x.then.change < 0), rest = hits.length - up.length - down.length;
-    $('caveat').hidden = $('ahead-row').hidden = $('sum-bar').hidden = !hits.length;
+    for (const id of ['caveat', 'ahead-row', 'sum-bar', 'sum-shape']) $(id).hidden = !hits.length;
     $('sum-from').hidden = !text; $('sum-from').textContent = text ?? ''; $('sum-text').hidden = false;
     if (!hits.length) { $('sum-title').textContent = 'Không có đoạn nào giống'; $('sum-text').textContent = 'Thử rút ngắn mẫu, thêm đồng hoặc thêm khung thời gian.'; $('hits').replaceChildren(); return; }
     $('sum-base').textContent = baseline([...up, ...down], up.length, ahead, rise);
     const [top] = hits, mid = [...full].sort((a, b) => a.then.change - b.then.change)[full.length >> 1];
-    $('sum-title').textContent = top.score > 0.97 ? `Khớp gần như hoàn toàn: ${top.store.asset} ${when(top.tf, top.store.timeOf(top.tf, top.i))}` : `Giống nhất ${score(top.score)}: ${at(top)}`;
+    $('sum-title').textContent = top.score > 0.97 && !top.odd.length ? `Khớp gần như hoàn toàn: ${top.store.asset} ${when(top.tf, top.store.timeOf(top.tf, top.i))}` : `Giống nhất ${score(top.score)}: ${at(top)}`;
     $('sum-text').textContent = `${hits.length} đoạn giống nhất trong ${int(total)} nến (${dec(secs)} giây). ${ahead} nến sau đó`
       + (mid ? `, mức thay đổi ở giữa là ${pct(mid.then.change)}:` : ' thì chưa có đủ dữ liệu.');
     $('sum-bar').replaceChildren(...[['u', up.length, 'tăng'], ['d', down.length, 'giảm'], ['n', rest, 'chưa đủ nến']].filter(x => x[1]).map(([cls, k, t]) => {
@@ -58,11 +59,14 @@ export class Results {
       part.style.flex = k;
       return part;
     }));
+    const clean = hits.filter(x => !x.odd.length).length;
+    $('sum-shape').textContent = clean === hits.length ? 'Không đoạn nào có nến trái dáng với mẫu.'
+      : `${clean ? `${clean} đoạn không có nến nào trái dáng với mẫu. Ở các đoạn còn lại, v` : 'V'}ạch dưới đáy hình chỉ ra nến trái dáng: doji gặp nến thân lớn, nhấn chìm gặp nến nằm trong, thân lớn trái màu, râu dài trái phía.`;
     $('hits').replaceChildren(...hits.map((x, k) => {
-      const [from, to] = [0, n - 1].map(j => when(x.tf, x.store.timeOf(x.tf, x.i + j))), o = x.then;
+      const [from, to] = [0, n - 1].map(j => when(x.tf, x.store.timeOf(x.tf, x.i + j))), o = x.then, fit = `${n - x.odd.length}/${n}`;
       return h('li', null,
-        h('div', null, h('div.score', null, score(x.score)), h('div.where', null, h('b', null, at(x)), h('span', null, from), h('span', null, `đến ${to}`))),
-        h('canvas', { role: 'img', 'data-at': k, 'aria-label': `Đoạn giống ${score(x.score)}, ${at(x)}, bắt đầu ${from}` }),
+        h('div', null, h('div.score', null, score(x.score)), h('div.where', null, h('b', null, at(x)), h('span', null, from), h('span', null, `đến ${to}`), h('span', null, `Khớp dáng ${fit}`))),
+        h('canvas', { role: 'img', 'data-at': k, 'aria-label': `Đoạn giống ${score(x.score)}, ${at(x)}, bắt đầu ${from}, khớp dáng ${fit} nến${x.odd.length ? `, trái dáng ở nến ${x.odd.slice(0, 5).map(j => j + 1).join(', ')}${x.odd.length > 5 ? '…' : ''}` : ''}` }),
         h('div.then', null, o ? [h('b', { class: tone(o.change) }, pct(o.change)), h('span', null, `sau ${o.bars} nến`), h('span', null, `cao nhất ${pct(o.high)}`), h('span', null, `thấp nhất ${pct(o.low)}`)] : h('span', null, 'Đoạn mới nhất, chưa có nến sau đó'),
           h('button.quiet', { 'data-hit': k }, 'Mở trong kho nến')));
     }));

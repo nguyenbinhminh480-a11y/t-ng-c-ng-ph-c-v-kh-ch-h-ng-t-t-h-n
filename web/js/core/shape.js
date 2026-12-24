@@ -37,6 +37,9 @@ export function looks(px, i, n) {
 const FOES = [[TINY, BIG], [ENGULF, INSIDE], [HAMMER, STAR], [SOLID | UP, SOLID | DOWN]];
 export const against = (a, b) => FOES.some(([x, y]) => ((a & x) === x && (b & y) === y) || ((a & y) === y && (b & x) === x));
 
+// Hai đoạn cùng n nến: những vị trí mà nến bên này và nến bên kia có dáng nói ngược nhau.
+export const unlike = (a, b, n) => { const x = looks(a, 0, n), y = looks(b, 0, n); return [...x.keys()].filter(k => against(x[k], y[k])); };
+
 // Với mỗi nến của mẫu: gộp những dáng nói ngược với nó.
 export const banned = marks => Uint16Array.from(marks, f => FOES.reduce((s, [x, y]) => s | ((f & x) === x ? y : 0) | ((f & y) === y ? x : 0), 0));
 const LONE = TINY | BIG | ENGULF | INSIDE | HAMMER | STAR; // những dáng chỉ cần một cờ

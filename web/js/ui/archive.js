@@ -2,13 +2,14 @@
 import * as LWC from '../../vendor/lightweight-charts-5.4.0.mjs';
 import { ink } from './draw.js';
 import { $, h, reveal, chips } from './dom.js';
-import { TF_NAME, TF_CHIPS, when, price, dec, int, mb, zone, day } from './format.js';
+import { TF_NAME, TF_CHIPS, when, price, dec, int, mb, zone, day, shapeName } from './format.js';
+import { looks } from '../core/shape.js';
 
-const STEP = 1500;
+const STEP = 1500, RULER = 20; // RULER: gọi tên dáng một nến thì so với bấy nhiêu nến tính tới nó
 
 export class Archive {
   constructor(stores, onError, onFine) {
-    Object.assign(this, { stores, onError, onFine, asset: Object.keys(stores)[0], tf: '1d', from: 0, to: 0, at: 0, data: [], span: null, job: null, ready: null, busy: false });
+    Object.assign(this, { stores, onError, onFine, asset: Object.keys(stores)[0], tf: '1d', from: 0, to: 0, at: 0, data: [], span: null, job: null, ready: null, busy: false, keys: false });
     const fmt = t => when(this.tf, t * 1000);
     this.chart = LWC.createChart($('chart'), {
       autoSize: true, layout: { attributionLogo: false }, // logo chèn bằng chuỗi HTML nên bị chính sách của trang chặn; tên TradingView ghi ở cuối màn
@@ -18,8 +19,10 @@ export class Archive {
     });
     this.series = this.chart.addSeries(LWC.CandlestickSeries, { borderVisible: false });
     this.marks = LWC.createSeriesMarkers(this.series, []);
-    this.chart.timeScale().subscribeVisibleLogicalRangeChange(r => this.#more(r));
-    this.chart.subscribeCrosshairMove(p => { if (p.logical != null) this.#show(this.from + Math.max(0, Math.min(this.data.length - 1, p.logical))); });
+    // keys: đang đi từng nến bằng bàn phím. Thư viện giữ chữ thập theo chỗ trên màn hình, nên mỗi lần biểu đồ cuộn nó trượt sang nến
+    // bên cạnh và kéo theo cả phần tả nến. Phải đặt lại ngay lúc cuộn.
+    this.chart.timeScale().subscribeVisibleLogicalRangeChange(r => { if (this.keys) this.#aim(); this.#more(r); });
+    this.chart.subscribeCrosshairMove(p => { if (p.sourceEvent) this.keys = false; if (p.logical != null) this.#show(this.from + Math.max(0, Math.min(this.data.length - 1, p.logical))); });
     this.theme();
     $('ar-assets').onclick = e => { const { asset } = e.target.dataset; if (asset) this.go({ asset, ms: this.#edge() }); };
     $('ar-tfs').onclick = e => { const { tf } = e.target.dataset; if (tf) this.go({ tf, ms: this.#edge() }); };
@@ -31,7 +34,7 @@ export class Archive {
       e.preventDefault();
       if (step) this.#step(e.shiftKey ? 10 * step : step); else this.#zoom(zoom);
     };
-    $('chart').onblur = () => this.chart.clearCrosshairPosition();
+    $('chart').onblur = () => { this.keys = false; this.chart.clearCrosshairPosition(); };
     $('ar-date').max = new Date().toISOString().slice(0, 10);
   }
   get store() { return this.stores[this.asset]; }
@@ -143,13 +146,21 @@ export class Archive {
   #step(k) {
     const x = Math.max(0, Math.min(this.data.length - 1, this.at + k - this.from)), scale = this.chart.timeScale(), { from, to } = scale.getVisibleLogicalRange(), off = Math.min(0, x - 2 - from) || Math.max(0, x + 2 - to);
     if (off) scale.setVisibleLogicalRange({ from: from + off, to: to + off });
-    this.chart.setCrosshairPosition(this.data[x].close, this.data[x].time, this.series);
-    this.#show(this.from + x);
+    this.keys = true; this.#show(this.from + x); this.#aim();
   }
+  #aim() { const b = this.data[this.at - this.from]; if (b) this.chart.setCrosshairPosition(b.close, b.time, this.series); }
   // Giữ nến đang xem đứng yên trên màn hình.
   #zoom(k) {
     const scale = this.chart.timeScale(), { from, to } = scale.getVisibleLogicalRange(), x = Math.max(from, Math.min(to, this.at - this.from));
     scale.setVisibleLogicalRange({ from: x - (x - from) * k, to: x + (to - x) * k });
+  }
+
+  // Dáng của nến i. Nằm trong đoạn giống đang đánh dấu thì đo bằng cả đoạn, đúng như lúc tìm; không thì bằng những nến gần nhất.
+  #shape(i) {
+    const [a, n] = this.span ?? [], own = i >= a && i < a + n, from = own ? a : Math.max(0, i - RULER + 1), size = own ? n : i - from + 1, rows = this.data.slice(from - this.from, from - this.from + size);
+    if (from < this.from || rows.length < size) return ''; // phần trước chưa tải tới: thà không nói
+    const k = 10 ** this.store.digits, px = rows.flatMap(b => [b.open, b.high, b.low, b.close].map(v => Math.round(v * k)));
+    return `${shapeName(looks(px, 0, size)[i - from])} (so với ${own ? 'cả đoạn giống' : `${size} nến gần nhất`})`;
   }
 
   #show(i) {
@@ -159,12 +170,12 @@ export class Archive {
     const { open: o, high, low, close: c } = b, all = high - low, part = v => `${dec(all ? v / all * 100 : 0)}%`, running = i >= store.count(tf);
     const kind = (b.idle ? 'Không có giao dịch' : c > o ? 'Nến tăng' : c < o ? 'Nến giảm' : 'Đóng bằng mở') + (running ? ', đang chạy' : '');
     const cells = [['Mở', this.#usd(o)], ['Cao', this.#usd(high)], ['Thấp', this.#usd(low)], ['Đóng', this.#usd(c)], ['Thân', part(Math.abs(c - o))], ['Râu trên', part(high - Math.max(o, c))], ['Râu dưới', part(Math.min(o, c) - low)], ['Biên độ', `${dec(all / o * 100)}%`]];
-    const time = when(tf, store.timeOf(tf, i)), from = `${this.asset} ${TF_NAME[tf]} · ${store.source(tf, i)}`, sign = JSON.stringify([time, from, kind, cells]);
+    const shape = b.idle ? '' : this.#shape(i), time = when(tf, store.timeOf(tf, i)), from = `${this.asset} ${TF_NAME[tf]} · ${store.source(tf, i)}`, sign = JSON.stringify([time, from, kind, cells, shape]);
     if (sign === this.sign) return;
     this.sign = sign;
     $('candle').setAttribute('aria-live', running ? 'off' : 'polite'); // nến đang chạy đổi liên tục, đừng đọc mãi
     $('candle').replaceChildren(
-      h('h2', null, time, h('small', null, h('span', { class: c > o ? 'up' : c < o ? 'down' : null }, kind), ` · ${from}`)),
+      h('h2', null, time, h('small', null, h('span', { class: c > o ? 'up' : c < o ? 'down' : null }, kind), ` · ${from}`), h('small', null, shape && `Dáng: ${shape}`)),
       h('dl', null, cells.map(([k, v]) => h('div', null, h('dt', null, k), h('dd', null, v)))));
   }
 }

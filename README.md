@@ -9,9 +9,9 @@ Trang web lưu hình dáng chính xác của mọi nến BTC, ETH, BNB, SOL và 
   - *Ảnh chart:* dán, chọn hoặc kéo thả ảnh. Trang đọc từng nến và vẽ đè lên ảnh để bạn kiểm tra, sửa.
   - *Nến trực tiếp:* chọn đồng, khung (5 phút, 15 phút hay bất kỳ khung nào) và số nến. Mẫu là những nến vừa đóng trên Binance; mỗi khi có nến mới đóng, trang tự tìm lại.
   - *Đã lưu:* bấm "Lưu mẫu" để giữ mẫu đang xem, hôm khác mở ra tìm tiếp mà không cần lại tấm ảnh.
-  - "Tìm đoạn giống" cho ra 20 đoạn giống nhất trong lịch sử của các đồng và khung đã chọn, kèm ngày giờ, độ giống và diễn biến sau đó.
+  - "Tìm đoạn giống" cho ra 20 đoạn giống nhất trong lịch sử của các đồng và khung đã chọn, kèm ngày giờ, độ giống, số nến khớp dáng và diễn biến sau đó.
   - "Giống mẫu ngay lúc này" so mẫu với nến hiện tại của cả 5 đồng ở khung 5 phút, 15 phút, 1 giờ và 4 giờ, cập nhật liên tục.
-- **Kho nến:** xem lại mọi nến của mọi đồng, mọi khung: mở, cao, thấp, đóng, tỷ lệ thân và râu, nguồn dữ liệu. Nến cuối chạy theo sàn.
+- **Kho nến:** xem lại mọi nến của mọi đồng, mọi khung: mở, cao, thấp, đóng, tỷ lệ thân và râu, tên dáng, nguồn dữ liệu. Nến cuối chạy theo sàn.
 - **Trên máy:** trang đang giữ bao nhiêu nến trên máy bạn, sao lưu và khôi phục mẫu đã lưu, và tình trạng của trang: đang chạy bản nào, có gọi được sàn không, lượt tìm vừa rồi mất thời gian ở chặng nào, vừa gặp lỗi gì.
 
 Mọi thao tác trên ảnh và biểu đồ làm được bằng chuột, bằng ngón tay, hoặc chỉ bằng bàn phím: mũi tên trái, phải để chọn nến, Enter để sửa, mũi tên lên, xuống để dời từng mức giá, Esc để thôi. Trang nhắc phím ngay tại chỗ cần dùng.
@@ -30,7 +30,7 @@ npm run dev      # rồi mở http://localhost:3000
 - Chỉ chạy khi trang đang hiện trên màn hình. Chuyển sang tab khác thì trang nghỉ, quay lại thì lấy bù ngay những nến đã lỡ. Trang không gửi được thông báo khi đã đóng.
 - Mất mạng thì trang tự thử lại. Nếu không gọi được Binance ngay từ đầu, mẫu lấy từ nến mới nhất trong kho và trang ghi rõ điều đó.
 - Mẫu chỉ gồm nến đã đóng, và không bao giờ được so với chính nó.
-- Ô đậm trong bảng là mức giống hiếm khi trùng hợp: từ 0,56 + 0,72/√n với mẫu n nến, tức 68% với mẫu 40 nến. Đo trên các đoạn ngẫu nhiên của BTC 5 phút và 4 giờ, cả bảng 20 ô chỉ khoảng 5% khả năng tình cờ có một ô chạm mức này. Năm đồng hay chạy cùng nhau, nên các ô cùng khung với mẫu thường đậm cùng lúc.
+- Ô đậm trong bảng là mức giống hiếm khi trùng hợp: từ 67% với mẫu 20 nến, 51% với mẫu 40 nến, 42% với mẫu 100 nến. Dựng lại bảng ở 12.000 lúc bất kỳ trong lịch sử rồi so với mẫu chẳng liên quan thì chỉ khoảng 5% số bảng có một ô chạm mức này (`tests/bench/radar.mjs`). Năm đồng hay chạy cùng nhau, nên các ô cùng khung với mẫu thường đậm cùng lúc.
 
 ### Cài ra màn hình chính, dùng khi mất mạng
 
@@ -103,11 +103,23 @@ Một nửa điểm là tương quan của đường giá mở, cao, thấp, đ�
 
 Hai nửa đó là trung bình của cả đoạn, nên một cây nến sai hẳn dáng có thể bị mấy chục cây khác che đi. Vì vậy mỗi nến có dáng nói ngược với mẫu còn bị trừ tới 10 điểm: doji với nến lớn, nến tăng đặc với nến giảm đặc, nhấn chìm với nằm trong, búa với sao băng. Đo trên 60 mẫu cắt từ kho, phần đoạn trong danh sách không có cây nào sai dáng tăng từ 53% lên 99,7% với mẫu 20 nến, từ 13% lên 94% với mẫu 40 nến. Mẫu dài hơn nữa thì hầu như không đoạn nào khớp dáng hết từng cây, nên mức trừ nhẹ dần.
 
+Mỗi đoạn tìm được ghi rõ khớp dáng mấy nến, và vạch dưới đáy hình chỉ ra từng nến trái dáng. Màn Kho nến và khung sửa nến gọi tên dáng của nến đang xem. Lớn hay bé là so với biên độ (cao trừ thấp) trung bình của chính đoạn đó, nên đoạn nào cũng có thước đo riêng:
+
+| Tên trên trang | Nghĩa |
+|---|---|
+| Doji | thân không quá 1/10 biên độ trung bình |
+| Thân lớn, thân rất lớn | thân từ 3/5, từ 4/5 biên độ trung bình |
+| Nhấn chìm tăng, nhấn chìm giảm | trái màu nến trước, thân trùm lên thân nến trước (hở mỗi đầu không quá 1/10) và dài hơn ít nhất 1,2 lần; thân nến trước từ 1/4 |
+| Nằm trong nến trước | giá cao và giá thấp đều không vượt nến trước; biên độ nến trước từ 3/5 |
+| Râu dưới dài (kiểu búa), râu trên dài (kiểu sao băng) | râu đó từ 3/5, râu kia không quá 1/5 |
+
+Nến có thân nhấn chìm mà cả cây lại nằm gọn trong râu nến trước thì không được gọi là nhấn chìm, cũng không được gọi là nằm trong.
+
 Mẫu được so với mọi đoạn trong những đồng và khung bạn chọn. Danh sách 20 đoạn đúng như khi so lần lượt từng đoạn một: bài kiểm thử đối chiếu hai cách trên cả nến thật. Các đoạn cách nhau chưa tới nửa mẫu chỉ giữ lại đoạn giống nhất. Tìm trong cả 42 triệu nến mất 1,2 đến 1,5 giây trên máy 4 nhân, dù mẫu 20 hay 300 nến; điện thoại lâu hơn. Phần tính nặng chạy bằng WebAssembly (`tools/kernel/scan.c`); trình duyệt không có thì JavaScript làm thay, chậm hơn nhưng ra đúng cùng một danh sách.
 
 ### Đoạn giống có báo trước được giá không
 
-Không, theo phép đo của chính dự án. Thử ở 1.494 thời điểm bất kỳ từ 2021 đến 2026, đi theo số đông của 20 đoạn đúng 51% số lần (khoảng tin cậy 95%: 48 đến 54%), ngang tung đồng xu. Những lần có từ 14 đoạn trở lên cùng chiều cũng chỉ đúng 52%. Mỗi lần thử chỉ dùng những nến đã có trước thời điểm đó.
+Không, theo phép đo của chính dự án. Thử ở 5.980 thời điểm bất kỳ từ 2021 đến 2026, đi theo số đông của 20 đoạn đúng 50% số lần (khoảng tin cậy 95%: 49 đến 52%), ngang tung đồng xu. Những lần có từ 14 đoạn trở lên cùng chiều cũng chỉ đúng 50%. Mỗi lần thử chỉ dùng những nến đã có trước thời điểm đó.
 
 Vì vậy cạnh số đoạn tăng, giảm, trang luôn ghi mốc để so: chọn bừa 20 đoạn cùng đồng, cùng khung thì thường có bao nhiêu đoạn tăng, và kết quả đang thấy có nằm ngoài mức thường đó không.
 

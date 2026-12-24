@@ -33,7 +33,7 @@ npm run dev                            # mở trang ở http://localhost:3000
 1. **Ảnh không rời máy người dùng.** Trang chỉ gọi chính nó và `data-api.binance.vision`.
 2. **Thà báo lỗi còn hơn hiện số sai.** Tệp nến không khớp danh mục thì tải lại, vẫn không khớp thì nói ra. Không đoán, không điền tạm.
 3. **"20 đoạn giống nhất" là lời hứa chính xác.** Cách quét nhanh nào cũng phải ra đúng kết quả của lời giải vét cạn.
-4. **Thống kê không phải lời khuyên.** Số đoạn tăng, giảm luôn đi cùng mốc để so. Không làm tín hiệu mua bán hay dự báo: đã đo, chỉ đúng 51%.
+4. **Thống kê không phải lời khuyên.** Số đoạn tăng, giảm luôn đi cùng mốc để so. Không làm tín hiệu mua bán hay dự báo: đã đo, chỉ đúng 50%.
 5. **Không thêm thư viện, bước dựng hay máy chủ** khi chưa có phép đo cho thấy cần.
 6. **Mốc trong `tests/moc.json` chỉ được tốt lên.** Không nới mốc, không bỏ bài kiểm để qua cửa.
 

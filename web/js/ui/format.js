@@ -1,4 +1,5 @@
-// Cách viết thời gian, giá và con số trên trang.
+// Cách viết thời gian, giá, con số và dáng nến trên trang.
+import { TINY, BIG, UP, SOLID, ENGULF, INSIDE, HAMMER, STAR } from '../core/shape.js';
 export const TF_NAME = {
   '1m': '1 phút', '3m': '3 phút', '5m': '5 phút', '15m': '15 phút', '30m': '30 phút', '1h': '1 giờ', '2h': '2 giờ', '4h': '4 giờ',
   '6h': '6 giờ', '8h': '8 giờ', '12h': '12 giờ', '1d': '1 ngày', '3d': '3 ngày', '1w': '1 tuần', '1M': '1 tháng',
@@ -24,5 +25,8 @@ export const dec = v => N1.format(v);
 export const pct = v => `${v > 0 ? '+' : v < 0 ? '−' : ''}${(Math.abs(v) < 10 ? P2 : N1).format(Math.abs(v))}%`;
 export const whole = v => `${Math.floor(Math.min(1, Math.max(0, v)) * 100)}%`;
 export const score = v => `${N1.format(Math.min(100, Math.max(0, Math.floor(v * 1000) / 10)))}%`;
+// Tên dáng của một nến, từ các cờ của core/shape.js. Chỉ tả hình: trang không nói dáng nào báo hiệu điều gì.
+export const shapeName = f => [f & ENGULF && `nhấn chìm ${f & UP ? 'tăng' : 'giảm'}`, f & INSIDE && 'nằm trong nến trước', f & TINY && 'doji',
+  f & BIG ? 'thân rất lớn' : f & SOLID && 'thân lớn', f & HAMMER && 'râu dưới dài', f & STAR && 'râu trên dài'].filter(Boolean).join(', ') || 'bình thường';
 export const big = b => b >= 1e9 ? `${N1.format(b / 1e9)} GB` : mb(b);
 export const mb = b => `${b < 1e6 ? P2.format(b / 1e6) : N1.format(b / 1e6)} MB`;

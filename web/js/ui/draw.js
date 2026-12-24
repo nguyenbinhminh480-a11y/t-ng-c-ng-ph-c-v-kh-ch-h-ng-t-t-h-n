@@ -47,7 +47,7 @@ function axis(h, step, lists) {
   return { y, bars };
 }
 
-// Đoạn khớp, phần sau đó trên nền sẫm hơn và sau một vạch chia, và đường giá đóng của mẫu chồng lên.
+// Đoạn khớp, phần sau đó trên nền sẫm hơn và sau một vạch chia, và đường giá đóng của mẫu chồng lên. Vạch dưới đáy: nến trái dáng với mẫu.
 export function drawHit(canvas, hit, sample) {
   const { g, w, h } = fit(canvas), { px, n, after } = hit, step = w / (n + Math.max(hit.ahead, after.length / 4));
   const [up, down, main, veil, soft, line] = ink(['--up', '--down', '--ink', '--veil', '--soft', '--line']), { y, bars } = axis(h, step, [px, after]);
@@ -55,6 +55,7 @@ export function drawHit(canvas, hit, sample) {
   g.fillStyle = line; g.fillRect(n * step, 0, 1, h);
   bars(g, px, 0, up, down);
   bars(g, after, n, up, down);
+  g.fillStyle = main; for (const k of hit.odd) g.fillRect((k + 0.14) * step, h - 4, Math.max(1, 0.72 * step), 4);
   // Co giãn mẫu cho khít nhất theo bình phương tối thiểu.
   let sq = 0, sp = 0, qq = 0, qp = 0;
   const m = 4 * n;
