@@ -57,5 +57,5 @@ try {
   live = new Live(async () => { status(); if ($('view-archive').hidden) await match.beat(live.ok, live.why); });
   status();
   await route();
-  await match.demo(async () => { const res = await fetch(new URL('../sample.png', import.meta.url)); return res.ok && res.blob(); });
+  await match.demo(async () => { const res = await fetch(new URL('../sample.webp', import.meta.url)); return res.ok && res.blob(); });
 } catch (e) { $('status').textContent = 'Không mở được kho nến'; fail(e); }

@@ -201,12 +201,11 @@ test('đang tải thì mạng nghẽn: bỏ sau 20 giây im lặng rồi thử l
   mock.timers.reset();
 });
 
-test('giá vượt sức chứa của Float32 (BTC trên 167.772 USD): đúng từng cent trong tệp, phần nối và lúc tìm', async () => {
+test('giá cao (BTC trên 167.772 USD, quá sức chứa của số thực 32 bit): đúng từng cent trong tệp, phần nối và lúc tìm', async () => {
   const rows = candles(1100, 17_000_001), s = await visit(rows, 1000);
   assert.ok(rows.flat().some(v => v > 2 ** 24 && v % 2), 'dữ liệu thử phải có giá lẻ trên 2^24');
   const raw = decodeRaw(await gunzip(pack(rows)));
   assert.deepEqual([...raw.px], rows.flat());
-  assert.ok(decodeRaw(await gunzip(pack(candles(100, 6e6)))).px instanceof Float32Array, 'giá vừa thì vẫn dùng loại gọn');
   await s.refresh('1h');
   assert.deepEqual([...(await s.range('1h', 0, 1100)).px], rows.flat());
   const { hits } = await search([{ store: s, tf: '1h' }], pool, flat(rows, 990, 1010), () => {});
@@ -264,7 +263,7 @@ test('không tạo được worker: làm lần lượt từng khối để trang
     for (const kind of [dead, lively]) {
       globalThis.Worker = kind; made = 0; fresh();
       assert.deepEqual((await search(list, here, sample, () => {})).hits.map(h => h.i), want);
-      assert.deepEqual([made, most], [3, kind === dead ? 1 : 3]);
+      assert.deepEqual([made, most], [3, kind === dead ? 1 : 6]); // mỗi worker tải sẵn việc kế tiếp
     }
   } finally { delete globalThis.Worker; }
 });

@@ -37,7 +37,7 @@ test('những đoạn có phần sau trùng nhau quá nửa là một lần quan
 
 test('tỉ lệ tăng của đoạn bất kỳ đúng như đếm thẳng trên cả dãy, không tính hai lần phần chồng giữa các khối', () => {
   let s = 9, p = 5000; const r = () => (s = s * 16807 % 2147483647) / 2147483647, close = Array.from({ length: 2300 }, () => p += Math.round((r() - 0.48) * 8));
-  const block = (a, b) => ({ n: b - a, px: Float32Array.from(close.slice(a, b).flatMap(c => [c, c, c, c])) });
+  const block = (a, b) => ({ n: b - a, px: Int32Array.from(close.slice(a, b).flatMap(c => [c, c, c, c])) });
   for (const ahead of [1, 10, 100]) {
     const parts = [[0, 1000], [1000, 1000], [2000, Infinity]].map(([a, starts]) => rises(block(a, Math.min(2300, a + 1000 + 150)), starts, ahead));
     const moves = close.slice(ahead).map((c, i) => c - close[i]);

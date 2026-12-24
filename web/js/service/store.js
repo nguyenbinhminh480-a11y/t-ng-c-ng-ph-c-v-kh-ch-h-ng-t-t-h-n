@@ -94,7 +94,7 @@ export class Store {
   async #range(tf, i, n) {
     const end = Math.min(this.size(tf), i + n), from = Math.max(0, i);
     n = Math.max(0, end - from);
-    const px = new Float64Array(n * 4), idle = new Uint8Array(n), fixed = this.tf[tf].count, t = this.tail[tf];
+    const px = new Int32Array(n * 4), idle = new Uint8Array(n), fixed = this.tf[tf].count, t = this.tail[tf];
     const live = Math.max(from, fixed), closed = Math.min(end, fixed + t.idle.length);
     if (end > live) {
       px.set(t.px.slice((live - fixed) * 4, (closed - fixed) * 4), (live - from) * 4);
@@ -161,7 +161,7 @@ export class Store {
   jobs(tf) {
     const meta = this.tf[tf], { px, idle, form } = this.tail[tf], last = meta.blocks.length - 1;
     const short = meta.count - last * this.block <= this.overlap; // khối cuối nằm trọn trong phần chồng của khối áp chót
-    const tail = this.size(tf) > meta.count ? { px: Float64Array.from(form ? [...px, ...form.px] : px), idle: Uint8Array.from(form ? [...idle, form.idle] : idle), form: !!form } : undefined;
+    const tail = this.size(tf) > meta.count ? { px: Int32Array.from(form ? [...px, ...form.px] : px), idle: Uint8Array.from(form ? [...idle, form.idle] : idle), form: !!form } : undefined;
     return meta.blocks.map((f, b) => ({
       store: this, tf, first: b * this.block, bytes: f.bytes, ...this.#part(tf, b),
       starts: b === last ? undefined : this.block,
