@@ -10,7 +10,7 @@ Mỗi dòng ghi tên bài kiểm sẽ đỏ nếu lỗi quay lại. `tests/rules
 - **Từng khối tìm đúng mà gộp lại vẫn thiếu đoạn.** Ở ranh giới hai khối, đoạn của khối này loại một đoạn của khối kia, và chỗ trống đáng ra thuộc về một đoạn mà khối kia đã bỏ từ trước. Bài vét cạn lúc đầu chỉ so từng khối nên không thấy: phải so trên cả dãy, đi qua đúng đường mà trang đi. Lỗi hiếm (0 trong 1.500 lượt tìm trên kho thật, 28 trong 384 lượt trên dữ liệu cố tình gây khó), nhưng đã hứa đúng 20 đoạn thì hiếm cũng là sai. Canh: `nhiều đoạn giống nằm hai bên ranh giới khối`, `gom kết quả các khối`.
 - **Không tạo được worker thì trang đứng hình, bấm Dừng 10 giây sau mới ăn.** Cũng loại đó: bấm Dừng đúng lúc kho đổi bản thì trang vẫn tìm tiếp. Đường dự phòng và đường làm lại hiếm khi chạy nên hỏng mà không ai hay, mỗi đường phải có bài riêng. Canh: `worker không nạp được thì trang tự làm`, `không tạo được worker`, `bấm Dừng đúng lúc trang đang lấy danh mục mới`.
 - **Kho có bản mới trong lúc trang đang mở: đoạn tìm thấy bị ghi lệch 500 nến, có lúc hiện nến giá 0.** Danh mục và tệp nến là hai lần tải nên có thể thuộc hai bản khác nhau. Tệp nào cũng phải đối chiếu mã băm và số nến với danh mục. Canh: `kho có bản mới trong lúc trang đang mở`, `không bao giờ hiện nến giá 0`.
-- **Giá sai một cent từ 167.772,16 USD.** Float32 chỉ giữ đúng số nguyên tới 2^24. Canh: `giá vượt sức chứa của Float32`, `test_price_above_float32`.
+- **Giá sai một cent từ 167.772,16 USD.** Float32 chỉ giữ đúng số nguyên tới 2^24; giờ giá là số nguyên 32 bit ở mọi nơi. Canh: `quá sức chứa của số thực 32 bit`, `test_price_above_float32`.
 - **Tệp lưu trữ theo tháng của Binance thiếu giao dịch trong 66 ngày.** Nguồn chính thức cũng sai được: dựng hay nối kho xong phải chạy `python3 tools/verify.py`. Canh: `test_bad_archive_days_come_from_api`.
 - **Mạng nghẽn thì trang chờ mãi, không báo gì.** `fetch` không tự hết giờ. Canh: `đang tải thì mạng nghẽn`.
 - **Cài đặt hỏng trong `localStorage` làm trang không mở được.** Thứ gì đọc từ ngoài vào cũng phải kiểm cả kiểu lẫn giá trị. Canh: `cài đặt lưu trong máy bị hỏng vẫn dùng được`.
@@ -26,6 +26,9 @@ Mỗi dòng ghi tên bài kiểm sẽ đỏ nếu lỗi quay lại. `tests/rules
 - **Máy hết chỗ mà trang ghi "đã có sẵn trên máy".** Lỗi ghi bị nuốt mất ở một dòng "hết chỗ thì thôi". Canh: `máy hết chỗ: không nhận là đã có sẵn`, `thiếu chỗ thì bỏ khối của khung khác trước`.
 - **Worker bị giết mà không báo thì trang chờ mãi.** Trình duyệt chỉ báo `error` khi mã hỏng, không báo khi hệ điều hành thu bộ nhớ. Canh: `worker chết mà không báo`, `máy ngủ giữa chừng rồi dậy`.
 - **Hai tab đúng cùng một nhịp thì hỏi sàn 82 lần thay vì 48,** dù tab nào cũng nghe tab kia: khoảng "vừa hỏi giúp" bằng đúng một nhịp nên lúc nào cũng trượt qua. Đo bằng hai tab lệch nhịp thì không thấy. Canh: `hai tab cùng xem nến trực tiếp chỉ hỏi sàn như một tab`.
+- **Đoạn "giống 90%" mà chỗ nhấn chìm lại là nến nằm trong, chỗ doji lại là nến lớn.** Điểm là trung bình của cả đoạn nên một cây sai hẳn dáng bị mấy chục cây khác che đi: với mẫu 40 nến, 87% số đoạn trong danh sách có ít nhất một cây như vậy. Canh: `đoạn có nhấn chìm đứng trên đoạn giống hơn về đường giá`, `số nến sai dáng đúng như định nghĩa viết lại`.
+- **Tệp nến cụt phần đầu làm trang đứng hình:** số nến ghi trong tệp là bốn tỉ, vòng lặp giải mã tin luôn. Số đọc từ tệp phải đối chiếu với độ dài tệp trước khi dùng để lặp hay xin bộ nhớ. Canh: `tệp hỏng thì cả hai đường cùng báo lỗi`.
+- **Chữ số và nhãn trên trục giá bị đọc thành 1 đến 14 cây nến thừa ở cuối ảnh.** Trục giá là chỗ các vạch lưới ngang cùng dừng lại, không phải vạch dọc: nhiều chart không kẻ vạch đó, và vạch lưới dọc cuối cùng trông y hệt. Canh: `ảnh 5-37`.
 - **"13 tăng / 7 giảm" đứng một mình thì trông như tín hiệu.** Thống kê nào cũng phải kèm mốc để so. Canh: `mỗi lần tìm kèm mốc để so`, `README nói đúng những con số đã đo`.
 
 ## Đã thử, không ăn thua
@@ -35,6 +38,9 @@ Ghi kèm số đo, để lần sau biết khi nào đáng thử lại.
 - **Đoán giá theo số đông của 20 đoạn giống nhất:** đúng 50,8% trong 1.281 lượt (khoảng tin cậy 95%: 48,1 đến 53,6%). Chỉ lấy những lần từ 14/20 đoạn cùng chiều: 51,8%. Theo riêng đoạn giống nhất: 50,6%. Đo lại bằng `node tests/bench/forecast.mjs 1500`.
 - **Tìm nhanh hơn bằng cách tỉa theo chặn Cauchy–Schwarz:** chỉ được 0,5 đến 2,8 lần, vì điểm thân và râu của mẫu dài gần như ngẫu nhiên nên chặn quá lỏng. Tích chập bằng FFT, cách đang dùng, nhanh tới 19 lần với mẫu 300 nến.
 - **Dò màu viền nến rỗng từ các nét dọc mảnh, phạt cách đọc bỏ sót nét đậm, hạ số cột khối lượng tối thiểu từ 8 xuống 5:** ba bộ ảnh quen 237 → 240, nhưng ba bộ chưa từng xem chỉ 231 → 232. Khi đã suy màu từ cột khối lượng thì bỏ phần dò nét, số ảnh đúng không đổi (38/41); hai phần kia chỉ cứu thêm 1 trong 41 ảnh nến rỗng, đổi lại hai ảnh nến đặc từ 93% xuống 83% và 87%.
+- **Nhận nhãn giá bằng cách xét từng hàng của mỗi cách đọc:** mỗi ảnh chậm thêm 100 ms mà chỉ cứu 1 trong 320 ảnh. Cắt trục giá một lần ngay từ đầu tốn 8 ms và sửa được cả 26 ảnh thừa nến.
+- **Quét hai lượt trong nhân WebAssembly (lượt đầu thô, lượt sau kỹ):** 3,7 đến 5,0 ms một khối, bằng đúng một lượt, vì phần đắt là FFT chứ không phải phần tính thẳng.
+- **Cất nến đã giải mã thay vì tệp nén:** tiết kiệm 2 ms một khối nhưng tốn thêm 58% chỗ trên máy.
 - **Soát kiểu bằng TypeScript (`checkJs`, không strict):** 189 ghi chú, chỗ nào xem cũng là nhiễu.
 - **Thu nhỏ khung nhìn cho bộ đo đọc ảnh chạy nhanh hơn:** 20,6 giây so với 21, vì gần hết thời gian là đọc ảnh.
 
