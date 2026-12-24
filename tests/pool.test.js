@@ -26,6 +26,17 @@ test('worker chết mà không báo: thay worker khác, việc vẫn xong', asyn
   assert.ok(made[0].gone && !made[1].gone);
 });
 
+test('mỗi worker nhận sẵn hai việc để việc sau tải trong lúc việc trước tính, nhưng chưa đủ worker thì gọi thêm đã', async () => {
+  const p = start('chậm', 'chậm'), jobs = [0, 1, 2, 3, 4].map(x => p.run('scan', x)), given = w => w.got.filter(m => !m.call).map(m => m.args);
+  await rest();
+  assert.deepEqual(made.map(given), [[0, 2], [1, 3]], 'chia đều, việc thứ năm phải chờ');
+  made[1].onmessage({ data: { id: made[1].got[0].id, ok: 'xong' } });
+  await rest();
+  assert.deepEqual(made.map(given), [[0, 2], [1, 3, 4]]);
+  assert.equal(await jobs[1], 'xong');
+  p.stop(); for (const k of [0, 2, 3, 4]) await assert.rejects(jobs[k], { name: 'AbortError' });
+});
+
 test('worker đang bận tải hay tính lâu thì để yên, miễn là còn trả lời', async () => {
   const p = start('chậm'), job = p.run('scan', 'a');
   await pass(600);
