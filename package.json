@@ -2,6 +2,10 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "dev": "node tools/serve.mjs",
+    "start": "node tools/serve.mjs",
+    "build": "node tools/check.mjs oxlint",
+    "lint": "node tools/check.mjs oxlint",
     "test": "node tools/check.mjs js py",
     "check": "node tools/check.mjs",
     "browser": "npm i --no-save --ignore-scripts playwright@1.63.0 && playwright install --with-deps chromium"
