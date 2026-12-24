@@ -21,7 +21,7 @@ export class Scope {
   get shelf() { return Object.values(this.stores)[0].shelf; }
   get list() { return TFS.filter(t => this.tfs.includes(t)).flatMap(tf => this.assets.map(a => ({ store: this.stores[a], tf }))); }
   get light() { return SETS[0][1].map(tf => ({ store: Object.values(this.stores)[0], tf })); } // cho lần tìm đầu tiên với ảnh mẫu: nhẹ và nhanh
-  get bytes() { return this.list.reduce((s, x) => s + x.store.left(x.tf), 0); }
+  get bytes() { return this.assets.reduce((s, a) => s + this.stores[a].left(this.tfs), 0); }
 
   draw() {
     const { tfs, assets, list, prefs } = this, same = a => a.length === tfs.length && a.every(x => tfs.includes(x));

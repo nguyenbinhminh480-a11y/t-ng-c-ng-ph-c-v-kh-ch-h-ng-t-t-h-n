@@ -6,8 +6,7 @@ import { Worker, isMainThread, workerData, parentPort } from 'node:worker_thread
 import { readFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { gunzip } from '../../web/js/io/blocks.js';
-import { decodeRaw } from '../../web/js/core/candles.js';
+import { decode } from '../../web/js/core/codec.js';
 import { make } from '../../web/js/core/kernel.js';
 import { Best, prepare, scan } from '../../web/js/core/match.js';
 import { TINY, BIG, ENGULF, INSIDE, looks, against } from '../../web/js/core/shape.js';
@@ -18,7 +17,7 @@ const share = a => { const s = new a.constructor(new SharedArrayBuffer(a.byteLen
 if (isMainThread) {
   const man = JSON.parse(await readFile(`${DATA}/manifest.json`)), t0 = Date.now(), all = [];
   const parts = (await Promise.all(Object.entries(man.assets).flatMap(([asset, { tf }]) => Object.keys(tf).filter(k => k !== '1m' && k !== '3m').flatMap(k => tf[k].blocks.map(async (f, b, list) => {
-    const { n, px, idle } = decodeRaw(await gunzip(await readFile(`${DATA}/${f.file}`)), f.unit), last = b === list.length - 1;
+    const { n, px, idle } = decode(await readFile(`${DATA}/${f.file}`), f.hash), last = b === list.length - 1;
     return { asset, tf: k, first: b * man.block, starts: last ? n : man.block, last, n, px: share(px), idle: share(idle) };
   }))))).sort((a, b) => a.n - b.n);
   const count = Object.fromEntries(parts.filter(p => p.last).map(p => [`${p.asset}/${p.tf}`, p.first + p.n])), T = os.availableParallelism();

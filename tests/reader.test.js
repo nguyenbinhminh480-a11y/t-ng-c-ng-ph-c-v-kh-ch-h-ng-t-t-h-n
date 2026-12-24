@@ -5,7 +5,7 @@ import zlib from 'node:zlib';
 import path from 'node:path';
 import { readFile, readdir } from 'node:fs/promises';
 import { readChart, ReadError } from '../web/js/core/reader.js';
-import { decode } from '../web/js/io/blocks.js';
+import { decode } from '../web/js/core/codec.js';
 import { prepare, scan } from '../web/js/core/match.js';
 
 function png(buf) { // PNG 8 bit, không xen dòng
@@ -40,7 +40,7 @@ for (const f of (await readdir(dir)).filter(f => f.endsWith('.json'))) {
     const near = x => r.candles.reduce((a, b) => Math.abs(b.x - x) < Math.abs(a.x - x) ? b : a);
     const same = fx.truth.filter(([x, o, , , c]) => (near(x).c > near(x).o) === (c > o) || Math.abs(o - c) < 2).length;
     assert.ok(same >= fx.truth.length * 0.97, `đúng màu ${same}/${fx.truth.length}`);
-    const blk = await decode(await readFile(path.join(import.meta.dirname, `../web/data/btc/${fx.block}.bin`)));
+    const blk = decode(await readFile(path.join(import.meta.dirname, `../web/data/btc/${fx.block}.bin`)));
     const [hit] = scan(prepare(r.candles.flatMap(c => [c.o, c.h, c.l, c.c])), blk, blk.n, 5);
     assert.ok(Math.abs(hit.i - fx.index) <= 1, `tìm ra ${hit.i}, thật ${fx.index}`);
     assert.ok(hit.score > 0.9);

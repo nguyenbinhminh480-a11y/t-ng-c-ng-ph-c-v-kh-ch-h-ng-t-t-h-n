@@ -245,7 +245,7 @@ test('tìm bằng mẫu trực tiếp: ra đúng đoạn lịch sử giống h�
   delete site.paint['ETH/5m'];
   // Dãy nến ngắn hơn mẫu vẫn phải được tải, nếu không nhãn "cần tải" không bao giờ về 0.
   const S = stores.SOL, day = await B.range('1d', 3000, 100); shelf.clear(); await S.shelf.look();
-  assert.ok(S.count('1M') < 100 && S.left('1M') > 0);
+  assert.ok(S.count('1M') < 100 && S.left(['1M']) > 0);
   const none = await search([{ store: S, tf: '1M' }], pool, day.px, () => {}, undefined, { before });
-  assert.equal(none.hits.length, 0); assert.equal(S.left('1M'), 0);
+  assert.equal(none.hits.length, 0); assert.equal(S.left(['1M']), 0);
 });

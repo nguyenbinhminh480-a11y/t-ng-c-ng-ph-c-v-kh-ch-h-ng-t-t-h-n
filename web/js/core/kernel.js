@@ -1,12 +1,13 @@
 // Nhân WebAssembly SIMD: giải mã khối, sàng các đoạn, đếm mốc để so. Mã nguồn và lý lẽ về sai số: tools/kernel/scan.c.
 // Trình duyệt không chạy được thì kernel() cho null và JavaScript làm thay, chậm hơn mà kết quả y hệt: bài kiểm nào cũng chạy cả hai đường.
-import { count } from './candles.js';
+import { ONE, PAIR, SIGN, header, place } from './codec.js';
 import { SIZE, forward } from './fft.js';
 import { CODE } from './kernel-code.js';
 
-const TW = 0, KP = 1, KS = 2, MP = 3, MS = 4, EDGE = 5, AT = 6, MOST = 7, NEXT = 8; // số hiệu các ô nhớ của nhân
+const TW = 0, KP = 1, KS = 2, MP = 3, MS = 4, EDGE = 5, AT = 6, MOST = 7, NEXT = 8, KIND = 9; // số hiệu các ô nhớ của nhân
 const ORDER = Int32Array.from({ length: SIZE }, (_, k) => (k & ~15) | (k & 3) << 2 | (k >> 2 & 3)); // chỗ của tần số trong phổ của nhân, so với fft.js
-const LARGE = 300_000, FILE = 4e6; // chỗ xin trước: khối lớn nhất kèm nến mới, và tệp đã giải nén
+const LARGE = 300_000, SPARE = 55e5; // chỗ xin trước: khối lớn nhất kèm nến mới, và chỗ tạm lúc giải nén
+const even = x => (x + 15) & ~15;
 
 let job;
 export const kernel = () => job ??= make().catch(() => null); // dùng chung cho cả worker
@@ -19,13 +20,14 @@ class Kernel {
   #run; #px; #aim; #now; // hàm của nhân, chỗ để khối, mẫu đang nạp, khối đang nạp
   constructor(run) {
     this.#run = run;
-    this.#px = (run.heap() + 31) & ~15;
-    this.#room(this.#px + 17 * LARGE + FILE);
+    this.#px = even(run.heap()) + 16;
+    this.#room(this.#px + 17 * LARGE + SPARE);
     const tw = this.#floats(TW, 6 * 340);
     for (let q = SIZE / 4, at = 0; q >= 4; q >>= 2) for (const m of [1, 2, 3]) {
       for (let k = 0; k < q; k++) { const a = Math.PI * m * k / (2 * q); tw[at + k] = Math.cos(a); tw[at + q + k] = Math.sin(a); }
       at += 2 * q;
     }
+    [ONE, SIGN, PAIR].forEach(([least, bits], k) => { const to = this.#ints(KIND, 3 * 480).subarray(480 * k); least.forEach((v, s) => { to[2 * s] = v; to[2 * s + 1] = bits[s]; }); });
   }
   #room(bytes) { const { memory } = this.#run, lack = bytes - memory.buffer.byteLength; if (lack > 0) memory.grow(Math.ceil(lack / 65536)); }
   // Bộ nhớ lớn lên thì mọi cửa sổ cũ nhìn vào nó đều hỏng, nên lần nào dùng cũng mở lại.
@@ -40,13 +42,17 @@ class Kernel {
   }
   #mine({ px }) { if (px !== this.#now) throw new Error('Khối này không còn trong bộ nhớ của nhân'); }
 
-  // Như decodeRaw trong candles.js.
-  decode(raw, unit = 1) {
-    const n = count(raw), quiet = this.#px + 16 * (n + 4), file = (quiet + n + 31) & ~15;
-    if (!n) throw new Error('Tệp nến bị hỏng');
-    this.#room(file + raw.length + 16);
-    new Uint8Array(this.#run.memory.buffer).set(raw, file);
-    if (this.#run.decode(file, raw.length, unit, this.#px, quiet) !== n) throw new Error('Tệp nến bị hỏng');
+  // Như unpack trong codec.js, ra khối nằm sẵn trong bộ nhớ của nhân.
+  unpack(words) {
+    const f = header(words), { n, live, S, R, W, T, map } = f, quiet = this.#px + 16 * (n + 4), run = this.#run;
+    const file = even(quiet + n + 16), tables = even(file + words.byteLength + 8), maps = tables + T.byteLength, room = even(maps + map.byteLength), body = room + 4 * live, up = body + 4 * live;
+    this.#room(up + 4 * live);
+    const { buffer } = run.memory, inside = view => file + view.byteOffset - words.byteOffset;
+    for (const [to, from] of [[file, words], [tables, T], [maps, map]]) new Int32Array(buffer, to, from.length).set(from);
+    run.begin(S[0], S[2], inside(W) + 2 * S[1], inside(R), tables, maps);
+    run.ranges(live, room); run.within(live, room, body, 1); run.within(live, room, up, 0);
+    for (const { at, end, close, unit } of f.steps) run.gaps(body, up, room, at, end, close, unit, this.#px);
+    place(f, run.state(), new Int32Array(buffer, this.#px, 4 * n), new Uint8Array(buffer, quiet, n).fill(0));
     return this.#open(n, quiet);
   }
   // Như join trong candles.js: đưa một khối vào bộ nhớ của nhân, nối thêm phần nến mới nếu có.

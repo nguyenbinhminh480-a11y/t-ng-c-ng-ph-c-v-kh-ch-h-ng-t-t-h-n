@@ -6,7 +6,7 @@
 import { Worker, isMainThread, workerData, parentPort } from 'node:worker_threads';
 import { readFile } from 'node:fs/promises';
 import os from 'node:os';
-import { decode } from '../../web/js/io/blocks.js';
+import { decode } from '../../web/js/core/codec.js';
 import { prepare, scan, Best } from '../../web/js/core/match.js';
 import { Store } from '../../web/js/service/store.js';
 
@@ -16,7 +16,7 @@ const stores = Object.fromEntries(Object.keys(man.assets).map(a => [a, new Store
 if (isMainThread) {
   const share = a => { const s = new a.constructor(new SharedArrayBuffer(a.byteLength)); s.set(a); return s; };
   const parts = await Promise.all(Object.values(stores).flatMap(s => Object.keys(s.tf).filter(tf => tf !== '1m' && tf !== '3m').flatMap(tf => s.tf[tf].blocks.map(async (f, b) => {
-    const { n, px, idle } = await decode(await readFile(new URL(f.file, DATA)), f.unit);
+    const { n, px, idle } = decode(await readFile(new URL(f.file, DATA)), f.hash);
     return { asset: s.asset, tf, first: b * man.block, last: b === s.tf[tf].blocks.length - 1, n, px: share(px), idle: share(idle) };
   }))));
   parts.sort((a, b) => a.n - b.n); // dãy ngắn trước để sớm có ngưỡng điểm

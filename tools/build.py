@@ -5,7 +5,6 @@
     python3 tools/build.py update                        chỉ nối thêm nến mới (dùng trong CI)
 """
 import concurrent.futures as cf
-import hashlib
 import io
 import json
 import pathlib
@@ -75,8 +74,9 @@ def units(asset, x):
     return y.astype(np.int64)
 
 
-def api_klines(asset, tf, start, stop=None):
-    """Nến Binance đã đóng, từ start (ms) đến trước stop. Đoạn có stop là quá khứ, không đổi nữa, nên được lưu lại."""
+def api_klines(asset, tf, start, stop=None, until=None):
+    """Nến Binance đã đóng, từ start (ms) đến trước stop. Đoạn có stop là quá khứ, không đổi nữa, nên được lưu lại.
+    until: giờ chung của cả lượt dựng. Khung nào cũng dừng ở đó thì khung lớn mới không dài hơn khung nhỏ, và trang mới gộp được khung lớn từ khung nhỏ."""
     kept = CACHE / "api" / asset / f"{tf}-{start}-{stop}.json".replace("1M", "1mo")
     if stop is not None and kept.exists():
         rows = json.loads(kept.read_bytes())
@@ -90,7 +90,7 @@ def api_klines(asset, tf, start, stop=None):
             at = page[-1][0] + 1
         if stop is not None:
             save(kept, json.dumps(rows).encode())
-    settled = time.time() * 1000 - MIN  # nến vừa đóng có thể còn được sàn sửa trong giây lát
+    settled = (until or time.time() * 1000) - MIN  # nến vừa đóng có thể còn được sàn sửa trong giây lát
     rows = [r for r in rows if r[6] < settled]
     a = np.array([[float(x) for x in r[:6]] for r in rows]).reshape(-1, 6)
     return a[:, 0].astype(np.int64), units(asset, a[:, 1:5]), a[:, 5] == 0
@@ -150,7 +150,7 @@ def densify(s, px, idle):
     return out, np.where(have, idle[src], True), int((~have).sum())
 
 
-def series(asset, tf):
+def series(asset, tf, until=None):
     """-> (giờ mở nến đầu, ohlc, cờ không giao dịch, vị trí nến Binance đầu tiên, số ô phải điền)"""
     t, px, idle = binance_archive(asset, tf)
     at = int(t[-1]) if tf == "3d" else None
@@ -162,7 +162,7 @@ def series(asset, tf):
         ok &= s * GRID[tf][0] + phase(tf, at) == t
     t, px, idle, s = t[ok], px[ok], idle[ok], s[ok]
     asks = [(slot_time(tf, s[i] + 1, at), slot_time(tf, s[i + 1], at)) for i in np.flatnonzero(np.diff(s) > 1)]
-    asks += [(0, slot_time(tf, s[0], at)), (slot_time(tf, s[-1] + 1, at), None)]  # nến đầu tiên cũng có thể vắt qua hai tháng
+    asks += [(0, slot_time(tf, s[0], at)), (slot_time(tf, s[-1] + 1, at), None, until)]  # nến đầu tiên cũng có thể vắt qua hai tháng
     with cf.ThreadPoolExecutor(6) as ex:
         parts = [(t, px, idle), *ex.map(lambda a: api_klines(asset, tf, *a), asks)]
     t, px, idle = (np.concatenate(x) for x in zip(*parts, strict=True))
@@ -184,41 +184,41 @@ def series(asset, tf):
 
 
 def write(asset, tf, start, ohlc, idle, switch, keep_blocks=0, old_blocks=()):
-    assert ohlc.max() < 2**31, "giá vượt sức chứa của định dạng tệp (codec.py lưu giá mở đầu bằng số nguyên 32 bit)"
     blocks = list(old_blocks[:keep_blocks])
     for b in range(keep_blocks, -(-len(ohlc) // BLOCK)):
         part = slice(b * BLOCK, b * BLOCK + BLOCK + OVERLAP)
-        unit = next(u for u in (1000, 100, 10, 1) if not (ohlc[part] % u).any())  # bước giá của sàn trong khối này
-        data = codec.encode(ohlc[part] // unit, idle[part])
+        data = codec.encode(ohlc[part], idle[part])
         name = f"{asset.lower()}/{tf.replace('1M', '1mo')}-{b:02d}.bin"
         save(OUT / name, data)
-        blocks.append({"file": name, "bytes": len(data), "hash": hashlib.sha256(data).hexdigest()[:10], **({"unit": unit} if unit > 1 else {})})
+        blocks.append({"file": name, "bytes": len(data), "hash": codec.stamp(data)})
+    first = slot(tf, start, start)
+    # Nến chứa lúc đổi sàn lấy trọn từ Bitstamp, còn khung nhỏ hơn thì nửa Bitstamp nửa Binance. Ghi ra đây để trang thay vào sau khi gộp.
+    seam = {"seam": ohlc[switch - 1].tolist()} if switch and slot_time(tf, first + switch, start) != SWITCH else {}
     return {
         "start": start, "step": GRID[tf][0], "count": len(ohlc), "binanceFrom": switch,
-        "end": slot_time(tf, slot(tf, start, start) + len(ohlc), start), "close": int(ohlc[-1, 3]), "idle": int(idle.sum()), "blocks": blocks,
+        "end": slot_time(tf, first + len(ohlc), start), "close": int(ohlc[-1, 3]), "idle": int(idle.sum()), **seam, "blocks": blocks,
     }
 
 
 def read(blocks):
     """Các khối liên tiếp -> (ohlc, idle), đã bỏ phần chồng."""
     parts = [codec.decode((OUT / b["file"]).read_bytes()) for b in blocks]
-    ohlc = np.concatenate([p[0][:BLOCK] * b.get("unit", 1) for p, b in zip(parts, blocks, strict=True)])
-    return ohlc, np.concatenate([p[1][:BLOCK] for p in parts])
+    return tuple(np.concatenate([p[k][:BLOCK] for p in parts]) for k in (0, 1))
 
 
-def build(asset, tf):
+def build(asset, tf, until=None):
     t0 = time.time()
-    start, ohlc, idle, switch, filled = series(asset, tf)
+    start, ohlc, idle, switch, filled = series(asset, tf, until)
     meta = write(asset, tf, start, ohlc, idle, switch)
     size = sum(b["bytes"] for b in meta["blocks"])
     return asset, tf, meta, f"{asset:>4} {tf:>3} {len(ohlc):>9,} nến | {size / 1e6:6.2f} MB | điền {filled} ô thiếu | không giao dịch {meta['idle']:,} | {time.time() - t0:.0f}s"
 
 
-def update(asset, tf, meta):
+def update(asset, tf, meta, until=None):
     last = max(0, len(meta["blocks"]) - 2)  # khối áp chót chứa phần chồng của khối cuối
     ohlc, idle = read(meta["blocks"][last:])
     at = meta["start"]
-    t, px, quiet = api_klines(asset, tf, meta["end"])
+    t, px, quiet = api_klines(asset, tf, meta["end"], until=until)
     if len(t):
         prev = slot(tf, meta["end"], at) - 1
         o2, i2, _ = densify(np.r_[prev, slot(tf, t, at)], np.concatenate([ohlc[-1:], px]), np.r_[idle[-1:], quiet])
@@ -239,9 +239,9 @@ def main():
     old = json.loads(path.read_text())["assets"] if path.exists() else {}
     if "update" not in args and "BTC" in names:
         bitstamp_minutes()
-    failed = []
+    failed, now = [], time.time() * 1000
     with cf.ProcessPoolExecutor(4) as ex:  # khung nhỏ nặng nhất nên chạy trước
-        jobs = {ex.submit(update, a, tf, old[a]["tf"][tf]) if "update" in args else ex.submit(build, a, tf): (a, tf) for tf in tfs for a in names}
+        jobs = {ex.submit(update, a, tf, old[a]["tf"][tf], now) if "update" in args else ex.submit(build, a, tf, now): (a, tf) for tf in tfs for a in names}
         for j in cf.as_completed(jobs):
             try:
                 a, tf, meta, line = j.result()

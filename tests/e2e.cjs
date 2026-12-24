@@ -12,8 +12,8 @@ const MAN = JSON.parse(fs.readFileSync(path.join(WEB, 'data/manifest.json'))).as
 const offline = p => p.route(API, r => r.abort());
 // n nến của kho, từ nến chứa thời điểm iso. -> { at, px }
 async function cut(asset, tf, iso, n) {
-  const { decode } = await import('../web/js/io/blocks.js'), m = MAN[asset].tf[tf], at = Math.floor((Date.parse(iso) - m.start) / m.step), b = m.blocks[Math.floor(at / 262144)], o = at % 262144;
-  const { px } = await decode(new Blob([fs.readFileSync(path.join(WEB, 'data', b.file))]), b.unit);
+  const { decode } = await import('../web/js/core/codec.js'), m = MAN[asset].tf[tf], at = Math.floor((Date.parse(iso) - m.start) / m.step), b = m.blocks[Math.floor(at / 262144)], o = at % 262144;
+  const { px } = decode(fs.readFileSync(path.join(WEB, 'data', b.file)), b.hash);
   return { at, px: [...px.subarray(4 * o, 4 * (o + n))].map(v => v / 10 ** MAN[asset].digits) };
 }
 // Sàn giả: giờ sàn dừng ở 100 giây trước khi nến 5 phút (và 15 phút) đóng, còn đồng hồ máy người xem chạy nhanh 7 phút.
@@ -38,7 +38,7 @@ async function open(br, name, opt, site, first) {
   p.on('console', m => { if (/Content.Security.Policy/i.test(m.text())) p.errors.push(m.text()); });
   // Lời hứa về riêng tư: trang, kể cả worker, chỉ đọc tệp của chính nó và hỏi giá ở Binance, không gửi gì đi.
   ctx.on('request', q => { const u = new URL(q.url()); if (q.method() !== 'GET' || !(u.port === String(srv.address().port) || u.hostname === 'data-api.binance.vision' || /^(data|blob):$/.test(u.protocol))) p.errors.push(`gọi ra ngoài: ${q.method()} ${u.href.slice(0, 120)}`); });
-  p.bins = 0; p.on('request', q => { if (/\.bin\?/.test(q.url())) p.bins++; });
+  p.bins = []; p.on('request', q => { const [, f] = q.url().match(/data\/(.*\.bin)\?/) ?? []; if (f) p.bins.push(f); }); // những tệp nến đã hỏi tới
   await (site ? site.attach(p) : offline(p));
   await first?.(p);
   await p.goto(`http://127.0.0.1:${srv.address().port}/`);
@@ -69,8 +69,9 @@ const tests = {
       const fx = JSON.parse(fs.readFileSync(path.join(FX, `${f}.json`)));
       await upload(p, `${f}.png`);
       await p.click('#tf-sets button:nth-child(4)');
-      const t = Date.now();
+      const t = Date.now(), had = p.bins.length;
       await p.click('#find'); await p.waitForSelector('#progress', { state: 'visible' }); await p.waitForSelector('#find', { state: 'visible', timeout: 90000 });
+      const asked = p.bins.slice(had); assert.ok(asked.every(f => f.includes('/1m-')) && new Set(asked).size === asked.length, `khung lớn phải gộp từ nến 1 phút, mỗi tệp chỉ tải một lần: ${asked}`);
       const m = MAN.BTC.tf, tf = fx.block.split('-')[0], at = m[tf].start + (fx.index + (+fx.block.split('-')[1]) * 262144) * m[tf].step;
       const got = await p.evaluate(() => [...document.querySelectorAll('#hits li')].slice(0, 1).map(li => li.querySelector('.where').innerText + '|' + li.querySelector('.score').innerText)[0]);
       const want = new Intl.DateTimeFormat('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Asia/Ho_Chi_Minh' }).format(at);
@@ -215,7 +216,7 @@ const tests = {
   async 'máy tính: kho có bản mới trong lúc trang đang mở thì tự đọc lại, không ghi lệch ngày'(br) {
     // Danh mục của bản trước: mỗi dãy ngắn hơn 100 nến, tệp cuối có mã băm khác.
     const old = JSON.parse(fs.readFileSync(path.join(WEB, 'data/manifest.json')));
-    old.built = 1; for (const a of Object.values(old.assets)) for (const t of Object.values(a.tf)) { t.count -= Math.min(100, t.count - 1); t.binanceFrom = Math.min(t.binanceFrom, t.count); t.blocks.at(-1).hash = '0000000000'; }
+    old.built = 1; for (const a of Object.values(old.assets)) for (const t of Object.values(a.tf)) { t.count -= Math.min(100, t.count - 1); t.binanceFrom = Math.min(t.binanceFrom, t.count); t.blocks.at(-1).hash = '0'.repeat(16); }
     let times = 0;
     const p = await open(br, 'banmoi', { viewport: { width: 1200, height: 800 } }, null, p => p.route('**/manifest.json', r => times++ ? r.continue() : r.fulfill({ json: old })));
     await p.waitForSelector('#hits li'); assert.equal(times, 2); assert.ok(await p.isHidden('#error'));
@@ -248,11 +249,11 @@ const tests = {
     await p.click('#tf-sets button:nth-child(1)'); assert.match(await text(p, '#find'), /^Tìm đoạn giống tải \d+,\d MB$/); await p.click('#find'); await p.waitForSelector('#hits li');
     await p.waitForSelector('#find', { state: 'visible' }); assert.equal(await text(p, '#find'), 'Tìm đoạn giống'); // đã có sẵn trên máy
     assert.match(await hit(), top(0)); assert.match(await text(p, '#hits li:first-child .score'), /^(99,9|100,0)%$/);
-    const from = await text(p, '#sum-from'), bins = p.bins; assert.match(from, /40 nến ETH 5 phút/); await p.snap('truoc');
+    const from = await text(p, '#sum-from'), bins = p.bins.length; assert.match(from, /40 nến ETH 5 phút/); await p.snap('truoc');
     await site.forward(p, 102000);
     await p.waitForFunction(t => document.getElementById('sum-from').textContent !== t, from);
     assert.match(await hit(), top(1)); assert.match(await text(p, '#hits li:first-child .score'), /^(99,9|100,0)%$/);
-    assert.equal(p.bins, bins, 'tự tìm lại không được tải lại dữ liệu nến');
+    assert.equal(p.bins.length, bins, 'tự tìm lại không được tải lại dữ liệu nến');
     await p.uncheck('#lv-auto'); const still = await text(p, '#sum-from'); await site.forward(p, 5 * M); await p.waitForTimeout(1500);
     assert.equal(await text(p, '#sum-from'), still, 'đã tắt tự tìm thì giữ nguyên kết quả');
     await p.fill('#lv-len', '60'); assert.equal(await p.locator('#hits li').count(), 0); assert.match(await text(p, '#lv-len-text'), /60 nến/);
@@ -298,7 +299,7 @@ const tests = {
     const p = await open(br, 'haitabtim', {}), q = await p.context().newPage(), bins = []; await offline(q); await q.goto(p.url()); await q.waitForSelector('#hits li');
     for (const t of [p, q]) { await t.waitForSelector('#find', { state: 'visible' }); t.on('request', r => { if (/\.bin\?/.test(r.url())) bins.push(r.url()); }); await t.click('#tf-sets button:nth-child(2)'); }
     await Promise.all([p, q].map(t => t.click('#find'))); for (const t of [p, q]) await t.waitForSelector('#find', { state: 'visible', timeout: 20000 });
-    assert.ok(bins.length > 20); assert.equal(bins.length, new Set(bins).size, 'không tệp nào bị tải hai lần');
+    assert.equal(new Set(bins).size, Object.values(MAN).reduce((s, a) => s + a.tf['15m'].blocks.length, 0)); assert.equal(bins.length, new Set(bins).size, 'không tệp nào bị tải hai lần');
     await p.click('#tf-sets button:nth-child(3)'); await p.click('#find'); await p.waitForSelector('#find', { state: 'visible', timeout: 20000 });
     await q.click('#tf-sets button:nth-child(3)'); await says(q, '#tf-text', /đã có sẵn trên máy/); await p.done();
   },

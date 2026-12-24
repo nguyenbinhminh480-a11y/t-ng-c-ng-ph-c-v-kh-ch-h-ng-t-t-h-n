@@ -1,69 +1,32 @@
-"""Định dạng tệp nến nén, đọc được trong trình duyệt (xem web/js/core/candles.js).
-
-Tệp = gzip( u32 n | i32 base | 4 x u32 độ dài cột | 4 cột varint )
-Cột, tính bằng cent:  gap  = zigzag(open - close trước đó)
-                      body = zigzag(close - open)
-                      up   = (high - max(open, close)) * 2 + cờ không giao dịch
-                      down = min(open, close) - low
-"""
-import gzip
-import struct
+"""Nén và giải tệp nến bằng chính mã của trang, chạy trong Node: phần đọc và mô tả định dạng ở web/js/core/codec.js, phần nén ở tools/codec.mjs."""
+import pathlib
+import subprocess
 
 import numpy as np
 
-
-def _varint(u):
-    u = u.astype(np.uint64)
-    size = 1 + (u >= 1 << 7) + (u >= 1 << 14) + (u >= 1 << 21) + (u >= 1 << 28)
-    out = np.empty((len(u), 5), np.uint8)
-    for k in range(5):
-        out[:, k] = ((u >> np.uint64(7 * k)) & np.uint64(127)).astype(np.uint8)
-        out[:, k] |= ((k + 1 < size).astype(np.uint8) << 7)
-    return out[np.arange(5) < size[:, None]].tobytes()
+CLI = pathlib.Path(__file__).with_suffix(".mjs")
 
 
-def _unvarint(raw, n):
-    b = np.frombuffer(raw, np.uint8)
-    ends = np.flatnonzero(b < 128)
-    assert len(ends) == n
-    starts = np.r_[0, ends[:-1] + 1]
-    out = np.zeros(n, np.int64)
-    for k in range(5):
-        i = starts + k
-        ok = i <= ends
-        out[ok] |= (b[i[ok]].astype(np.int64) & 127) << (7 * k)
-    return out
-
-
-def _zig(x):
-    return (x << 1) ^ (x >> 63)
-
-
-def _unzig(u):
-    return (u >> 1) ^ -(u & 1)
+def _node(op, data):
+    r = subprocess.run(["node", CLI, op], input=data, capture_output=True, check=False)
+    if r.returncode:
+        said = r.stderr.decode()
+        raise ValueError(next((x[7:] for x in said.splitlines() if x.startswith("Error: ")), said))
+    return r.stdout
 
 
 def encode(ohlc, idle):
-    """ohlc: int64 (n, 4) theo cent; idle: bool (n,)."""
-    o, h, l, c = ohlc.T
-    base = int(o[0])
-    gap = o - np.r_[base, c[:-1]]
-    up, down = h - np.maximum(o, c), np.minimum(o, c) - l
-    assert (up >= 0).all() and (down >= 0).all(), "nến sai: high/low không bao trùm thân"
-    cols = [_varint(x) for x in (_zig(gap), _zig(c - o), up * 2 + idle, down)]
-    head = struct.pack("<Ii4I", len(o), base, *map(len, cols))
-    return gzip.compress(head + b"".join(cols), 9, mtime=0)
+    """ohlc: số nguyên (n, 4) mở, cao, thấp, đóng; idle: bool (n,)."""
+    assert np.abs(ohlc).max() < 2**30, "giá vượt sức chứa của định dạng tệp"  # quá nữa thì tràn số 32 bit trước khi tới tay bộ nén
+    return _node("pack", np.uint32(len(ohlc)).tobytes() + ohlc.astype("<i4").tobytes() + np.asarray(idle, np.uint8).tobytes())
 
 
 def decode(data):
-    raw = gzip.decompress(data)
-    n, base, *sizes = struct.unpack_from("<Ii4I", raw)
-    pos, cols = 24, []
-    for s in sizes:
-        cols.append(_unvarint(raw[pos : pos + s], n))
-        pos += s
-    gap, body, up, down = _unzig(cols[0]), _unzig(cols[1]), cols[2], cols[3]
-    c = base + np.cumsum(gap + body)
-    o = c - body
-    ohlc = np.stack([o, np.maximum(o, c) + (up >> 1), np.minimum(o, c) - down, c], 1)
-    return ohlc, (up & 1).astype(bool)
+    raw = _node("unpack", data)
+    n = int(np.frombuffer(raw, "<u4", 1)[0])
+    return np.frombuffer(raw, "<i4", 4 * n, 4).reshape(-1, 4).astype(np.int64), np.frombuffer(raw, np.uint8, n, 4 + 16 * n).astype(bool)
+
+
+def stamp(data):
+    """Mã kiểm mà bộ nén đã ghi ở đầu tệp; danh mục chép lại để trang biết tệp có đúng bản không."""
+    return data[:8].hex()
