@@ -113,3 +113,81 @@ test('stop() chấm dứt mọi worker đang chạy và từ chối cả việc 
     assert.equal(p.wait.size, 0);
   });
 });
+
+const raceTimeout = (p, ms, msg) => {
+  let t;
+  return Promise.race([
+    p,
+    new Promise((_, no) => { t = setTimeout(() => no(new Error(msg)), ms); }),
+  ]).finally(() => clearTimeout(t));
+};
+
+test('worker bị hệ điều hành giết ngầm (không onerror, không trả lời): hết thời gian chờ thì chấm dứt và chuyển sang chạy dự phòng', async () => {
+  const sample = [100, 110, 95, 108, 108, 115, 102, 104, 104, 112, 100, 111, 111, 118, 107, 114, 114, 120, 110, 119];
+  const px = Int32Array.from([...sample, ...sample]);
+  const raw = { n: 10, px, idle: new Uint8Array(10) };
+
+  await withFakeWorkers(w => (_, msg) => {
+    // Worker 0 bị OS OOM-kill (im lặng hoàn toàn); worker 1 chạy sau 35ms và trả lời sau 60ms (t=95ms, sau khi worker 0 hết hạn lúc 80ms nhưng trước hạn 115ms của mình).
+    if (w.index === 1) setTimeout(() => w.onmessage({ data: { id: msg.id, ok: 'sibling-ok' } }), 60);
+  }, async made => {
+    const p = new Pool(2, { timeoutMs: 80 });
+    const stuck = p.run('scan', [{ raw, sample, starts: 6, keep: 2, floor: 0, aheads: [1] }]);
+    await new Promise(r => setTimeout(r, 35));
+    const healthy = p.run('scan', 'sibling');
+    const [res, siblingRes] = await raceTimeout(
+      Promise.all([stuck, healthy]),
+      300,
+      'Pool bị treo vĩnh viễn khi worker chết ngầm',
+    );
+    assert.equal(made[0].terminated, true, 'worker treo phải bị terminate()');
+    assert.equal(made[1].terminated, false, 'worker khoẻ còn lại không bị chấm dứt oan');
+    assert.ok(Array.isArray(res.hits) && res.hits[0].score > 0.99, 'việc trên worker chết phải hoàn tất qua đường dự phòng');
+    assert.equal(siblingRes, 'sibling-ok', 'việc đang chạy trên worker khoẻ vẫn hoàn tất bình thường');
+    assert.equal(p.wait.size, 0);
+    // Tin nhắn đến muộn từ worker đã chết phải bị bỏ qua, không đẩy lại vào idle.
+    made[0].onmessage?.({ data: { id: made[0].got[0].id, ok: 'late' } });
+    assert.equal(p.idle.length, 1);
+    assert.equal(p.idle[0], made[1]);
+    p.stop();
+  });
+});
+
+test('worker báo onmessageerror thì chấm dứt worker hỏng và hoàn tất việc qua đường dự phòng', async () => {
+  const sample = [100, 110, 95, 108, 108, 115, 102, 104, 104, 112, 100, 111, 111, 118, 107, 114, 114, 120, 110, 119];
+  const px = Int32Array.from([...sample, ...sample]);
+  const raw = { n: 10, px, idle: new Uint8Array(10) };
+
+  await withFakeWorkers(w => () => {
+    setImmediate(() => w.onmessageerror?.({}));
+  }, async made => {
+    const p = new Pool(1, { timeoutMs: 200 });
+    const res = await raceTimeout(
+      p.run('scan', [{ raw, sample, starts: 6, keep: 2, floor: 0, aheads: [1] }]),
+      150,
+      'Pool bị treo khi gặp onmessageerror',
+    );
+    assert.equal(made[0].terminated, true);
+    assert.ok(res.hits[0].score > 0.99);
+    assert.equal(p.wait.size, 0);
+  });
+});
+
+test('args() hoặc postMessage() ném lỗi chỉ từ chối việc đó, không làm treo hàng đợi hay rò rỉ worker', async () => {
+  await withFakeWorkers(w => (_, msg) => {
+    if (msg.args === 'uncloneable') throw new DOMException('Cannot clone', 'DataCloneError');
+    setImmediate(() => w.onmessage({ data: { id: msg.id, ok: `ok:${msg.args}` } }));
+  }, async () => {
+    const p = new Pool(1, { timeoutMs: 200 });
+    const badArgs = p.run('scan', () => { throw new RangeError('bad args'); });
+    const badClone = p.run('scan', 'uncloneable');
+    const good = p.run('scan', 'healthy');
+
+    await assert.rejects(badArgs, { name: 'RangeError', message: 'bad args' });
+    await assert.rejects(badClone, { name: 'DataCloneError' });
+    assert.equal(await good, 'ok:healthy');
+    assert.equal(p.wait.size, 0);
+    assert.equal(p.idle.length, 1);
+    p.stop();
+  });
+});

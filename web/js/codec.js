@@ -150,15 +150,20 @@ export async function block({ url, hash, n }) {
   const c = await shelf(), hit = await c?.match(url).catch(() => null);
   const open = buf => { try { const out = decode(buf, hash); return out.n === n ? out : null; } catch { return null; } };
   if (hit) {
-    const out = open(await hit.arrayBuffer());
-    if (out) return out;
-    await c.delete(url); // bản lưu hỏng thì tải lại
+    try {
+      const out = open(await hit.arrayBuffer());
+      if (out) return { ...out, stored: true };
+    } catch { /* bản lưu hỏng thì tải lại */ }
+    await c.delete(url).catch(() => {}); // bản lưu hỏng thì tải lại
   }
   for (const cache of ['default', 'reload']) { // reload: phòng khi trình duyệt hay trạm trung chuyển còn giữ bản cũ
     const buf = await pull(url, { cache }), out = open(buf);
     if (!out) continue;
-    c?.put(url, new Response(buf)).catch(() => {}); // hết chỗ thì thôi
-    return out;
+    let stored = false;
+    if (c) {
+      try { await c.put(url, new Response(buf)); stored = true; } catch { /* hết chỗ: không đánh dấu đã lưu */ }
+    }
+    return { ...out, stored };
   }
   throw stale();
 }
@@ -166,6 +171,10 @@ export async function block({ url, hash, n }) {
 export async function prune(urls) {
   const c = await shelf(), keep = new Set(urls), have = new Set();
   if (!c) return null;
-  for (const r of await c.keys()) if (keep.has(r.url)) have.add(r.url); else c.delete(r);
-  return have;
+  try {
+    for (const r of await c.keys()) if (keep.has(r.url)) have.add(r.url); else c.delete(r).catch(() => {});
+    return have;
+  } catch {
+    return null;
+  }
 }

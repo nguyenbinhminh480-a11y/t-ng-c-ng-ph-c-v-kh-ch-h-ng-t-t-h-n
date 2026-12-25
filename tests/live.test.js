@@ -19,12 +19,17 @@ globalThis.fetch = async u => {
   const { status, body } = site.reply(new URL(u));
   return Response.json(body, { status });
 };
+const shelf = new Map();
+globalThis.caches = { open: async () => ({
+  match: async u => shelf.has(u) ? new Response(shelf.get(u)) : undefined, delete: async u => shelf.delete(u.url ?? u),
+  put: async (u, res) => { shelf.set(u, Buffer.from(await res.arrayBuffer())); }, keys: async () => [...shelf.keys()].map(url => ({ url })),
+}) };
 const page = { hidden: false, on: {} };
 globalThis.document = { get hidden() { return page.hidden; }, addEventListener: (k, f) => { page.on[k] = f; } };
 globalThis.addEventListener = (k, f) => { page.on[k] = f; };
 
 const { Store } = await import('../web/js/store.js');
-const { Feed, Live } = await import('../web/js/live.js');
+const { Feed, Live, isFeedStale, STALE_GRACE_MS } = await import('../web/js/live.js');
 const { search } = await import('../web/js/search.js');
 const { run } = await import('../web/js/worker.js');
 const stores = await Store.open(pathToFileURL(dir));
@@ -208,4 +213,48 @@ test('tìm bằng mẫu trực tiếp: ra đúng đoạn lịch sử giống h�
   assert.ok(S.count('1M') < 100 && S.left(['1M']) > 0);
   const none = await search([{ store: S, tf: '1M' }], pool, day.px, () => {}, undefined, { before });
   assert.equal(none.hits.length, 0); assert.equal(S.left(['1M']), 0); delete S.saved;
+});
+
+test('sàn ngừng cập nhật 45 phút dù vẫn trả HTTP 200: đánh dấu stale, giữ nguyên nến cũ, có nến lại thì tự phục hồi', async () => {
+  const f = new Feed(stores.BTC, '5m');
+  await f.poll();
+  assert.equal(f.rows.length, 320);
+  assert.equal(f.stale, false, 'đang có nến chạy bình thường thì không stale');
+  const beforeHalt = f.rows.map(r => r.t);
+
+  // Sàn ngừng tạo nến mới suốt 45 phút (9 nến 5 phút tiếp theo đều là chỗ hổng).
+  const startSlot = site.slot('BTC', '5m', site.now());
+  site.holes['BTC/5m'] = new Set(Array.from({ length: 12 }, (_, k) => startSlot + k));
+  try {
+    mock.timers.tick(45 * M);
+    await f.poll();
+    assert.equal(f.form, null);
+    assert.equal(f.stale, true, 'sàn ngừng 45 phút phải báo stale chứ không được ghi trực tiếp');
+    assert.deepEqual(f.rows.map(r => r.t), beforeHalt, 'phản hồi rỗng/cũ không được ăn mất nến đã đóng');
+
+    // Hỏi thêm vài nhịp lúc sàn vẫn ngừng: không làm tụt số nến đang giữ.
+    mock.timers.tick(4000);
+    await f.poll();
+    assert.equal(f.stale, true);
+    assert.deepEqual(f.rows.map(r => r.t), beforeHalt);
+  } finally {
+    delete site.holes['BTC/5m'];
+  }
+
+  // Sàn hoạt động lại: tự thoát trạng thái stale và lấp phẳng khoảng ngừng giao dịch.
+  mock.timers.tick(2000);
+  await f.poll();
+  assert.equal(f.stale, false, 'có nến mới lại thì tự phục hồi trực tiếp');
+  assert.ok(f.form && f.form.t === site.open('BTC', '5m', site.slot('BTC', '5m', site.now())));
+  tidy(f, 5 * M);
+
+  // Biên ngưỡng isFeedStale: trong cửa sổ 60s chuyển nến không báo nhầm, quá 60s báo stale, đúng cả khung tháng 1M (step=0).
+  const t5 = stores.BTC.timeOf('5m', 100), end5 = stores.BTC.timeOf('5m', 101);
+  assert.equal(isFeedStale(stores.BTC, '5m', { t: t5 }, end5 + STALE_GRACE_MS), false);
+  assert.equal(isFeedStale(stores.BTC, '5m', { t: t5 }, end5 + STALE_GRACE_MS + 1), true);
+  const tM = stores.BTC.timeOf('1M', 100), endM = stores.BTC.timeOf('1M', 101);
+  assert.equal(isFeedStale(stores.BTC, '1M', { t: tM }, endM + STALE_GRACE_MS), false);
+  assert.equal(isFeedStale(stores.BTC, '1M', { t: tM }, endM + STALE_GRACE_MS + 1), true);
+  assert.equal(isFeedStale(stores.BTC, '5m', null, end5), true);
+  assert.equal(isFeedStale(stores.BTC, '5m', { t: t5 }, NaN), true);
 });

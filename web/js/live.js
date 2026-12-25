@@ -5,18 +5,29 @@
 import { klines, now } from './binance.js';
 
 const BASE_KEEP = 320, BEAT = 2000, REST = 60000;
+export const STALE_GRACE_MS = 60_000; // quá 1 phút sau giờ đóng của nến mới nhất mà sàn chưa mở nến tiếp theo
+
+// Kiểm tra dãy nến trực tiếp có bị sàn ngừng cập nhật hay không (đúng cho mọi khung kể cả 1M có step = 0).
+export function isFeedStale(store, tf, latest, clock) {
+  if (!latest || !Number.isFinite(clock)) return true;
+  const validUntil = store.timeOf(tf, store.slot(tf, latest.t) + 1);
+  return clock - validUntil > STALE_GRACE_MS;
+}
 
 // Những nến gần nhất của một đồng ở một khung, kể cả nến đang chạy. Tự mở rộng sâu hơn từ kho khi mẫu cần nhiều nến.
 export class Feed {
-  constructor(store, tf) { Object.assign(this, { store, tf, rows: [], form: null, live: false, keep: BASE_KEEP, fillJob: null }); }
+  constructor(store, tf) { Object.assign(this, { store, tf, rows: [], form: null, live: false, stale: false, keep: BASE_KEEP, fillJob: null }); }
 
   async poll() {
     const { store, tf } = this, { step } = store.tf[tf], last = this.rows.at(-1);
     const near = last && step && now() - last.t < 900 * step; // cách quá xa thì lấy lại từ đầu
     // Nến đã đóng gần nhất được hỏi lại, phòng khi sàn sửa số ngay sau giờ đóng.
     const page = await klines(store.asset, store.digits, tf, near ? `startTime=${last.t}&limit=1000` : `limit=${Math.min(1000, this.keep + 1)}`);
-    const rows = near ? this.rows.slice(0, -1) : [];
-    for (const r of page.filter(r => r.closed)) {
+    const closed = page.filter(r => r.closed);
+    let rows;
+    if (!near) rows = closed.length ? [] : this.rows.slice();
+    else rows = closed.length && closed[0].t <= last.t ? this.rows.slice(0, -1) : this.rows.slice();
+    for (const r of closed) {
       for (let i = rows.length && store.slot(tf, rows.at(-1).t) + 1; i && i < store.slot(tf, r.t); i++) { // sàn ngừng: nến phẳng như trong kho
         const c = rows.at(-1).px[3]; rows.push({ t: store.timeOf(tf, i), closed: true, idle: 1, px: [c, c, c, c] });
       }
@@ -24,7 +35,8 @@ export class Feed {
     }
     this.rows = rows.slice(-this.keep);
     this.form = page.find(r => !r.closed) ?? null;
-    this.live = true;
+    this.stale = isFeedStale(store, tf, this.form ?? this.rows.at(-1), now());
+    this.live ||= this.rows.length > 0 || this.form !== null;
   }
 
   // Không gọi được Binance: tạm dùng các nến mới nhất trong kho.

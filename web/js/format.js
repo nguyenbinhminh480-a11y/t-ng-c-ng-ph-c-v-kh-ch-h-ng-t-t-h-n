@@ -54,7 +54,7 @@ export const countdown = sec => {
   const s = Math.max(0, Math.round(sec)), two = v => String(v).padStart(2, '0');
   return `${s >= 86400 ? `${Math.floor(s / 86400)}d ` : ''}${s >= 3600 ? `${two(Math.floor(s / 3600) % 24)}:` : ''}${two(Math.floor(s / 60) % 60)}:${two(s % 60)}`;
 };
-export const liveStatus = (ok, hadLive) => ok === true ? ['live', 'Trực tiếp']
+export const liveStatus = (ok, hadLive, stale = false) => ok === true ? (stale ? ['stale', 'Sàn tạm ngừng cập nhật nến mới'] : ['live', 'Trực tiếp'])
   : ok === null ? ['init', 'Đang kết nối…']
   : hadLive ? ['retry', 'Mất kết nối, đang thử lại']
   : ['offline', 'Không gọi được Binance, dùng dữ liệu có sẵn'];

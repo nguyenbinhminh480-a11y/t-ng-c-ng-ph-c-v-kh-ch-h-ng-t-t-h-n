@@ -240,3 +240,43 @@ test('bảo vệ biên đầu vào hỏng (null, NaN, phẳng) cho contextMeta/p
   got.forEach((h, k) => assert.ok(Math.abs(h.score - want[k].score) < 1e-9));
 });
 
+test('merge() và Best hoàn toàn tất định khi nhiều ứng viên bằng điểm (bất biến theo thứ tự worker trả kết quả)', () => {
+  const btc = { asset: 'BTC' }, eth = { asset: 'ETH' };
+  // 1. Hai ứng viên chồng nhau cùng điểm 0.95 ở ranh giới khối (i=498 và i=500, n=10 -> cách 2 < 5) kéo theo i=503 (0.94):
+  //    dù khối sau về trước hay khối trước về trước, i=498 phải thắng ổn định và giữ đúng i=503.
+  const baseHits = [
+    { store: btc, tf: '1h', i: 498, score: 0.95 },
+    { store: btc, tf: '1h', i: 500, score: 0.95 },
+    { store: btc, tf: '1h', i: 503, score: 0.94 },
+    { store: eth, tf: '1h', i: 10, score: 0.95 },
+    { store: btc, tf: '4h', i: 10, score: 0.95 },
+  ];
+  const key = h => `${h.store.asset}:${h.tf}:${h.i}:${h.score}`;
+  const forward = merge(baseHits, 10, 10).map(key);
+  const reversed = merge([...baseHits].reverse(), 10, 10).map(key);
+  const shuffled = merge([baseHits[1], baseHits[3], baseHits[2], baseHits[4], baseHits[0]], 10, 10).map(key);
+  assert.deepEqual(reversed, forward, 'đảo thứ tự đầu vào không được làm đổi kết quả merge()');
+  assert.deepEqual(shuffled, forward, 'xáo trộn thứ tự worker không được làm đổi kết quả merge()');
+  assert.deepEqual(forward, [
+    'BTC:1h:498:0.95',
+    'BTC:4h:10:0.95',
+    'ETH:1h:10:0.95',
+    'BTC:1h:503:0.94',
+  ]);
+
+  // 2. 200 lượt gom khối ngẫu nhiên với điểm lượng tử hoá (nhiều điểm bằng nhau tuyệt đối):
+  //    cả thứ tự phá hoà lẫn ngưỡng Best.floor đều không được loại nhầm ứng viên bằng điểm ở khối về sau.
+  const r = dice(17), n = 10, keep = 3, size = 4;
+  for (let round = 0; round < 200; round++) {
+    const scores = Array.from({ length: 60 }, () => Math.floor(r() * 5) / 5);
+    const got = new Best(n, keep);
+    const order = Array.from({ length: 15 }, (_, k) => [r(), k * size]).sort(([a], [b]) => a - b);
+    for (const [, from] of order) {
+      got.add(scores.keys().toArray().slice(from, from + size)
+        .filter(i => scores[i] > got.floor)
+        .map(i => ({ store: btc, tf: '1h', i, score: scores[i] })));
+    }
+    assert.deepEqual(got.list().map(h => h.i), best(scores, n, keep).map(h => h.i), `lượt hòa điểm ${round}`);
+  }
+});
+
