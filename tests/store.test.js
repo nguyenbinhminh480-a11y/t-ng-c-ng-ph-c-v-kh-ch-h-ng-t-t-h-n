@@ -419,3 +419,99 @@ test('search() gỡ bỏ abort listener sau khi xong và từ chối ngay khi Ab
   assert.equal(runs, runsBefore, 'không được gọi pool.run() khi signal đã aborted từ trước');
 });
 
+test('Store.refresh(): không nhân đôi nến vừa đóng vào t.form khi đồng hồ lệch nhẹ, và dừng ngay khi gặp nến đang chạy hoặc trang 1000 nến không tiến tới', async () => {
+  const { now: binanceNow } = await import('../web/js/binance.js');
+  const rows = candles(1005, 6e6), s = await visit(rows, 1000);
+  const kline = (slotIdx, px, open = false) => {
+    const t = START + slotIdx * HOUR;
+    const closeTime = open ? Math.max(t + HOUR - 1, Math.ceil(binanceNow()) + 60_000) : t + HOUR - 1;
+    return [t, ...px.map(v => String(v / 100)), '1', closeTime];
+  };
+
+  const prevFetch = globalThis.fetch;
+  try {
+    // Khởi tạo tail gồm 5 nến đã đóng [1000..1004] và 1 nến đang chạy [1005].
+    globalThis.fetch = async (u, init) => {
+      const url = new URL(u);
+      if (url.hostname === 'data-api.binance.vision' && url.pathname.endsWith('/klines')) {
+        return Response.json([
+          ...Array.from({ length: 5 }, (_, k) => kline(1000 + k, rows[1000 + k], false)),
+          kline(1005, rows[1004], true),
+        ]);
+      }
+      return prevFetch(u, init);
+    };
+    await s.refresh('1h');
+    assert.equal(s.count('1h'), 1005);
+    assert.equal(s.size('1h'), 1006);
+
+    // 1a. Hỏi lại nến 1004 (đã đóng) nhưng đồng hồ tạm lệch khiến cả 1004 lẫn 1005 đều !closed (closeTime + 1000 >= now):
+    //     1004 phải cập nhật tại chỗ, t.form phải là 1005, tuyệt đối không nhân đôi 1004.
+    const revised1004 = [6100000, 6150000, 6080000, 6120000];
+    const forming1005 = [6120000, 6160000, 6110000, 6140000];
+    globalThis.fetch = async (u, init) => {
+      const url = new URL(u);
+      if (url.hostname === 'data-api.binance.vision' && url.pathname.endsWith('/klines')) {
+        return Response.json([kline(1004, revised1004, true), kline(1005, forming1005, true)]);
+      }
+      return prevFetch(u, init);
+    };
+    await s.refresh('1h');
+    assert.equal(s.count('1h'), 1005, 'số nến đã đóng không được tăng hay giảm');
+    assert.equal(s.size('1h'), 1006, 'chỉ có đúng 1 nến đang chạy ở vị trí 1005');
+    assert.equal(s.slot('1h', s.tail['1h'].form.t), 1005, 't.form phải nằm đúng slot count(tf), không được là slot 1004');
+    assert.deepEqual([...(await s.range('1h', 1004, 2)).px], [...revised1004, ...forming1005]);
+
+    // 1b. Chỉ có mỗi nến 1004 trả về với !closed (chưa mở 1005): cập nhật 1004 tại chỗ, t.form = null, không tạo ô ma 1005.
+    const revised1004b = [6100000, 6170000, 6070000, 6130000];
+    globalThis.fetch = async (u, init) => {
+      const url = new URL(u);
+      if (url.hostname === 'data-api.binance.vision' && url.pathname.endsWith('/klines')) {
+        return Response.json([kline(1004, revised1004b, true)]);
+      }
+      return prevFetch(u, init);
+    };
+    await s.refresh('1h');
+    assert.equal(s.count('1h'), 1005);
+    assert.equal(s.size('1h'), 1005, 'không được tạo ô ma bằng cách ghi đúp 1004 vào t.form');
+    assert.equal(s.tail['1h'].form, null);
+    assert.deepEqual([...(await s.range('1h', 1004, 2)).px], revised1004b);
+
+    // 2. Trang vừa đúng 1000 nến (999 nến đã đóng [500..1498] + nến thứ 1000 đang chạy [1499]): dừng ngay sau 1 lượt gọi API.
+    const rows2 = candles(1550, 6e6), s2 = await visit(rows2, 500);
+    let klineCalls = 0;
+    globalThis.fetch = async (u, init) => {
+      const url = new URL(u);
+      if (url.hostname === 'data-api.binance.vision' && url.pathname.endsWith('/klines')) {
+        klineCalls++;
+        if (klineCalls > 3) throw new Error('vòng lặp gọi klines dư thừa');
+        const batch = Array.from({ length: 1000 }, (_, idx) => kline(500 + idx, rows2[500 + idx], idx === 999));
+        return Response.json(batch);
+      }
+      return prevFetch(u, init);
+    };
+    await s2.refresh('1h');
+    assert.equal(klineCalls, 1, 'đã gặp nến đang chạy ở cuối trang 1000 dòng thì phải dừng ngay, không gọi thêm');
+    assert.equal(s2.count('1h'), 1499);
+    assert.equal(s2.size('1h'), 1500);
+    assert.equal(s2.slot('1h', s2.tail['1h'].form.t), 1499);
+
+    // 3. Trang 1000 nến cũ hơn mốc from (proxy cache cũ): không được rơi vào vòng lặp vô hạn.
+    klineCalls = 0;
+    globalThis.fetch = async (u, init) => {
+      const url = new URL(u);
+      if (url.hostname === 'data-api.binance.vision' && url.pathname.endsWith('/klines')) {
+        klineCalls++;
+        if (klineCalls > 3) throw new Error('vòng lặp vô hạn khi trang 1000 nến không tiến tới');
+        return Response.json(Array.from({ length: 1000 }, (_, idx) => kline(idx, rows2[idx], false)));
+      }
+      return prevFetch(u, init);
+    };
+    await s2.refresh('1h');
+    assert.equal(klineCalls, 1, 'trang 1000 nến cũ không làm tiến mốc from phải dừng ngay');
+    assert.equal(s2.count('1h'), 1499);
+  } finally {
+    globalThis.fetch = prevFetch;
+  }
+});
+
