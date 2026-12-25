@@ -331,3 +331,74 @@ test('poll() gặp phản hồi chồng lấn nhiều nến hoặc cũ hơn (sta
     globalThis.fetch = prevFetch;
   }
 });
+
+test('Feed.poll(): không nhân đôi nến biên đã đóng vào form khi đồng hồ lệch nhẹ và không lùi form về quá khứ khi gặp phản hồi cũ', async () => {
+  const btc = stores.BTC, f = new Feed(btc, '5m');
+  await f.poll();
+  const lastSlot = btc.slot('5m', f.rows.at(-1).t);
+  const liveFormSlot = btc.slot('5m', f.form.t);
+  assert.equal(liveFormSlot, lastSlot + 1);
+  const prevFetch = globalThis.fetch;
+  const openRow = slotIdx => {
+    const r = [...site.candle('BTC', '5m', slotIdx)];
+    r[6] = site.now() + 60_000; // ép !closed bất kể mốc đóng của slot
+    return r;
+  };
+
+  try {
+    // 1a. Hỏi lại nến lastSlot (đã nằm trong f.rows) nhưng lệch đồng hồ làm cả lastSlot lẫn lastSlot + 1 đều mang !closed:
+    //     f.form phải là lastSlot + 1, tuyệt đối không nhân đôi lastSlot.
+    globalThis.fetch = async u => {
+      if (!String(u).includes('/klines')) return prevFetch(u);
+      return Response.json([openRow(lastSlot), openRow(lastSlot + 1)], { status: 200 });
+    };
+    await f.poll();
+    assert.equal(btc.slot('5m', f.rows.at(-1).t), lastSlot);
+    assert.ok(f.form && btc.slot('5m', f.form.t) === lastSlot + 1, 'form phải chọn nến kế tiếp (lastSlot + 1), không được trùng lastSlot');
+
+    // 1b. Chỉ trả về mỗi lastSlot với !closed: không được nhân đôi lastSlot vào f.form.
+    globalThis.fetch = async u => {
+      if (!String(u).includes('/klines')) return prevFetch(u);
+      return Response.json([openRow(lastSlot)], { status: 200 });
+    };
+    await f.poll();
+    assert.equal(btc.slot('5m', f.rows.at(-1).t), lastSlot);
+    assert.equal(f.form, null, 'chỉ có nến đã đóng trả về !closed thì form phải là null, không được nhân đôi');
+
+    // Khôi phục form hợp lệ ở lastSlot + 1 trước khi thử proxy cũ.
+    globalThis.fetch = prevFetch;
+    await f.poll();
+    assert.equal(btc.slot('5m', f.form.t), lastSlot + 1);
+
+    // 2. Proxy trả phản hồi cũ chứa nến đang chạy ở quá khứ [lastSlot - 2 (closed), lastSlot - 1 (!closed)]:
+    //    không được lùi f.rows cũng như không được lùi f.form về lastSlot - 1.
+    const snapshot = f.rows.map(r => r.t);
+    globalThis.fetch = async u => {
+      if (!String(u).includes('/klines')) return prevFetch(u);
+      return Response.json([site.candle('BTC', '5m', lastSlot - 2), openRow(lastSlot - 1)], { status: 200 });
+    };
+    await f.poll();
+    assert.deepEqual(f.rows.map(r => r.t), snapshot);
+    assert.ok(f.form && btc.slot('5m', f.form.t) === lastSlot + 1, 'phản hồi cũ không được kéo f.form lùi về quá khứ');
+
+    // 3. Khung tháng 1M (step = 0): cùng bất biến không trùng nến biên đã đóng.
+    const m = new Feed(btc, '1M');
+    globalThis.fetch = prevFetch;
+    await m.poll();
+    const mLast = btc.slot('1M', m.rows.at(-1).t);
+    const openMonth = slotIdx => {
+      const r = [...site.candle('BTC', '1M', slotIdx)];
+      r[6] = site.now() + 60_000;
+      return r;
+    };
+    globalThis.fetch = async u => {
+      if (!String(u).includes('/klines')) return prevFetch(u);
+      return Response.json([openMonth(mLast), openMonth(mLast + 1)], { status: 200 });
+    };
+    await m.poll();
+    assert.ok(m.form && btc.slot('1M', m.form.t) === mLast + 1, 'khung 1M cũng phải chọn tháng kế tiếp thay vì trùng tháng vừa đóng');
+  } finally {
+    globalThis.fetch = prevFetch;
+  }
+});
+

@@ -4,7 +4,7 @@
 // và không có kết nối chết ngầm.
 import { klines, now } from './binance.js';
 
-const BASE_KEEP = 320, BEAT = 2000, REST = 60000;
+const BASE_KEEP = 320, BEAT = 2000, REST = 60000, NEAR_SLOTS = 900, KLINE_LIMIT = 1000;
 export const STALE_GRACE_MS = 60_000; // quá 1 phút sau giờ đóng của nến mới nhất mà sàn chưa mở nến tiếp theo
 
 // Kiểm tra dãy nến trực tiếp có bị sàn ngừng cập nhật hay không (đúng cho mọi khung kể cả 1M có step = 0).
@@ -44,6 +44,17 @@ export function mergeClosedRows(store, tf, current, closed, near, keep) {
   return rows.slice(-keep);
 }
 
+// Chọn nến đang chạy hợp lệ từ trang klines: luôn đứng sau nến đã đóng cuối cùng trong rows,
+// không nhân đôi nến biên khi đồng hồ lệch nhẹ và không lùi về quá khứ khi gặp phản hồi cũ.
+export function pickFormingRow(store, tf, rows, page, prevForm = null) {
+  const curLast = rows.at(-1);
+  const lastSlot = curLast ? store.slot(tf, curLast.t) : -Infinity;
+  if (curLast && page.length && store.slot(tf, page.at(-1).t) < lastSlot) {
+    return prevForm && store.slot(tf, prevForm.t) > lastSlot ? prevForm : null;
+  }
+  return page.find(r => !r.closed && store.slot(tf, r.t) > lastSlot) ?? null;
+}
+
 // Những nến gần nhất của một đồng ở một khung, kể cả nến đang chạy. Tự mở rộng sâu hơn từ kho khi mẫu cần nhiều nến.
 export class Feed {
   constructor(store, tf) { Object.assign(this, { store, tf, rows: [], form: null, live: false, stale: false, keep: BASE_KEEP, fillJob: null }); }
@@ -51,12 +62,12 @@ export class Feed {
   async poll() {
     const { store, tf } = this, last = this.rows.at(-1);
     const gap = last ? store.slot(tf, now()) - store.slot(tf, last.t) : Infinity;
-    const near = gap >= 0 && gap < 900; // cách quá xa thì lấy lại từ đầu; tính theo slot để đúng cả khung tháng 1M (step = 0)
+    const near = gap >= 0 && gap < NEAR_SLOTS; // cách quá xa thì lấy lại từ đầu; tính theo slot để đúng cả khung tháng 1M (step = 0)
     // Nến đã đóng gần nhất được hỏi lại, phòng khi sàn sửa số ngay sau giờ đóng.
-    const page = await klines(store.asset, store.digits, tf, near ? `startTime=${last.t}&limit=1000` : `limit=${Math.min(1000, this.keep + 1)}`);
+    const page = await klines(store.asset, store.digits, tf, near ? `startTime=${last.t}&limit=${KLINE_LIMIT}` : `limit=${Math.min(KLINE_LIMIT, this.keep + 1)}`);
     const closed = page.filter(r => r.closed);
     this.rows = mergeClosedRows(store, tf, this.rows, closed, near, this.keep);
-    this.form = page.find(r => !r.closed) ?? null;
+    this.form = pickFormingRow(store, tf, this.rows, page, this.form);
     this.stale = isFeedStale(store, tf, this.form ?? this.rows.at(-1), now());
     this.live ||= this.rows.length > 0 || this.form !== null;
   }

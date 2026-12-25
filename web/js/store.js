@@ -6,6 +6,7 @@ import { pull } from './net.js';
 
 const cache = new Map(), got = new Set(); // khối đã giải nén, và địa chỉ mọi tệp đã tải từ lúc mở trang, chung cho mọi đồng
 const BAD_MENU = 'Danh mục dữ liệu nến không hợp lệ hoặc đang bị gián đoạn. Hãy thử lại sau ít phút.';
+const KLINE_LIMIT = 1000;
 const isObj = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 const isInt = (v, min = 0) => Number.isSafeInteger(v) && v >= min;
 
@@ -179,19 +180,20 @@ export class Store {
     for (;;) {
       // Hỏi lại cả nến vừa đóng: ngay sau giờ đóng, số của sàn có thể chưa chốt.
       const from = Math.max(this.tf[tf].count, this.count(tf) - 1);
-      const page = await klines(this.asset, this.digits, tf, `startTime=${this.timeOf(tf, from)}&limit=1000`);
+      const page = await klines(this.asset, this.digits, tf, `startTime=${this.timeOf(tf, from)}&limit=${KLINE_LIMIT}`);
       const fixed = this.tf[tf].count; // đọc sau khi chờ, vì danh mục có thể vừa đổi
       t.form = null;
       for (const r of page) {
         const i = this.slot(tf, r.t);
         if (i < Math.max(from, fixed)) continue;
         while (this.count(tf) < i) { const c = t.px.at(-1) ?? this.tf[tf].close; t.px.push(c, c, c, c); t.idle.push(1); } // sàn ngừng, không có nến
-        if (!r.closed) { t.form = r; break; }
+        // Chỉ đặt t.form tại đúng vị trí count(tf): nến vừa đóng hỏi lại có thể tạm mang !closed khi đồng hồ lệch nhẹ, tuyệt đối không nhân đôi vào t.form.
+        if (!r.closed && i === this.count(tf)) { t.form = r; return; }
         const k = i - fixed;
         for (let j = 0; j < 4; j++) t.px[4 * k + j] = r.px[j];
         t.idle[k] = r.idle;
       }
-      if (page.length < 1000) return;
+      if (page.length < KLINE_LIMIT || Math.max(this.tf[tf].count, this.count(tf) - 1) <= from) return;
     }
   }
 
