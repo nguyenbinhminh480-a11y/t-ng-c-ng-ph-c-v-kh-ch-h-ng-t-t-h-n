@@ -54,7 +54,10 @@ export class Photo {
     $('ed-undo').onclick = () => { if (this.undo.length) { ({ candles: this.candles, sel: this.sel } = this.undo.pop()); this.#changed(); } };
   }
 
-  reset() { Object.assign(this, { image: null, crop: null, candles: [], sel: -1, level: 0, nudge: null, undo: [], colors: null, fixed: false, mode: null, draft: null, picks: [], cursor: null }); }
+  reset() {
+    if (this.image) this.image.width = this.image.height = 0; // giải phóng bộ đệm GPU của ảnh cũ ngay (nhất là trên iOS Safari)
+    Object.assign(this, { image: null, crop: null, candles: [], sel: -1, level: 0, nudge: null, undo: [], colors: null, fixed: false, mode: null, draft: null, picks: [], cursor: null });
+  }
   #middle() { return [this.image.width, this.image.height].map(v => Math.round(v / 2)); }
 
   // Trong lúc đọc: báo cho người dùng và khoá nút tìm, để không tìm nhầm bằng nến của ảnh cũ.
@@ -62,18 +65,27 @@ export class Photo {
 
   async open(blob) {
     const turn = this.turn = {};
-    let bmp;
+    let bmp = null, c = null;
     this.#wait(true);
-    try { bmp = await createImageBitmap(blob); } catch { bmp = null; }
-    if (turn !== this.turn) return; // người dùng đã chọn ảnh khác
-    if (!bmp) { this.#wait(false); throw new Error('Không mở được tệp này. Hãy chọn ảnh PNG, JPEG hoặc WebP.'); }
-    const k = Math.min(1, MAX_SIDE / Math.max(bmp.width, bmp.height));
-    const c = document.createElement('canvas');
-    c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
-    const g = c.getContext('2d', { willReadFrequently: true });
-    g.imageSmoothingQuality = 'high';
-    g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
-    g.drawImage(bmp, 0, 0, c.width, c.height);
+    try {
+      try { bmp = await createImageBitmap(blob); } catch { bmp = null; }
+      if (turn !== this.turn) return; // người dùng đã chọn ảnh khác
+      if (!bmp || !bmp.width || !bmp.height) throw new Error('Không mở được tệp này. Hãy chọn ảnh PNG, JPEG hoặc WebP.');
+      const k = Math.min(1, MAX_SIDE / Math.max(bmp.width, bmp.height));
+      c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(bmp.width * k)); c.height = Math.max(1, Math.round(bmp.height * k));
+      const g = c.getContext('2d', { willReadFrequently: true });
+      if (!g) throw new Error('Trình duyệt không đủ bộ nhớ để mở ảnh này.');
+      g.imageSmoothingQuality = 'high';
+      g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+      g.drawImage(bmp, 0, 0, c.width, c.height);
+    } catch (e) {
+      if (c) c.width = c.height = 0;
+      if (turn === this.turn) this.#wait(false);
+      throw e;
+    } finally {
+      bmp?.close?.();
+    }
     this.reset();
     this.image = c;
     this.#mode(null);

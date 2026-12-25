@@ -258,3 +258,76 @@ test('sàn ngừng cập nhật 45 phút dù vẫn trả HTTP 200: đánh dấu 
   assert.equal(isFeedStale(stores.BTC, '5m', null, end5), true);
   assert.equal(isFeedStale(stores.BTC, '5m', { t: t5 }, NaN), true);
 });
+
+test('khung tháng 1M (step=0): poll() hỏi tăng dần bằng startTime và giữ nguyên phần lịch sử Bitstamp đã nạp bởi ensure()', async () => {
+  const btc = stores.BTC, binanceStart = btc.timeOf('1M', man.assets.BTC.tf['1M'].binanceFrom);
+  const prevFetch = globalThis.fetch;
+  // Mô phỏng đúng Binance thật: chỉ có nến BTC/USDT từ tháng 08/2017 (binanceFrom = 73), không có giai đoạn Bitstamp 2011–2017.
+  globalThis.fetch = async u => {
+    const res = await prevFetch(u);
+    if (!String(u).includes('/klines') || !String(u).includes('interval=1M')) return res;
+    const rows = (await res.json()).filter(r => r[0] >= binanceStart);
+    return Response.json(rows, { status: res.status });
+  };
+  try {
+    const f = new Feed(btc, '1M');
+    await f.poll();
+    const binanceOnly = f.rows.length;
+    assert.ok(binanceOnly < 150 && binanceOnly > 50, `Binance 1M chỉ có phần sau khi niêm yết (${binanceOnly} nến)`);
+
+    // Người dùng chọn mẫu 150 nến tháng: ensure() nối thêm lịch sử Bitstamp từ kho tĩnh (BASE_KEEP=320 nên nạp hết lịch sử sẵn có).
+    assert.equal(await f.ensure(150), true);
+    const expanded = f.rows.length;
+    assert.ok(expanded >= 150 && expanded > binanceOnly, `phải mở rộng đủ ít nhất 150 tháng (thực tế ${expanded})`);
+    assert.ok(f.rows[0].t < binanceStart, 'phải có phần lịch sử Bitstamp trước Binance');
+
+    // Nhịp poll() kế tiếp sau 2 giây: phải hỏi bằng startTime (không tải lại toàn bộ 112+ tháng) và KHÔNG xóa mất phần Bitstamp.
+    const callsBefore = site.calls.length;
+    mock.timers.tick(2000);
+    await f.poll();
+    const lastCall = site.calls.slice(callsBefore).find(u => u.includes('/klines'));
+    assert.match(lastCall ?? '', /startTime=/, 'khung 1M phải hỏi tăng dần bằng startTime như mọi khung khác');
+    assert.equal(f.rows.length, expanded, 'poll() trên khung 1M tuyệt đối không được xóa mất nến Bitstamp vừa nạp');
+    assert.ok(f.rows[0].t < binanceStart);
+    for (let k = 1; k < f.rows.length; k++) {
+      assert.equal(btc.slot('1M', f.rows[k].t), btc.slot('1M', f.rows[k - 1].t) + 1, `tháng liền mạch ở vị trí ${k}`);
+    }
+  } finally {
+    globalThis.fetch = prevFetch;
+  }
+});
+
+test('poll() gặp phản hồi chồng lấn nhiều nến hoặc cũ hơn (stale cache): không tạo mốc thời gian trùng lặp hay thụt lùi', async () => {
+  const btc = stores.BTC, f = new Feed(btc, '5m');
+  await f.poll();
+  assert.equal(f.rows.length, 320);
+  const lastSlot = btc.slot('5m', f.rows.at(-1).t);
+  const prevFetch = globalThis.fetch;
+
+  try {
+    // 1. Phản hồi chồng lấn 3 nến cũ + 1 nến mới vừa đóng (bắt đầu từ lastSlot - 2 đến lastSlot + 1).
+    mock.timers.tick(5 * M + 2000);
+    globalThis.fetch = async u => {
+      if (!String(u).includes('/klines')) return prevFetch(u);
+      const rows = [lastSlot - 2, lastSlot - 1, lastSlot, lastSlot + 1, lastSlot + 2].map(i => site.candle('BTC', '5m', i));
+      return Response.json(rows, { status: 200 });
+    };
+    await f.poll();
+    assert.equal(f.rows.length, 320);
+    assert.equal(btc.slot('5m', f.rows.at(-1).t), lastSlot + 1);
+    assert.equal(new Set(f.rows.map(r => r.t)).size, f.rows.length, 'không được có nến trùng mốc thời gian');
+    tidy(f, 5 * M);
+
+    // 2. Phản hồi cũ từ bộ nhớ đệm trung gian (chỉ đến lastSlot - 1, cũ hơn hiện tại 2 nến): giữ nguyên dãy, không thụt lùi.
+    const snapshot = f.rows.map(r => r.t);
+    globalThis.fetch = async u => {
+      if (!String(u).includes('/klines')) return prevFetch(u);
+      const rows = [lastSlot - 2, lastSlot - 1].map(i => site.candle('BTC', '5m', i));
+      return Response.json(rows, { status: 200 });
+    };
+    await f.poll();
+    assert.deepEqual(f.rows.map(r => r.t), snapshot, 'phản hồi cũ không được cắt lùi hay ghép ngược thời gian');
+  } finally {
+    globalThis.fetch = prevFetch;
+  }
+});

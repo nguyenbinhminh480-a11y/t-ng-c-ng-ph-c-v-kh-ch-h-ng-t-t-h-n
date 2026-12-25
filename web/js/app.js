@@ -211,9 +211,10 @@ async function find(list = scope(), scroll = false) {
   clear();
   if (running) return;
   if (!list.length) return fail(new Error('Hãy chọn ít nhất một đồng và một khung thời gian.'));
-  const s = sample(), turn = round, before = mode === 'live' ? sampler.feed.rows.at(-sampler.n).t : undefined;
-  if (!s) return;
-  const realPrice = mode === 'live', meta = realPrice ? sampler.meta() : photo.meta(...span);
+  const s = sample(), turn = round;
+  if (!s?.length) return;
+  const realPrice = mode === 'live', before = realPrice ? sampler.feed.rows.at(-sampler.n)?.t : undefined;
+  const meta = realPrice ? sampler.meta() : photo.meta(...span);
   tried = realPrice ? sampler.key : null;
   const keys = $('find').matches(':focus-visible'); // đang dùng bàn phím: đi theo từ nút Tìm sang nút Dừng rồi quay lại
   running = true; stopper = new AbortController(); $('find').hidden = true; $('progress').hidden = false;

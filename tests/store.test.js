@@ -390,3 +390,32 @@ test('manifest.json bị hỏng (HTML captive portal, JSON cụt, HTTP 204 hoặ
   assert.equal(s.built, prevBuilt);
   assert.equal(s.tf['1h'].count, prevCount);
 });
+
+test('search() gỡ bỏ abort listener sau khi xong và từ chối ngay khi AbortSignal đã bị hủy sẵn', async () => {
+  const rows = candles(600, 6e6), s = await visit(rows, 600);
+  let stops = 0, runs = 0;
+  const spyPool = {
+    run(op, args, first) { runs++; return pool.run(op, args, first); },
+    stop() { stops++; pool.stop(); },
+  };
+
+  // 1) Lượt tìm hoàn thành bình thường: hủy signal về sau KHÔNG được gọi pool.stop() nữa (không rò rỉ listener).
+  const ac = new AbortController();
+  const res = await search([{ store: s, tf: '1h' }], spyPool, flat(rows, 100, 130), () => {}, ac.signal);
+  assert.equal(res.hits[0].i, 100);
+  assert.equal(stops, 0);
+  ac.abort();
+  assert.equal(stops, 0, 'abort sau khi search() đã kết thúc không được kích hoạt listener cũ gọi pool.stop()');
+
+  // 2) Signal đã bị hủy trước khi gọi search(): từ chối ngay lập tức, không chạy thêm tác vụ nào trên pool.
+  const pre = new AbortController();
+  pre.abort(new DOMException('Đã hủy từ trước', 'AbortError'));
+  const runsBefore = runs;
+  await assert.rejects(
+    search([{ store: s, tf: '1h' }], spyPool, flat(rows, 100, 130), () => {}, pre.signal),
+    { name: 'AbortError' },
+    'signal đã aborted phải bị từ chối ngay thay vì chạy hết',
+  );
+  assert.equal(runs, runsBefore, 'không được gọi pool.run() khi signal đã aborted từ trước');
+});
+
