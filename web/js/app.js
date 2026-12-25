@@ -145,11 +145,11 @@ let lastBeatKey = '';
 async function beat() {
   drawStatus();
   if (mode === 'live') {
-    if (!live.ok) await sampler.feed.stored();
+    if (!live.ok || sampler.feed.stale) await sampler.feed.stored();
     sampler.paint(); gate();
     const beatKey = `${sampler.summary}|${scopeBytes()}`;
     if (beatKey !== lastBeatKey) { lastBeatKey = beatKey; drawScope(); }
-    const [st, msg] = liveStatus(live.ok, sampler.feed.live), dot = $('lv-state');
+    const [st, msg] = liveStatus(live.ok, sampler.feed.live, sampler.feed.stale), dot = $('lv-state');
     if (dot.dataset.state !== st) { dot.dataset.state = st; dot.title = msg; }
     put(dot.firstElementChild, msg);
     armed ||= scope().length > 0 && !scopeBytes();
@@ -296,7 +296,9 @@ matchMedia('(prefers-color-scheme:dark)').addEventListener('change', retheme);
 function drawStatus() {
   const all = Object.values(stores), ends = all.flatMap(s => TFS.slice(0, 6).map(t => s.timeOf(t, s.count(t)))), last = Math.max(...ends);
   const total = all.reduce((s, x) => s + TFS.reduce((n, t) => n + x.count(t), 0), 0), first = Math.min(...all.map(s => s.timeOf('1m', 0)));
-  put($('status'), `${int(total)} nến · ${all.length} đồng · ${day(first)}–${live?.ok ? 'nay' : `${day(last)} ${clock(last)}${live?.ok === false ? ' (chưa lấy được nến mới hơn)' : ''}`}`);
+  const freshLive = live?.ok && !sampler?.feed.stale;
+  const tail = live?.ok === false ? ' (chưa lấy được nến mới hơn)' : sampler?.feed.stale ? ' (sàn tạm ngừng cập nhật)' : '';
+  put($('status'), `${int(total)} nến · ${all.length} đồng · ${day(first)}–${freshLive ? 'nay' : `${day(last)} ${clock(last)}${tail}`}`);
 }
 
 /* ---------- khởi động ---------- */

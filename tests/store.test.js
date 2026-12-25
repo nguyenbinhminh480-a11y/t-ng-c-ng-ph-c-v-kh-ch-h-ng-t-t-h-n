@@ -7,9 +7,10 @@ import { allScores, best } from './oracle.js';
 
 // Trình duyệt giả: nơi lưu tệp đã tải, và máy chủ mà bài kiểm thử đổi được từng phần.
 const shelf = new Map();
+let putHook = null;
 globalThis.caches = { open: async () => ({
   match: async u => shelf.has(u) ? new Response(shelf.get(u)) : undefined, delete: async u => shelf.delete(u.url ?? u),
-  put: async (u, res) => { shelf.set(u, Buffer.from(await res.arrayBuffer())); }, keys: async () => [...shelf.keys()].map(url => ({ url })),
+  put: async (u, res) => { if (putHook) putHook(u); shelf.set(u, Buffer.from(await res.arrayBuffer())); }, keys: async () => [...shelf.keys()].map(url => ({ url })),
 }) };
 let menu, files, sea, asked = [], how = body => new Response(body);
 globalThis.fetch = async (u, init = {}) => {
@@ -291,4 +292,101 @@ test('hủy Store.range() và pull() bằng AbortSignal: dừng ngay, không là
   stopNet.abort();
   await assert.rejects(netJob, { name: 'AbortError' });
   assert.equal(tries, 1, 'pull() bị AbortSignal hủy không được retry');
+});
+
+test('nơi lưu báo đầy (QuotaExceededError): không đánh dấu "đã có sẵn" cho tệp chưa lưu được, phản ánh đúng từng khối', async () => {
+  const quotaErr = () => new DOMException('Quota exceeded', 'QuotaExceededError');
+  const rows = candles(900, 6e6); // 2 khối (500 + 400)
+  const s1 = await visit(rows, 900);
+  const fullBytes = s1.bytes('1h');
+  assert.equal(s1.left(['1h']), fullBytes);
+
+  try {
+    // 1. Nơi lưu đầy hoàn toàn khi search(): vẫn tìm đúng kết quả nhưng left() phải giữ nguyên 100% vì lưu được 0/2 khối.
+    putHook = () => { throw quotaErr(); };
+    const { hits } = await search([{ store: s1, tf: '1h' }], pool, flat(rows, 100, 130), () => {});
+    assert.equal(hits[0].i, 100);
+    assert.equal(shelf.size, 0);
+    assert.equal(s1.left(['1h']), fullBytes, 'lưu 0/2 khối thì không được báo còn 0 byte');
+
+    // 2. Nơi lưu đầy một nửa (chỉ lưu được khối 0, khối 1 báo đầy) qua Store.range(): left() phải đúng bằng dung lượng khối 1.
+    const s2 = await visit(rows, 900);
+    const [u0, u1] = [s2.url('1h', 0), s2.url('1h', 1)];
+    putHook = u => { if (u === u1) throw quotaErr(); };
+    assert.deepEqual([...(await s2.range('1h', 480, 40)).px], flat(rows, 480, 520));
+    assert.equal(shelf.has(u0), true);
+    assert.equal(shelf.has(u1), false);
+    assert.equal(s2.left(['1h']), s2.tf['1h'].blocks[1].bytes, 'chỉ khối 0 lưu được nên left() phải đúng bằng khối 1');
+
+    // 3. Bản lưu cũ bị hỏng bị xóa khỏi Cache Storage, sau đó ghi lại gặp đầy chỗ: phải bỏ khỏi saved.
+    const s3 = await visit(rows, 900);
+    const b0 = s3.url('1h', 0);
+    shelf.set(b0, Buffer.from('bản lưu hỏng'));
+    s3.saved.add(b0);
+    assert.equal(s3.left(['1h']), s3.tf['1h'].blocks[1].bytes);
+    putHook = () => { throw quotaErr(); };
+    assert.deepEqual([...(await s3.range('1h', 10, 20)).px], flat(rows, 10, 30));
+    assert.equal(shelf.has(b0), false);
+    assert.equal(s3.left(['1h']), s3.bytes('1h'), 'bản hỏng đã bị xóa và không ghi lại được thì phải bỏ khỏi saved');
+  } finally {
+    putHook = null;
+  }
+});
+
+test('pull() xử lý sạch Response không có luồng res.body (body=null, HTTP 204) thay vì lỗi TypeError', async () => {
+  const { pull } = await import('../web/js/net.js');
+  const payload = Uint8Array.from([1, 2, 3, 4, 5, 6]);
+  const rows = candles(600, 6e6), s = await visit(rows, 600);
+
+  let tries = 0;
+  how = () => {
+    tries++;
+    // Phản hồi hợp lệ nhưng body là null (chẳng hạn Response giả lập / proxy không trả ReadableStream).
+    return { ok: true, status: 200, body: null, arrayBuffer: async () => payload.buffer.slice(0) };
+  };
+  const got = await pull(s.url('1h', 0));
+  assert.deepEqual([...got], [...payload], 'phải đọc đủ byte qua arrayBuffer() khi res.body=null');
+  assert.equal(tries, 1, 'không được thất bại giả và thử lại khi res.body=null');
+
+  // HTTP 204 No Content có res.body === null: phải trả về mảng rỗng ngay ở lượt đầu, không văng TypeError.
+  tries = 0;
+  how = () => { tries++; return new Response(null, { status: 204 }); };
+  const empty = await pull(s.url('1h', 0));
+  assert.equal(empty.byteLength, 0);
+  assert.equal(tries, 1);
+});
+
+test('manifest.json bị hỏng (HTML captive portal, JSON cụt, HTTP 204 hoặc sai cấu trúc): báo lỗi tiếng Việt rõ ràng và không làm hỏng Store đang chạy', async () => {
+  const rows = candles(600, 6e6), s = await visit(rows, 600);
+  const badBodies = [
+    () => new Response('<!doctype html><html><body>Login Wi-Fi</body></html>', { status: 200 }),
+    () => new Response('{"block":500,"assets":', { status: 200 }),
+    () => new Response(null, { status: 204 }),
+    () => new Response(JSON.stringify({}), { status: 200 }),
+    () => new Response(JSON.stringify({ block: 500, overlap: 40, built: 1, assets: {} }), { status: 200 }),
+    () => new Response(JSON.stringify({
+      block: 500, overlap: 40, built: 1,
+      assets: { BTC: { digits: 2, tf: { '1h': { start: START, step: HOUR, count: 600, blocks: [] } } } },
+    }), { status: 200 }),
+  ];
+
+  for (const makeRes of badBodies) {
+    how = makeRes;
+    await assert.rejects(
+      Store.open(new URL(`http://kho${name++}.test/data/`)),
+      err => err instanceof Error && !(err instanceof SyntaxError) && !(err instanceof TypeError) && /Danh mục dữ liệu nến không hợp lệ/.test(err.message),
+      'Store.open() không được để lọt SyntaxError/TypeError thô hay chấp nhận danh mục rỗng/hỏng',
+    );
+  }
+
+  // Khi đang chạy bình thường mà gặp stale rồi tải phải manifest.json hỏng: báo lỗi rõ và giữ nguyên trạng thái Store cũ.
+  const prevBuilt = s.built, prevCount = s.tf['1h'].count;
+  files = {}; // kích hoạt 404 -> stale -> renew()
+  how = () => new Response('<html>502 Bad Gateway</html>', { status: 200 });
+  await assert.rejects(
+    s.range('1h', 10, 5),
+    err => err instanceof Error && !(err instanceof SyntaxError) && /Danh mục dữ liệu nến không hợp lệ/.test(err.message),
+  );
+  assert.equal(s.built, prevBuilt);
+  assert.equal(s.tf['1h'].count, prevCount);
 });

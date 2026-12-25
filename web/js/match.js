@@ -208,9 +208,9 @@ export function scan(q, block, starts, keep = 40, floor = 0, edges, begin = 0) {
   let cut = floor, near = [], rim = []; // near: những đoạn sát nhau có thể lọt danh sách, most là chặn trên của điểm
 
   const push = hit => {
-    if (top.length === keep && hit.score <= top[keep - 1].score) return;
+    if (top.length === keep && (hit.score < top[keep - 1].score || (hit.score === top[keep - 1].score && hit.i >= top[keep - 1].i))) return;
     let at = top.length;
-    while (at && top[at - 1].score < hit.score) at--;
+    while (at && (top[at - 1].score < hit.score || (top[at - 1].score === hit.score && top[at - 1].i > hit.i))) at--;
     top.splice(at, 0, hit);
     if (top.length > keep) top.pop();
     if (top.length === keep) cut = Math.max(floor, top[keep - 1].score);
@@ -268,10 +268,16 @@ export function rises({ px, n }, starts, ahead) {
   return [up, down];
 }
 
+const assetOf = s => typeof s === 'string' ? s : (s?.asset ?? '');
+const cmpText = (a, b) => a < b ? -1 : a > b ? 1 : 0;
+const cmpHit = (a, b) => b.score - a.score || cmpText(assetOf(a.store), assetOf(b.store)) || cmpText(a.tf ?? '', b.tf ?? '') || a.i - b.i;
+// Lùi sát dưới ngưỡng cắt để ứng viên bằng điểm từ khối về sau không bị loại sớm trước khi phá hoà tất định.
+const below = s => s > 0 ? Math.max(0, s - Number.EPSILON * Math.max(1, Math.abs(s))) : 0;
+
 // Gộp kết quả nhiều khối, nhiều khung, nhiều đồng: hits có {store, tf, i, score}. Bỏ đoạn chồng quá nửa trong cùng dãy nến.
 export function merge(hits, n, keep = 20) {
   const out = [];
-  for (const h of [...hits].sort((a, b) => b.score - a.score)) {
+  for (const h of [...hits].sort(cmpHit)) {
     if (out.some(o => o.store === h.store && o.tf === h.tf && Math.abs(o.i - h.i) < n / 2)) continue;
     out.push(h);
     if (out.length === keep) break;
@@ -282,14 +288,14 @@ export function merge(hits, n, keep = 20) {
 // Gom dần kết quả của các khối, theo thứ tự nào cũng được, thành đúng danh sách keep đoạn giống nhất.
 // Ở ranh giới hai khối, đoạn của khối này có thể loại đoạn của khối kia, và đoạn bị loại lại nhường chỗ cho một đoạn khác.
 // Vì vậy mọi đoạn khối gửi về đều được giữ tới lúc list(), khi đã đủ mặt, rồi mới chọn.
-// floor: đoạn không hơn mức này chắc chắn không lọt danh sách. Đã có 2·keep đoạn rời nhau đạt mức đó, mà mỗi đoạn được chọn
+// floor: đoạn dưới mức này chắc chắn không lọt danh sách. Đã có 2·keep đoạn rời nhau đạt mức đó, mà mỗi đoạn được chọn
 // chỉ loại nổi hai đoạn trong số ấy, nên danh sách cuối cùng có ít nhất keep đoạn từ mức đó trở lên.
 export class Best {
   constructor(n, keep = 20) { Object.assign(this, { n, keep, all: [], apart: [], floor: 0 }); }
   add(hits) {
     for (const h of hits) this.all.push(h);
     this.apart = merge([...this.apart, ...hits], this.n, 2 * this.keep);
-    if (this.apart.length === 2 * this.keep) this.floor = this.apart.at(-1).score;
+    if (this.apart.length === 2 * this.keep) this.floor = below(this.apart.at(-1).score);
   }
   list() { return merge(this.all, this.n, this.keep); }
 }

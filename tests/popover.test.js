@@ -263,7 +263,9 @@ test('countdown và liveStatus gọn sạch: bỏ chữ "đóng nến sau" và c
 
   assert.deepEqual(liveStatus(null, false), ['init', 'Đang kết nối…']);
   assert.deepEqual(liveStatus(true, true), ['live', 'Trực tiếp']);
+  assert.deepEqual(liveStatus(true, true, true), ['stale', 'Sàn tạm ngừng cập nhật nến mới']);
   assert.deepEqual(liveStatus(false, true), ['retry', 'Mất kết nối, đang thử lại']);
+  assert.deepEqual(liveStatus(false, true, true), ['retry', 'Mất kết nối, đang thử lại']);
   assert.deepEqual(liveStatus(false, false), ['offline', 'Không gọi được Binance, dùng dữ liệu có sẵn']);
 });
 
@@ -281,6 +283,7 @@ test('thanh đầu trực tiếp gói gọn 1 hàng: giá, biến động, đế
   assert.match(css, /\.lv-bar\{[^}]*container-type:inline-size/, '.lv-bar phải thích ứng theo container-type:inline-size');
   assert.match(css, /\.lv-dot\[data-state=live\]/, 'phải có màu chấm khi trực tiếp');
   assert.match(css, /\.lv-dot\[data-state=retry\]/, 'phải có màu chấm cảnh báo khi mất nối đang thử lại');
+  assert.match(css, /\.lv-dot\[data-state=stale\]/, 'phải có màu chấm cảnh báo khi sàn ngừng cập nhật');
   assert.match(css, /\.lv-dot\[data-state=offline\]/, 'phải có màu chấm cảnh báo đỏ khi ngoại tuyến');
 });
 

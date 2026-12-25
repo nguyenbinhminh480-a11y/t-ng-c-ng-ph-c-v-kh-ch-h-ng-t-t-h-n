@@ -5,7 +5,42 @@ import { fold, nests, slot, timeOf, weave } from './frame.js';
 import { pull } from './net.js';
 
 const cache = new Map(), got = new Set(); // khối đã giải nén, và địa chỉ mọi tệp đã tải từ lúc mở trang, chung cho mọi đồng
-const menu = async base => JSON.parse(new TextDecoder().decode(await pull(new URL('manifest.json', base), { cache: 'no-cache' })));
+const BAD_MENU = 'Danh mục dữ liệu nến không hợp lệ hoặc đang bị gián đoạn. Hãy thử lại sau ít phút.';
+const isObj = v => v !== null && typeof v === 'object' && !Array.isArray(v);
+const isInt = (v, min = 0) => Number.isSafeInteger(v) && v >= min;
+
+export function parseManifest(bytes) {
+  let man;
+  try {
+    man = JSON.parse(typeof bytes === 'string' ? bytes : new TextDecoder().decode(bytes));
+  } catch (cause) {
+    throw new Error(BAD_MENU, { cause });
+  }
+  if (!isObj(man) || !isInt(man.block, 1) || !isInt(man.overlap, 0) || !Number.isFinite(man.built) || !isObj(man.assets)) {
+    throw new Error(BAD_MENU);
+  }
+  const assets = Object.values(man.assets);
+  if (!assets.length) throw new Error(BAD_MENU);
+  for (const a of assets) {
+    if (!isObj(a) || !isInt(a.digits, 0) || !isObj(a.tf)) throw new Error(BAD_MENU);
+    const tfs = Object.values(a.tf);
+    if (!tfs.length) throw new Error(BAD_MENU);
+    for (const m of tfs) {
+      if (!isObj(m) || !Number.isFinite(m.start) || !Number.isFinite(m.step) || m.step < 0 || !Number.isSafeInteger(m.count) || !Array.isArray(m.blocks)) {
+        throw new Error(BAD_MENU);
+      }
+      if (m.blocks.length < Math.ceil(Math.max(0, m.count) / man.block)) throw new Error(BAD_MENU);
+      for (const b of m.blocks) {
+        if (!isObj(b) || typeof b.file !== 'string' || !b.file || typeof b.hash !== 'string' || !b.hash || !Number.isFinite(b.bytes) || b.bytes < 0) {
+          throw new Error(BAD_MENU);
+        }
+      }
+    }
+  }
+  return man;
+}
+
+const menu = async base => parseManifest(await pull(new URL('manifest.json', base), { cache: 'no-cache' }));
 const raceAbort = (p, signal) => {
   if (!signal) return p;
   if (signal.aborted) return Promise.reject(signal.reason ?? Object.assign(new Error('Aborted'), { name: 'AbortError' }));
@@ -83,12 +118,17 @@ export class Store {
     const { hash } = this.tf[tf].blocks[b];
     return { url: this.url(tf, b), hash, n: Math.min(this.block + this.overlap, this.tf[tf].count - b * this.block) };
   }
-  // Đã tải tệp này. saved: những tệp nằm trong Cache Storage, null nếu trình duyệt cấm lưu trữ.
-  mark(url) { got.add(url); this.saved?.add(url); }
+  // Đã tải tệp này. stored = true chỉ khi tệp thật sự nằm trong Cache Storage (không bị hết chỗ hay lỗi ghi).
+  // saved: những tệp đang nằm trong Cache Storage, null nếu trình duyệt cấm lưu trữ.
+  mark(url, stored = false) {
+    got.add(url);
+    if (stored) this.saved?.add(url);
+    else this.saved?.delete(url);
+  }
   load(tf, b) {
     const part = this.#part(tf, b), { url } = part;
     if (!cache.has(url)) {
-      const job = block(part).then(blk => { this.mark(url); return blk; });
+      const job = block(part).then(blk => { this.mark(url, blk.stored); return blk; });
       job.catch(() => cache.delete(url));
       cache.set(url, job);
       if (cache.size > 12) cache.delete(cache.keys().next().value);

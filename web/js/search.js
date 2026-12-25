@@ -48,7 +48,7 @@ async function once(stopped, list, pool, sample, onProgress, signal, { before, k
     const sum = table.get(key(j.store, j.tf)) ?? aheads.map(() => [0, 0]);
     table.set(key(j.store, j.tf), sum.map(([a, b], k) => [a + found.rise[k][0], b + found.rise[k][1]]));
     best.add(found.hits.map(h => ({ store: j.store, tf: j.tf, i: j.first + h.i, score: h.score })));
-    if (j.url) j.store.mark(j.url);
+    if (j.url) j.store.mark(j.url, found.stored);
     if (!signal?.aborted) onProgress(done += weight(j), total);
     j.parts = null;
     // Trao các phần vừa gộp. Việc nào đã đủ phần thì chạy ngay.

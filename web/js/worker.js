@@ -7,12 +7,13 @@ import { readChart } from './reader.js';
 // Khối có tệp thì tải, rồi gộp luôn thành các khung lớn trong into. Khối của khung gộp thì ghép từ parts, những phần đã gộp như thế.
 async function scanBlock({ raw, url, hash, first, n, parts, seam, grid, into = [], tail, sample, meta, begin = 0, scanStarts, starts, keep, floor, aheads }) {
   let block = raw ?? (parts ? weave(parts, first, n, seam) : await load({ url, hash, n }));
+  const stored = Boolean(block.stored);
   const folds = {};
   for (const c of into) folds[c.tf] = c.of in folds ? fold(folds[c.of], into.find(x => x.tf === c.of), c) : fold({ first, ...block }, grid, c);
   if (tail) block = join(block, tail);
   const closed = { px: block.px, n: block.n - (tail?.form ? 1 : 0) }; // nến đang chạy chưa tính là diễn biến sau
   const edges = [], hits = scan(prepare(sample, meta), block, scanStarts ?? starts ?? block.n, keep, floor, edges, begin);
-  return { folds, hits: [...hits, ...edges], rise: aheads.map(k => rises(closed, starts ?? block.n, k)) };
+  return { folds, hits: [...hits, ...edges], rise: aheads.map(k => rises(closed, starts ?? block.n, k)), stored };
 }
 
 export const run = ({ op, args }) => op === 'read' ? readChart(...args) : scanBlock(args[0]);

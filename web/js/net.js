@@ -16,7 +16,7 @@ const aborted = signal => signal?.reason ?? Object.assign(new Error('Aborted'), 
 export async function pull(url, init) {
   if (init?.signal?.aborted) throw aborted(init.signal);
   try { return await once(url, init); } catch (e) {
-    if (e.code === 'stale' || init?.signal?.aborted) throw e;
+    if (e?.code === 'stale' || init?.signal?.aborted) throw e;
     await wait(REST);
     if (init?.signal?.aborted) throw aborted(init.signal);
     return once(url, init);
@@ -36,12 +36,17 @@ async function once(url, init) {
     const res = await fetch(url, { ...init, signal: stop.signal });
     if (res.status === 404) throw stale();
     if (!res.ok) throw new Error(`máy chủ trả lời ${res.status}`);
+    if (!res.body?.getReader) return new Uint8Array(await res.arrayBuffer());
     const parts = [], body = res.body.getReader();
-    for (let r; !(r = await body.read()).done;) { alive(); parts.push(r.value); }
+    try {
+      for (let r; !(r = await body.read()).done;) { alive(); parts.push(r.value); }
+    } finally {
+      body.releaseLock?.();
+    }
     return new Uint8Array(await new Blob(parts).arrayBuffer());
   } catch (e) {
     if (outer?.aborted) throw aborted(outer);
-    throw e.code === 'stale' ? e : new Error('Không tải được dữ liệu nến, có thể do mạng yếu. Hãy thử lại.', { cause: e });
+    throw e?.code === 'stale' ? e : new Error('Không tải được dữ liệu nến, có thể do mạng yếu. Hãy thử lại.', { cause: e });
   } finally {
     clearTimeout(timer);
     outer?.removeEventListener('abort', onAbort);
