@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { TF_NAME, TF_GROUPS, countdown, liveStatus, findLabel, parseIntRange, rangePct } from '../web/js/format.js';
+import { TF_NAME, TF_GROUPS, countdown, liveStatus, findLabel, parseIntRange, pct, pctClass, rangePct } from '../web/js/format.js';
 import { placePopover, summarizeScope, summarizeSpan, summarizeConfig } from '../web/js/popover.js';
 import { ink, fit, drawHit } from '../web/js/draw.js';
 
@@ -414,6 +414,39 @@ test('rangePct và drawHit 1 nến giữ nguyên tỷ lệ biên độ thật (r
     globalThis.document = prevDoc; globalThis.getComputedStyle = prevStyle; globalThis.devicePixelRatio = prevDpr;
   }
 });
+
+test('pct, pctClass và rangePct không bao giờ hiện +0,00% / −0,00% kèm mũi tên màu sai và đồng nhất ở mọi ngưỡng biên', () => {
+  // Dưới ngưỡng làm tròn 0,005%: luôn hiển thị "0,00%" trung tính, không dấu và không tô màu tăng/giảm.
+  for (const v of [0, -0, 0.002, -0.002, 0.004999, -0.004999]) {
+    assert.equal(pct(v), '0,00%', `pct(${v}) phải trung tính`);
+    assert.equal(pctClass(v), '', `pctClass(${v}) phải rỗng`);
+  }
+  // Đúng ngưỡng 0,005% trở lên: hiện dấu và màu đồng nhất.
+  assert.equal(pct(0.005), '+0,01%');
+  assert.equal(pctClass(0.005), 'up');
+  assert.equal(pct(-0.005), '−0,01%');
+  assert.equal(pctClass(-0.005), 'down');
+
+  // Chuyển mượt từ 2 chữ số thập phân sang 1 chữ số tại 9,995% (không bị nhảy "10,00%").
+  assert.equal(pct(9.9949), '+9,99%');
+  assert.equal(pct(9.995), '+10,0%');
+  assert.equal(pct(-9.995), '−10,0%');
+  assert.equal(rangePct(9.9949), '9,99%');
+  assert.equal(rangePct(9.995), '10,0%');
+
+  // Giá trị không hữu hạn không bao giờ lọt chữ "NaN%" hay "∞%" ra giao diện.
+  for (const bad of [NaN, Infinity, -Infinity, undefined]) {
+    assert.equal(pct(bad), '');
+    assert.equal(pctClass(bad), '');
+    assert.equal(rangePct(bad), '');
+  }
+
+  // Bất biến đồng bộ: app.js và live-sample.js đều dùng pctClass chung làm nguồn chân lý duy nhất.
+  const appJs = read('web/js/app.js'), liveJs = read('web/js/live-sample.js');
+  assert.match(appJs, /class="\$\{pctClass\(o\.change\)\}"/, 'app.js phải dùng pctClass(o.change)');
+  assert.match(liveJs, /pctClass\(move\)/, 'live-sample.js phải dùng pctClass(move)');
+});
+
 
 
 

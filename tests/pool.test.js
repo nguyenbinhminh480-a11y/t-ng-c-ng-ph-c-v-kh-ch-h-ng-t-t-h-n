@@ -1,61 +1,115 @@
-// Nhóm worker khi worker chết hay treo mà không báo gì.
-import test, { mock } from 'node:test';
+// Nhóm worker đang chạy (web/js/pool.js): giới hạn số worker, ưu tiên việc gấp, tính tham số lúc chạy, dự phòng khi worker hỏng và huỷ sạch khi dừng.
+import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Pool } from '../web/js/service/pool.js';
+import { Pool } from '../web/js/pool.js';
 
-mock.timers.enable({ apis: ['setTimeout'] });
-const rest = async () => { for (let i = 0; i < 10; i++) await new Promise(setImmediate); }, pass = async s => { for (let k = 0; k < s; k++) { mock.timers.tick(1000); await rest(); } };
-let made = [], kind = [];
-// kind[k]: worker thứ k làm gì. 'tốt' trả lời ngay, 'chậm' chỉ trả lời khi được gọi hỏi, 'chết' không trả lời gì nữa.
-globalThis.Worker = class {
-  constructor() { this.kind = kind[made.length] ?? 'tốt'; this.got = []; made.push(this); }
-  terminate() { this.gone = true; }
-  postMessage(m) {
-    this.got.push(m);
-    if (this.kind === 'chết') return;
-    if (m.call) setImmediate(() => this.onmessage({ data: { call: true } }));
-    else if (this.kind === 'tốt') setImmediate(() => this.onmessage({ data: { id: m.id, ok: m.args } }));
-  }
-};
-const start = (...kinds) => { made = []; kind = kinds; return new Pool(2, { url: 'x', here: () => assert.fail('không cần tự làm') }); };
+const rest = () => new Promise(setImmediate);
 
-test('worker chết mà không báo: thay worker khác, việc vẫn xong', async () => {
-  const p = start('chết', 'tốt', 'tốt'), all = Promise.all(['a', 'b', 'c'].map(x => p.run('scan', x)));
-  await pass(40);
-  assert.deepEqual(await all, ['a', 'b', 'c']);
-  assert.ok(made[0].gone && !made[1].gone);
+function withFakeWorkers(makeBehavior, fn) {
+  const prev = globalThis.Worker;
+  const made = [];
+  globalThis.Worker = class FakeWorker {
+    constructor(url, opts) {
+      this.url = url;
+      this.opts = opts;
+      this.got = [];
+      this.terminated = false;
+      this.index = made.length;
+      made.push(this);
+      this.behavior = makeBehavior(this);
+    }
+    postMessage(msg) {
+      this.got.push(msg);
+      this.behavior?.(this, msg);
+    }
+    terminate() { this.terminated = true; }
+  };
+  return Promise.resolve().then(() => fn(made)).finally(() => { globalThis.Worker = prev; });
+}
+
+test('Pool giới hạn số worker đúng size, tái sử dụng worker rảnh và chạy việc gấp (soon) trước hàng đợi', async () => {
+  await withFakeWorkers(() => () => {}, async made => {
+    const p = new Pool(2);
+    const j1 = p.run('scan', 'a');
+    const j2 = p.run('scan', 'b');
+    const j3 = p.run('scan', 'c');
+    const j4 = p.run('read', 'urgent', true);
+    assert.equal(made.length, 2, 'không tạo vượt quá size worker');
+    assert.deepEqual(made.map(w => w.got.map(m => m.args)), [['a'], ['b']]);
+
+    made[0].onmessage({ data: { id: made[0].got[0].id, ok: 'done-a' } });
+    assert.equal(await j1, 'done-a');
+    assert.equal(made[0].got[1].args, 'urgent', 'việc soon=true phải nhảy lên đầu hàng đợi');
+
+    made[1].onmessage({ data: { id: made[1].got[0].id, ok: 'done-b' } });
+    assert.equal(await j2, 'done-b');
+    assert.equal(made[1].got[1].args, 'c');
+
+    made[0].onmessage({ data: { id: made[0].got[1].id, ok: 'done-urgent' } });
+    made[1].onmessage({ data: { id: made[1].got[1].id, ok: 'done-c' } });
+    assert.deepEqual([await j4, await j3], ['done-urgent', 'done-c']);
+    assert.equal(made.length, 2, 'worker rảnh được dùng lại, không tạo thừa');
+  });
 });
 
-test('mỗi worker nhận sẵn hai việc để việc sau tải trong lúc việc trước tính, nhưng chưa đủ worker thì gọi thêm đã', async () => {
-  const p = start('chậm', 'chậm'), jobs = [0, 1, 2, 3, 4].map(x => p.run('scan', x)), given = w => w.got.filter(m => !m.call).map(m => m.args);
-  await rest();
-  assert.deepEqual(made.map(given), [[0, 2], [1, 3]], 'chia đều, việc thứ năm phải chờ');
-  made[1].onmessage({ data: { id: made[1].got[0].id, ok: 'xong' } });
-  await rest();
-  assert.deepEqual(made.map(given), [[0, 2], [1, 3, 4]]);
-  assert.equal(await jobs[1], 'xong');
-  p.stop(); for (const k of [0, 2, 3, 4]) await assert.rejects(jobs[k], { name: 'AbortError' });
+test('Pool đánh giá hàm args() tại thời điểm phát việc để dùng ngưỡng điểm mới nhất và truyền mã lỗi từ worker', async () => {
+  await withFakeWorkers(() => () => {}, async made => {
+    const p = new Pool(1);
+    let floor = 0.2;
+    const j1 = p.run('scan', () => ({ floor }));
+    const j2 = p.run('scan', () => ({ floor }));
+    assert.equal(made[0].got[0].args.floor, 0.2);
+
+    floor = 0.85; // ngưỡng tăng trước khi việc 2 được phát
+    made[0].onmessage({ data: { id: made[0].got[0].id, ok: 'first' } });
+    assert.equal(await j1, 'first');
+    assert.equal(made[0].got[1].args.floor, 0.85, 'args() của việc đang đợi chỉ gọi khi phát việc');
+
+    made[0].onmessage({ data: { id: made[0].got[1].id, error: 'Tệp hỏng', code: 'BAD_BLOCK' } });
+    await assert.rejects(j2, err => err instanceof Error && err.message === 'Tệp hỏng' && err.code === 'BAD_BLOCK');
+  });
 });
 
-test('worker đang bận tải hay tính lâu thì để yên, miễn là còn trả lời', async () => {
-  const p = start('chậm'), job = p.run('scan', 'a');
-  await pass(600);
-  assert.equal(made.length, 1); assert.ok(!made[0].gone);
-  made[0].onmessage({ data: { id: made[0].got[0].id, ok: 'xong' } });
-  assert.equal(await job, 'xong');
-  const calls = made[0].got.length; await pass(60);
-  assert.equal(made[0].got.length, calls, 'hết việc thì thôi gọi');
+test('worker báo onerror thì Pool chuyển việc sang chạy trực tiếp trên worker.js, xong rồi lượt sau thử worker lại', async () => {
+  const sample = [100, 110, 95, 108, 108, 115, 102, 104, 104, 112, 100, 111, 111, 118, 107, 114, 114, 120, 110, 119];
+  const px = Int32Array.from([...sample, ...sample]);
+  const raw = { n: 10, px, idle: new Uint8Array(10) };
+
+  let round = 0;
+  await withFakeWorkers(w => (_, msg) => {
+    if (round === 0) {
+      let prevented = false;
+      setImmediate(() => {
+        w.onerror({ preventDefault() { prevented = true; } });
+        assert.equal(prevented, true, 'phải gọi preventDefault trên sự kiện lỗi worker');
+      });
+    } else {
+      setImmediate(() => w.onmessage({ data: { id: msg.id, ok: 'worker-recovered' } }));
+    }
+  }, async made => {
+    const p = new Pool(1);
+    const res = await p.run('scan', [{ raw, sample, starts: 6, keep: 2, floor: 0, aheads: [1] }]);
+    assert.ok(Array.isArray(res.hits) && res.hits.length >= 1 && res.hits[0].score > 0.99, 'đường dự phòng phải trả đúng kết quả thật từ worker.js');
+    assert.equal(p.broken, false, 'chạy xong đợt dự phòng phải reset broken để lượt sau thử worker lại');
+
+    round = 1;
+    assert.equal(await p.run('scan', 'next'), 'worker-recovered');
+    assert.equal(made.length, 2, 'lượt sau phải tạo lại worker mới');
+  });
 });
 
-test('việc nào làm treo cả hai worker thì báo lỗi, không chờ mãi', async () => {
-  const p = start('chết', 'chết'), t = assert.rejects(p.run('read', 'ảnh lạ'), /quá lâu/);
-  await pass(60); await t;
-  assert.equal(await p.run('read', 'ảnh thường'), 'ảnh thường', 'việc sau vẫn chạy');
-});
+test('stop() chấm dứt mọi worker đang chạy và từ chối cả việc đang xử lý lẫn việc chờ bằng AbortError', async () => {
+  await withFakeWorkers(() => () => {}, async made => {
+    const p = new Pool(2);
+    const jobs = ['a', 'b', 'c'].map(x => p.run('scan', x));
+    await rest();
+    assert.equal(made.length, 2);
 
-test('máy ngủ giữa chừng rồi dậy: không coi worker là đã chết', async () => {
-  const p = start('chậm'), job = p.run('scan', 'a');
-  await pass(12); mock.timers.tick(8 * 36e5); await rest(); await pass(3);
-  assert.ok(!made[0].gone);
-  p.stop(); await assert.rejects(job, { name: 'AbortError' });
+    p.stop();
+    assert.ok(made.every(w => w.terminated), 'mọi worker phải bị terminate()');
+    for (const j of jobs) await assert.rejects(j, { name: 'AbortError' });
+    assert.equal(p.all.size, 0);
+    assert.equal(p.queue.length, 0);
+    assert.equal(p.wait.size, 0);
+  });
 });

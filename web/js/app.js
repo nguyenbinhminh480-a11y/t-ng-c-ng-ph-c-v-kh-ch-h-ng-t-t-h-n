@@ -6,7 +6,7 @@ import { Live, Feed } from './live.js';
 import { search } from './search.js';
 import { outcome, MIN_LEN } from './match.js';
 import { drawHit } from './draw.js';
-import { TF_NAME, TF_GROUPS, when, int, pct, rangePct, score, mb, clock, day, put, chips, groupedChips, liveStatus, findLabel, parseIntRange } from './format.js';
+import { TF_NAME, TF_GROUPS, when, int, pct, pctClass, rangePct, score, mb, clock, day, put, chips, groupedChips, liveStatus, findLabel, parseIntRange } from './format.js';
 import { bindPopover, closePopovers, summarizeScope, summarizeSpan, summarizeConfig } from './popover.js';
 
 const $ = id => document.getElementById(id), TFS = Object.keys(TF_NAME);
@@ -282,7 +282,7 @@ function drawHits() {
     const sub = n === 1 ? (mid > 0 ? `biên độ ${rangePct((h.px[1] - h.px[2]) / mid * 100)}` : '') : `đến ${when(h.tf, t1)}`;
     return `<li><div><div class="score">${score(h.score)}</div><div class="where"><b>${at(h)}</b><span>${when(h.tf, t0)}</span>${sub ? `<span>${sub}</span>` : ''}</div></div>
       <canvas role="img" aria-label="Đoạn giống ${score(h.score)}, ${at(h)}, bắt đầu ${when(h.tf, t0)}"></canvas>
-      <div class="then">${o ? `<b class="${o.change > 0 ? 'up' : o.change < 0 ? 'down' : ''}">${pct(o.change)}</b><span>sau ${o.bars} nến</span><span>cao ${pct(o.high)}</span><span>thấp ${pct(o.low)}</span>` : '<span>Đoạn mới nhất, chưa có nến sau đó</span>'}</div></li>`;
+      <div class="then">${o ? `<b class="${pctClass(o.change)}">${pct(o.change)}</b><span>sau ${o.bars} nến</span><span>cao ${pct(o.high)}</span><span>thấp ${pct(o.low)}</span>` : '<span>Đoạn mới nhất, chưa có nến sau đó</span>'}</div></li>`;
   }).join('');
   paint();
 }

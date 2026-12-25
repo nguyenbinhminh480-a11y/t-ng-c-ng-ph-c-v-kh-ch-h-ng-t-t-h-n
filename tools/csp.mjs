@@ -6,7 +6,7 @@
 import { readFile, writeFile } from 'node:fs/promises';
 
 export const CSP = [
-  "default-src 'none'", "script-src 'self'", "worker-src 'self'", "img-src 'self' data:", "font-src 'self'",
+  "default-src 'none'", "script-src 'self'", "worker-src 'self'", "img-src 'self' data:", "font-src 'self'", "manifest-src 'self'",
   "style-src 'self' 'sha256-3pRED1tOXas1FXFoPb9TGCjmYe9XQsmO9OV23khV2nY='", // mã băm: kiểu chữ của logo TradingView mà Lightweight Charts tự thêm vào
   "connect-src 'self' https://data-api.binance.vision", "base-uri 'none'", "form-action 'none'",
 ].join('; ');
