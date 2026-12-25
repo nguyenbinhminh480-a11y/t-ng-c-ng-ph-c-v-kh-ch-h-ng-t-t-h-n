@@ -450,6 +450,12 @@ test('pct, pctClass và rangePct không bao giờ hiện +0,00% / −0,00% kèm 
   assert.match(liveJs, /pctClass\(move\)/, 'live-sample.js phải dùng pctClass(move)');
 });
 
-
-
-
+test('find() kiểm tra mẫu rỗng trước khi đọc mốc thời gian before của sampler', () => {
+  const appJs = read('web/js/app.js');
+  const body = appJs.slice(appJs.indexOf('async function find('), appJs.indexOf('// Mẫu đã đổi:'));
+  const guardAt = body.indexOf('if (!s');
+  const beforeAt = body.indexOf('sampler.feed.rows.at(-sampler.n)');
+  assert.ok(guardAt > 0 && beforeAt > 0, 'find() phải có cả chốt chặn mẫu rỗng lẫn tính mốc before');
+  assert.ok(guardAt < beforeAt, 'phải chặn !s trước khi truy cập sampler.feed.rows.at(-sampler.n) để tránh TypeError khi n === 0');
+  assert.match(body, /sampler\.feed\.rows\.at\(-sampler\.n\)\?\.t/, 'mốc before phải truy cập an toàn qua ?.');
+});

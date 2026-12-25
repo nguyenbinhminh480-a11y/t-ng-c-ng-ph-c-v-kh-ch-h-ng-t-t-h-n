@@ -14,26 +14,48 @@ export function isFeedStale(store, tf, latest, clock) {
   return clock - validUntil > STALE_GRACE_MS;
 }
 
+// Gộp các nến đã đóng từ sàn vào dãy hiện tại theo slot: giữ thứ tự tăng dần tuyệt đối, không trùng lặp,
+// không cắt lùi khi gặp phản hồi cũ và giữ nguyên phần lịch sử ensure() đã nạp khi có giao nhau.
+export function mergeClosedRows(store, tf, current, closed, near, keep) {
+  if (!closed.length) return current.slice(-keep);
+  const curLast = current.at(-1);
+  if (curLast && store.slot(tf, closed.at(-1).t) < store.slot(tf, curLast.t)) return current.slice(-keep);
+  const firstSlot = store.slot(tf, closed[0].t);
+  let rows;
+  if (!curLast) {
+    rows = [];
+  } else if (near || firstSlot <= store.slot(tf, curLast.t) + 1) {
+    let cut = current.length;
+    while (cut > 0 && store.slot(tf, current[cut - 1].t) >= firstSlot) cut--;
+    rows = current.slice(0, cut);
+  } else {
+    rows = [];
+  }
+  for (const r of closed) {
+    const nextSlot = store.slot(tf, r.t);
+    if (rows.length) {
+      for (let i = store.slot(tf, rows.at(-1).t) + 1; i < nextSlot; i++) { // sàn ngừng: nến phẳng như trong kho
+        const c = rows.at(-1).px[3];
+        rows.push({ t: store.timeOf(tf, i), closed: true, idle: 1, px: [c, c, c, c] });
+      }
+    }
+    rows.push(r);
+  }
+  return rows.slice(-keep);
+}
+
 // Những nến gần nhất của một đồng ở một khung, kể cả nến đang chạy. Tự mở rộng sâu hơn từ kho khi mẫu cần nhiều nến.
 export class Feed {
   constructor(store, tf) { Object.assign(this, { store, tf, rows: [], form: null, live: false, stale: false, keep: BASE_KEEP, fillJob: null }); }
 
   async poll() {
-    const { store, tf } = this, { step } = store.tf[tf], last = this.rows.at(-1);
-    const near = last && step && now() - last.t < 900 * step; // cách quá xa thì lấy lại từ đầu
+    const { store, tf } = this, last = this.rows.at(-1);
+    const gap = last ? store.slot(tf, now()) - store.slot(tf, last.t) : Infinity;
+    const near = gap >= 0 && gap < 900; // cách quá xa thì lấy lại từ đầu; tính theo slot để đúng cả khung tháng 1M (step = 0)
     // Nến đã đóng gần nhất được hỏi lại, phòng khi sàn sửa số ngay sau giờ đóng.
     const page = await klines(store.asset, store.digits, tf, near ? `startTime=${last.t}&limit=1000` : `limit=${Math.min(1000, this.keep + 1)}`);
     const closed = page.filter(r => r.closed);
-    let rows;
-    if (!near) rows = closed.length ? [] : this.rows.slice();
-    else rows = closed.length && closed[0].t <= last.t ? this.rows.slice(0, -1) : this.rows.slice();
-    for (const r of closed) {
-      for (let i = rows.length && store.slot(tf, rows.at(-1).t) + 1; i && i < store.slot(tf, r.t); i++) { // sàn ngừng: nến phẳng như trong kho
-        const c = rows.at(-1).px[3]; rows.push({ t: store.timeOf(tf, i), closed: true, idle: 1, px: [c, c, c, c] });
-      }
-      rows.push(r);
-    }
-    this.rows = rows.slice(-this.keep);
+    this.rows = mergeClosedRows(store, tf, this.rows, closed, near, this.keep);
     this.form = page.find(r => !r.closed) ?? null;
     this.stale = isFeedStale(store, tf, this.form ?? this.rows.at(-1), now());
     this.live ||= this.rows.length > 0 || this.form !== null;

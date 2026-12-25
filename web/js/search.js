@@ -9,14 +9,24 @@ import { late } from './net.js';
 //      rise(store, tf, ahead): [số lần tăng, số lần giảm] sau ahead nến, tính trên mọi đoạn đã quét của dãy đó }
 export async function search(...args) {
   const [list, pool, , , signal] = args, { store } = list[0], { built } = store;
-  const stopped = new Promise((_, no) => signal?.addEventListener('abort', () => { pool.stop(); no(signal.reason); }));
+  if (signal?.aborted) throw signal.reason;
+  let onAbort;
+  const stopped = new Promise((_, no) => {
+    if (!signal) return;
+    onAbort = () => { pool.stop(); no(signal.reason); };
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
   stopped.catch(() => {});
-  try { return await once(stopped, ...args); } catch (e) {
-    if (e.code !== 'stale') throw e;
-    pool.stop();
-    if (!await Promise.race([stopped, store.renew(built)])) throw e;
+  try {
+    try { return await once(stopped, ...args); } catch (e) {
+      if (e?.code !== 'stale') throw e;
+      pool.stop();
+      if (!await Promise.race([stopped, store.renew(built)])) throw e;
+    }
+    return await once(stopped, ...args); // kho vừa có bản mới trong lúc tìm: làm lại từ đầu với danh mục mới
+  } finally {
+    if (onAbort) signal.removeEventListener('abort', onAbort);
   }
-  return once(stopped, ...args); // kho vừa có bản mới trong lúc tìm: làm lại từ đầu với danh mục mới
 }
 async function once(stopped, list, pool, sample, onProgress, signal, { before, keep = 20, aheads = [], meta = null } = {}) {
   const q = prepare(sample, meta), { n } = q, needCtx = q.wSize > 0 && q.rel > 0, best = new Best(n, keep);
