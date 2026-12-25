@@ -15,6 +15,7 @@ const MIME = {
   '.mjs': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
@@ -98,7 +99,7 @@ export function createStaticServer(rootDir = DEFAULT_ROOT, { tls } = {}) {
       'content-type': MIME[ext] || 'application/octet-stream',
       'content-length': info.size,
     };
-    if (['.html', '.json', '.js', '.css'].includes(ext)) {
+    if (['.html', '.json', '.webmanifest', '.js', '.css'].includes(ext)) {
       headers['cache-control'] = 'no-cache';
     }
 

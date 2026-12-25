@@ -36,8 +36,17 @@ export const groupedChips = (box, key, groups, on) => {
   if (box.drawn !== html) box.innerHTML = box.drawn = html;
   for (const b of box.querySelectorAll(`[data-${key}]`)) b.setAttribute('aria-pressed', on(b.dataset[key]));
 };
-export const pct = v => `${v > 0 ? '+' : v < 0 ? '−' : ''}${(Math.abs(v) < 10 ? P2 : N1).format(Math.abs(v))}%`;
-export const rangePct = v => `${(Math.abs(v) < 10 ? P2 : N1).format(Math.abs(v))}%`;
+// Ngưỡng làm tròn hiển thị phần trăm: dưới 0,005% hiển thị trung tính "0,00%" (không dấu, không tô màu tăng/giảm); từ 9,995% chuyển sang 1 chữ số thập phân để không nhảy "10,00%".
+const PCT_ZERO = 0.005, PCT_N1_AT = 9.995;
+const formatPctAbs = abs => (abs < PCT_N1_AT ? P2 : N1).format(abs);
+export const pct = v => {
+  if (!Number.isFinite(v)) return '';
+  const abs = Math.abs(v);
+  if (abs < PCT_ZERO) return `${P2.format(0)}%`;
+  return `${v > 0 ? '+' : '−'}${formatPctAbs(abs)}%`;
+};
+export const pctClass = v => !Number.isFinite(v) || Math.abs(v) < PCT_ZERO ? '' : v > 0 ? 'up' : 'down';
+export const rangePct = v => Number.isFinite(v) ? `${formatPctAbs(Math.abs(v))}%` : '';
 export const score = v => `${N1.format(Math.min(100, Math.max(0, Math.floor(v * 1000) / 10)))}%`;
 export const mb = b => `${b < 1e6 ? P2.format(b / 1e6) : N1.format(b / 1e6)} MB`;
 export const countdown = sec => {

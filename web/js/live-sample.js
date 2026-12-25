@@ -2,7 +2,7 @@
 import { drawLive } from './draw.js';
 import { now } from './binance.js';
 import { MIN_LEN, CTX_LEN, contextMeta } from './match.js';
-import { TF_NAME, price, pct, put, countdown, parseIntRange } from './format.js';
+import { TF_NAME, price, pct, pctClass, put, countdown, parseIntRange } from './format.js';
 import { AssetPicker, TimeframePicker } from './popover.js';
 
 const $ = id => document.getElementById(id);
@@ -84,8 +84,9 @@ export class LiveSample {
     const digits = stores[asset].digits, cur = (form ?? rows.at(-1))?.px, more = Math.min(80, Math.max(8, Math.round(n * 0.3)));
     put($('lv-num'), cur ? price(cur[3], digits) : 'Đang tải…');
     put($('lv-unit'), cur ? ' USDT' : '');
-    put($('lv-move'), cur ? pct((cur[3] / cur[0] - 1) * 100) : '');
-    const mv = !cur || cur[3] === cur[0] ? '' : cur[3] > cur[0] ? 'up' : 'down';
+    const move = cur && cur[0] > 0 ? (cur[3] / cur[0] - 1) * 100 : NaN;
+    put($('lv-move'), pct(move));
+    const mv = pctClass(move);
     if ($('lv-move').className !== mv) $('lv-move').className = mv;
     const sig = `${canvas.clientWidth}x${canvas.clientHeight}|${asset}|${tf}|${n}|${rows.at(-1)?.t ?? ''}|${form ? form.px.join(',') : ''}`;
     if (!force && sig === this.frameSig) return;

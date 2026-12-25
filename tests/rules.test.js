@@ -7,7 +7,7 @@ import { Store } from '../web/js/store.js';
 
 const ROOT = path.resolve(import.meta.dirname, '..'), at = f => path.join(ROOT, f), text = f => readFileSync(at(f), 'utf8');
 const files = (dir, skip) => readdirSync(at(dir), { withFileTypes: true }).flatMap(e => e.name === skip ? [] : e.isDirectory() ? files(`${dir}/${e.name}`, skip) : [`${dir}/${e.name}`]);
-const WEB = files('web', 'data'), CODE = WEB.filter(f => /\.(html|css|js)$/.test(f)), MOC = JSON.parse(text('tests/moc.json'));
+const WEB = files('web', 'data'), CODE = WEB.filter(f => /\.(html|css|js|webmanifest)$/.test(f)), MOC = JSON.parse(text('tests/moc.json'));
 const DOCS = ['README.md', 'CLAUDE.md', 'docs', '.claude'].filter(f => existsSync(at(f))).flatMap(f => statSync(at(f)).isDirectory() ? files(f, 'superpowers') : [f]).filter(f => f.endsWith('.md'));
 const vi = (x, digits) => x.toLocaleString('vi-VN', { minimumFractionDigits: digits, maximumFractionDigits: digits });
 
