@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { TF_NAME, TF_GROUPS, countdown, liveStatus, findLabel, parseIntRange, pct, pctClass, rangePct } from '../web/js/format.js';
+import { TF_NAME, TF_GROUPS, countdown, liveStatus, findLabel, parseIntRange, pct, pctClass, rangePct, price, int, score, mb } from '../web/js/format.js';
 import { placePopover, summarizeScope, summarizeSpan, summarizeConfig } from '../web/js/popover.js';
 import { ink, fit, drawHit } from '../web/js/draw.js';
 
@@ -460,3 +460,27 @@ test('find() kiểm tra mẫu rỗng trước khi đọc mốc thời gian befor
   assert.ok(guardAt < beforeAt, 'phải chặn !s trước khi truy cập sampler.feed.rows.at(-sampler.n) để tránh TypeError khi n === 0');
   assert.match(body, /sampler\.feed\.rows\.at\(-sampler\.n\)\?\.t/, 'mốc before phải truy cập an toàn qua ?.');
 });
+
+test('price, int, score và mb trả chuỗi rỗng với đầu vào không hữu hạn hoặc digits không hợp lệ', () => {
+  for (const bad of [NaN, Infinity, -Infinity, undefined, null, '12']) {
+    assert.equal(price(bad, 2), '', `price(${String(bad)}, 2)`);
+    assert.equal(int(bad), '', `int(${String(bad)})`);
+    assert.equal(score(bad), '', `score(${String(bad)})`);
+    assert.equal(mb(bad), '', `mb(${String(bad)})`);
+  }
+  for (const badDigits of [NaN, Infinity, -1, 1.5, 400, '2']) {
+    assert.equal(price(12345, badDigits), '', `price(12345, ${String(badDigits)})`);
+  }
+  // Giữ nguyên hoàn toàn hành vi hợp lệ hiện có.
+  assert.equal(price(12345, 2), '123,45');
+  assert.equal(price(12345, 4), '1,2345');
+  assert.equal(price(42, 0), '42,00');
+  assert.equal(int(1234567), '1.234.567');
+  assert.equal(score(0.9999), '99,9%');
+  assert.equal(score(1.2), '100,0%');
+  assert.equal(score(-0.1), '0,0%');
+  assert.equal(mb(500_000), '0,50 MB');
+  assert.equal(mb(15_900_000), '15,9 MB');
+  assert.equal(mb(-1), '');
+});
+

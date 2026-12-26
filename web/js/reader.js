@@ -18,8 +18,12 @@ const hueGap = (a, b) => { const d = Math.abs(hue(a) - hue(b)); return Math.min(
 export class ReadError extends Error {}
 
 function view(img, crop) {
-  const x = Math.max(0, Math.round(crop?.x ?? 0)), y = Math.max(0, Math.round(crop?.y ?? 0));
-  const w = Math.min(img.width - x, Math.round(crop?.w ?? img.width)), h = Math.min(img.height - y, Math.round(crop?.h ?? img.height));
+  const rx = crop?.x ?? 0, ry = crop?.y ?? 0, rw = crop?.w ?? img.width, rh = crop?.h ?? img.height;
+  if (!Number.isFinite(rx) || !Number.isFinite(ry) || Number.isNaN(rw) || Number.isNaN(rh)) {
+    return { x: 0, y: 0, w: 0, h: 0, stride: img.width, d: img.data };
+  }
+  const x = Math.max(0, Math.round(rx)), y = Math.max(0, Math.round(ry));
+  const w = Math.max(0, Math.min(img.width - x, Math.round(rw))), h = Math.max(0, Math.min(img.height - y, Math.round(rh)));
   return { x, y, w, h, stride: img.width, d: img.data };
 }
 
@@ -395,8 +399,9 @@ function continuity(cs, up) {
 // colors (tuỳ chọn): [[r,g,b],[r,g,b]] do người dùng chỉ, màu tăng trước.
 export function readChart(img, crop, colors) {
   const v = view(img, crop);
-  if (v.w < 20 || v.h < 20) throw new ReadError('Vùng chọn quá nhỏ.');
+  if (!(v.w >= 20 && v.h >= 20)) throw new ReadError('Vùng chọn quá nhỏ.');
   const pal = palette(img, crop);
+  if (!pal.length) throw new ReadError('Vùng chọn quá nhỏ.');
   const { bg, pairs, vivid } = colorPairs(pal, v.w * v.h);
   const tries = colors ? [colors] : pairs;
   if (!tries.length) throw new ReadError('Không thấy hai màu nến trong ảnh. Hãy khoanh sát phần nến, hoặc tự chỉ màu nến.');
