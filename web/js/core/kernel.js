@@ -104,6 +104,17 @@ class Kernel {
   // Chặn trên là Infinity khi nhân không biết: đoạn gần như phẳng, tới mức sai số không còn nhỏ so với chính nó, hoặc đầu dãy chưa đủ nến đứng trước.
   sift(q, block, first, last, quiet, cut, offer) {
     this.#mine(block); this.#load(q, quiet);
+    // Đầu dãy chưa đủ CTX_LEN nến đứng trước: brief() trong scan.c lọc theo 14 ô BAR (còn giữ giá của khối trước)
+    // trước khi đặt chặn trên Infinity, nên cắt nhầm khi ngưỡng cao. Tính thẳng đoạn đầu này trước khi vào nhân.
+    if (q.n <= FEW && q.rel > 0 && first < CTX_LEN) {
+      const stop = Math.min(last, CTX_LEN), { idle } = block;
+      for (let i = first; i < stop; i++) {
+        let bad = 0;
+        for (let j = 0; j < q.n; j++) bad += idle[i + j];
+        if (bad <= quiet) cut = offer(i, Infinity);
+      }
+      first = stop;
+    }
     for (let from = first; from < last; from = this.#ints(NEXT, 1)[0]) {
       const got = this.#run.sieve(from, last, cut), at = this.#ints(AT, got), most = this.#floats(MOST, got);
       for (let k = 0; k < got; k++) cut = offer(at[k], most[k]);
