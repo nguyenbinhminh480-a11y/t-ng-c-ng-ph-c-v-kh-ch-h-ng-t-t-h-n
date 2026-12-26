@@ -5,7 +5,7 @@ import zlib from 'node:zlib';
 import path from 'node:path';
 import { readFile, readdir } from 'node:fs/promises';
 import { readChart, ReadError } from '../web/js/core/reader.js';
-import { axis, label, spots } from '../web/js/core/reader/mask.js';
+import { axis, gather, label, spots } from '../web/js/core/reader/mask.js';
 import { Paint } from '../web/js/core/reader/paint.js';
 import { decode } from '../web/js/core/codec.js';
 import { scan } from '../web/js/core/match.js';
@@ -118,6 +118,26 @@ test('không có lưới lẫn nhãn giá thì đường kẻ dọc là chỗ tr
 });
 
 // Người dùng có thể đưa nhầm một tấm ảnh chụp cảnh. Ảnh nhiều hạt từng làm bộ đọc chạy 24 giây, hoặc hiện câu lỗi nội bộ của trình duyệt.
+test('đánh số màu và gom mảnh theo vệt ra đúng như đi từng điểm một', () => {
+  const rnd = dice(8), bg = [18, 20, 26], pair = [[38, 166, 154], [239, 83, 80]], shades = [bg, ...pair, [30, 150, 140], [90, 92, 99]];
+  for (let round = 0; round < 60; round++) {
+    const w = 5 + Math.floor(rnd() * 40), h = 5 + Math.floor(rnd() * 30), d = new Uint8ClampedArray(4 * w * h), dense = round % 3, haze = round % 2 ? 4 : 1; // thưa, vừa, dày: mảnh rời, mảnh ngoằn ngoèo, mảnh có lỗ; haze: ảnh nén thì mỗi điểm lệch màu một chút
+    for (let i = 0, c = bg; i < w * h; i++) { if (rnd() < 0.6) c = shades[rnd() < 0.3 + 0.3 * dense ? 1 + Math.floor(rnd() * 4) : 0]; d.set([...c.map(v => v + Math.floor(rnd() * haze)), 255], 4 * i); }
+    const m = spots({ w, h, d }, bg), rgb = i => d.subarray(4 * i, 4 * i + 3).join(), at = Array.from({ length: w * h }, (_, i) => i).filter(i => bg.reduce((s, v, k) => s + (d[4 * i + k] - v) ** 2, 0) >= 144);
+    assert.deepEqual([...m.at], at); assert.deepEqual(at.map((_, j) => rgb(m.tints[m.tone[j]])), at.map(rgb)); assert.equal(new Set([...m.tints].map(rgb)).size, m.tints.length);
+    assert.deepEqual([...m.many], [...m.tints].map(t => at.filter(i => rgb(i) === rgb(t)).length));
+    label(m, d, bg, pair, []); gather(m);
+    const { lab } = m, seen = new Set(), blobs = [], near = i => [i % w ? i - 1 : -1, (i + 1) % w ? i + 1 : -1, i - w, i + w].filter(q => q >= 0 && q < w * h);
+    for (let s = 0; s < w * h; s++) if (lab[s] && !seen.has(s)) {
+      const own = [s]; seen.add(s); for (const i of own) for (const q of near(i)) if (lab[q] === lab[s] && !seen.has(q)) { seen.add(q); own.push(q); }
+      const xs = own.map(i => i % w), ys = own.map(i => Math.floor(i / w)), [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)]; blobs.push({ k: lab[s], n: own.length, x0, x1, y0, y1, w: x1 - x0 + 1, h: y1 - y0 + 1 });
+    }
+    assert.deepEqual(m.blobs, blobs); assert.ok(blobs.length > 1);
+    assert.deepEqual([...m.rows], Array.from({ length: h }, (_, y) => lab.subarray(y * w, y * w + w).filter(k => k).length));
+    for (let x = 0; x < w; x++) { const col = Array.from({ length: h }, (_, y) => y).filter(y => lab[y * w + x]); assert.deepEqual([m.head[x], m.foot[x]], [col[0] ?? h, col.at(-1) ?? -1]); }
+  }
+});
+
 test('ảnh chụp cảnh, ảnh nhiều hạt thì từ chối nhanh bằng lời dễ hiểu', () => {
   const W = 1600, rnd = dice(3), four = [[230, 40, 40], [20, 160, 120], [255, 255, 255], [40, 40, 200]], pick = n => Math.floor(rnd() * n);
   const kinds = [

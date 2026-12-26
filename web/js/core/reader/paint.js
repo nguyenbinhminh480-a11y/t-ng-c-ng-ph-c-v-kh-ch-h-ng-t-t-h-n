@@ -1,13 +1,14 @@
 // Học xem chính ảnh này vẽ nến thế nào, từ những nến đã nhận ra chắc chắn: thân rộng bao nhiêu cột, râu nằm ở cột nào, màu thật
 // của thân và của râu, nến đặc hay chỉ có viền, hàng nào có vạch giá chạy ngang, cột khối lượng phía sau nhạt tới đâu.
 // JPEG và phóng to thu nhỏ làm nét mảnh phai và lệch màu, nên màu ghi trong bảng màu của ảnh chưa đủ để đọc râu.
-import { dot, len2, median, minus, others, outlines } from './color.js';
+import { dot, len2, median, minus, others, outlines, whole } from './color.js';
 
 /** @typedef {{ u: RgbTuple, l2: number, rivals?: Array<{ u: RgbTuple, l2: number }> }} InkSpec */
 
 /** @param {number} x */
 const unit = x => Math.max(0, Math.min(1, x));
 const LOOSE = 0.45, STRICT = 0.3; // độ lệch màu cho phép của râu (tối đa) và của thân
+const SEATS = 4096, SEAT = 20; // số ô nhớ của Memo, và 32 trừ số bit của nó
 
 /** Trung vị của nhiều màu, từng kênh một: đếm thay cho xếp. */
 class Shades {
@@ -24,14 +25,21 @@ class Shades {
   }
 }
 
+/** Nhớ mực theo màu: cả trăm nghìn điểm được hỏi đi hỏi lại nhưng chỉ mang vài nghìn màu. Mỗi ô giữ một màu, màu mới đẩy màu cũ ra. */
+class Memo {
+  key = new Float64Array(SEATS).fill(-1); ink = new Float64Array(SEATS); off = new Float64Array(SEATS);
+}
+
 export class Paint {
+  /** @type {[null, Memo, Memo]} */ #solid = [null, new Memo(), new Memo()];
+  /** @type {[null, Memo, Memo]} */ #stem = [null, new Memo(), new Memo()];
   /** @param {ReaderView} v @param {ColorPairsResult} colors @param {ReadingCandidate} reading */
   constructor({ w, h, d }, { bg, vivid, gray }, { band, cs, grid, pair, drop, edges, shared }) {
     const real = cs.filter(c => c.sure), first = (/** @type {GridCandle} */ (cs[0])).slot, last = (/** @type {GridCandle} */ (cs[cs.length - 1])).slot, room = Math.round((band.y1 - band.y0) * 0.35) + 4;
     // Nến có thể vươn ra ngoài dải đã thấy (bị che, bị phai) nhưng không lấn sang ô khác của chart.
     const y0 = Math.max(0, band.y0 - room, ...band.others.filter(b => b.y1 < band.y0).map(b => b.y1 + 1));
     const y1 = Math.min(h - 1, band.y1 + room, ...band.others.filter(b => b.y0 > band.y1).map(b => b.y0 - 1));
-    this.w = w; this.d = d; this.bg = bg; this.drop = drop; this.shared = !!shared; this.y0 = y0; this.rows = y1 - y0 + 1;
+    this.w = w; this.d = d; this.px = whole(d); this.bg = bg; this.drop = drop; this.shared = !!shared; this.y0 = y0; this.rows = y1 - y0 + 1;
     this.first = first; this.last = last; this.p = grid.p; this.x0 = grid.x0; this.bw = grid.bw; this.q = 0.5 - grid.bw / 2; this.off = 0;
     /** @type {[null, InkSpec, InkSpec]} */ this.body = [null, { u: [0, 0, 0], l2: 0 }, { u: [0, 0, 0], l2: 0 }];
     /** @type {[null, InkSpec, InkSpec]} */ this.wick = [null, { u: [0, 0, 0], l2: 0 }, { u: [0, 0, 0], l2: 0 }];
@@ -42,7 +50,7 @@ export class Paint {
     /** @type {[boolean, boolean, boolean]} */ this.hollow = [false, false, false];
     this.w0 = 0; this.w1 = 0;
     this.line = new Uint8Array(this.rows);
-    this.gap = new Uint16Array(w * this.rows);
+    /** @type {Uint16Array} */ this.gap = new Uint16Array(0);
     this.#width(real, pair);
     this.#colors(real, pair);
     this.#lines();
@@ -82,8 +90,23 @@ export class Paint {
     return t < 0 ? 0 : t > 1 ? 1 : t;
   }
 
-  /** Mực của thân nến loại k: màu ruột, màu viền, hoặc màu pha giữa hai màu đó ở chỗ viền giáp ruột. @param {number} q @param {1 | 2} k @returns {number} */
+  /** Như blend(q, k), nhớ theo màu. @param {number} q @param {1 | 2} k @returns {number} */
   solid(q, k) {
+    const { key, ink, off } = this.#solid[k], c = /** @type {number} */ (this.px[q]), s = Math.imul(c, 0x9e3779b1) >>> SEAT;
+    if (key[s] !== c) { const was = this.off; this.off = NaN; ink[s] = this.blend(q, k); off[s] = this.off; key[s] = c; this.off = was; }
+    const o = /** @type {number} */ (off[s]); if (o === o) this.off = o;
+    return /** @type {number} */ (ink[s]);
+  }
+  /** Mực của râu nến loại k, nhớ theo màu. @param {number} q @param {1 | 2} k @returns {number} */
+  stem(q, k) {
+    const { key, ink, off } = this.#stem[k], c = /** @type {number} */ (this.px[q]), s = Math.imul(c, 0x9e3779b1) >>> SEAT;
+    if (key[s] !== c) { const was = this.off; this.off = NaN; ink[s] = this.ink(q, this.wick[k], this.loose[k] ** 2); off[s] = this.off; key[s] = c; this.off = was; }
+    const o = /** @type {number} */ (off[s]); if (o === o) this.off = o;
+    return /** @type {number} */ (ink[s]);
+  }
+
+  /** Mực của thân nến loại k: màu ruột, màu viền, hoặc màu pha giữa hai màu đó ở chỗ viền giáp ruột. @param {number} q @param {1 | 2} k @returns {number} */
+  blend(q, k) {
     const { u, l2 } = this.body[k], e = this.edge[k], a = this.ink(q, this.body[k]); if (!e || a === 1) return a;
     const b = Math.max(a, this.ink(q, e)); if (b === 1) return b;
     const { d, bg } = this, p = 4 * q, x = u[0] - e.u[0], y = u[1] - e.u[1], z = u[2] - e.u[2];
@@ -188,8 +211,11 @@ export class Paint {
 
   // gap: từ điểm này sang phải có bao nhiêu điểm liền nhau chỉ là nền. Phần lớn ô nhịp là nền, nên nhờ nó mà bỏ qua được cả hàng.
   #blanks() {
-    const { w, y0, rows } = this, least = 0.04 * Math.min(this.body[1].l2, this.wick[1].l2, this.body[2].l2, this.wick[2].l2); this.gap = new Uint16Array(w * rows);
-    for (let i = 0; i < rows; i++) for (let x = w - 1, n = 0; x >= 0; x--) this.gap[i * w + x] = n = this.far((y0 + i) * w + x) < least ? n + 1 : 0;
+    const { w, y0, rows, px } = this, least = 0.04 * Math.min(this.body[1].l2, this.wick[1].l2, this.body[2].l2, this.wick[2].l2), gap = this.gap = new Uint16Array(w * rows);
+    for (let i = 0, last = -1, blank = false; i < rows; i++) for (let x = w - 1, n = 0; x >= 0; x--) {
+      const q = (y0 + i) * w + x, c = /** @type {number} */ (px[q]); if (c !== last) { last = c; blank = this.far(q) < least; }
+      gap[i * w + x] = n = blank ? n + 1 : 0;
+    }
   }
 
   /** Cột khối lượng nằm sau nến là màu nến pha loãng: mức mực hai bên râu tụ ở một giá trị giữa 0 và 1. Trả về mức đó, 0 nếu không có.

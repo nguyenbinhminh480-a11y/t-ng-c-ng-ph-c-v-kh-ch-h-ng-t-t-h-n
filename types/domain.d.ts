@@ -427,10 +427,17 @@ interface MaskState {
   w: number;
   h: number;
   at: Int32Array;
+  tone: Int32Array;
+  tints: Int32Array;
+  many: Uint32Array;
+  on: Int32Array;
+  n: number;
   lab: Uint8Array;
   ink: Uint8Array;
   run: Uint16Array;
-  stack: Int32Array;
+  rows: Int32Array;
+  head: Int32Array;
+  foot: Int32Array;
   blobs: MaskBlob[] | null;
   drop: Int32Array | null;
   purity: number;
