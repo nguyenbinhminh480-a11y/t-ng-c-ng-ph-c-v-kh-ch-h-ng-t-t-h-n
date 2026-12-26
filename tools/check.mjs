@@ -8,10 +8,14 @@ import path from 'node:path';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const PIP = 'pip install -r tools/requirements.txt', NPM = 'npm ci', PW = 'npm run browser';
-// tên: việc gì, lệnh, dấu hiệu trong kết quả chứng tỏ đã chạy thật, cách cài khi thiếu. Bước nặng dùng hết các nhân nên chạy lần lượt.
+/** @typedef {{ what: string, run: [string, ...string[]], proof: RegExp, need: string, heavy?: boolean }} CheckStep */
+/** tên: việc gì, lệnh, dấu hiệu trong kết quả chứng tỏ đã chạy thật, cách cài khi thiếu. Bước nặng dùng hết các nhân nên chạy lần lượt.
+ * @type {Record<string, CheckStep>} */
 const STEPS = {
   ruff: { what: 'soát mã Python', run: ['ruff', 'check', '.'], proof: /All checks passed/, need: PIP },
   oxlint: { what: 'soát mã JavaScript', run: ['node', 'node_modules/oxlint/bin/oxlint', '--format', 'default', 'web/js', 'tests', 'tools'], proof: /Found 0 warnings and 0 errors[\s\S]*?on [1-9]\d* files/, need: NPM },
+  tsc: { what: 'kiểm kiểu TypeScript nghiêm ngặt', run: ['node', 'tools/typecheck.mjs'], proof: /TypeScript nghiêm ngặt: đạt (\d+\/\d+) cấu hình/, need: NPM, heavy: true },
+  bundle: { what: 'đóng gói bản sản xuất esbuild', run: ['node', 'tools/build-web.mjs'], proof: /Đóng gói sản xuất đạt: (\d+) tệp/, need: NPM, heavy: true },
   js: { what: 'kiểm thử JavaScript', run: ['node', '--test', '--test-timeout=60000', '--test-reporter=spec', 'tests/*.test.js'], proof: /pass ([1-9]\d*)/, need: '' },
   py: { what: 'kiểm thử Python', run: ['python3', '-m', 'unittest', 'tests/test_build.py'], proof: /Ran ([1-9]\d*) test/, need: PIP },
   web: { what: 'thao tác thật trong trình duyệt', run: ['node', 'tests/e2e.cjs'], proof: /([1-9]\d*) kịch bản đạt/, need: `${NPM} && ${PW}`, heavy: true },
@@ -19,14 +23,19 @@ const STEPS = {
 };
 const NOISE = /^\s*(?:✔|ok |\(node:\d+\) Experimental|\(Use `node --trace|ℹ (?!fail)|at .*\(node:internal)|^\s*$/, SKIPPED = /\b(?:skipped|todo|cancelled)[ =][1-9]/, MISSING = /Cannot find (?:module|package)|No module named|Executable doesn't exist|ENOENT/;
 
+/** @param {number} ms */
 const secs = ms => `${(ms / 1000).toFixed(1).replace('.', ',')} giây`;
+/** @param {string} name @returns {Promise<boolean>} */
 function step(name) {
-  const { what, run: [cmd, ...args], proof, need } = STEPS[name], t = Date.now();
+  const spec = STEPS[name];
+  if (!spec) return Promise.resolve(false);
+  const { what, run: [cmd, ...args], proof, need } = spec, t = Date.now();
   return new Promise(done => {
     let out = '';
+    /** @param {number} code */
     const end = code => {
       const seen = out.match(proof), why = code ? '' : !seen ? 'không thấy dấu hiệu là đã chạy thật' : SKIPPED.test(out) ? 'có bài bị bỏ qua' : '', ok = !code && !why;
-      console.log(`${ok ? 'đạt ' : 'HỎNG'} ${name.padEnd(6)} ${what}${ok && seen[1] ? `: ${seen[1]}` : ''}  (${secs(Date.now() - t)})${why ? ` ${why}` : ''}`);
+      console.log(`${ok ? 'đạt ' : 'HỎNG'} ${name.padEnd(6)} ${what}${ok && seen?.[1] ? `: ${seen[1]}` : ''}  (${secs(Date.now() - t)})${why ? ` ${why}` : ''}`);
       const note = out.match(/^TỐT HƠN MỐC.*$/m);
       if (!ok) console.log(`${out.split('\n').filter(l => !NOISE.test(l)).map(l => `    ${l}\n`).join('')}${need && MISSING.test(out) ? `    Thiếu công cụ? Cài bằng: ${need}\n` : ''}`); else if (note) console.log(`     ${note[0]}`);
       done(ok);
@@ -39,8 +48,8 @@ function step(name) {
 
 const names = process.argv.slice(2), chosen = names.length ? names : Object.keys(STEPS), odd = names.filter(n => !Object.hasOwn(STEPS, n));
 if (odd.length) { console.error(`Không có bước ${odd.join(', ')}. Các bước: ${Object.keys(STEPS).join(', ')}`); process.exit(2); }
-const t0 = Date.now(), results = await Promise.all(chosen.filter(n => !STEPS[n].heavy).map(step));
-for (const n of chosen.filter(n => STEPS[n].heavy)) results.push(await step(n));
+const t0 = Date.now(), results = await Promise.all(chosen.filter(n => !STEPS[n]?.heavy).map(step));
+for (const n of chosen.filter(n => STEPS[n]?.heavy)) results.push(await step(n));
 const bad = results.filter(ok => !ok).length;
 console.log(bad ? `HỎNG ${bad}/${results.length} bước, sau ${secs(Date.now() - t0)}` : `ĐẠT cả ${results.length} bước trong ${secs(Date.now() - t0)}`);
 process.exitCode = bad ? 1 : 0;

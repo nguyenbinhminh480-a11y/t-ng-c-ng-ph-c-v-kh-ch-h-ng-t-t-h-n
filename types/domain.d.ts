@@ -1,0 +1,686 @@
+// Shared domain contracts across core, io, service, ui, worker, and tools.
+// Pure ambient declarations (zero runtime footprint, checked with skipLibCheck: false).
+
+type OhlcTuple = [number, number, number, number];
+type RgbTuple = [number, number, number];
+type ColorPair = [RgbTuple, RgbTuple];
+type PriceSeries = Int32Array | Float64Array | readonly number[];
+
+interface CandleBlock {
+  n: number;
+  px: Int32Array;
+  idle: Uint8Array;
+  where?: ContextPlace | null | undefined;
+  kernel?: KernelLike | null | undefined;
+}
+
+interface CandleTail {
+  px: Int32Array;
+  idle: Uint8Array;
+  form?: boolean;
+}
+
+interface FrameGrid {
+  start: number;
+  step: number;
+}
+
+interface FoldRun {
+  first: number;
+  px: Int32Array;
+  idle: Uint8Array;
+}
+
+interface SeamCandle {
+  at: number;
+  px: OhlcTuple;
+}
+
+interface ManifestBlock {
+  file: string;
+  hash: string;
+  bytes: number;
+}
+
+interface ManifestTf extends FrameGrid {
+  count: number;
+  end: number;
+  binanceFrom: number;
+  close: number;
+  seam?: OhlcTuple;
+  blocks: ManifestBlock[];
+}
+
+interface ManifestAsset {
+  digits: number;
+  tf: Record<string, ManifestTf>;
+}
+
+interface Manifest {
+  format?: number;
+  block: number;
+  overlap: number;
+  built: number;
+  assets: Record<string, ManifestAsset>;
+}
+
+interface BlockPart {
+  url: string;
+  hash: string;
+  n: number;
+}
+
+interface BlockCutSpan {
+  a: number;
+  z: number;
+  first: number;
+  grid?: FrameGrid;
+  into?: FrameGrid;
+}
+
+interface BlockCutResult {
+  kept: boolean | 'full';
+  runs: FoldRun[];
+}
+
+interface CodecStep {
+  at: number;
+  end: number;
+  unit: number;
+  close: number;
+}
+
+interface CodecHeader {
+  n: number;
+  first: number;
+  R: Uint32Array;
+  W: Uint16Array;
+  T: Int32Array;
+  map: Int32Array;
+  steps: CodecStep[];
+  runs: number[];
+  live: number;
+  S: Int32Array;
+}
+
+interface EightSessions {
+  start: number;
+  px: Int32Array;
+}
+
+interface ContextStand {
+  tf: string;
+  start: number;
+  step: number;
+  first?: number;
+  eight?: EightSessions | null;
+}
+
+interface ContextPlace {
+  step: number;
+  eight: EightSessions | null;
+  ups: FrameGrid[];
+  time: (i: number) => number;
+}
+
+interface UpperSignalValue {
+  k: number;
+  m: number;
+  dir: number;
+  at: number;
+}
+
+interface IbsSignalValue {
+  at: number;
+  up: number;
+  low: number;
+}
+
+interface SweepSignalValue {
+  side: number;
+  at: number;
+}
+
+type SignalValue = number | UpperSignalValue | IbsSignalValue | SweepSignalValue;
+
+interface ContextFacts {
+  hour?: number | null;
+  streak?: number | null;
+  ibs?: IbsSignalValue | null;
+  fvg?: number | null;
+  session?: number | null;
+  day?: number | null;
+  atr?: number | null;
+  sweep?: SweepSignalValue | null;
+  er?: number | null;
+  up1?: UpperSignalValue | null;
+  up2?: UpperSignalValue | null;
+  round?: number | null;
+  pace?: number | null;
+  [key: string]: SignalValue | null | undefined;
+}
+
+interface ContextSignal<T = SignalValue> {
+  at: (px: PriceSeries, e: number, where: ContextPlace, want?: T) => T | null;
+  same: (a: T, b: T) => boolean;
+}
+
+interface ContextAimItem {
+  name: string;
+  want: SignalValue;
+  signal: ContextSignal<SignalValue>;
+}
+
+interface ContextMeta {
+  amp: number;
+  rel: number;
+}
+
+interface BodyRules {
+  at: Int32Array;
+  low: Float64Array;
+  high: Float64Array;
+  bare: Float64Array;
+}
+
+interface PreparedQuery {
+  n: number;
+  path: Float64Array;
+  shape: Float64Array;
+  geo: number[] | null;
+  amp: number;
+  rel: number;
+  weight: number;
+  marks: Uint16Array;
+  ban: Uint16Array;
+  body: BodyRules;
+  fine: number;
+  aim: ContextAimItem[] | null;
+  blame: number;
+}
+
+interface KernelLike {
+  unpack(words: Int32Array): CandleBlock;
+  hold(block: CandleBlock, tail?: CandleTail | null): CandleBlock;
+  fits(n: number): boolean;
+  sift(
+    q: PreparedQuery,
+    block: CandleBlock,
+    first: number,
+    last: number,
+    quiet: number,
+    cut: number,
+    offer: (i: number, most: number) => number,
+  ): void;
+}
+
+interface ScanHit {
+  i: number;
+  score: number;
+  near?: Int32Array | null;
+  miss?: string[];
+}
+
+interface SearchHit extends ScanHit {
+  store: StoreLike;
+  tf: string;
+}
+
+interface OutcomeSummary {
+  bars: number;
+  change: number;
+  high: number;
+  low: number;
+}
+
+interface AftermathHit extends SearchHit {
+  n: number;
+  ahead: number;
+  px: Int32Array;
+  after: Int32Array;
+  then: OutcomeSummary | null;
+  near: Int32Array;
+}
+
+interface KlineRow {
+  t: number;
+  closed: boolean;
+  idle: number;
+  px: OhlcTuple;
+}
+
+interface RawKlinesResponse {
+  raw: unknown;
+  asked: number;
+}
+
+interface StoreRange {
+  i: number;
+  n: number;
+  px: Int32Array;
+  idle: Uint8Array;
+}
+
+interface StoreTailState {
+  px: number[];
+  idle: number[];
+  form: KlineRow | null;
+  job: Promise<void> | null;
+  past: Promise<void> | null;
+  kept: number;
+}
+
+interface FoldTarget extends FrameGrid {
+  tf: string;
+  of: string;
+}
+
+interface ScanJobSpec {
+  store: StoreLike;
+  tf: string;
+  first: number;
+  n: number;
+  starts: number | undefined;
+  tail: CandleTail | undefined;
+  url?: string | undefined;
+  hash?: string | undefined;
+  grid?: FrameGrid | undefined;
+  into?: FoldTarget[] | undefined;
+  root?: string | undefined;
+  under?: number[] | undefined;
+  seam?: SeamCandle | undefined;
+  begin?: number | undefined;
+  scanStarts?: number | undefined;
+  stand?: ContextStand | undefined;
+  parts?: FoldRun[] | null | undefined;
+  wait?: number | undefined;
+  next?: Array<[ScanJobSpec, number]> | undefined;
+}
+
+interface ShelfLike {
+  full: boolean;
+  onChange: () => void;
+  look(sizes?: Map<string, number>): Promise<void>;
+  has(url: string): boolean;
+  near(url: string): boolean;
+  readonly used: number;
+  readonly able: boolean;
+  ready(urls: string[]): Promise<void>;
+  note(url: string, kept: boolean | 'full' | undefined, urls?: string[]): Promise<void>;
+  hold(): Promise<void>;
+  clear(): Promise<void>;
+  tell(): void;
+}
+
+interface StoreLike {
+  base: string | URL;
+  asset: string;
+  block: number;
+  overlap: number;
+  built: number;
+  digits: number;
+  tf: Record<string, ManifestTf>;
+  tail: Record<string, StoreTailState>;
+  shelf?: ShelfLike | undefined;
+  open: (part: BlockPart, spans: BlockCutSpan[]) => Promise<BlockCutResult>;
+  renew: (seen: number) => Promise<boolean>;
+  count(tf: string): number;
+  size(tf: string): number;
+  timeOf(tf: string, i: number): number;
+  slot(tf: string, ms: number): number;
+  indexOf(tf: string, ms: number): number;
+  source(tf: string, i: number): string;
+  url(tf: string, b: number): string;
+  bytes(tf: string): number;
+  needs(tfs: string[]): string[];
+  left(tfs: string[], wide?: boolean): number;
+  load(tf: string, b: number, a?: number, z?: number, into?: string): Promise<FoldRun & { n: number }>;
+  range(tf: string, i: number, n: number, signal?: AbortSignal): Promise<StoreRange>;
+  sessions(ms: number, signal?: AbortSignal): Promise<EightSessions | null>;
+  refresh(tf: string, wait?: number): Promise<void>;
+  read(tf: string, got: RawKlinesResponse): KlineRow[];
+  recall(tf: string): Promise<void>;
+  jobs(tf: string, tfs?: string[]): ScanJobSpec[];
+}
+
+interface CodedError extends Error {
+  code?: string;
+  status?: number;
+}
+
+interface JournalEntry {
+  at: number;
+  text: string;
+  times: number;
+  bad?: boolean;
+  laps?: Array<[string, number]>;
+  ms?: number;
+  more?: Record<string, unknown> | undefined;
+}
+
+interface StopwatchLike {
+  lap(part: string): void;
+  done(text: string, more?: Record<string, unknown>): void;
+}
+
+interface ReaderView {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  d: Uint8ClampedArray;
+}
+
+interface ImagePixels {
+  width: number;
+  height: number;
+  data: Uint8ClampedArray;
+}
+
+interface CropRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+interface PaletteEntry {
+  c: RgbTuple;
+  n: number;
+}
+
+interface ColorPairsResult {
+  bg: RgbTuple;
+  pairs: ColorPair[];
+  vivid: RgbTuple[];
+  gray: RgbTuple[];
+}
+
+interface MaskBlob {
+  k: number;
+  n: number;
+  x0: number;
+  x1: number;
+  y0: number;
+  y1: number;
+  w: number;
+  h: number;
+}
+
+interface MaskBand {
+  y0: number;
+  y1: number;
+  n: number;
+  parts: number;
+  volume: boolean;
+  others?: MaskBand[];
+}
+
+interface MaskState {
+  w: number;
+  h: number;
+  at: Int32Array;
+  lab: Uint8Array;
+  ink: Uint8Array;
+  run: Uint16Array;
+  stack: Int32Array;
+  blobs: MaskBlob[] | null;
+  drop: Int32Array | null;
+  purity: number;
+}
+
+interface GridSpec {
+  p: number;
+  x0: number;
+  bw: number;
+}
+
+interface GridCandle {
+  k: 1 | 2;
+  x: number;
+  L: number;
+  R: number;
+  top: number;
+  bottom: number;
+  high: number;
+  low: number;
+  sure: boolean;
+  slot: number;
+}
+
+interface ReadingCandidate {
+  quality: number;
+  cover: number;
+  fill: number;
+  smooth: number;
+  cs: GridCandle[];
+  grid: GridSpec;
+  band: MaskBand & { others: MaskBand[] };
+  pair: ColorPair;
+  up: 1 | 2;
+  sureUp: boolean;
+  drop: Int32Array | null;
+}
+
+interface FittedCandle {
+  slot: number;
+  x: number;
+  k: 1 | 2;
+  top: number;
+  bottom: number;
+  high: number;
+  low: number;
+  score: number;
+  sure: boolean;
+}
+
+interface ReadChartCandle {
+  x: number;
+  o: number;
+  h: number;
+  l: number;
+  c: number;
+  guess: boolean;
+  score?: number;
+}
+
+interface ReadChartResult {
+  candles: ReadChartCandle[];
+  pitch: number;
+  width: number;
+  colors: {
+    bg: RgbTuple;
+    up: RgbTuple;
+    down: RgbTuple;
+  };
+  warnings?: string[] | undefined;
+}
+
+interface AroundInput {
+  store: StoreLike;
+  tf: string;
+  first: number;
+  px: PriceSeries;
+}
+
+interface ScanTaskInput {
+  url?: string | undefined;
+  hash?: string | undefined;
+  first?: number | undefined;
+  n?: number | undefined;
+  parts?: FoldRun[] | null | undefined;
+  raw?: CandleBlock | undefined;
+  seam?: SeamCandle | null | undefined;
+  grid?: FrameGrid | undefined;
+  into?: FoldTarget[] | undefined;
+  tail?: CandleTail | undefined;
+  sample: PriceSeries;
+  meta?: ContextMeta | null | undefined;
+  facts?: ContextFacts | null | undefined;
+  stand?: ContextStand | undefined;
+  begin?: number | undefined;
+  starts?: number | undefined;
+  scanStarts?: number | undefined;
+  keep: number;
+  floor: number;
+  aheads: number[];
+  ahead?: number | undefined;
+}
+
+interface ScanBlockResult {
+  kept: boolean | 'full' | undefined;
+  folds: Record<string, FoldRun>;
+  hits: ScanHit[];
+  rise: Array<[number, number]>;
+  fast: boolean;
+  spent: number[];
+}
+
+interface WorkerRequest {
+  id?: number;
+  call?: boolean;
+  op: 'scan' | 'cut' | 'read';
+  args: unknown[];
+}
+
+interface WorkerPoolLike {
+  run<T = unknown>(op: 'scan' | 'cut' | 'read', args: unknown[] | (() => unknown[]), soon?: boolean): Promise<T>;
+  stop(op?: 'scan' | 'cut' | 'read'): void;
+}
+
+interface SearchOptions {
+  before?: number | undefined;
+  keep?: number | undefined;
+  aheads?: number[] | undefined;
+  ahead?: number | undefined;
+  meta?: ContextMeta | null | undefined;
+  around?: AroundInput | null | undefined;
+  watch?: StopwatchLike | null | undefined;
+}
+
+interface SearchResult {
+  hits: SearchHit[];
+  facts: ContextFacts | null;
+  stale: number;
+  total: number;
+  spent: Record<string, number>;
+  fast?: boolean | undefined;
+  rise: (store: StoreLike, tf: string, ahead: number) => [number, number] | undefined;
+}
+
+interface PrefsLike {
+  get<T>(k: string, ok: (v: unknown) => boolean, d: T): T;
+  set(k: string, v: unknown): void;
+}
+
+interface SampleTaken {
+  px: number[];
+  meta: ContextMeta | null;
+  realPrice: boolean;
+  before?: number | undefined;
+  key?: string | undefined;
+  around?: AroundInput | undefined;
+}
+
+interface SampleSourceLike {
+  readonly ready: boolean;
+  readonly summary: string;
+  readonly key?: string | undefined;
+  load?: () => Promise<boolean>;
+  take(): SampleTaken | null;
+}
+
+interface DisplayHit extends AftermathHit {
+  realPrice: boolean;
+  odd: number[] | null;
+}
+
+interface FoundPayload {
+  hits: SearchHit[];
+  facts: ContextFacts | null;
+  sample: PriceSeries;
+  n: number;
+  realPrice: boolean;
+  around?: AroundInput | undefined;
+}
+
+interface DisplayedFound {
+  hits: DisplayHit[];
+  facts: ContextFacts | null;
+  sample: PriceSeries;
+  n: number;
+  realPrice: boolean;
+  around?: AroundInput | undefined;
+}
+
+type ChipItem = readonly [string | number, string, (string | undefined)?];
+type ChipGroup = readonly [string, readonly ChipItem[]];
+type ScopeSet = readonly [string, readonly string[], (string | undefined)?];
+
+interface LiveFeedLike {
+  store: StoreLike;
+  tf: string;
+  rows: KlineRow[];
+  form: KlineRow | null;
+  live: boolean;
+  stale: boolean;
+  storedErr: unknown;
+  shared: number;
+  readonly latest: KlineRow | undefined;
+  readonly dated: number | null;
+  readonly left: number | null;
+  poll(): Promise<void>;
+  stored(): Promise<void>;
+  ensure(want: number, opts?: { refresh?: boolean; onRateLimit?: () => void }): Promise<boolean>;
+}
+
+type F64 = Float64Array;
+type I32 = Int32Array;
+type U8 = Uint8Array;
+type U16 = Uint16Array;
+type U32 = Uint32Array;
+
+interface ScratchRoom {
+  Or: F64; Hi: F64; Lr: F64; Ci: F64;
+  Tr: F64; Ti: F64; Zr: F64; Zi: F64;
+  SUM: F64; SQ: F64; EN: F64; RANGE: F64;
+  QUIET: I32; BODY: F64;
+}
+type ComplexPair = [F64, F64];
+type MixedSpectrum = [F64, F64, F64, F64, F64, F64, F64, F64, F64, F64];
+interface CandidateHit { i: number; most: number; score: number | undefined; }
+interface MergeableHit { store?: StoreLike | string; tf?: string; i: number; score: number; }
+
+interface WasmExports {
+  memory: { readonly buffer: ArrayBuffer; grow(delta: number): number };
+  heap(): number;
+  slot(slot: number): number;
+  block(px: number, quiet: number, n: number): void;
+  begin(state: number, bitPos: number, wPtr: number, rPtr: number, tables: number, maps: number): void;
+  ranges(live: number, room: number): void;
+  within(live: number, room: number, out: number, sign: number): void;
+  gaps(body: number, up: number, room: number, at: number, end: number, close: number, unit: number, px: number): void;
+  state(): number;
+  sample(n: number, quiet: number, fine: number): void;
+  sieve(from: number, last: number, cut: number): number;
+}
+
+type CodecRangesFn = (T: I32, V: I32, L: U8, map: I32, W: U16, R: U32, S: I32, out: I32) => void;
+type CodecWithinFn = (T: I32, V: I32, L: U8, map: I32, W: U16, R: U32, S: I32, room: I32, out: I32, sign: number) => void;
+type CodecGapsFn = (T: I32, V: I32, L: U8, map: I32, W: U16, R: U32, S: I32, body: I32, up: I32, down: I32, from: number, to: number, open: number, unit: number, px: I32, E: [number, number]) => void;
+
+type PoolOp = 'scan' | 'cut' | 'read';
+
+type SearchTarget = { store: StoreLike; tf: string };
+type SearchFn = (list: SearchTarget[], pool: WorkerPoolLike, sample: PriceSeries, onProgress: (done: number, total: number) => void, signal?: AbortSignal | null, opts?: SearchOptions) => Promise<SearchResult>;
+type SignSpec = [string | ((tf: string) => string), string | null, (v: SignalValue, closed: number) => string];
+type PhotoSourceLike = SampleSourceLike & { blank: boolean; filled: boolean; err: unknown; show(): void; quit(): boolean; open?(blob: Blob, note?: string | null): Promise<void> };
+interface MatchScreenOpts {
+  pool: WorkerPoolLike;
+  reader: WorkerPoolLike;
+  prefs: PrefsLike;
+  demo: () => Promise<Blob | null>;
+  free: () => number;
+  onFollow: () => void;
+}
+

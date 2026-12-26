@@ -3,36 +3,60 @@
 // JPEG và phóng to thu nhỏ làm nét mảnh phai và lệch màu, nên màu ghi trong bảng màu của ảnh chưa đủ để đọc râu.
 import { dot, len2, median, minus, others } from './color.js';
 
+/** @typedef {{ u: RgbTuple, l2: number, rivals?: Array<{ u: RgbTuple, l2: number }> }} InkSpec */
+
+/** @param {number} x */
 const unit = x => Math.max(0, Math.min(1, x));
 const LOOSE = 0.45, STRICT = 0.3; // độ lệch màu cho phép của râu (tối đa) và của thân
 
 export class Paint {
+  /** @param {ReaderView} v @param {ColorPairsResult} colors @param {ReadingCandidate} reading */
   constructor({ w, h, d }, { bg, vivid, gray }, { band, cs, grid, pair, drop }) {
-    const real = cs.filter(c => c.sure), first = cs[0].slot, last = cs[cs.length - 1].slot, room = Math.round((band.y1 - band.y0) * 0.35) + 4;
+    const real = cs.filter(c => c.sure), first = (/** @type {GridCandle} */ (cs[0])).slot, last = (/** @type {GridCandle} */ (cs[cs.length - 1])).slot, room = Math.round((band.y1 - band.y0) * 0.35) + 4;
     // Nến có thể vươn ra ngoài dải đã thấy (bị che, bị phai) nhưng không lấn sang ô khác của chart.
     const y0 = Math.max(0, band.y0 - room, ...band.others.filter(b => b.y1 < band.y0).map(b => b.y1 + 1));
     const y1 = Math.min(h - 1, band.y1 + room, ...band.others.filter(b => b.y0 > band.y1).map(b => b.y0 - 1));
-    Object.assign(this, { w, d, bg, drop, y0, rows: y1 - y0 + 1, first, last, p: grid.p, x0: grid.x0, bw: grid.bw, q: 0.5 - grid.bw / 2, off: 0 });
+    this.w = w; this.d = d; this.bg = bg; this.drop = drop; this.y0 = y0; this.rows = y1 - y0 + 1;
+    this.first = first; this.last = last; this.p = grid.p; this.x0 = grid.x0; this.bw = grid.bw; this.q = 0.5 - grid.bw / 2; this.off = 0;
+    /** @type {[null, InkSpec, InkSpec]} */ this.body = [null, { u: [0, 0, 0], l2: 0 }, { u: [0, 0, 0], l2: 0 }];
+    /** @type {[null, InkSpec, InkSpec]} */ this.wick = [null, { u: [0, 0, 0], l2: 0 }, { u: [0, 0, 0], l2: 0 }];
+    /** @type {[number, number, number]} */ this.loose = [0, LOOSE, LOOSE];
+    /** @type {[boolean, boolean, boolean]} */ this.hollow = [false, false, false];
+    this.w0 = 0; this.w1 = 0;
+    this.line = new Uint8Array(this.rows);
+    this.gap = new Uint16Array(w * this.rows);
     this.#width(real, pair);
     this.#colors(real, pair);
     this.#lines();
     // Thứ khác có thể che lên nến: đường màu, chữ và đường ngắm màu xám. Chỉ kể những màu thật sự phân biệt được với chính màu nến đó.
     // JPEG làm râu mảnh xám đi, nên ảnh đã nén thì không dám coi màu xám là thứ khác.
-    for (const k of [1, 2]) this.body[k].rivals = this.wick[k].rivals = [...others(vivid, pair), ...this.loose[k] < 0.17 ? gray : []].map(c => minus(c, bg)).filter(q => this.#apart(q, this.body[k], 0.03) && this.#apart(q, this.wick[k], 0.06)).map(u => ({ u, l2: len2(u) }));
+    for (const k of /** @type {const} */ ([1, 2])) {
+      const bk = this.body[k], wk = this.wick[k];
+      const r = [...others(vivid, pair), ...this.loose[k] < 0.17 ? gray : []].map(c => minus(c, bg)).filter(q => this.#apart(q, bk, 0.03) && this.#apart(q, wk, 0.06)).map(u => ({ u, l2: len2(u) }));
+      bk.rivals = wk.rivals = r;
+    }
     this.#blanks();
-    const seen = new Map(real.map(c => [c.slot, c])), [a, b] = [1, 2].map(k => this.#volume(k, seen)), near = (x, list) => list.some(y => Math.abs(x - y) < 0.08);
-    const both = [a.filter(x => near(x, b)), b.filter(x => near(x, a))]; this.pale = [[], ...both[0].length ? both : [a.slice(0, 1), b.slice(0, 1)]]; // hai màu luôn được pha loãng như nhau
+    const seen = new Map(real.map(c => [c.slot, c])), a = this.#volume(1, seen), b = this.#volume(2, seen);
+    /** @param {number} x @param {readonly number[]} list */
+    const near = (x, list) => list.some(y => Math.abs(x - y) < 0.08);
+    /** @type {[number[], number[]]} */
+    const both = [a.filter(x => near(x, b)), b.filter(x => near(x, a))];
+    /** @type {[number[], number[], number[]]} */
+    this.pale = both[0].length ? [[], both[0], both[1]] : [[], a.slice(0, 1), b.slice(0, 1)]; // hai màu luôn được pha loãng như nhau
   }
 
-  left(slot) { return Math.floor(this.x0 + slot * this.p + this.q); } // cột đầu tiên của thân
-  // Màu của điểm q (vị trí trong ảnh, chưa nhân 4) trừ đi nền; và bình phương độ khác nền.
-  diff(q) { const { d, bg } = this, p = 4 * q; return [d[p] - bg[0], d[p + 1] - bg[1], d[p + 2] - bg[2]]; }
-  far(q) { const { d, bg } = this, p = 4 * q; return (d[p] - bg[0]) ** 2 + (d[p + 1] - bg[1]) ** 2 + (d[p + 2] - bg[2]) ** 2; }
+  /** cột đầu tiên của thân @param {number} slot */
+  left(slot) { return Math.floor(this.x0 + slot * this.p + this.q); }
+  /** Màu của điểm q (vị trí trong ảnh, chưa nhân 4) trừ đi nền; và bình phương độ khác nền. @param {number} q @returns {RgbTuple} */
+  diff(q) { const { d, bg } = this, p = 4 * q; return [/** @type {number} */ (d[p]) - bg[0], /** @type {number} */ (d[p + 1]) - bg[1], /** @type {number} */ (d[p + 2]) - bg[2]]; }
+  /** @param {number} q @returns {number} */
+  far(q) { const { d, bg } = this, p = 4 * q; return (/** @type {number} */ (d[p]) - bg[0]) ** 2 + (/** @type {number} */ (d[p + 1]) - bg[1]) ** 2 + (/** @type {number} */ (d[p + 2]) - bg[2]) ** 2; }
 
-  // Mực của một màu tại điểm q: 0 là nền, 1 là đúng màu đó, -1 là thứ khác che lên. this.off là độ lệch màu của lần đo gần nhất.
-  ink(q, { u, l2, rivals }, rho2 = STRICT * STRICT) {
+  /** Mực của một màu tại điểm q: 0 là nền, 1 là đúng màu đó, -1 là thứ khác che lên. this.off là độ lệch màu của lần đo gần nhất.
+   * @param {number} q @param {InkSpec} spec @param {number} [rho2] @returns {number} */
+  ink(q, { u, l2, rivals = [] }, rho2 = STRICT * STRICT) {
     if (!(l2 > 0)) return 0;
-    const { d, bg } = this, p = 4 * q, a = d[p] - bg[0], b = d[p + 1] - bg[1], c = d[p + 2] - bg[2], f = a * a + b * b + c * c;
+    const { d, bg } = this, p = 4 * q, a = /** @type {number} */ (d[p]) - bg[0], b = /** @type {number} */ (d[p + 1]) - bg[1], c = /** @type {number} */ (d[p + 2]) - bg[2], f = a * a + b * b + c * c;
     if (f < l2 * 0.04) return 0;
     const t = (a * u[0] + b * u[1] + c * u[2]) / l2, r = f - t * t * l2; this.off = r / l2;
     if (r > rho2 * l2 || t > 1.4) return -1;
@@ -40,85 +64,112 @@ export class Paint {
     return t < 0 ? 0 : t > 1 ? 1 : t;
   }
 
-  // Màu q có thật sự khác phương với màu x không: phần lệch khỏi x phải đủ lớn.
-  #apart(q, { u, l2 }, share) { if (!(l2 > 0)) return true; const t = dot(q, u) / l2; return len2(q.map((x, i) => x - t * u[i])) > l2 * share; }
+  /** Màu q có thật sự khác phương với màu x không: phần lệch khỏi x phải đủ lớn. @param {RgbTuple} q @param {InkSpec} spec @param {number} share */
+  #apart(q, { u, l2 }, share) { if (!(l2 > 0)) return true; const t = dot(q, u) / l2; return len2([q[0] - t * u[0], q[1] - t * u[1], q[2] - t * u[2]]) > l2 * share; }
 
-  // Thân nến thứ s chiếm bw cột kể từ cột floor(x0 + s·p + q). Chọn bw và q sao cho hai cột mép có mực còn hai cột sát bên ngoài thì không;
-  // chỉ xét mép nên nến rỗng cũng đo được.
+  /** Thân nến thứ s chiếm bw cột kể từ cột floor(x0 + s·p + q). Chọn bw và q sao cho hai cột mép có mực còn hai cột sát bên ngoài thì không;
+   * chỉ xét mép nên nến rỗng cũng đo được.
+   * @param {readonly GridCandle[]} real @param {ColorPair} pair */
   #width(real, pair) {
-    const { w, p, x0, bw } = this, J = Math.ceil(Math.max(p, bw) / 2 + bw * 0.3) + 4, cols = [];
+    const { w, p, x0, bw } = this, J = Math.ceil(Math.max(p, bw) / 2 + bw * 0.3) + 4;
+    /** @type {Array<{ shift: number, col: Float64Array }>} */
+    const cols = [];
     for (const c of real) {
       if (c.bottom - c.top < 3) continue;
-      const u = minus(pair[c.k - 1], this.bg), l2 = len2(u), X = Math.floor(x0 + c.slot * p), step = Math.max(1, Math.floor((c.bottom - c.top) / 24)), col = new Float64Array(2 * J + 1); let n = 0;
-      for (let y = c.top + 1; y < c.bottom - 1; y += step, n++) for (let j = Math.max(-J, -X); j <= J && X + j < w; j++) col[j + J] += unit(dot(this.diff(y * w + X + j), u) / l2);
+      const u = minus(/** @type {RgbTuple} */ (pair[c.k - 1]), this.bg), l2 = len2(u), X = Math.floor(x0 + c.slot * p), step = Math.max(1, Math.floor((c.bottom - c.top) / 24)), col = new Float64Array(2 * J + 1); let n = 0;
+      for (let y = c.top + 1; y < c.bottom - 1; y += step, n++) for (let j = Math.max(-J, -X); j <= J && X + j < w; j++) col[j + J] = /** @type {number} */ (col[j + J]) + unit(dot(this.diff(y * w + X + j), u) / l2);
       cols.push({ shift: x0 + c.slot * p - X, col: col.map(v => v / n) });
     }
     if (cols.length < 3) return;
     let most = -Infinity;
     for (let wide = Math.max(1, Math.floor(bw * 0.7)); wide <= Math.min(Math.ceil(bw * 1.3) + 1, Math.max(bw, p * 1.02)); wide++) for (let q = -wide / 2 - 1; q <= -wide / 2 + 2; q += 0.1) {
       let sum = 0;
-      for (const { shift, col } of cols) { const a = J + Math.floor(shift + q), b = a + wide - 1; sum += col[a] + col[b] - col[a - 1] - col[b + 1]; }
+      for (const { shift, col } of cols) {
+        const a = J + Math.floor(shift + q), b = a + wide - 1;
+        sum += /** @type {number} */ (col[a]) + /** @type {number} */ (col[b]) - /** @type {number} */ (col[a - 1]) - /** @type {number} */ (col[b + 1]);
+      }
       if (sum > most + 1e-9) { most = sum; this.bw = wide; this.q = q; }
     }
   }
 
+  /** @param {readonly GridCandle[]} real @param {ColorPair} pair */
   #colors(real, pair) {
     const { w, bw, bg, d } = this, mid = Math.floor(bw / 2), reach = Math.max(1, Math.round(bw / 6)) + 1, lo = Math.max(0, mid - reach), hi = Math.min(bw - 1, mid + reach);
     const prof = new Float64Array(bw); // mực của râu trên từng cột trong bề rộng thân
-    this.body = []; this.wick = []; this.loose = []; this.hollow = [];
-    for (const k of [1, 2]) {
-      const base = minus(pair[k - 1], bg), l2 = len2(base), tally = [0, 1, 2].map(() => new Uint32Array(256)), thin = [[], [], []]; let full = 0, inside = 0, blank = 0;
+    for (const k of /** @type {const} */ ([1, 2])) {
+      const base = minus(/** @type {RgbTuple} */ (pair[k - 1]), bg), l2 = len2(base);
+      /** @type {[Uint32Array, Uint32Array, Uint32Array]} */
+      const tally = [new Uint32Array(256), new Uint32Array(256), new Uint32Array(256)];
+      /** @type {[number[], number[], number[]]} */
+      const thin = [[], [], []];
+      let full = 0, inside = 0, blank = 0;
       for (const c of real) {
         const L = this.left(c.slot), R = L + bw - 1;
         if (c.k !== k || L < 0 || R >= w) continue;
         for (let y = c.top + 1; y < c.bottom - 1; y++) for (let x = L; x <= R; x++) {
           const q = y * w + x, f = this.far(q);
           if (x > L + 1 && x < R - 1 && y > c.top + 2 && y < c.bottom - 3) { inside++; if (f < l2 * 0.06) blank++; }
-          if (f > l2 * 0.4 && x > L && x < R) { full++; for (let i = 0; i < 3; i++) tally[i][d[4 * q + i]]++; }
+          if (f > l2 * 0.4 && x > L && x < R) {
+            full++;
+            for (const i of /** @type {const} */ ([0, 1, 2])) { const ch = /** @type {number} */ (d[4 * q + i]); tally[i][ch] = /** @type {number} */ (tally[i][ch]) + 1; }
+          }
         }
         // Râu: vài hàng sát trên và sát dưới thân, nơi hai bên là nền.
-        for (const [from, dir] of [[c.top - 2, -1], [c.bottom + 1, 1]]) for (let y = from, t = 0; t < 5 && y >= this.y0 && y < this.y0 + this.rows; y += dir, t++) {
+        for (const [from, dir] of /** @type {const} */ ([[c.top - 2, -1], [c.bottom + 1, 1]])) for (let y = from, t = 0; t < 5 && y >= this.y0 && y < this.y0 + this.rows; y += dir, t++) {
           if (this.far(y * w + L) > l2 * 0.05 || this.far(y * w + R) > l2 * 0.05) break;
           let most = 0, on = 0;
           for (let j = lo; j <= hi; j++) { const f = this.far(y * w + L + j); if (f > most) { most = f; on = y * w + L + j; } }
           if (most < l2 * 0.05) break;
-          for (let j = lo; j <= hi; j++) prof[j] += Math.min(1, this.far(y * w + L + j) / most);
-          this.diff(on).forEach((x, i) => thin[i].push(x));
+          for (let j = lo; j <= hi; j++) prof[j] = /** @type {number} */ (prof[j]) + Math.min(1, this.far(y * w + L + j) / most);
+          const diffOn = this.diff(on);
+          thin[0].push(diffOn[0]); thin[1].push(diffOn[1]); thin[2].push(diffOn[2]);
         }
       }
-      const middle = i => { let v = 0; for (let n = tally[i][0]; n <= full >> 1; n += tally[i][v]) v++; return v - bg[i]; }; // trung vị, đếm thay cho xếp
+      /** trung vị, đếm thay cho xếp @param {0 | 1 | 2} i */
+      const middle = i => { let v = 0; for (let n = /** @type {number} */ (tally[i][0]); n <= full >> 1; n += /** @type {number} */ (tally[i][v])) v++; return v - bg[i]; };
       const hollow = inside > 20 && blank > inside * 0.5;
-      let body = full > 20 && !hollow ? [0, 1, 2].map(middle) : base, wick = thin[0].length > 12 ? thin.map(median) : body;
+      /** @type {RgbTuple} */
+      let body = full > 20 && !hollow ? [middle(0), middle(1), middle(2)] : base;
+      /** @type {RgbTuple} */
+      let wick = thin[0].length > 12 ? [median(thin[0]), median(thin[1]), median(thin[2])] : body;
       if (len2(wick) < len2(body) * 0.1) wick = body;
       const bl = len2(body), wl = len2(wick);
       if (bl > 0 && wl > 0 && dot(body, wick) / Math.sqrt(bl * wl) > 0.9 && wl > bl * 1.3) body = wick;
-      const zl = len2(wick), res = zl > 0 ? thin[0].map((_, i) => { const a = [thin[0][i], thin[1][i], thin[2][i]], t = dot(a, wick) / zl; return Math.sqrt(Math.max(0, len2(a) - t * t * zl) / zl); }).sort((a, b) => a - b) : [];
+      const zl = len2(wick), res = zl > 0 ? thin[0].map((_, i) => {
+        /** @type {RgbTuple} */
+        const a = [/** @type {number} */ (thin[0][i]), /** @type {number} */ (thin[1][i]), /** @type {number} */ (thin[2][i])];
+        const t = dot(a, wick) / zl; return Math.sqrt(Math.max(0, len2(a) - t * t * zl) / zl);
+      }).sort((a, b) => a - b) : [];
       this.body[k] = { u: body, l2: len2(body) }; this.wick[k] = { u: wick, l2: zl }; this.hollow[k] = hollow;
-      this.loose[k] = res.length > 12 ? Math.max(0.16, Math.min(LOOSE, res[Math.floor(res.length * 0.8)] * 1.6)) : LOOSE;
+      this.loose[k] = res.length > 12 ? Math.max(0.16, Math.min(LOOSE, /** @type {number} */ (res[Math.floor(res.length * 0.8)]) * 1.6)) : LOOSE;
     }
     const most = Math.max(...prof); this.w0 = Math.floor((bw - 1) / 2); this.w1 = Math.ceil((bw - 1) / 2); // cột của râu: như nhau ở mọi nến
     if (most > 0) {
       this.w0 = this.w1 = prof.indexOf(most);
-      while (this.w0 > 0 && prof[this.w0 - 1] > most * 0.5) this.w0--;
-      while (this.w1 < bw - 1 && prof[this.w1 + 1] > most * 0.5) this.w1++;
+      while (this.w0 > 0 && /** @type {number} */ (prof[this.w0 - 1]) > most * 0.5) this.w0--;
+      while (this.w1 < bw - 1 && /** @type {number} */ (prof[this.w1 + 1]) > most * 0.5) this.w1++;
     }
   }
 
   // Hàng có vạch ngang chạy suốt (vạch giá, đường ngắm): khe giữa các nến cũng có mực.
   #lines() {
-    const { w, y0, rows } = this, cols = [], least = Math.min(this.body[1].l2, this.body[2].l2) * 0.12; this.line = new Uint8Array(rows);
+    const { w, y0, rows } = this, least = Math.min(this.body[1].l2, this.body[2].l2) * 0.12;
+    /** @type {number[]} */
+    const cols = [];
+    this.line = new Uint8Array(rows);
     for (let s = this.first; s < this.last; s++) { const a = this.left(s) + this.bw, b = this.left(s + 1) - 1, m = (a + b) >> 1; if (b >= a && m > 0 && m < w - 1) cols.push(m); }
-    for (let i = 0; i < rows && cols.length > 4; i++) this.line[i] = +(cols.reduce((n, x) => n + (this.far((y0 + i) * w + x) > least), 0) > cols.length * 0.25);
+    for (let i = 0; i < rows && cols.length > 4; i++) this.line[i] = cols.reduce((n, x) => n + (this.far((y0 + i) * w + x) > least ? 1 : 0), 0) > cols.length * 0.25 ? 1 : 0;
   }
 
   // gap: từ điểm này sang phải có bao nhiêu điểm liền nhau chỉ là nền. Phần lớn ô nhịp là nền, nên nhờ nó mà bỏ qua được cả hàng.
   #blanks() {
-    const { w, y0, rows } = this, least = 0.04 * Math.min(...[1, 2].flatMap(k => [this.body[k].l2, this.wick[k].l2])); this.gap = new Uint16Array(w * rows);
+    const { w, y0, rows } = this, least = 0.04 * Math.min(this.body[1].l2, this.wick[1].l2, this.body[2].l2, this.wick[2].l2); this.gap = new Uint16Array(w * rows);
     for (let i = 0; i < rows; i++) for (let x = w - 1, n = 0; x >= 0; x--) this.gap[i * w + x] = n = this.far((y0 + i) * w + x) < least ? n + 1 : 0;
   }
 
-  // Cột khối lượng nằm sau nến là màu nến pha loãng: mức mực hai bên râu tụ ở một giá trị giữa 0 và 1. Trả về mức đó, 0 nếu không có.
-  // Chỉ tính những mảng cao từ bốn hàng: mép thân nến bị nhoè cũng nhạt nhưng chỉ dày một, hai hàng.
+  /** Cột khối lượng nằm sau nến là màu nến pha loãng: mức mực hai bên râu tụ ở một giá trị giữa 0 và 1. Trả về mức đó, 0 nếu không có.
+   * Chỉ tính những mảng cao từ bốn hàng: mép thân nến bị nhoè cũng nhạt nhưng chỉ dày một, hai hàng.
+   * @param {1 | 2} k @param {Map<number, GridCandle>} seen @returns {number[]} */
   #volume(k, seen) {
     const { w, y0, rows, bw, first, last, gap } = this, body = this.body[k], hist = new Float64Array(41); let sum = 0;
     if (bw >= 4) for (let s = first; s <= last; s++) {
@@ -127,11 +178,15 @@ export class Paint {
         const q = (y0 + i) * w + L, own = c && y0 + i >= c.top - 1 && y0 + i <= c.bottom, a = own || gap[i * w + L + 1] ? 0 : this.ink(q + 1, body); if (a <= 0.15 || a >= 0.85) { run = 0; continue; }
         const b = this.ink(q + bw - 2, body);
         if (Math.abs(a - b) >= 0.06 || Math.abs(a - this.ink(q + 2, body)) >= 0.06 || (run && Math.abs(a - was) >= 0.06)) { run = 0; continue; }
-        was = a; if (++run >= 4) { hist[Math.round((a + b) * 20)]++; sum++; }
+        was = a; if (++run >= 4) { const bin = Math.round((a + b) * 20); hist[bin] = /** @type {number} */ (hist[bin]) + 1; sum++; }
       }
     }
+    /** @type {number[]} */
     const out = [];
-    for (let j = 7; j < 34; j++) if (hist[j] >= hist[j - 1] && hist[j] > hist[j + 1] && hist[j - 1] + hist[j] + hist[j + 1] > Math.max(16, (last - first) * 0.5, sum * 0.15)) out.push(j);
-    return out.sort((a, b) => hist[b] - hist[a]).map(j => j / 40);
+    for (let j = 7; j < 34; j++) {
+      const hj = /** @type {number} */ (hist[j]), prev = /** @type {number} */ (hist[j - 1]), next = /** @type {number} */ (hist[j + 1]);
+      if (hj >= prev && hj > next && prev + hj + next > Math.max(16, (last - first) * 0.5, sum * 0.15)) out.push(j);
+    }
+    return out.sort((a, b) => /** @type {number} */ (hist[b]) - /** @type {number} */ (hist[a])).map(j => j / 40);
   }
 }
