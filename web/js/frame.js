@@ -41,8 +41,10 @@ export function weave(parts, first, n, seam) {
       px[4 * k + 1] = Math.max(px[4 * k + 1], p.px[4 * i + 1]); px[4 * k + 2] = Math.min(px[4 * k + 2], p.px[4 * i + 2]); px[4 * k + 3] = p.px[4 * i + 3];
       i++; k++; size--;
     }
-    px.set(p.px.subarray(4 * i, 4 * (i + size)), 4 * k); idle.set(p.idle.subarray(i, i + size), k);
-    have = k + size;
+    if (size > 0) {
+      px.set(p.px.subarray(4 * i, 4 * (i + size)), 4 * k); idle.set(p.idle.subarray(i, i + size), k);
+      have = Math.max(have, k + size);
+    }
   }
   if (have < n) throw new Error('Thiếu nến để gộp thành khung lớn');
   if (seam?.at >= first && seam.at < first + n) { px.set(seam.px, 4 * (seam.at - first)); idle[seam.at - first] = 0; }
