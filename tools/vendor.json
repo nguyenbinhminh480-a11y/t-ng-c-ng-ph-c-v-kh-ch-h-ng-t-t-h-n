@@ -12,7 +12,8 @@
     "mã npm": "sha512-uCZvVMkXSHx/ZIfx4ahVFFH1iyI+Lm2utPI5X12NXXfoAjWBm50tC6N9clm5vBrAl0Fm0sa5Vrnr1qYGcEs67A==",
     "đường dẫn trong gói": "files/inter-latin-wght-normal.woff2",
     "rút gọn": true,
-    "sha256": "2cf5c4697303e9609c67ec17e24ff46452231730ba5c4661d06ab56718dd5641"
+    "chỉ giữ": " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~ àáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵđÀÁẢÃẠĂẰẮẲẴẶÂẦẤẨẪẬÈÉẺẼẸÊỀẾỂỄỆÌÍỈĨỊÒÓỎÕỌÔỒỐỔỖỘƠỜỚỞỠỢÙÚỦŨỤƯỪỨỬỮỰỲÝỶỸỴĐ·×–—…−",
+    "sha256": "6764beb66bf8dc981866bbed559c1c241726068457b1099eeb12a96c2d8b99f6"
   },
   {
     "tệp": "web/vendor/fonts/inter-vietnamese.woff2",
@@ -20,7 +21,8 @@
     "mã npm": "sha512-uCZvVMkXSHx/ZIfx4ahVFFH1iyI+Lm2utPI5X12NXXfoAjWBm50tC6N9clm5vBrAl0Fm0sa5Vrnr1qYGcEs67A==",
     "đường dẫn trong gói": "files/inter-vietnamese-wght-normal.woff2",
     "rút gọn": true,
-    "sha256": "3837287b5054dd5f3d2f6f9ff82125b0cf3e11644d9d129b586b84efa79fc2fd"
+    "chỉ giữ": " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~ àáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵđÀÁẢÃẠĂẰẮẲẴẶÂẦẤẨẪẬÈÉẺẼẸÊỀẾỂỄỆÌÍỈĨỊÒÓỎÕỌÔỒỐỔỖỘƠỜỚỞỠỢÙÚỦŨỤƯỪỨỬỮỰỲÝỶỸỴĐ·×–—…−",
+    "sha256": "b0f56e9401d5c6cc61c4063f820b9c4452cb7c45d83d8631542f9c51d2fcf238"
   },
   {
     "tệp": "web/vendor/fonts/inter-tight-digits.woff2",

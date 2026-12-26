@@ -88,6 +88,12 @@ test('tệp lấy từ ngoài đúng từng byte với bản đã ghi nguồn g�
   for (const x of book) assert.equal(createHash('sha256').update(readFileSync(at(x['tệp']))).digest('hex'), x.sha256, `${x['tệp']} khác với bản dựng từ ${x['gói']}`);
 });
 
+test('phông đã rút gọn vẫn đủ mọi chữ trang viết ra: thiếu một chữ thì chữ đó hiện bằng phông khác, lạc hẳn giữa câu', () => {
+  const kept = new Set(JSON.parse(text('tools/vendor.json')).filter(x => /fonts\/inter-(?!tight)/.test(x['tệp'])).map(x => x['chỉ giữ']).join('')), signs = '▲▼◀▶▾←→✕≥'; // signs: hình chứ không phải chữ, Inter không có nên máy nào cũng vẽ bằng phông của máy
+  const seen = new Set([text('web/index.html'), text('web/style.css'), ...OURS.map(plain)].join('').normalize('NFC')); assert.ok(seen.has('ẵ') && kept.has('Ỹ'));
+  assert.deepEqual([...seen].filter(c => c >= ' ' && !kept.has(c) && !signs.includes(c)), []);
+});
+
 test('quy trình trên GitHub: mã ngoài ghim đúng bản, quyền ghi chỉ có ở bước đăng, và bước đó không chạy lệnh nào', () => {
   const flows = files('.github/workflows'), jobs = f => text(f).split(/^jobs:\n/m)[1].split(/^(?= {2}\w+:)/m);
   assert.ok(flows.length >= 2);

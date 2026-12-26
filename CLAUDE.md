@@ -27,6 +27,7 @@ python3 -m http.server 8000 -d web     # mở trang
 | Một lượt tìm | `web/js/service/search.js` → `web/js/service/pool.js` → `web/js/worker.js` → `web/js/service/jobs.js` |
 | Nến đang chạy | `web/js/service/live.js` |
 | Giao diện: `web/js/main.js` nối các tầng, `web/js/ui/match-screen.js` nối các phần của màn hình | hai nguồn mẫu `web/js/ui/live-sample.js`, `web/js/ui/photo-sample.js`; phạm vi `web/js/ui/scope.js`; lượt tìm `web/js/ui/finder.js`; kết quả `web/js/ui/results.js`; dùng chung `web/js/ui/dom.js` |
+| Chart: nét vẽ; đang thấy phần nào của dãy nến; vuốt, chụm, lăn, phím | `web/js/ui/draw.js`; `web/js/ui/view.js`; `web/js/ui/steer.js` |
 | Dựng và kiểm dữ liệu | `tools/fetch.py` → `tools/build.py` → `tools/verify.py` |
 
 Mã trang chia bốn tầng, tầng trên gọi tầng dưới, không gọi ngược: `ui` → `service` → `io` → `core`. `tests/rules.test.js` canh luật này.

@@ -8,8 +8,9 @@ Trang web lưu hình dáng chính xác của mọi nến BTC, ETH, BNB, SOL và 
 - **Nến trực tiếp:** chọn đồng, khung (5 phút, 15 phút hay bất kỳ khung nào) và số nến, từ 1 nến. Mẫu là những nến vừa đóng trên Binance; mỗi khi có nến mới đóng, trang tự tìm lại. Ngoài hình nến, trang so cả 13 tín hiệu bối cảnh: nến khung lớn, quét thanh khoản, FVG, đỉnh đáy hôm trước, giờ trong ngày…
 - **Ảnh chart:** dán, chọn hoặc kéo thả ảnh. Trang đọc từng nến và vẽ đè lên ảnh để bạn kiểm tra, sửa.
 - **Kết quả:** 20 đoạn giống nhất trong lịch sử của các đồng và khung đã chọn, kèm ngày giờ, độ giống, những tín hiệu bị lệch và diễn biến sau đó.
+- **Chart vuốt được như TradingView:** đoạn dài thì không ép hết vào một khổ hình nữa. Mỗi cây nến giữ bề ngang dễ nhìn (6 điểm, hình chưa vuốt thì không bao giờ dưới 4), vuốt ngang để xem tiếp, chụm để phóng, chạm hai lần để xem trọn, chạm dải thu nhỏ dưới chân hình để nhảy tới. Vuốt một hình kết quả thì cả 20 hình cùng tới chỗ đó để so với nhau. Nến trực tiếp vuốt về quá khứ được tới 20.000 cây; đang xem chỗ nào thì nến mới cũng không kéo đi.
 
-Mọi thao tác trên ảnh và biểu đồ làm được bằng chuột, bằng ngón tay, hoặc chỉ bằng bàn phím: mũi tên trái, phải để chọn nến, Enter để sửa, mũi tên lên, xuống để dời từng mức giá, Esc để thôi. Trang nhắc phím ngay tại chỗ cần dùng.
+Mọi thao tác trên ảnh và biểu đồ làm được bằng chuột, bằng ngón tay, hoặc chỉ bằng bàn phím: mũi tên trái, phải để chọn nến, Enter để sửa, mũi tên lên, xuống để dời từng mức giá, Esc để thôi; trên chart thì mũi tên trái, phải để dời, phím + và − để phóng, End để về nến mới nhất. Trang nhắc phím ngay tại chỗ cần dùng.
 
 Phần nến vẽ tiếp sau mỗi đoạn là chuyện đã xảy ra, không phải dự báo.
 
