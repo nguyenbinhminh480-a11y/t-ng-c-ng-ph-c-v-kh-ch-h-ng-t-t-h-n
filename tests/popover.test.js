@@ -267,6 +267,7 @@ test('countdown và liveStatus gọn sạch: bỏ chữ "đóng nến sau" và c
   assert.deepEqual(liveStatus(false, true), ['retry', 'Mất kết nối, đang thử lại']);
   assert.deepEqual(liveStatus(false, true, true), ['retry', 'Mất kết nối, đang thử lại']);
   assert.deepEqual(liveStatus(false, false), ['offline', 'Không gọi được Binance, dùng dữ liệu có sẵn']);
+  assert.deepEqual(liveStatus(false, false, false, true), ['offline', 'Không gọi được Binance và chưa tải được dữ liệu']);
 });
 
 test('thanh đầu trực tiếp gói gọn 1 hàng: giá, biến động, đếm ngược và chấm cảnh báo nằm trong .lv-bar, không còn .ticker thừa', () => {

@@ -402,3 +402,53 @@ test('Feed.poll(): không nhân đôi nến biên đã đóng vào form khi đ�
   }
 });
 
+test('Feed.stored(): lưu lỗi storedErr khi không tải được kho dự phòng và tự xóa khi có dữ liệu trở lại', async () => {
+  const f = new Feed(stores.ETH, '15m');
+  assert.equal(f.storedErr, null);
+  const prevFetch = globalThis.fetch;
+  const failStored = async feed => {
+    const job = feed.stored();
+    job.catch(() => {});
+    for (let k = 0; k < 5; k++) { await rest(); mock.timers.tick(1000); }
+    return job;
+  };
+  offline = true;
+  shelf.clear();
+  try {
+    // 1. Ngoại tuyến và tệp .bin chưa có trong cache: stored() từ chối và đánh dấu storedErr.
+    globalThis.fetch = async u => {
+      if (String(u).startsWith('file:')) throw new TypeError('Failed to fetch');
+      return prevFetch(u);
+    };
+    await assert.rejects(failStored(f), /Không tải được dữ liệu nến|mạng yếu/);
+    assert.ok(f.storedErr instanceof Error, 'phải ghi nhận storedErr để giao diện ngừng treo ở "Đang tải…"');
+    assert.equal(f.rows.length, 0);
+
+    // 2. Có dữ liệu kho lại (mạng nội bộ thông nhưng Binance vẫn mất): stored() nạp đủ và xóa storedErr.
+    globalThis.fetch = prevFetch;
+    await f.stored();
+    assert.equal(f.storedErr, null, 'tải được kho dự phòng thì phải xóa storedErr');
+    assert.equal(f.rows.length, 320);
+
+    // 3. Khởi động lại lỗi nhưng Binance phục hồi (poll() thành công): poll() tự xóa storedErr.
+    const f2 = new Feed(stores.LINK, '6h');
+    const origRange = stores.LINK.range.bind(stores.LINK);
+    stores.LINK.range = async () => { throw new Error('Không tải được dữ liệu nến, có thể do mạng yếu. Hãy thử lại.'); };
+    try {
+      await assert.rejects(f2.stored(), /Không tải được dữ liệu nến/);
+    } finally {
+      stores.LINK.range = origRange;
+    }
+    assert.ok(f2.storedErr instanceof Error);
+    offline = false;
+    globalThis.fetch = prevFetch;
+    await f2.poll();
+    assert.equal(f2.storedErr, null, 'poll() thành công phải xóa storedErr');
+    assert.ok(f2.rows.length > 0);
+  } finally {
+    offline = false;
+    globalThis.fetch = prevFetch;
+  }
+});
+
+

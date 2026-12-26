@@ -57,7 +57,7 @@ export function pickFormingRow(store, tf, rows, page, prevForm = null) {
 
 // Những nến gần nhất của một đồng ở một khung, kể cả nến đang chạy. Tự mở rộng sâu hơn từ kho khi mẫu cần nhiều nến.
 export class Feed {
-  constructor(store, tf) { Object.assign(this, { store, tf, rows: [], form: null, live: false, stale: false, keep: BASE_KEEP, fillJob: null }); }
+  constructor(store, tf) { Object.assign(this, { store, tf, rows: [], form: null, live: false, stale: false, keep: BASE_KEEP, fillJob: null, storedErr: null }); }
 
   async poll() {
     const { store, tf } = this, last = this.rows.at(-1);
@@ -70,13 +70,20 @@ export class Feed {
     this.form = pickFormingRow(store, tf, this.rows, page, this.form);
     this.stale = isFeedStale(store, tf, this.form ?? this.rows.at(-1), now());
     this.live ||= this.rows.length > 0 || this.form !== null;
+    if (this.rows.length || this.form) this.storedErr = null;
   }
 
   // Không gọi được Binance: tạm dùng các nến mới nhất trong kho.
   async stored() {
-    if (this.rows.length) return;
-    const { store, tf } = this, r = await store.range(tf, Math.max(0, store.count(tf) - this.keep), this.keep);
-    if (!this.rows.length) this.rows = Array.from({ length: r.n }, (_, k) => ({ t: store.timeOf(tf, r.i + k), closed: true, idle: r.idle[k], px: [...r.px.subarray(4 * k, 4 * k + 4)] }));
+    if (this.rows.length) { this.storedErr = null; return; }
+    try {
+      const { store, tf } = this, r = await store.range(tf, Math.max(0, store.count(tf) - this.keep), this.keep);
+      if (!this.rows.length) this.rows = Array.from({ length: r.n }, (_, k) => ({ t: store.timeOf(tf, r.i + k), closed: true, idle: r.idle[k], px: [...r.px.subarray(4 * k, 4 * k + 4)] }));
+      this.storedErr = null;
+    } catch (e) {
+      if (!this.rows.length) this.storedErr = e;
+      throw e;
+    }
   }
 
   // Bổ sung nến lịch sử phía trước khi người dùng chọn mẫu dài hơn số nến đang giữ trong bộ nhớ.

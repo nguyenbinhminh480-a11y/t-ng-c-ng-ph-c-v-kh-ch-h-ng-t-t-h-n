@@ -82,7 +82,7 @@ export class LiveSample {
     if (rows.length && this.len > rows.length) this.#grow();
     if (!canvas.clientWidth) return;
     const digits = stores[asset].digits, cur = (form ?? rows.at(-1))?.px, more = Math.min(80, Math.max(8, Math.round(n * 0.3)));
-    put($('lv-num'), cur ? price(cur[3], digits) : 'Đang tải…');
+    put($('lv-num'), cur ? price(cur[3], digits) : feed.storedErr ? 'Chưa có dữ liệu' : 'Đang tải…');
     put($('lv-unit'), cur ? ' USDT' : '');
     const move = cur && cur[0] > 0 ? (cur[3] / cur[0] - 1) * 100 : NaN;
     put($('lv-move'), pct(move));
