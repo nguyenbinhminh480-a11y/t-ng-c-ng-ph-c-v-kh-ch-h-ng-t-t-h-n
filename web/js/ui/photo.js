@@ -33,9 +33,9 @@ export class Photo {
     this.canvas.addEventListener('keydown', e => this.#keys(e));
     new ResizeObserver(() => this.draw()).observe(this.canvas.parentElement);
     // Bấm nút bằng bàn phím (detail = 0) thì hiện dấu cộng ở giữa ảnh để dời bằng phím mũi tên.
-    for (const m of ['crop', 'pick']) $(m).onclick = e => { if (this.image) this.#mode(this.mode === m ? null : m, e.detail ? null : this.#middle()); };
-    $('whole').onclick = () => { this.crop = null; this.read(); };
-    $('swap').onclick = () => { closePopovers(); this.colors = [this.colors[1], this.colors[0]]; this.fixed = true; this.read(); };
+    for (const m of ['crop', 'pick']) $(m).onclick = e => { if (this.image && !this.reading) this.#mode(this.mode === m ? null : m, e.detail ? null : this.#middle()); };
+    $('whole').onclick = () => { if (this.image && !this.reading) { this.crop = null; this.read(); } };
+    $('swap').onclick = () => { closePopovers(); if (this.image && !this.reading && this.colors) { this.colors = [this.colors[1], this.colors[0]]; this.fixed = true; this.read(); } };
     $('show-marks').onchange = () => this.draw();
   }
 
