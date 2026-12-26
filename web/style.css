@@ -88,7 +88,8 @@ input[type=range]{width:100%;height:26px;accent-color:var(--main);margin:0}
 .lv-dot[data-state=retry],.lv-dot[data-state=stale]{background:var(--warn);box-shadow:0 0 0 2px rgba(245,165,36,.28)}
 .lv-dot[data-state=offline]{background:var(--down);box-shadow:0 0 0 2px rgba(246,70,93,.32)}
 @container (min-width:480px){.lv-quote{flex-direction:row;align-items:center;justify-content:flex-start;gap:10px;padding:0 4px}#lv-price{font-size:17px}.lv-sub{font-size:12px;gap:8px;min-height:auto}}
-.lv-stage{flex:1;min-height:256px;background:var(--bg);border:1px solid var(--line);border-radius:8px;overflow:hidden;display:flex}#lv-chart{display:block;width:100%;height:100%}#lv-now{flex:none;width:38px;padding:0;margin:auto 8px 44px -46px}
+.lv-stage{flex:1;min-height:256px;background:var(--bg);border:1px solid var(--line);border-radius:8px;overflow:hidden;display:flex}#lv-chart{display:block;width:100%;height:100%}/* Nút nằm đè lên chart phải tự nâng lớp: iPhone vẽ canvas thành một lớp riêng, đè lên phần tử thường cùng khung. */
+#lv-now{position:relative;z-index:1;flex:none;width:38px;padding:0;margin:auto 8px 44px -46px}
 /* Vuốt ngang là dời nến, vuốt dọc vẫn là cuộn trang. */
 #lv-chart,#hits canvas{touch-action:pan-y;user-select:none;-webkit-user-select:none;cursor:grab}#lv-chart:active,#hits canvas:active{cursor:grabbing}
 .act{flex-shrink:0;padding:8px 12px 10px;border-top:1px solid var(--line);background:var(--panel);display:grid;gap:6px}
