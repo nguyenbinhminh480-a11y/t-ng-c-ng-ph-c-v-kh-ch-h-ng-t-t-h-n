@@ -42,6 +42,9 @@ Mỗi dòng ghi tên bài kiểm sẽ đỏ nếu lỗi quay lại. `tests/rules
 - **Sang nến trực tiếp trong lúc ảnh đang đọc, quay lại thì mất số nến và đoạn mẫu.** Phần ảnh bỏ qua tin "đọc xong" vì lúc đó không phải màn đang xem. Mỗi phần phải luôn giữ đúng chữ và nút của riêng nó; chỉ những ô dùng chung mới hỏi đang ở màn nào. Canh: `sang nến trực tiếp lúc ảnh đang đọc dở`.
 - **Nút "Cả ảnh", "20 cuối" không bao giờ sáng lên.** `dataset` luôn trả về chữ, đem so `===` với số thì lúc nào cũng khác. Canh: `sửa nến, đổi màu, chọn đoạn mẫu`.
 - **Kho chưa mở được mà nút Tìm vẫn bấm được, rồi trang bảo "Hãy chọn ít nhất một đồng".** Trạng thái "chưa có gì" phải khác với "người dùng không chọn gì". Canh: `chưa mở được kho nến thì không cho bấm Tìm`.
+- **Ảnh toàn nhiễu làm trang bận 10 đến 38 giây, có lúc hiện "Maximum call stack size exceeded".** `Math.min(...mảng)` tràn ngăn xếp khi mảng có cỡ trăm nghìn số, dùng `reduce`; ảnh không có nền một màu thì từ chối ngay từ đầu. Canh: `ảnh chụp cảnh, ảnh nhiều hạt thì từ chối nhanh`.
+- **Tệp ảnh 25 KB mở ra tốn 800 MB.** Cỡ tệp không nói gì về cỡ ảnh. Xem khổ ảnh từ phần đầu tệp bằng `<img>` rồi mới gọi `createImageBitmap`. Canh: `tệp sai, ảnh trống, dán ảnh`.
+- **Nến không thân thì kéo vạch xuống mãi không ăn, nhãn "Mở" đè lên "Đóng".** Hai vạch trùng nhau thì "vạch gần nhất" luôn là vạch trên. Chỗ nào chọn theo khoảng cách cũng phải nghĩ tới lúc bằng nhau. Canh: `nhãn của bốn vạch không đè lên nhau`.
 
 ## Đã thử, không ăn thua
 

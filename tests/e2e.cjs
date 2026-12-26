@@ -1,5 +1,5 @@
 // Thử toàn bộ thao tác trong trình duyệt thật, khổ máy tính và điện thoại.   node tests/e2e.cjs [thư mục ảnh chụp] [lọc theo tên]
-const { chromium, devices } = require('playwright'), assert = require('assert/strict'), http = require('http'), fs = require('fs'), os = require('os'), path = require('path');
+const { chromium, devices } = require('playwright'), assert = require('assert/strict'), http = require('http'), fs = require('fs'), os = require('os'), path = require('path'), zlib = require('zlib');
 const WEB = path.resolve(__dirname, '../web'), FX = path.resolve(__dirname, 'fixtures'), OUT = process.argv[2];
 const mime = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.woff2': 'font/woff2' };
 let lock; // ghi chính sách kết nối vào trang như lúc đăng thật
@@ -55,6 +55,11 @@ const openScan = async p => {
   await p.waitForFunction(() => document.getElementById('shot-wait').hidden && /nến/.test(document.getElementById('read-count').textContent));
 };
 const noSideScroll = async p => assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'trang bị tràn ngang');
+// Ảnh PNG một màu w×h: tệp bé tí mà mở ra thì khổng lồ.
+const plain = (w, h) => {
+  const u32 = (...a) => { const b = Buffer.alloc(4 * a.length); a.forEach((v, i) => b.writeUInt32BE(v, 4 * i)); return b; }, chunk = (kind, data) => { const b = Buffer.concat([Buffer.from(kind), data]); return Buffer.concat([u32(data.length), b, u32(zlib.crc32(b))]); };
+  return Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), chunk('IHDR', Buffer.concat([u32(w, h), Buffer.from([1, 0, 0, 0, 0])])), chunk('IDAT', zlib.deflateSync(Buffer.alloc((Math.ceil(w / 8) + 1) * h))), chunk('IEND', Buffer.alloc(0))]);
+};
 // Mọi thứ đang hiện trên màn hình đạt WCAG 2.2 mức AA theo axe-core.
 const AXE = fs.readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8');
 const fair = async (p, where) => {
@@ -98,6 +103,9 @@ const tests = {
     await p.mouse.click(box.x + box.width * 0.4, box.y + box.height * 0.5);
     await p.waitForSelector('#editor', { state: 'visible' });
     await p.snap('nen');
+    // Nến đoán thì nói bằng chữ và có nút tìm tới, không chỉ khác màu viền. Thêm hai nến, vì ảnh này nến nào cũng đọc rõ.
+    assert.ok(await p.isHidden('#unsure')); const name = () => text(p, '#ed-name'), at = +(await name()).match(/\d+/)[0]; await p.click('#ed-add'); await p.click('#ed-next'); await p.click('#ed-add'); assert.match(await text(p, '#read-note'), /^2 nến cam là đoán/); await p.click('#ed-next'); assert.equal(await name(), `Nến ${at + 4}/${n + 2}`);
+    for (const k of [at + 1, at + 3, at + 1]) { await p.click('#unsure'); assert.equal(await name(), `Nến ${k}/${n + 2} · đoán`); } await p.snap('doan'); await p.click('#ed-undo'); await p.click('#ed-undo'); assert.ok(await p.isHidden('#unsure')); assert.equal(await name(), `Nến ${at}/${n}`);
     await p.click('#ed-add'); assert.match(await text(p, '#read-count'), new RegExp(`${n + 1} nến`));
     await p.click('#ed-del'); await p.click('#ed-del'); assert.match(await text(p, '#read-count'), new RegExp(`${n - 1} nến`));
     for (let i = 0; i < 3; i++) await p.click('#ed-undo');
@@ -189,6 +197,8 @@ const tests = {
     await openScan(p);
     await p.setInputFiles('#file', { name: 'a.txt', mimeType: 'text/plain', buffer: Buffer.from('không phải ảnh') });
     await p.waitForSelector('#error', { state: 'visible' }); assert.match(await text(p, '#error'), /Không mở được tệp/);
+    // Tệp 25 KB mà mở hẳn ra thì tốn 800 MB: phải từ chối trước khi mở, và ảnh đang có vẫn còn nguyên.
+    await p.setInputFiles('#file', { name: 'to.png', mimeType: 'image/png', buffer: plain(16320, 12240) }); await says(p, '#error', /quá lớn, 16\.320×12\.240 điểm/); assert.match(await text(p, '#read-count'), /^64 nến$/); assert.ok(await p.isEnabled('#find'));
     const blank = Buffer.from(await p.evaluate(async () => { const c = new OffscreenCanvas(400, 300), g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, 400, 300); return [...new Uint8Array(await (await c.convertToBlob()).arrayBuffer())]; }));
     await p.setInputFiles('#file', { name: 'b.png', mimeType: 'image/png', buffer: blank });
     await p.waitForFunction(() => /Không thấy hai màu/.test(document.getElementById('error').textContent)); assert.ok(await p.isDisabled('#find') || await p.isHidden('#find'));

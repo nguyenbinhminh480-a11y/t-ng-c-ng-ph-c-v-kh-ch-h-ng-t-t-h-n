@@ -4,6 +4,9 @@ import { $, put, track, WAY } from './dom.js';
 import { fit, outline, FONT, MARKS } from './draw.js';
 
 const MOST_UNDO = 50, LEAST = 5; // ít hơn 5 nến thì không cho xoá tiếp
+const TAG = 20; // chiều cao nhãn của một vạch
+// Hai nhãn cùng một bên mà sát nhau (nến không thân, không râu) thì đẩy nhãn trên lên, nhãn dưới xuống cho khỏi đè; vạch vẫn nằm đúng mức giá.
+const apart = (a, b) => { const d = Math.max(0, TAG + 2 - (b - a)) / 2; return [a - d, b + d]; };
 
 export class Editor {
   // redraw(): vẽ lại ảnh; edited(): nến đã đổi; leave(cách trả): đưa tiêu điểm bàn phím về ảnh.
@@ -37,7 +40,7 @@ export class Editor {
     this.sel = i;
     $('editor').hidden = i < 0;
     if (i >= 0) {
-      $('ed-name').textContent = `Nến ${i + 1}/${candles.length}`;
+      $('ed-name').textContent = `Nến ${i + 1}/${candles.length}${candles[i].guess ? ' · đoán' : ''}`;
       $('ed-prev').disabled = i === 0; $('ed-next').disabled = i === candles.length - 1;
       $('ed-undo').disabled = !this.undo.length; $('ed-del').disabled = candles.length <= LEAST;
     }
@@ -65,18 +68,19 @@ export class Editor {
   draw() {
     if (this.sel < 0) return;
     const { c, k, ox, oy, w, h } = this.lens || this.#lens(), { g } = fit(this.box), { image, width } = this.sheet, keys = this.box.matches(':focus-visible'), levels = this.#levels(c);
+    const ys = levels.map(([, v]) => (-v - oy) * k), [high, low] = apart(ys[0], ys[3]), [top, bottom] = apart(ys[1], ys[2]), tags = [high, top, bottom, low];
     g.imageSmoothingEnabled = false;
     g.clearRect(0, 0, w, h);
     g.drawImage(image, -ox * k, -oy * k, image.width * k, image.height * k);
     outline(g, c, width, { k, ox, oy, line: 2 });
     g.font = `600 ${FONT}`; g.textBaseline = 'middle';
-    levels.forEach(([t, v], i) => {
-      const y = (-v - oy) * k, left = i === 1 || i === 2, x = left ? 8 : w - 8, on = keys && i === this.level;
+    levels.forEach(([t], i) => {
+      const y = ys[i], tag = tags[i], left = i === 1 || i === 2, x = left ? 8 : w - 8, on = keys && i === this.level;
       g.strokeStyle = on ? MARKS.chosen : MARKS.read; g.lineWidth = on ? 2 : 1; g.setLineDash([4, 4]);
       g.beginPath(); g.moveTo(left ? 0 : w / 2, y); g.lineTo(left ? w / 2 : w, y); g.stroke(); g.setLineDash([]);
       const tw = g.measureText(t).width + 12;
-      g.fillStyle = on ? MARKS.chosen : MARKS.read; g.fillRect(left ? x - 4 : x - tw + 4, y - 10, tw, 20);
-      g.fillStyle = MARKS.text; g.textAlign = left ? 'left' : 'right'; g.fillText(t, left ? x + 2 : x - 2, y);
+      g.fillStyle = on ? MARKS.chosen : MARKS.read; g.fillRect(left ? x - 4 : x - tw + 4, tag - TAG / 2, tw, TAG);
+      g.fillStyle = MARKS.text; g.textAlign = left ? 'left' : 'right'; g.fillText(t, left ? x + 2 : x - 2, tag);
     });
     put($('say'), `Đang chỉnh vạch ${levels[this.level][0]}. Kéo vạch, hoặc dùng phím mũi tên: lên, xuống để dời, trái, phải để sang vạch khác. Enter để về ảnh, Esc để xong.`);
   }
@@ -90,7 +94,8 @@ export class Editor {
     this.#save();
     const snap = this.undo.at(-1), { c, k, oy, w } = this.lens = lens, box = this.box.getBoundingClientRect(), up = c.c >= c.o, levels = this.#levels(c);
     const still = () => this.candle === c && this.lens === lens; // có thể đã bấm Esc, đổi nến hay đổi ảnh giữa chừng
-    const price = m => -((m.clientY - box.top) / k + oy), p0 = price(e), far = i => Math.abs(levels[i][1] - p0), [i, j] = e.clientX - box.left > w / 2 ? [0, 3] : [1, 2], at = this.level = far(i) <= far(j) ? i : j;
+    const price = m => -((m.clientY - box.top) / k + oy), p0 = price(e), far = i => Math.abs(levels[i][1] - p0), [i, j] = e.clientX - box.left > w / 2 ? [0, 3] : [1, 2];
+    const at = this.level = p0 >= levels[i][1] || (p0 > levels[j][1] && far(i) <= far(j)) ? i : j; // hai vạch trùng nhau thì chạm phía nào dời vạch phía đó
     track(this.box, e, m => { if (!still()) return; this.#put(c, up, at, levels[at][1] + price(m) - p0); this.redraw(); }, how => {
       if (!still()) { if (this.lens === lens) this.lens = null; return; }
       this.lens = null;
