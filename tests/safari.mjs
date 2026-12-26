@@ -1,7 +1,7 @@
 // Trang chạy trên Safari thật của Apple, qua trình điều khiển có sẵn của nó (safaridriver, theo chuẩn WebDriver). Chỉ chạy được trên macOS, nên GitHub chạy hộ.
 //     node tests/safari.mjs mac        Safari trên máy Mac
 //     node tests/safari.mjs iphone     Safari trên iPhone giả lập
-// Bộ kịch bản đầy đủ nằm ở tests/e2e.cjs. Ở đây chỉ hỏi những điều mà nhân WebKit chạy trên Linux không trả lời được: Safari thật có mở, đọc ảnh, tìm, và mở lại khi mất mạng không.
+// Bộ kịch bản đầy đủ nằm ở tests/e2e.cjs. Ở đây chỉ hỏi những điều mà nhân WebKit chạy trên Linux không trả lời được: Safari thật có mở, đọc ảnh, tìm, vuốt được chart, và mở lại khi mất mạng không.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import site from './site.cjs';
@@ -51,8 +51,18 @@ try {
     await press('find'); await until('tìm theo ảnh, ra 20 đoạn', () => document.querySelectorAll('#hits li').length === 20 && document.querySelector('#hits .where b').textContent === 'BTC 4 giờ' && document.querySelector('#hits .score').textContent === '99,9%');
     return hits();
   };
+  // Ngón tay của iPhone, hay chuột của máy Mac, đi từ một chỗ trên hình.
+  const drag = async (sel, dx, dy) => {
+    const [x, y] = await run(sel => { const b = document.querySelector(sel).getBoundingClientRect(); return [Math.round(b.x + b.width / 2), Math.round(b.y + b.height / 3)]; }, sel);
+    await go('/actions', { actions: [{ type: 'pointer', id: 'tay', parameters: { pointerType: KIND === 'iphone' ? 'touch' : 'mouse' }, actions: [{ type: 'pointerMove', duration: 0, x, y }, { type: 'pointerDown', button: 0 }, { type: 'pointerMove', duration: 250, x: x + dx, y: y + dy }, { type: 'pointerUp', button: 0 }] }] });
+  };
+  const tap = async sel => { const [id] = Object.values(await go('/element', { using: 'css selector', value: sel })); await go(`/element/${id}/click`); }, scrolled = () => run(() => Math.round(scrollY));
   await go('/url', { url: host.url }); log(await run(() => navigator.userAgent)); await ready();
+  await until('có nến trên chart', () => /\d/.test(document.getElementById('lv-num').textContent)); assert.equal(await run(() => document.getElementById('lv-now').hidden), true);
+  await drag('#lv-chart', 120, 6); await until('vuốt ngang thì chart đi về quá khứ', () => !document.getElementById('lv-now').hidden, 10000); assert.equal(await scrolled(), 0, 'vuốt ngang mà trang cuộn');
+  await tap('#lv-now'); await until('chạm nút thì về nến mới nhất', () => document.getElementById('lv-now').hidden, 10000);
   await press('find'); await until('tìm theo nến trực tiếp, ra 20 đoạn', () => document.querySelectorAll('#hits li').length === 20); log((await hits())[0]);
+  if (KIND === 'iphone') { await pause(1500); const was = await scrolled(); await drag('#hits canvas', 8, -160); await pause(1500); const now = await scrolled(); assert.ok(now > was + 80, `vuốt dọc trên hình kết quả phải cuộn trang, mà trang chỉ đi từ ${was} tới ${now}`); log(`vuốt dọc trên hình: trang cuộn từ ${was} tới ${now}`); }
   const first = await photo(); assert.equal(new Set(first).size, 20, first.join('\n'));
   assert.ok(await run(() => document.documentElement.scrollWidth <= innerWidth), 'trang bị tràn ngang'); assert.equal(await run(() => document.getElementById('error').hidden ? '' : document.getElementById('error').textContent), '');
   await until('service worker đã giữ trọn trang', () => navigator.serviceWorker.controller || (navigator.serviceWorker.getRegistration().then(r => { window.held = r?.active; }), window.held?.state === 'activated'));
