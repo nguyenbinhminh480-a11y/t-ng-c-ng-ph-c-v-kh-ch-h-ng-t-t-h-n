@@ -74,6 +74,8 @@ const photo = new Photo(reader, (err, fresh) => {
   follow();
 }, () => gate(), () => syncTuneState());
 let lastN = 0;
+// Esc thì thôi khoanh hay thôi chỉ màu, dù đang đứng ở nút nào: bấm nút bằng chuột thì tiêu điểm nằm ở nút chứ không ở ảnh.
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !e.defaultPrevented && photo.quit()) e.preventDefault(); });
 
 function setSpan(a, b) {
   const n = photo.candles.length;

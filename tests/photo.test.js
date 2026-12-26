@@ -42,7 +42,6 @@ function makeHarness({ contextFail = false, drawFail = false } = {}) {
   globalThis.devicePixelRatio = 1;
   globalThis.ResizeObserver = class { observe() {} disconnect() {} };
   globalThis.document = {
-    addEventListener() {},
     getElementById(id) {
       if (!els.has(id)) els.set(id, makeEl(id));
       return els.get(id);
@@ -284,7 +283,6 @@ test('tự chỉ màu (pick) ở sát mép ảnh: không đọc tràn khỏi bi�
   globalThis.devicePixelRatio = 1;
   globalThis.ResizeObserver = class { observe() {} disconnect() {} };
   globalThis.document = {
-    addEventListener() {},
     getElementById(id) {
       if (!els.has(id)) els.set(id, makeEl(id));
       return els.get(id);
@@ -359,3 +357,104 @@ test('tự chỉ màu (pick) ở sát mép ảnh: không đọc tràn khỏi bi�
   }
 });
 
+test('kéo vạch trên khung phóng to (#grab): không bắn onChange sau reset/Escape, hoàn tác sạch khi pointercancel và chặn khung 0x0', async () => {
+  const els = new Map();
+  const listeners = new Map();
+  const makeEl = id => ({
+    id, hidden: false, disabled: false, checked: true, textContent: '',
+    style: {}, dataset: {}, clientWidth: 200, clientHeight: 200, width: 200, height: 200,
+    parentElement: { clientWidth: 200 },
+    classList: { toggle() {}, add() {}, remove() {} },
+    setAttribute() {}, setPointerCapture() {}, scrollIntoView() {}, focus() {}, matches() { return false; },
+    getBoundingClientRect() { return { left: 0, top: 0, width: 200, height: 200 }; },
+    addEventListener(type, fn) {
+      const k = `${id}:${type}`;
+      listeners.set(k, [...(listeners.get(k) ?? []), fn]);
+    },
+    getContext() {
+      return {
+        setTransform() {}, fillRect() {}, drawImage() {}, clearRect() {},
+        beginPath() {}, rect() {}, fill() {}, strokeRect() {}, moveTo() {},
+        lineTo() {}, stroke() {}, setLineDash() {}, measureText() { return { width: 10 }; },
+        fillText() {},
+      };
+    },
+  });
+  const emit = (id, type, evt) => {
+    for (const fn of listeners.get(`${id}:${type}`) ?? []) fn(evt);
+  };
+  const prev = {
+    document: globalThis.document,
+    ResizeObserver: globalThis.ResizeObserver,
+    createImageBitmap: globalThis.createImageBitmap,
+    devicePixelRatio: globalThis.devicePixelRatio,
+  };
+  globalThis.devicePixelRatio = 1;
+  globalThis.ResizeObserver = class { observe() {} disconnect() {} };
+  globalThis.document = {
+    getElementById(id) {
+      if (!els.has(id)) els.set(id, makeEl(id));
+      return els.get(id);
+    },
+    createElement() {
+      return {
+        width: 0, height: 0,
+        getContext() {
+          return {
+            imageSmoothingQuality: 'low', fillStyle: '', fillRect() {}, drawImage() {},
+            getImageData(_x, _y, w, h) { return { data: new Uint8ClampedArray(w * h * 4) }; },
+          };
+        },
+      };
+    },
+  };
+  try {
+    globalThis.createImageBitmap = async () => fakeBitmap(100, 100);
+    let changes = 0;
+    const pool = {
+      async run() {
+        return {
+          candles: [{ x: 10, o: -20, h: -10, l: -30, c: -15, guess: true }],
+          pitch: 10, width: 6, colors: { up: [0, 200, 0], down: [200, 0, 0] }, warnings: [],
+        };
+      },
+    };
+    const photo = new Photo(pool, () => { changes++; }, () => {}, () => {});
+
+    // 1) reset() giữa lúc đang kéo vạch: move/up sau đó không được gọi onChange hay giữ lens cũ.
+    await photo.open({ name: 'a.png' });
+    photo.select(0);
+    changes = 0;
+    emit('loupe', 'pointerdown', { isPrimary: true, button: 0, pointerId: 1, pointerType: 'mouse', clientX: 150, clientY: 50, preventDefault() {} });
+    photo.reset();
+    assert.equal(photo.lens, null, 'reset() phải xoá lens cũ');
+    emit('loupe', 'pointermove', { pointerId: 1, clientX: 150, clientY: 10 });
+    emit('loupe', 'pointerup', { pointerId: 1 });
+    assert.equal(changes, 0, 'không được bắn onChange sau khi đã reset() giữa lúc kéo');
+
+    // 2) pointercancel sau khi đã di chuyển vạch: khôi phục nguyên trạng nến, bỏ snapshot hoàn tác và không bắn onChange.
+    await photo.open({ name: 'b.png' });
+    photo.select(0);
+    changes = 0;
+    const before = { ...photo.candles[0] };
+    emit('loupe', 'pointerdown', { isPrimary: true, button: 0, pointerId: 2, pointerType: 'mouse', clientX: 150, clientY: 50, preventDefault() {} });
+    emit('loupe', 'pointermove', { pointerId: 2, clientX: 150, clientY: 10 });
+    emit('loupe', 'pointercancel', { pointerId: 2 });
+    assert.deepEqual(photo.candles[0], before, 'pointercancel phải khôi phục lại giá trị nến trước khi kéo');
+    assert.equal(photo.undo.length, 0, 'pointercancel không được để lại mục hoàn tác rác');
+    assert.equal(changes, 0, 'pointercancel không được bắn onChange');
+
+    // 3) khung phóng to kích thước 0x0 (k = 0): bỏ qua pointerdown, tránh ghi NaN vào nến.
+    els.get('loupe').clientWidth = 0;
+    els.get('loupe').clientHeight = 0;
+    emit('loupe', 'pointerdown', { isPrimary: true, button: 0, pointerId: 3, pointerType: 'mouse', clientX: 0, clientY: 0, preventDefault() {} });
+    assert.equal(photo.undo.length, 0, 'không được lưu hoàn tác khi loupe có kích thước 0');
+    assert.equal(photo.lens, null, 'không được tạo lens khi k <= 0');
+    assert.deepEqual(photo.candles[0], before, 'nến không bị ghi NaN');
+  } finally {
+    for (const [k, v] of Object.entries(prev)) {
+      if (v === undefined) delete globalThis[k];
+      else globalThis[k] = v;
+    }
+  }
+});
