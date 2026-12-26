@@ -7,8 +7,7 @@ const FALLBACK = {
 // Màu đã phân giải theo giao diện: đọc thẳng màu cụ thể (tránh lỗi cache 1 phần tử trên iOS WebKit), có lớp dự phòng chắc chắn.
 export function ink(names) {
   const root = getComputedStyle(document.documentElement);
-  const light = document.documentElement.dataset?.theme === 'light' || (!document.documentElement.dataset?.theme && globalThis.matchMedia?.('(prefers-color-scheme: light)')?.matches);
-  const pal = FALLBACK[light ? 'light' : 'dark'];
+  const pal = FALLBACK[document.documentElement.dataset?.theme === 'light' ? 'light' : 'dark']; // như style.css: chỉ data-theme mới đổi nền, máy để nền sáng thì trang vẫn tối
   const raw = names.map(n => root.getPropertyValue(n).trim() || pal[n] || '');
   if (raw.every(v => PLAIN.test(v))) return raw;
   const probes = names.map((n, i) => {
@@ -40,45 +39,50 @@ export function fit(canvas, height) {
   if (canvas.width !== pw || canvas.height !== ph) { canvas.width = pw; canvas.height = ph; }
   const g = canvas.getContext('2d');
   g.setTransform(k, 0, 0, k, 0, 0);
-  return { g, w, h };
+  return { g, w, h, k };
 }
 
-// Trục giá cho các dãy nến, và hàm vẽ một dãy bắt đầu từ ô thứ at.
-function axis(h, step, lists) {
+// Trục giá cho các dãy nến, và hàm vẽ một dãy bắt đầu từ ô thứ at. k: một đơn vị của trang bằng mấy điểm ảnh thật.
+// Cạnh nến nào cũng khít vào điểm ảnh thật, thân và râu cùng chẵn hoặc cùng lẻ để râu đứng đúng giữa. Không thì nến bé nhoè thành vệt mờ, không ra doji hay búa nữa.
+function axis(k, h, step, lists) {
   let hi = -Infinity, lo = Infinity;
   for (const a of lists) for (let j = 0; j < a.length; j += 4) { hi = Math.max(hi, a[j + 1]); lo = Math.min(lo, a[j + 2]); }
   if (!Number.isFinite(hi) || !Number.isFinite(lo)) { hi = 1; lo = 0; }
-  const pad = 6, y = v => pad + (hi - v) / (hi - lo || 1) * (h - 2 * pad), bw = Math.min(18, Math.max(1, Math.floor(step * 0.72))), t = Math.min(1.5, Math.max(0.8, bw / 5));
+  const pad = 6, y = v => pad + (hi - v) / (hi - lo || 1) * (h - 2 * pad), dot = Math.max(1, Math.round(k)), room = step * k, most = Math.round(18 * k);
+  let wide = Math.min(most, Math.max(1, Math.floor(0.72 * room))), thin = Math.max(1, Math.round(k * Math.min(1.5, Math.max(0.8, wide / k / 5))));
+  if ((wide - thin) % 2) { if (wide < most && wide + 1.5 <= room) wide++; else if (thin > 1) thin--; else if (wide > 3) wide--; }
+  const left = at => Math.round((at + 0.5) * room - wide / 2), row = v => Math.round(y(v) * k), rect = (g, x, top, w, tall) => g.fillRect(x / k, top / k, w / k, tall / k);
   const bars = (g, a, at, up, down) => {
     if (step >= 1) {
-      for (let j = 0, x = (at + 0.5) * step; j < a.length; j += 4, x += step) {
-        const o = a[j], c = a[j + 3];
+      for (let j = 0; j < a.length; j += 4) {
+        const o = a[j], c = a[j + 3], x = left(at + j / 4), high = row(a[j + 1]), top = row(Math.max(o, c));
         g.fillStyle = c >= o ? up : down;
-        g.fillRect(x - t / 2, y(a[j + 1]), t, Math.max(1, y(a[j + 2]) - y(a[j + 1])));
-        g.fillRect(x - bw / 2, y(Math.max(o, c)), bw, Math.max(1, Math.abs(y(o) - y(c))));
+        rect(g, x + (wide - thin >> 1), high, thin, Math.max(1, row(a[j + 2]) - high));
+        rect(g, x, top, wide, Math.max(dot, row(Math.min(o, c)) - top));
       }
       return;
     }
     // Khi hàng nghìn nến nằm gọn trong một khung hẹp (step < 1px), gộp theo từng cột điểm ảnh để vẽ tức thời O(width).
-    for (let j = 0, k = 0; j < a.length;) {
-      const col = Math.floor((at + k + 0.5) * step), o = a[j];
+    for (let j = 0, n = 0; j < a.length;) {
+      const col = Math.floor((at + n + 0.5) * step), o = a[j];
       let hi = a[j + 1], lo = a[j + 2], c = a[j + 3];
-      for (j += 4, k++; j < a.length && Math.floor((at + k + 0.5) * step) === col; j += 4, k++) {
+      for (j += 4, n++; j < a.length && Math.floor((at + n + 0.5) * step) === col; j += 4, n++) {
         if (a[j + 1] > hi) hi = a[j + 1];
         if (a[j + 2] < lo) lo = a[j + 2];
         c = a[j + 3];
       }
+      const x = Math.round(col * k), w = Math.round((col + 1) * k) - x, high = row(hi), top = row(Math.max(o, c));
       g.fillStyle = c >= o ? up : down;
-      g.fillRect(col, y(hi), 1, Math.max(1, y(lo) - y(hi)));
-      g.fillRect(col, y(Math.max(o, c)), 1, Math.max(1, Math.abs(y(o) - y(c))));
+      rect(g, x, high, w, Math.max(dot, row(lo) - high));
+      rect(g, x, top, w, Math.max(dot, row(Math.min(o, c)) - top));
     }
   };
-  return { y, bars };
+  return { y, bars, bw: wide / k, mid: at => (left(at) + wide / 2) / k }; // mid: giữa cây nến ở ô thứ at
 }
 
-// Đoạn khớp, phần sau đó trên nền sẫm hơn, và đường giá đóng của mẫu chồng lên.
+// Đoạn khớp, phần sau đó trên nền sẫm hơn, và đường giá đóng của mẫu luồn dưới nến.
 export function drawHit(canvas, hit, sample) {
-  const { g, w, h } = fit(canvas);
+  const { g, w, h, k: dots } = fit(canvas);
   if (!w || !h) return;
   g.clearRect?.(0, 0, w, h);
   const { px, n, after } = hit, step = w / (n + Math.max(hit.ahead, after.length / 4));
@@ -90,14 +94,14 @@ export function drawHit(canvas, hit, sample) {
     const k = hit.realPrice && sm > 0 && hm > 0 ? hm / sm : sample[1] > sample[2] ? (px[1] - px[2]) / (sample[1] - sample[2]) : 0;
     ghost = [hm + (sample[0] - sm) * k, hm + (sample[1] - sm) * k, hm + (sample[2] - sm) * k, hm + (sample[3] - sm) * k];
   }
-  const { y, bars } = axis(h, step, ghost ? [px, after, ghost] : [px, after]);
+  const { y, bars, bw, mid } = axis(dots, h, step, ghost ? [px, after, ghost] : [px, after]);
   const cut = Math.round(n * step) + 0.5;
   g.fillStyle = veil; g.fillRect(n * step, 0, w - n * step, h);
   g.strokeStyle = sep; g.lineWidth = 1; g.setLineDash([3, 3]); g.beginPath(); g.moveTo(cut, 0); g.lineTo(cut, h); g.stroke(); g.setLineDash([]);
-  bars(g, px, 0, up, down);
-  bars(g, after, n, up, down);
+  const candles = () => { bars(g, px, 0, up, down); bars(g, after, n, up, down); };
   if (ghost) {
-    const x = 0.5 * step, bw = Math.min(18, Math.max(1, Math.floor(step * 0.72))), fw = bw + 6;
+    candles();
+    const x = mid(0), fw = bw + 6;
     const yh = y(ghost[1]), yl = y(ghost[2]), yt = y(Math.max(ghost[0], ghost[3])), yb = y(Math.min(ghost[0], ghost[3])), yc = y(ghost[3]);
     const prevAlpha = g.globalAlpha;
     g.globalAlpha = 0.78;
@@ -121,19 +125,24 @@ export function drawHit(canvas, hit, sample) {
     g.strokeStyle = main; g.lineWidth = 1.5; g.lineJoin = 'round'; g.beginPath();
     for (let k = 0; k < n; k++) g.lineTo((k + 0.5) * step, y(sp + (sample[4 * k + 3] - sq) * slope));
     g.stroke();
+    candles(); // nến là thứ cần xem nên vẽ sau cùng: đường mẫu đè lên thì xoá mất doji và nến bé
   }
-  if (w - n * step > 60) { g.fillStyle = soft; g.font = '12px Inter, sans-serif'; g.fillText('sau đó', n * step + 7, 15); }
+  g.fillStyle = soft; for (const j of hit.odd ?? []) g.fillRect(mid(j) - bw / 2, h - 3, bw, 3); // vạch dưới đáy: nến khác dáng hẳn với mẫu
+  if (w - n * step <= 60) return;
+  let top = h, low = 0; // chữ "sau đó" đứng ở góc trên, chỗ đó vướng nến mà góc dưới trống thì xuống góc dưới
+  for (let j = 0; j < after.length && mid(n + j / 4) - bw / 2 < cut + 44; j += 4) { top = Math.min(top, y(after[j + 1])); low = Math.max(low, y(after[j + 2])); }
+  g.font = '12px Inter, sans-serif'; g.fillText('sau đó', n * step + 7, top < 19 && low < h - 18 ? h - 6 : 15);
 }
 
 // Nến trực tiếp: mẫu trên nền đen chuẩn, phần không đem so (nến trước mẫu, nến đang chạy) trên nền phụ.
 export function drawLive(canvas, before, sample, form) {
-  const { g, w, h } = fit(canvas);
+  const { g, w, h, k } = fit(canvas);
   if (!w || !h) return;
   const a = before.length / 4, n = sample.length / 4, step = w / (a + n + 2.5);
   const [up, down, main, veil, panel, sep] = ink(['--up', '--down', '--ink', '--veil', '--panel', '--line-hi']);
   g.fillStyle = veil; g.fillRect(0, 0, w, h);
   if (!a && !n && !form) return;
-  const { y, bars } = axis(h, step, [before, sample, form ?? []]);
+  const { y, bars } = axis(k, h, step, [before, sample, form ?? []]);
   g.fillStyle = panel; g.fillRect(a * step, 0, n * step, h);
   g.strokeStyle = sep; g.lineWidth = 1; g.setLineDash([2, 3]); g.beginPath();
   if (a) { const x0 = Math.round(a * step) + 0.5; g.moveTo(x0, 0); g.lineTo(x0, h); }

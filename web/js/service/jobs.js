@@ -1,5 +1,5 @@
-// Hai việc nặng của trang: quét một khối nến và đọc nến từ ảnh. Worker làm; không có worker thì trang tự làm bằng đúng mã này.
-import { fetched } from '../io/blocks.js';
+// Ba việc nặng của trang: quét một khối nến, mở khối lấy vài đoạn ra xem, và đọc nến từ ảnh. Worker làm; không có worker thì trang tự làm bằng đúng mã này.
+import { cut, fetched } from '../io/blocks.js';
 import { join } from '../core/candles.js';
 import { unpack } from '../core/codec.js';
 import { fold, weave } from '../core/frame.js';
@@ -7,11 +7,14 @@ import { kernel } from '../core/kernel.js';
 import { scan, rises, LEFT, RIGHT } from '../core/match.js';
 import { prepare } from '../core/score.js';
 
+const NEAR = 600; // đoạn giống kèm phần xem tiếp dài hơn số này thì không gửi sẵn: mỗi khối trả về tới 40 đoạn mà trang chỉ giữ 20
+
 // Quét một khối của một khung. Khối tự chứa phần chồng nên không cần khối bên cạnh.
 // Khối có tệp thì tải, rồi gộp luôn thành các khung lớn trong into. Khối của khung gộp thì ghép từ parts, những phần đã gộp như thế.
 // raw: nến đã có sẵn, là đoạn vắt qua chỗ nối hai khối.
 // Chấm những đoạn bắt đầu trong [begin, scanStarts); starts: số đoạn thuộc về riêng khối này, để đếm mốc tăng giảm mà không đếm hai lần.
-async function scanBlock({ url, hash, first, n, parts, raw, seam, grid, into = [], tail, sample, meta, begin = 0, starts, scanStarts, keep, floor, aheads }) {
+// ahead: có thì mỗi đoạn giống kèm sẵn near, tức nến của nó và tối đa ahead nến đã đóng sau nó, để trang khỏi mở lại khối chỉ để vẽ.
+async function scanBlock({ url, hash, first, n, parts, raw, seam, grid, into = [], tail, sample, meta, begin = 0, starts, scanStarts, keep, floor, aheads, ahead }) {
   const times = [performance.now()], lap = () => times.push(performance.now());
   const [fast, got] = await Promise.all([kernel(), url ? fetched({ url, hash, n }) : null]);
   lap();
@@ -27,12 +30,15 @@ async function scanBlock({ url, hash, first, n, parts, raw, seam, grid, into = [
   const open = raw ? LEFT | RIGHT : (first > 0 ? LEFT : 0) | (starts == null ? 0 : RIGHT); // khối cuối của dãy thì không có starts
   const edges = [], hits = scan(q, block, scanStarts ?? starts ?? block.n, keep, floor, edges, begin, open);
   const rise = aheads.map(k => rises(closed, starts ?? block.n, k));
+  const near = h => ahead + q.n > NEAR || ahead == null ? h : { ...h, near: block.px.slice(4 * h.i, 4 * (h.i + q.n + Math.max(0, Math.min(ahead, closed.n - h.i - q.n)))) };
   lap();
-  return { kept: got?.kept, folds, hits: [...hits, ...edges], rise, fast: !!fast?.fits(q.n), spent: times.slice(1).map((t, k) => t - times[k]) };
+  return { kept: got?.kept, folds, hits: [...hits, ...edges].map(near), rise, fast: !!fast?.fits(q.n), spent: times.slice(1).map((t, k) => t - times[k]) };
 }
+
+async function look([part, spans]) { const fast = await kernel(); return cut(part, spans, fast ? file => fast.unpack(file) : undefined); }
 
 // Bộ đọc ảnh chỉ tải khi có ảnh cần đọc: đa số lần mở trang chỉ xem nến trực tiếp.
 async function read(args) { const { readChart } = await import('../core/reader.js'); return readChart(...args); }
-export const run = ({ op, args }) => op === 'read' ? read(args) : scanBlock(args[0]);
+export const run = ({ op, args }) => op === 'read' ? read(args) : op === 'cut' ? look(args) : scanBlock(args[0]);
 // Bộ nhớ trong kết quả mà bên nhận được lấy luôn, khỏi chép.
-export const gifts = ({ folds = {} }) => Object.values(folds).flatMap(p => [p.px.buffer, p.idle.buffer]);
+export const gifts = ({ folds = {}, runs = [], hits = [] }) => [...[...Object.values(folds), ...runs].flatMap(p => [p.px.buffer, p.idle.buffer]), ...hits.flatMap(h => h.near ? [h.near.buffer] : [])];
