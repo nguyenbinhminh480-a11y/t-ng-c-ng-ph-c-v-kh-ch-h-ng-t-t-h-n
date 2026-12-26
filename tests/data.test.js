@@ -196,3 +196,29 @@ test('mẫu trực tiếp trên nến thật: so cả mười ba tín hiệu v�
     assert.deepEqual(hits.map(h => [`${h.store.asset} ${h.tf} ${h.i}`, h.score.toFixed(9), h.miss.toSorted()]), truth.map(h => [`${frames[h.k].join(' ')} ${h.i}`, h.score.toFixed(9), unlike(want, signals(lands[h.k].series, h.i + n - 1, lands[h.k].world)).sort()]), `mẫu ${n} nến ${tf}`);
   }
 });
+
+test('tìm trực tiếp có mốc before không bật nhầm quét biên phải (RIGHT) trên khối cuối hoặc khối đã dừng trước ranh giới', async () => {
+  const all = await open(), s = all.BTC, { px } = await s.range('1h', s.count('1h') - 40, 40), before = s.timeOf('1h', s.count('1h') - 40);
+  binance = async () => { throw new TypeError('offline'); };
+  const seen = [];
+  const spy = { run: async (op, args) => { const a = args(); if (op === 'scan') seen.push({ first: a[0].first, starts: a[0].starts, open: a[0].open, raw: !!a[0].raw }); return run({ op, args: a }); }, stop() {} };
+  // Khung 1 khối (1h): dù có before làm starts thành số hữu hạn, open vẫn phải là 0 (không bật RIGHT).
+  const single = await search([{ store: s, tf: '1h' }], spy, px, () => {}, undefined, { before });
+  assert.deepEqual(seen, [{ first: 0, starts: s.slot('1h', before) - 39, open: 0, raw: false }]);
+  assert.equal(single.hits.length, 20);
+  // Khung nhiều khối (15m): khối đầu bật RIGHT khi before vượt sang khối sau, khối cuối luôn chỉ có LEFT (không RIGHT).
+  seen.length = 0;
+  const last15 = s.count('15m'), before15 = s.timeOf('15m', last15 - 40);
+  const multi = await search([{ store: s, tf: '15m' }], spy, (await s.range('15m', last15 - 40, 40)).px, () => {}, undefined, { before: before15 });
+  const blockJobs = seen.filter(x => !x.raw).sort((a, b) => a.first - b.first);
+  assert.ok(blockJobs.length >= 2, '15m của BTC phải có nhiều hơn 1 khối');
+  assert.equal(blockJobs[0].open, 2, 'khối đầu khi before còn đi tiếp phải chỉ mở biên phải (RIGHT=2)');
+  assert.equal(blockJobs.at(-1).open, 1, 'khối cuối dù có before chỉ được mở biên trái (LEFT=1), không mở biên phải');
+  assert.equal(multi.hits.length, 20);
+  // Khi before dừng trước ranh giới khối 0 -> khối 1, khối 0 phải tắt luôn RIGHT để khỏi trả cạnh biên thừa.
+  seen.length = 0;
+  const earlyBefore = s.timeOf('15m', s.block - 10);
+  await search([{ store: s, tf: '15m' }], spy, (await s.range('15m', 100, 40)).px, () => {}, undefined, { before: earlyBefore });
+  assert.equal(seen.find(x => !x.raw && x.first === 0)?.open, 0, 'before dừng trong khối 0 thì khối 0 không có hàng xóm bên phải');
+});
+

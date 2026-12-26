@@ -1,6 +1,6 @@
 // Một lượt tìm: chia việc cho worker, gom kết quả, làm lại từ đầu khi kho vừa có bản mới giữa chừng.
 import { LEAD } from '../core/context.js';
-import { Best, outcome } from '../core/match.js';
+import { Best, RIGHT, outcome } from '../core/match.js';
 import { CTX_LEN, prepare } from '../core/score.js';
 import { survey } from './around.js';
 
@@ -49,7 +49,10 @@ async function once(stopped, list, pool, sample, onProgress, signal, { before, k
       const { starts, first } = j;
       /** @param {number} more */
       const upto = more => Math.max(0, Math.min((starts ?? Infinity) + more, stop - first));
-      if (before != null) j.starts = upto(0);
+      if (before != null) {
+        j.starts = upto(0);
+        if (j.open != null && stop <= first + block + Math.min(0, overlap - n + 1)) j.open &= ~RIGHT;
+      }
       if (lead && all.length > 1) Object.assign(j, { begin: first > 0 ? lead : 0, scanStarts: starts == null ? j.starts : upto(shift) });
       j.stand = stand?.(store, tf, first, j.n + (j.tail?.idle.length ?? 0));
     }
