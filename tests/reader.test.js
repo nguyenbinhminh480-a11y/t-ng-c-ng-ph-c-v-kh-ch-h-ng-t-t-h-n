@@ -5,6 +5,8 @@ import zlib from 'node:zlib';
 import path from 'node:path';
 import { readFile, readdir } from 'node:fs/promises';
 import { readChart, ReadError } from '../web/js/core/reader.js';
+import { label, spots } from '../web/js/core/reader/mask.js';
+import { Paint } from '../web/js/core/reader/paint.js';
 import { decode } from '../web/js/core/codec.js';
 import { scan } from '../web/js/core/match.js';
 import { prepare } from '../web/js/core/score.js';
@@ -92,4 +94,60 @@ test('ảnh chụp cảnh, ảnh nhiều hạt thì từ chối nhanh bằng l�
     assert.throws(() => readChart(img), e => e instanceof ReadError && why.test(e.message), name);
     assert.ok(performance.now() - t < 4000, `${name}: mất ${Math.round(performance.now() - t)} ms`);
   }
+});
+
+// Ảnh có 10 nến giảm liền nhau rồi 2 nến tăng: đủ để màu giảm một mình vẫn tạo dãy nến hợp lệ nếu không chặn màu chỉ tay suy biến.
+function runChart(bg = [20, 24, 32], up = [30, 200, 120], dn = [220, 60, 80]) {
+  const w = 220, h = 140, data = new Uint8ClampedArray(w * h * 4);
+  for (let i = 0; i < w * h; i++) data.set([...bg, 255], i * 4);
+  let yCur = 20;
+  for (let c = 0; c < 12; c++) {
+    const x0 = 15 + c * 14, isUp = c >= 10, top = isUp ? yCur - 10 : yCur, bot = isUp ? yCur : yCur + 8;
+    yCur = isUp ? top : bot;
+    const col = isUp ? up : dn;
+    for (let y = top; y < bot; y++) for (let x = x0; x < x0 + 8; x++) data.set([...col, 255], (y * w + x) * 4);
+  }
+  return { width: w, height: h, data };
+}
+
+test('màu chỉ tay trùng nền, giống nhau hoặc sai định dạng bị từ chối rõ ràng và không tạo NaN/lật chiều nến', () => {
+  const bg = [20, 24, 32], up = [30, 200, 120], dn = [220, 60, 80], img = runChart(bg, up, dn);
+  // 1. Màu hợp lệ vẫn đọc đủ 12 nến đúng chiều (10 giảm, 2 tăng)
+  const ok = readChart(img, null, [up, dn]);
+  assert.equal(ok.candles.length, 12);
+  assert.equal(ok.candles.map(c => c.c >= c.o ? 'U' : 'D').join(''), 'DDDDDDDDDDUU');
+  // Màu xám độ tương phản vừa (>= 24 RGB khỏi nền và khác nhau >= 24 RGB) vẫn đọc đúng khi chỉ tay
+  const mono = runChart([20, 20, 20], [100, 100, 100], [56, 56, 56]);
+  assert.equal(readChart(mono, null, [[100, 100, 100], [56, 56, 56]]).candles.length, 12);
+
+  // 2. Màu trùng nền hoặc quá sát nền: phải ném ReadError rõ ràng thay vì âm thầm đọc thiếu nến + lan NaN
+  for (const pair of [[bg, dn], [up, bg], [[25, 28, 35], dn], [up, [20, 24, 40]]]) {
+    assert.throws(() => readChart(img, null, pair), e => e instanceof ReadError && /màu nền/.test(e.message));
+  }
+
+  // 3. Hai màu giống nhau hoặc quá sát nhau: phải ném ReadError thay vì lật mọi nến giảm thành nến tăng
+  for (const pair of [[dn, dn], [up, up], [dn, [225, 62, 78]]]) {
+    assert.throws(() => readChart(img, null, pair), e => e instanceof ReadError && /giống nhau/.test(e.message));
+  }
+
+  // 4. Đầu vào colors sai định dạng / không hữu hạn: phải ném ReadError, không nổ TypeError
+  for (const bad of [[], [up], [null, dn], [[NaN, 0, 0], dn], [[Infinity, 0, 0], dn], [[-1, 0, 0], dn], [[256, 0, 0], dn], [[1, 2], dn]]) {
+    assert.throws(() => readChart(img, null, bad), e => e instanceof ReadError && /không hợp lệ/.test(e.message));
+  }
+
+  // 5. Phòng thủ chiều sâu: gọi trực tiếp mask.label và Paint.ink với màu trùng nền không bao giờ tạo NaN hay ink=255
+  const v = { w: img.width, h: img.height, d: img.data }, m = spots(v, bg);
+  label(m, v.d, bg, [bg, dn], [up, dn]);
+  assert.equal(m.purity, 0);
+  assert.equal(m.ink.every(x => x === 0), true);
+  assert.equal(m.lab.every(x => x === 0), true);
+
+  const paint = new Paint(v, { bg, vivid: [up, dn], gray: [] }, {
+    band: { y0: 20, y1: 110, others: [] },
+    cs: Array.from({ length: 10 }, (_, i) => ({ slot: i, k: 2, top: 20 + i * 8, bottom: 28 + i * 8, high: 20 + i * 8, low: 28 + i * 8, sure: true })),
+    grid: { p: 14, x0: 19, bw: 8 }, pair: [bg, dn], drop: null,
+  });
+  assert.equal(Number.isFinite(paint.ink(5 * img.width + 5, paint.body[1])), true);
+  assert.equal(Number.isFinite(paint.ink(22 * img.width + 18, paint.body[1])), true);
+  assert.equal(paint.ink(22 * img.width + 18, paint.body[1]), 0);
 });
