@@ -306,9 +306,18 @@ export class Best {
 
 // Diễn biến sau đoạn khớp: after là các nến kế tiếp, close là giá đóng cuối đoạn.
 export function outcome(close, after) {
-  if (!after.length) return null;
+  if (!Number.isFinite(close) || !(close > 0) || !after?.length || after.length % 4 !== 0) return null;
   let hi = -Infinity, lo = Infinity;
-  for (let j = 0; j < after.length; j += 4) { hi = Math.max(hi, after[j + 1]); lo = Math.min(lo, after[j + 2]); }
+  for (let j = 0; j < after.length; j += 4) {
+    const h = after[j + 1], l = after[j + 2];
+    if (!Number.isFinite(h) || !Number.isFinite(l)) return null;
+    if (h > hi) hi = h;
+    if (l < lo) lo = l;
+  }
+  const end = after[after.length - 1];
+  if (!Number.isFinite(end)) return null;
   const pct = v => (v / close - 1) * 100;
-  return { bars: after.length / 4, change: pct(after[after.length - 1]), high: pct(hi), low: pct(lo) };
+  const change = pct(end), high = pct(hi), low = pct(lo);
+  if (!Number.isFinite(change) || !Number.isFinite(high) || !Number.isFinite(low)) return null;
+  return { bars: after.length / 4, change, high, low };
 }

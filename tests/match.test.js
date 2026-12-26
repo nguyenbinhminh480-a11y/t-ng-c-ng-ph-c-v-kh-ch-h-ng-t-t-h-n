@@ -302,4 +302,15 @@ test('scan(), merge() và Best không crash và không rò kết quả vô hạn
   assert.equal(merge(hits, 2, Infinity).length, 3, 'merge keep=Infinity giữ hết các đoạn không chồng');
 });
 
-
+test('outcome() trả về null thay vì Infinity/NaN/đảo dấu/TypeError khi đầu vào không hợp lệ', () => {
+  const valid = [1, 2, 0.5, 1.5];
+  for (const badClose of [0, -0, -10, NaN, Infinity, -Infinity, null, undefined, '10']) {
+    assert.equal(outcome(badClose, valid), null, `close=${String(badClose)}`);
+  }
+  for (const badAfter of [null, undefined, [], [1, 2, 0.5], [10, NaN, 9, 10], [10, 12, -Infinity, 10], [10, 12, 8, NaN]]) {
+    assert.equal(outcome(10, badAfter), null, `after=${String(badAfter)}`);
+  }
+  assert.equal(outcome(1e-308, [1, 1e308, 1, 1e308]), null, 'tràn số sang Infinity');
+  const typed = outcome(100, new Float64Array([100, 120, 90, 110]));
+  assert.deepEqual([typed.bars, +typed.change.toFixed(9), +typed.high.toFixed(9), +typed.low.toFixed(9)], [1, 10, 20, -10]);
+});
