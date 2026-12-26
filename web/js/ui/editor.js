@@ -54,7 +54,7 @@ export class Editor {
   #lens() {
     const c = this.candle, { pitch } = this.sheet, w = this.box.clientWidth, h = this.box.clientHeight;
     const tall = Math.max(c.h - c.l, pitch * 3) * 1.5, k = Math.min(h / tall, w / (pitch * 5));
-    return { c, k, ox: c.x - w / 2 / k, oy: -(c.h + c.l) / 2 - h / 2 / k, w, h };
+    return Number.isFinite(k) && k > 0 ? { c, k, ox: c.x - w / 2 / k, oy: -(c.h + c.l) / 2 - h / 2 / k, w, h } : null;
   }
   // Bốn vạch giá từ trên xuống: 0 cao, 1 và 2 hai đầu thân, 3 thấp.
   #levels(c) { const up = c.c >= c.o; return [['Cao', c.h], [up ? 'Đóng' : 'Mở', Math.max(c.o, c.c)], [up ? 'Mở' : 'Đóng', Math.min(c.o, c.c)], ['Thấp', c.l]]; }
@@ -67,7 +67,9 @@ export class Editor {
 
   draw() {
     if (this.sel < 0) return;
-    const { c, k, ox, oy, w, h } = this.lens || this.#lens(), { g } = fit(this.box), { image, width } = this.sheet, keys = this.box.matches(':focus-visible'), levels = this.#levels(c);
+    const lens = this.lens || this.#lens();
+    if (!lens) return;
+    const { c, k, ox, oy, w, h } = lens, { g } = fit(this.box), { image, width } = this.sheet, keys = this.box.matches(':focus-visible'), levels = this.#levels(c);
     const ys = levels.map(([, v]) => (-v - oy) * k), [high, low] = apart(ys[0], ys[3]), [top, bottom] = apart(ys[1], ys[2]), tags = [high, top, bottom, low];
     g.imageSmoothingEnabled = false;
     g.clearRect(0, 0, w, h);
@@ -89,7 +91,7 @@ export class Editor {
   #grab(e) {
     if (this.sel < 0 || !e.isPrimary || e.button) return;
     const lens = this.#lens();
-    if (!(lens.k > 0)) return;
+    if (!lens) return;
     e.preventDefault(); this.box.setPointerCapture(e.pointerId);
     this.#save();
     const snap = this.undo.at(-1), { c, k, oy, w } = this.lens = lens, box = this.box.getBoundingClientRect(), up = c.c >= c.o, levels = this.#levels(c);
@@ -115,7 +117,9 @@ export class Editor {
     if (e.key === 'Escape' || e.key === 'Enter') { if (e.key === 'Escape') this.select(-1); this.leave(); }
     else if (way?.[0]) { this.level = Math.max(0, Math.min(3, this.level + way[0])); this.nudge = null; this.redraw(); }
     else if (way) {
-      const { c, k } = this.#lens();
+      const lens = this.#lens();
+      if (!lens) return;
+      const { c, k } = lens;
       if (!this.nudge) { this.#save(); this.nudge = { up: c.c >= c.o }; } // bấm nhiều lần trên một vạch chỉ là một lần hoàn tác
       const { nudge } = this;
       this.#put(c, nudge.up, this.level, this.#levels(c)[this.level][1] - way[1] * (e.shiftKey ? 10 : 1) / k);
