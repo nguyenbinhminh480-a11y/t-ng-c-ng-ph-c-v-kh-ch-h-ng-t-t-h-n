@@ -103,7 +103,7 @@ export class MatchScreen {
     if (!wants()) return;
     clear(PHOTO);
     try {
-      const [blob] = await Promise.all([this.demo(), this.#lens()]);
+      const [blob] = await Promise.all([this.demo().catch(() => null), this.#lens()]);
       if (blob && wants()) await this.show(blob, 'Ảnh mẫu · thay bằng ảnh của bạn');
     } catch (e) { if (this.mode === 'photo') fail(e, PHOTO); }
   }
