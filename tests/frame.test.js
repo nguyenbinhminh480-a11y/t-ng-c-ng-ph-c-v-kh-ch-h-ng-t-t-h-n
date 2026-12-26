@@ -17,7 +17,7 @@ globalThis.fetch = async u => {
   const name = u.pathname.replace('/data/', ''); asked.push(name);
   return files[name] ? new Response(files[name]) : new Response('', { status: 404 });
 };
-const { nests, fold, weave } = await import('../web/js/frame.js');
+const { nests, fold, weave, timeOf, slot } = await import('../web/js/frame.js');
 const { Store } = await import('../web/js/store.js');
 const { Pool } = await import('../web/js/pool.js');
 const { search } = await import('../web/js/search.js');
@@ -184,5 +184,14 @@ test('search() với danh sách rỗng trả kết quả rỗng đúng hợp đ�
   const pre = new AbortController(); pre.abort(new DOMException('stopped', 'AbortError'));
   await assert.rejects(search([], spy, [1, 2, 0, 1], () => { touched++; }, pre.signal), { name: 'AbortError' });
   assert.equal(touched, 0);
+});
+
+test('timeOf() khung tháng thỏa mãn nghịch đảo slot(timeOf(i)) === i ở cả trước và sau năm 1970', () => {
+  const g = { start: Date.UTC(2020, 0, 1), step: 0 };
+  for (const i of [-613, -612, -602, -601, -600, -13, -12, -1, 0, 1, 11, 12, 72]) {
+    const ms = timeOf(g, i);
+    assert.equal(ms, Date.UTC(1970, (2020 - 1970) * 12 + i, 1), `i=${i}`);
+    assert.equal(slot(g, ms), i, `round-trip i=${i}`);
+  }
 });
 

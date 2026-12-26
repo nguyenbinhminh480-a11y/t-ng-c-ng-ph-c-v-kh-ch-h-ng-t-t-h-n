@@ -8,7 +8,7 @@
 const DAY = 864e5;
 const month = ms => { const d = new Date(ms); return (d.getUTCFullYear() - 1970) * 12 + d.getUTCMonth(); };
 
-export const timeOf = ({ start, step }, i) => { if (step) return start + i * step; const m = month(start) + i; return Date.UTC(1970 + Math.floor(m / 12), m % 12, 1); };
+export const timeOf = ({ start, step }, i) => step ? start + i * step : Date.UTC(1970, month(start) + i, 1);
 export const slot = ({ start, step }, ms) => step ? Math.floor((ms - start) / step) : month(ms) - month(start);
 
 // Khung c có gộp được từ khung f không: nến của c phải gồm trọn những nến của f, và f phải phủ hết c.
