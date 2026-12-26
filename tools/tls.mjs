@@ -125,17 +125,19 @@ export function auditCert(certInput, now = new Date(), { warnDays = WARN_EXPIRY_
 
   const validFrom = new Date(cert.validFrom);
   const validTo = new Date(cert.validTo);
+  const fromIso = Number.isNaN(validFrom.getTime()) ? '' : validFrom.toISOString();
+  const toIso = Number.isNaN(validTo.getTime()) ? '' : validTo.toISOString();
   let daysLeft = null;
-  if (Number.isNaN(validFrom.getTime()) || Number.isNaN(validTo.getTime())) {
+  if (!fromIso || !toIso) {
     issues.push('Thời hạn hiệu lực chứng chỉ không hợp lệ.');
   } else {
     daysLeft = Math.floor((validTo.getTime() - now.getTime()) / MS_PER_DAY);
     if (now < validFrom) {
-      issues.push(`Chứng chỉ chưa có hiệu lực (bắt đầu ${validFrom.toISOString()}).`);
+      issues.push(`Chứng chỉ chưa có hiệu lực (bắt đầu ${fromIso}).`);
     } else if (now > validTo) {
-      issues.push(`Chứng chỉ đã hết hạn (${validTo.toISOString()}).`);
+      issues.push(`Chứng chỉ đã hết hạn (${toIso}).`);
     } else if (warnDays > 0 && daysLeft <= warnDays) {
-      warnings.push(`Chứng chỉ sắp hết hạn sau ${daysLeft} ngày (${validTo.toISOString().slice(0, 10)}, ngưỡng cảnh báo ${warnDays} ngày).`);
+      warnings.push(`Chứng chỉ sắp hết hạn sau ${daysLeft} ngày (${toIso.slice(0, 10)}, ngưỡng cảnh báo ${warnDays} ngày).`);
     }
   }
 
@@ -143,8 +145,8 @@ export function auditCert(certInput, now = new Date(), { warnDays = WARN_EXPIRY_
     ok: issues.length === 0,
     subject: cert.subject.replace(/\n/g, ', '),
     issuer: cert.issuer.replace(/\n/g, ', '),
-    validFrom: validFrom.toISOString(),
-    validTo: validTo.toISOString(),
+    validFrom: fromIso,
+    validTo: toIso,
     daysLeft,
     keyType,
     keyDetail,
