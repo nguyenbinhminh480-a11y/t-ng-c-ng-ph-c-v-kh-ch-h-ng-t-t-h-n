@@ -650,7 +650,7 @@ interface ScratchRoom {
 }
 type ComplexPair = [F64, F64];
 type MixedSpectrum = [F64, F64, F64, F64, F64, F64, F64, F64, F64, F64];
-interface CandidateHit { i: number; most: number; score: number | undefined; }
+interface CandidateHit { i: number; most: number; cap?: number | undefined; score: number | undefined; }
 interface MergeableHit { store?: StoreLike | string; tf?: string; i: number; score: number; }
 
 interface WasmExports {

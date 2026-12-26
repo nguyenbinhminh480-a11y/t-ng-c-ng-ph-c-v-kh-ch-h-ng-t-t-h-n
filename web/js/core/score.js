@@ -81,6 +81,14 @@ function fit({ n, amp, rel }, px, i) {
   return amp && rel ? size ** 0.55 * around ** 0.45 : amp ? size : around;
 }
 
+/** Chặn trên chặt của điểm sau khi nhân hệ số bối cảnh (O(1), không chạy lại tương quan trên cả mẫu).
+ * @param {PreparedQuery} q @param {PriceSeries} px @param {number} i @param {ContextPlace} where @param {number} most */
+export function cap(q, px, i, where, most) {
+  const { aim: use, blame, n } = q;
+  if (!use || !(most > 0)) return most;
+  return most * (1 - blame * misses(use, px, i + n - 1, where, use.length) / use.length);
+}
+
 /** @param {PreparedQuery} q @param {PriceSeries} px @param {number} i @param {number} [cut] @param {ContextPlace | null} [where] @param {number} [most] */
 export function score(q, px, i, cut = -Infinity, where = null, most = 1 + 1e-9) {
   const { aim: use, blame, n } = q;
