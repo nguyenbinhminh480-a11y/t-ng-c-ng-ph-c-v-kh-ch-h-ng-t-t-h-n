@@ -14,9 +14,11 @@ export function spots({ w, h, d }, bg) {
 
 // m.lab: 0 không phải nến, 1 hoặc 2 theo màu. m.ink: độ khác nền từ 0 đến 255, so với độ tương phản của nến.
 export function label(m, d, bg, pair, vivid) {
-  const { at, lab, ink } = m, [br, bg_, bb] = bg, [u, z] = pair.map(c => minus(c, bg)), ul = len2(u), zl = len2(z), [ur, ug, ub] = u, [zr, zg, zb] = z, scale = 200 / Math.sqrt(Math.min(ul, zl));
-  const rivals = others(vivid, pair).map(c => minus(c, bg)).map(x => [...x, len2(x)]);
+  const { at, lab, ink } = m, [br, bg_, bb] = bg, [u, z] = pair.map(c => minus(c, bg)), ul = len2(u), zl = len2(z);
   lab.fill(0); ink.fill(0); m.blobs = m.drop = null;
+  if (!(ul > 0 && zl > 0)) { m.purity = 0; return; }
+  const [ur, ug, ub] = u, [zr, zg, zb] = z, scale = 200 / Math.sqrt(Math.min(ul, zl));
+  const rivals = others(vivid, pair).map(c => minus(c, bg)).map(x => [...x, len2(x)]);
   let pure = 0, all = 0;
   for (const i of at) {
     const p = 4 * i, a = d[p] - br, b = d[p + 1] - bg_, c = d[p + 2] - bb, f = a * a + b * b + c * c;

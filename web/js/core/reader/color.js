@@ -12,6 +12,17 @@ export function hue([r, g, b]) {
   return (h * 60 + 360) % 360;
 }
 const hueGap = (a, b) => { const d = Math.abs(hue(a) - hue(b)); return Math.min(d, 360 - d); };
+const MIN_BG_DIST_RGB = 24; // lớn hơn ngưỡng nhiễu SPOT (12) và sai số nén JPEG, nhưng vẫn giữ được nến viền mảnh / bảng màu trầm
+const MIN_PAIR_DIST_RGB = 24; // hai màu nến tăng và giảm phải tách biệt để không gộp chung về một chiều
+const isRgb = c => Array.isArray(c) && c.length === 3 && c.every(v => Number.isFinite(v) && v >= 0 && v <= 255);
+
+// Kiểm tra cặp màu nến [tăng, giảm] do người dùng chỉ so với nền bg. Trả về mã lỗi ('bad' | 'bg' | 'same') hoặc null nếu hợp lệ.
+export function checkColorPair(colors, bg) {
+  if (!Array.isArray(colors) || colors.length !== 2 || !isRgb(colors[0]) || !isRgb(colors[1])) return 'bad';
+  if (dist(colors[0], bg) < MIN_BG_DIST_RGB || dist(colors[1], bg) < MIN_BG_DIST_RGB) return 'bg';
+  if (dist(colors[0], colors[1]) < MIN_PAIR_DIST_RGB) return 'same';
+  return null;
+}
 
 // Màu khác hẳn cả hai màu nến (đường MA...): điểm ảnh gần chúng hơn thì không phải nến.
 export const others = (vivid, pair) => vivid.filter(c => pair.every(q => dist(q, c) > 70 && hueGap(q, c) > 14));

@@ -31,6 +31,7 @@ export class Paint {
 
   // Mực của một màu tại điểm q: 0 là nền, 1 là đúng màu đó, -1 là thứ khác che lên. this.off là độ lệch màu của lần đo gần nhất.
   ink(q, { u, l2, rivals }, rho2 = STRICT * STRICT) {
+    if (!(l2 > 0)) return 0;
     const { d, bg } = this, p = 4 * q, a = d[p] - bg[0], b = d[p + 1] - bg[1], c = d[p + 2] - bg[2], f = a * a + b * b + c * c;
     if (f < l2 * 0.04) return 0;
     const t = (a * u[0] + b * u[1] + c * u[2]) / l2, r = f - t * t * l2; this.off = r / l2;
@@ -40,7 +41,7 @@ export class Paint {
   }
 
   // Màu q có thật sự khác phương với màu x không: phần lệch khỏi x phải đủ lớn.
-  #apart(q, { u, l2 }, share) { const t = dot(q, u) / l2; return len2(q.map((x, i) => x - t * u[i])) > l2 * share; }
+  #apart(q, { u, l2 }, share) { if (!(l2 > 0)) return true; const t = dot(q, u) / l2; return len2(q.map((x, i) => x - t * u[i])) > l2 * share; }
 
   // Thân nến thứ s chiếm bw cột kể từ cột floor(x0 + s·p + q). Chọn bw và q sao cho hai cột mép có mực còn hai cột sát bên ngoài thì không;
   // chỉ xét mép nên nến rỗng cũng đo được.
@@ -89,8 +90,9 @@ export class Paint {
       const hollow = inside > 20 && blank > inside * 0.5;
       let body = full > 20 && !hollow ? [0, 1, 2].map(middle) : base, wick = thin[0].length > 12 ? thin.map(median) : body;
       if (len2(wick) < len2(body) * 0.1) wick = body;
-      if (dot(body, wick) / Math.sqrt(len2(body) * len2(wick)) > 0.9 && len2(wick) > len2(body) * 1.3) body = wick;
-      const zl = len2(wick), res = thin[0].map((_, i) => { const a = [thin[0][i], thin[1][i], thin[2][i]], t = dot(a, wick) / zl; return Math.sqrt(Math.max(0, len2(a) - t * t * zl) / zl); }).sort((a, b) => a - b);
+      const bl = len2(body), wl = len2(wick);
+      if (bl > 0 && wl > 0 && dot(body, wick) / Math.sqrt(bl * wl) > 0.9 && wl > bl * 1.3) body = wick;
+      const zl = len2(wick), res = zl > 0 ? thin[0].map((_, i) => { const a = [thin[0][i], thin[1][i], thin[2][i]], t = dot(a, wick) / zl; return Math.sqrt(Math.max(0, len2(a) - t * t * zl) / zl); }).sort((a, b) => a - b) : [];
       this.body[k] = { u: body, l2: len2(body) }; this.wick[k] = { u: wick, l2: zl }; this.hollow[k] = hollow;
       this.loose[k] = res.length > 12 ? Math.max(0.16, Math.min(LOOSE, res[Math.floor(res.length * 0.8)] * 1.6)) : LOOSE;
     }
