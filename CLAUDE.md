@@ -18,6 +18,7 @@ python3 -m http.server 8000 -d web     # mở trang
 | Việc | Tệp |
 |---|---|
 | Thế nào là giống: cách chấm điểm; dáng từng cây nến | `web/js/core/score.js`; `web/js/core/shape.js`. Lời giải vét cạn để đối chiếu là `tests/oracle.js` |
+| Mười ba tín hiệu bối cảnh của mẫu trực tiếp (Donchian, FVG, ER, giờ…): đọc thế nào, khi nào thì khớp; lấy nến cho chúng ở đâu | `web/js/core/context.js`; `web/js/service/around.js` |
 | Quét nhanh mà vẫn đúng như vét cạn | `web/js/core/match.js`, `web/js/core/fft.js`; WebAssembly: `tools/kernel/scan.c` → `web/js/core/kernel.js` |
 | Đọc nến từ ảnh | `web/js/core/reader.js` ghép các bước trong `web/js/core/reader/` |
 | Nén nến (đọc và mô tả định dạng; nén); gộp khung nhỏ thành khung lớn | `web/js/core/codec.js`, `tools/codec.mjs`; `web/js/core/frame.js` |

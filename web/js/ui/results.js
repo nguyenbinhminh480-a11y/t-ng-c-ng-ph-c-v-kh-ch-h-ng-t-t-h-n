@@ -1,14 +1,14 @@
 // Danh sách đoạn giống: mỗi đoạn một hình vẽ và diễn biến sau đó.
-import { $, h } from './dom.js';
+import { $, h, hide, put } from './dom.js';
 import { drawHit } from './draw.js';
-import { TF_NAME, pct, pctClass, rangePct, score, when } from './format.js';
+import { TF_NAME, pct, pctClass, rangePct, score, signNames, signs, when } from './format.js';
 import { fine } from '../core/score.js';
 import { unlike } from '../core/shape.js';
 import { aftermath } from '../service/search.js';
 
 export class Results {
   #stop = null; #latest = null; #drawn = 0; // lượt tải đang chạy; kết quả mới nhất, kể cả khi còn đang tải nến của nó; bề ngang danh sách lúc vẽ hình lần gần nhất
-  found = null; // kết quả đang hiện: { hits, sample, n, realPrice }
+  found = null; // kết quả đang hiện: { hits, sample, n, realPrice, facts, around }, hai thứ cuối như của search(), ảnh thì không có
   // Chỉ bề ngang mới làm hình đổi. Danh sách vừa thay hay vừa hiện lại thì trình duyệt cũng báo đổi khổ, mà hình đã vẽ đúng khổ đó rồi.
   constructor() { new ResizeObserver(() => { if ($('hits').clientWidth !== this.#drawn) this.paint(); }).observe($('hits')); }
 
@@ -37,15 +37,24 @@ export class Results {
   async again(ahead) { if (this.#latest) await this.show(this.#latest, ahead); }
   clear() {
     this.#stop?.abort(); this.#stop = this.#latest = this.found = null;
-    $('hits').replaceChildren(); $('empty-hits').hidden = true; $('empty-hits').textContent = '';
+    $('hits').replaceChildren(); $('empty-hits').hidden = true; $('empty-hits').textContent = ''; hide($('signs'), true);
   }
 
   #draw() {
     const { hits, n } = this.found;
     $('empty-hits').hidden = hits.length > 0;
     $('empty-hits').textContent = hits.length ? '' : 'Không có đoạn nào giống. Thử rút ngắn mẫu, thêm đồng hoặc thêm khung.';
-    $('hits').replaceChildren(...hits.map(x => row(x, n)));
+    const known = this.#signs();
+    $('hits').replaceChildren(...hits.map(x => row(x, n, known)));
     this.paint();
+  }
+  // Tín hiệu bối cảnh của mẫu, gập sẵn để không đẩy danh sách xuống. -> số tín hiệu đã đem so
+  #signs() {
+    const { hits, facts, around } = this.found, { store, tf, first, px } = around ?? {}, list = facts ? signs(facts, tf, store.timeOf(tf, first + px.length / 4)) : [];
+    hide($('signs'), !list.length || !hits.length);
+    put($('signs-name'), `${list.length} tín hiệu của mẫu${lost(facts, tf) ? '. Chưa lấy được nến 8 giờ nên không so hôm trước và phiên trước.' : ''}`);
+    $('signs-list').replaceChildren(...list.map(([name, text]) => h('li', null, `${name} `, h('b', null, text))));
+    return list.length;
   }
   paint() {
     if (!this.found) return;
@@ -55,12 +64,16 @@ export class Results {
   }
 }
 
-function row({ store, tf, i, score: s, px, then, odd }, n) {
+// Khung dưới một ngày thì lúc nào cũng có hôm trước để so, trừ khi không lấy được nến 8 giờ.
+const lost = (facts, tf) => facts?.day === null && !['1d', '3d', '1w', '1M'].includes(tf);
+
+function row({ store, tf, i, score: s, px, then, odd, miss }, n, known) {
   const name = `${store.asset} ${TF_NAME[tf]}`, from = when(tf, store.timeOf(tf, i)), span = text => h('span', null, text), sum = px[1] + px[2];
   const more = n > 1 ? `đến ${when(tf, store.timeOf(tf, i + n - 1))}` : sum > 0 && `biên độ ${rangePct(200 * (px[1] - px[2]) / sum)}`; // một nến thì cao thấp mấy phần trăm có ích hơn giờ kết thúc
   const fit = odd && `khớp dáng ${n - odd.length}/${n}`, where = odd?.length ? `, khác dáng ở nến ${odd.slice(0, 10).map(k => k + 1).join(', ')}${odd.length > 10 ? ` và ${odd.length - 10} nến nữa` : ''}` : '';
   return h('li', null,
-    h('div', null, h('div.score', null, score(s)), fit && h('span.fit', null, fit), h('div.where', null, h('b', null, name), span(from), more && span(more))),
+    h('div', null, h('div.score', null, score(s)), fit && h('span.fit', null, fit), known > 0 && h('span.fit', null, `tín hiệu ${known - miss.length}/${known}`), h('div.where', null, h('b', null, name), span(from), more && span(more))),
     h('canvas', { role: 'img', 'aria-label': `Đoạn giống ${score(s)}, ${name}, bắt đầu ${from}${fit ? `, ${fit} nến${where}` : ''}` }),
-    h('div.then', null, then ? [h('b', { class: pctClass(then.change) || null }, pct(then.change)), span(`sau ${then.bars} nến`), span(`cao ${pct(then.high)}`), span(`thấp ${pct(then.low)}`)] : span('Đoạn mới nhất, chưa có nến sau đó')));
+    h('div.then', null, then ? [h('b', { class: pctClass(then.change) || null }, pct(then.change)), span(`sau ${then.bars} nến`), span(`cao ${pct(then.high)}`), span(`thấp ${pct(then.low)}`)] : span('Đoạn mới nhất, chưa có nến sau đó')),
+    known > 0 && miss.length > 0 && h('div.miss', null, `lệch: ${signNames(miss, tf)}`));
 }
