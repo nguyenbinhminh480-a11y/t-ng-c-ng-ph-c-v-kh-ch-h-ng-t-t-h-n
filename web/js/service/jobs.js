@@ -17,7 +17,7 @@ const NEAR = 600; // đoạn giống kèm phần xem tiếp dài hơn số này 
  * ahead: có thì mỗi đoạn giống kèm sẵn near, tức nến của nó và tối đa ahead nến đã đóng sau nó, để trang khỏi mở lại khối chỉ để vẽ.
  * facts, stand: tín hiệu bối cảnh của mẫu và chỗ đứng của khối này (service/around.js); có thì mỗi đoạn kèm miss, tên những tín hiệu bị lệch.
  * @param {ScanTaskInput} spec @returns {Promise<ScanBlockResult>} */
-async function scanBlock({ url, hash, first = 0, n = 0, parts, raw, seam, grid, into = [], tail, sample, meta, facts, stand, begin = 0, starts, scanStarts, keep, floor, aheads, ahead }) {
+async function scanBlock({ url, hash, first = 0, n = 0, parts, raw, seam, grid, into = [], tail, sample, meta, facts, stand, begin = 0, starts, scanStarts, open, keep, floor, aheads, ahead }) {
   const times = [performance.now()], lap = () => times.push(performance.now());
   const [fast, got] = await Promise.all([kernel(), url && hash ? fetched({ url, hash, n }) : null]);
   lap();
@@ -41,10 +41,10 @@ async function scanBlock({ url, hash, first = 0, n = 0, parts, raw, seam, grid, 
   const baseBlock = fast?.fits(q.n) ? fast.hold(block, tail ?? null) : tail ? join(block, tail) : block;
   block = { ...baseBlock, where: stand ? place(stand) : undefined };
   const closed = { ...block, n: block.n - (tail?.form ? 1 : 0) }; // nến đang chạy chưa tính là diễn biến sau
-  const open = raw ? LEFT | RIGHT : (first > 0 ? LEFT : 0) | (starts == null ? 0 : RIGHT); // khối cuối của dãy thì không có starts
+  const rim = open ?? (raw ? LEFT | RIGHT : (first > 0 ? LEFT : 0) | (starts == null ? 0 : RIGHT));
   /** @type {ScanHit[]} */
   const edges = [];
-  const hits = scan(q, block, scanStarts ?? starts ?? block.n, keep, floor, edges, begin, open);
+  const hits = scan(q, block, scanStarts ?? starts ?? block.n, keep, floor, edges, begin, rim);
   const rise = aheads.map(k => rises(closed, starts ?? block.n, k));
   /** @param {ScanHit} h @returns {ScanHit} */
   const near = h => ahead == null || ahead + q.n > NEAR ? h : { ...h, near: block.px.slice(4 * h.i, 4 * (h.i + q.n + Math.max(0, Math.min(ahead, closed.n - h.i - q.n)))) };
