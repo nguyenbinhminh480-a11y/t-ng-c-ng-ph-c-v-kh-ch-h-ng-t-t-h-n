@@ -1,7 +1,7 @@
 // Tìm những đoạn giống mẫu nhất trong một dãy nến. Không phụ thuộc trình duyệt, chạy được trong worker và trong node.
 // Thế nào là giống thì xem score.js. Với mỗi đoạn, tính chặn trên của điểm; không vượt ngưỡng thì bỏ, còn lại mới tính điểm thật.
 import { plan, sizeFor } from './fft.js';
-import { score } from './score.js';
+import { score, share } from './score.js';
 
 const MAX_IDLE = 0.25; // đoạn có hơn chừng này nến không giao dịch thì bỏ
 
@@ -17,8 +17,12 @@ const rooms = new Map();
 /** @param {number} size */
 const roomOf = size => { let r = rooms.get(size); if (!r) { r = room(size); rooms.set(size, r); } return r; };
 
+/** Phổ của từng mẫu: quét khối nào cũng cần, mà cả lượt tìm chỉ có một mẫu. @type {WeakMap<PreparedQuery, MixedSpectrum>} */
+const spectra = new WeakMap();
 /** @param {PreparedQuery} q @param {ReturnType<typeof plan>} fft @returns {MixedSpectrum} */
-function spectrum({ n, path, shape }, { size, forward }) {
+function spectrum(q, { size, forward }) {
+  const known = spectra.get(q), { n, path, shape } = q;
+  if (known) return known;
   /** @type {[ComplexPair, ComplexPair, ComplexPair, ComplexPair, ComplexPair]} */
   const cols = [pair(size), pair(size), pair(size), pair(size), pair(size)];
   for (let k = 0; k < n; k++) {
@@ -38,7 +42,10 @@ function spectrum({ n, path, shape }, { size, forward }) {
     ar.map((v, f) => (v - (bi[f] ?? 0)) / 2),
     ai.map((v, f) => (v + (br[f] ?? 0)) / 2),
   ];
-  return [...mix(cols[0], cols[1]), ...mix(cols[2], cols[3]), ...cols[4]];
+  /** @type {MixedSpectrum} */
+  const all = [...mix(cols[0], cols[1]), ...mix(cols[2], cols[3]), ...cols[4]];
+  spectra.set(q, all);
+  return all;
 }
 
 /** @param {CandleBlock} block @param {number} from @param {number} len @param {ScratchRoom} R */
@@ -146,7 +153,18 @@ export function scan(q, block, starts, keep = 40, floor = 0, edges, begin = 0, o
     const lastTop = top[keep - 1];
     if (top.length === keep && lastTop) cut = Math.max(floor, lastTop.score);
   };
+  /** Tính cả phần điểm mất vì lệch tín hiệu bối cảnh vào chặn trên. Tốn như nhau với mẫu dài hay ngắn, còn điểm thật của mẫu dài thì rất tốn: nhờ xét
+   * trước mà đoạn đứng đầu hàng gần như luôn là đoạn thắng, chỉ phải tính điểm thật cho nó và vài đoạn sát nó.
+   * @param {CandidateHit} h */
+  const hope = h => {
+    if (h.score !== undefined) return true;
+    h.left = share(q, px, h.i, cut, where, h.most);
+    return h.left > 0 && (h.most *= h.left) > cut;
+  };
+  /** @param {CandidateHit} h */
+  const real = h => h.score ??= score(q, px, h.i, cut, where, h.left);
   const settle = () => {
+    if (q.aim && where) near = near.filter(hope);
     const head = near[0], tail = near.at(-1);
     let left = head && tail && (head.i < from || tail.i > to) ? near : null;
     /** @type {number[]} */
@@ -157,8 +175,7 @@ export function scan(q, block, starts, keep = 40, floor = 0, edges, begin = 0, o
       let best = null;
       for (const h of near) {
         if (h.most <= cut || (best && h.most < best.score)) break;
-        const sc = h.score ??= score(q, px, h.i, cut, where, h.most);
-        const scored = /** @type {CandidateHit & { score: number }} */ (h);
+        const sc = real(h), scored = /** @type {CandidateHit & { score: number }} */ (h);
         if (!best || worse(best, { i: h.i, score: sc })) best = scored;
       }
       if (!best || !(best.score > cut)) break;
@@ -182,12 +199,7 @@ export function scan(q, block, starts, keep = 40, floor = 0, edges, begin = 0, o
   const { kernel } = block, quiet = Math.floor(n * MAX_IDLE);
   if (kernel?.fits(n)) kernel.sift(q, block, first, last, quiet, cut, offer); else sift(q, block, first, last, quiet, cut, offer);
   settle();
-  if (edges) for (const h of rim) {
-    if (h.most > cut) {
-      const sc = h.score ??= score(q, px, h.i, cut, where, h.most);
-      if (sc > cut) edges.push({ i: h.i, score: sc });
-    }
-  }
+  if (edges) for (const h of rim) if (h.most > cut && real(h) > cut) edges.push({ i: h.i, score: real(h) });
   return top;
 }
 /** @param {ScanHit} a @param {ScanHit} b */
@@ -197,8 +209,8 @@ const worse = (a, b) => a.score < b.score || (a.score === b.score && a.i > b.i);
 export function rises({ px, n }, starts, ahead) {
   let up = 0, down = 0;
   for (let a = 3, b = 3 + 4 * ahead, end = 4 * Math.min(starts, n - ahead); a < end; a += 4, b += 4) {
-    const pb = px[b] ?? 0, pa = px[a] ?? 0;
-    if (pb > pa) up++; else if (pb < pa) down++;
+    const move = (px[b] ?? 0) - (px[a] ?? 0);
+    up += -move >>> 31; down += move >>> 31; // giá dưới 2^30 nên hiệu nằm gọn trong 32 bit: đếm bằng bit dấu, khỏi rẽ nhánh
   }
   return [up, down];
 }

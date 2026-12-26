@@ -202,6 +202,7 @@ interface PreparedQuery {
 interface KernelLike {
   unpack(words: Int32Array): CandleBlock;
   hold(block: CandleBlock, tail?: CandleTail | null): CandleBlock;
+  fold(px: PriceSeries, head: number, many: number, count: number): CandleTail;
   fits(n: number): boolean;
   sift(
     q: PreparedQuery,
@@ -295,6 +296,19 @@ interface ScanJobSpec {
   parts?: FoldRun[] | null | undefined;
   wait?: number | undefined;
   next?: Array<[ScanJobSpec, number]> | undefined;
+  cuts?: Array<[number, number]> | undefined;
+  sews?: Array<[SeamSpec, 0 | 1]> | undefined;
+}
+
+/** Chỗ nối hai khối: quét những đoạn bắt đầu trong [from, from + starts). at: nến đầu của khối sau. sides: phần nến khối trước và khối sau gửi về. */
+interface SeamSpec {
+  store: StoreLike;
+  tf: string;
+  from: number;
+  starts: number;
+  at: number | undefined;
+  wait: number;
+  sides: Array<CandleTail | undefined>;
 }
 
 interface ShelfLike {
@@ -538,6 +552,7 @@ interface ScanTaskInput {
   begin?: number | undefined;
   starts?: number | undefined;
   scanStarts?: number | undefined;
+  cuts?: Array<[number, number]> | undefined;
   keep: number;
   floor: number;
   aheads: number[];
@@ -547,6 +562,7 @@ interface ScanTaskInput {
 interface ScanBlockResult {
   kept: boolean | 'full' | undefined;
   folds: Record<string, FoldRun>;
+  cuts: CandleTail[];
   hits: ScanHit[];
   rise: Array<[number, number]>;
   fast: boolean;
@@ -665,7 +681,7 @@ interface ScratchRoom {
 }
 type ComplexPair = [F64, F64];
 type MixedSpectrum = [F64, F64, F64, F64, F64, F64, F64, F64, F64, F64];
-interface CandidateHit { i: number; most: number; score: number | undefined; }
+interface CandidateHit { i: number; most: number; score: number | undefined; left?: number; }
 interface MergeableHit { store?: StoreLike | string; tf?: string; i: number; score: number; }
 
 interface WasmExports {
@@ -678,7 +694,8 @@ interface WasmExports {
   within(live: number, room: number, out: number, sign: number): void;
   gaps(body: number, up: number, room: number, at: number, end: number, close: number, unit: number, px: number): void;
   state(): number;
-  sample(n: number, quiet: number, fine: number): void;
+  fold(head: number, many: number, count: number, out: number, quiet: number): void;
+  sample(n: number, quiet: number, fine: number, size: number): void;
   sieve(from: number, last: number, cut: number): number;
 }
 

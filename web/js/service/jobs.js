@@ -8,6 +8,16 @@ import { kernel } from '../core/kernel.js';
 import { scan, rises, LEFT, RIGHT } from '../core/match.js';
 import { prepare } from '../core/score.js';
 
+/** @type {{ sample: PriceSeries, rest: string, q: PreparedQuery } | undefined} */
+let last;
+/** Mẫu đã chuẩn bị để so. Cả lượt tìm chỉ có một mẫu mà khối nào cũng gửi kèm một bản: đúng mẫu vừa làm thì dùng lại, vì phổ Fourier của nó được nhớ theo chính đối tượng này.
+ * @param {PriceSeries} sample @param {ContextMeta | null} meta @param {ContextFacts | null} facts */
+function ready(sample, meta, facts) {
+  const rest = JSON.stringify([meta, facts]), was = last?.sample;
+  if (!last || !was || last.rest !== rest || was.length !== sample.length || !was.every((v, k) => v === sample[k])) last = { sample, rest, q: prepare(sample, meta, facts) };
+  return last.q;
+}
+
 const NEAR = 600; // đoạn giống kèm phần xem tiếp dài hơn số này thì không gửi sẵn: mỗi khối trả về tới 40 đoạn mà trang chỉ giữ 20
 
 /** Quét một khối của một khung. Khối tự chứa phần chồng nên không cần khối bên cạnh.
@@ -16,13 +26,14 @@ const NEAR = 600; // đoạn giống kèm phần xem tiếp dài hơn số này 
  * Chấm những đoạn bắt đầu trong [begin, scanStarts); starts: số đoạn thuộc về riêng khối này, để đếm mốc tăng giảm mà không đếm hai lần.
  * ahead: có thì mỗi đoạn giống kèm sẵn near, tức nến của nó và tối đa ahead nến đã đóng sau nó, để trang khỏi mở lại khối chỉ để vẽ.
  * facts, stand: tín hiệu bối cảnh của mẫu và chỗ đứng của khối này (service/around.js); có thì mỗi đoạn kèm miss, tên những tín hiệu bị lệch.
+ * cuts: những quãng nến [a, z) của khối cần gửi về, để trang ghép chỗ nối hai khối.
  * @param {ScanTaskInput} spec @returns {Promise<ScanBlockResult>} */
-async function scanBlock({ url, hash, first = 0, n = 0, parts, raw, seam, grid, into = [], tail, sample, meta, facts, stand, begin = 0, starts, scanStarts, keep, floor, aheads, ahead }) {
+async function scanBlock({ url, hash, first = 0, n = 0, parts, raw, seam, grid, into = [], tail, sample, meta, facts, stand, begin = 0, starts, scanStarts, cuts = [], keep, floor, aheads, ahead }) {
   const times = [performance.now()], lap = () => times.push(performance.now());
   const [fast, got] = await Promise.all([kernel(), url && hash ? fetched({ url, hash, n }) : null]);
   lap();
   // Từ đây là một mạch, không chờ gì nữa: worker nhận sẵn hai việc, mà bộ nhớ của nhân chỉ giữ được một khối.
-  const q = prepare(sample, meta ?? null, facts ?? null);
+  const q = ready(sample, meta ?? null, facts ?? null);
   /** @type {CandleBlock} */
   let block;
   if (raw) block = raw;
@@ -51,7 +62,7 @@ async function scanBlock({ url, hash, first = 0, n = 0, parts, raw, seam, grid, 
   /** @param {ScanHit} h @returns {ScanHit} */
   const told = h => q.aim && block.where ? { ...h, miss: differ(q.aim, block.px, h.i + q.n - 1, block.where) } : h;
   lap();
-  return { kept: got?.kept, folds, hits: [...hits, ...edges].map(h => told(near(h))), rise, fast: !!fast?.fits(q.n), spent: times.slice(1).map((t, k) => t - /** @type {number} */ (times[k])) };
+  return { kept: got?.kept, folds, cuts: cuts.map(([a, z]) => ({ px: block.px.slice(4 * a, 4 * z), idle: block.idle.slice(a, z) })), hits: [...hits, ...edges].map(h => told(near(h))), rise, fast: !!fast?.fits(q.n), spent: times.slice(1).map((t, k) => t - /** @type {number} */ (times[k])) };
 }
 
 /** @param {[BlockPart, BlockCutSpan[]]} args */
@@ -67,8 +78,8 @@ export const run = ({ op, args }) => op === 'read'
     ? look(/** @type {[BlockPart, BlockCutSpan[]]} */ (args))
     : scanBlock(/** @type {ScanTaskInput} */ (args[0]));
 /** Bộ nhớ trong kết quả mà bên nhận được lấy luôn, khỏi chép.
- * @param {{ folds?: Record<string, FoldRun>, runs?: FoldRun[], hits?: ScanHit[] }} res @returns {Transferable[]} */
-export const gifts = ({ folds = {}, runs = [], hits = [] }) => /** @type {Transferable[]} */ ([
-  ...[...Object.values(folds), ...runs].flatMap(p => [p.px.buffer, p.idle.buffer]),
+ * @param {{ folds?: Record<string, FoldRun>, runs?: FoldRun[], cuts?: CandleTail[], hits?: ScanHit[] }} res @returns {Transferable[]} */
+export const gifts = ({ folds = {}, runs = [], cuts = [], hits = [] }) => /** @type {Transferable[]} */ ([
+  ...[...Object.values(folds), ...runs, ...cuts].flatMap(p => [p.px.buffer, p.idle.buffer]),
   ...hits.flatMap(h => h.near ? [h.near.buffer] : []),
 ]);
