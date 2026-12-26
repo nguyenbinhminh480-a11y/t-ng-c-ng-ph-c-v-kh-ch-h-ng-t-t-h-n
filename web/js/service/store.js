@@ -1,14 +1,14 @@
 // Kho nến phía trình duyệt, mỗi đồng một Store: tải khối cần dùng, nối thêm nến mới nhất từ Binance.
-import { block, recall, remember } from '../io/blocks.js';
+import { cut, recall, remember } from '../io/blocks.js';
 import { klines, parseKlines, PAGE } from '../io/binance.js';
 import * as db from '../io/db.js';
 import { pull, late, until } from '../io/net.js';
 import { catalog } from '../core/catalog.js';
 import { sane } from '../core/candles.js';
-import { fold, nests, slot, timeOf, weave } from '../core/frame.js';
+import { nests, slot, timeOf, weave } from '../core/frame.js';
 import { Shelf } from './shelf.js';
 
-const cache = new Map(); // khối đã giải nén, chung cho mọi đồng
+const asks = new Map(); // khối sắp mở -> những đoạn cần lấy ra, chung cho mọi đồng
 // Danh mục mới nhất. opening: đang mở trang, nên không lấy được thì dùng danh mục của lần mở trước: nến cũ hơn nhưng vẫn đúng, và phần
 // mới hơn thì hỏi sàn. Còn khi tệp nến vừa không khớp danh mục đang giữ thì bản cũ không giúp gì, phải nói rõ là không lấy được.
 async function menu(base, tfs, opening) {
@@ -29,12 +29,13 @@ export class Store {
     this.#adopt(manifest);
   }
 
-  // tfs: những khung mà đồng nào cũng phải có. -> { BTC: Store, ETH: Store, ... }
-  static async open(base, tfs) {
+  // tfs: những khung mà đồng nào cũng phải có. open: ai mở khối nến (xem cut trong io/blocks.js). Trang giao cho worker, vì mỗi khối mất 12 mili giây,
+  // máy chậm thì gấp mấy lần, mà vẽ 20 đoạn giống có khi phải mở hai mươi khối. -> { BTC: Store, ETH: Store, ... }
+  static async open(base, tfs, open = cut) {
     const man = await menu(base, tfs, true), shelf = new Shelf(base), all = Object.fromEntries(Object.keys(man.assets).map(a => [a, new Store(base, man, a)]));
     let job = null;
     // Tệp nến không khớp danh mục có số hiệu seen: lấy danh mục mới. -> false nếu danh mục vẫn thế, tức là máy chủ đang cập nhật dở.
-    for (const s of Object.values(all)) Object.assign(s, { shelf, renew: async seen => s.built !== seen || (job ??= Store.#renew(all, base, tfs).finally(() => { job = null; })) });
+    for (const s of Object.values(all)) Object.assign(s, { shelf, open, renew: async seen => s.built !== seen || (job ??= Store.#renew(all, base, tfs).finally(() => { job = null; })) });
     await Store.#shelve(all);
     return all;
   }
@@ -83,16 +84,18 @@ export class Store {
 
   // Những gì cần để tải và kiểm khối b.
   #part(tf, b) { return { url: this.url(tf, b), hash: this.tf[tf].blocks[b].hash, n: Math.min(this.block + this.overlap, this.tf[tf].count - b * this.block) }; }
-  load(tf, b) {
-    const part = this.#part(tf, b), { url } = part;
-    if (!cache.has(url)) {
-      const job = block(part);
-      job.then(x => this.shelf.note(url, x.kept === true), () => cache.delete(url));
-      cache.set(url, job);
-      if (cache.size > 12) cache.delete(cache.keys().next().value);
+  // Nến [a, z) của khối b; có into thì gộp luôn thành khung đó. Nhiều đoạn của một khối được xin cùng lúc thì chỉ mở khối một lần.
+  async load(tf, b, a = 0, z = Infinity, into) {
+    const part = this.#part(tf, b), { url, n } = part, spans = asks.get(url)?.spans ?? [];
+    const k = spans.push({ a, z: Math.min(z, n), first: b * this.block + a, ...into && { grid: this.#grid(tf), into: this.#grid(into) } }) - 1;
+    if (!k) {
+      const job = Promise.resolve().then(() => { asks.delete(url); return this.open(part, spans); });
+      asks.set(url, { spans, job }); job.then(x => this.shelf.note(url, x.kept === true), () => {});
     }
-    return cache.get(url);
+    const run = (await asks.get(url).job).runs[k];
+    return { n: run.idle.length, ...run };
   }
+  #grid(tf) { const { start, step } = this.tf[tf]; return { start, step }; }
 
   // Nến [i, i+n) của khung tf, tự cắt ở hai đầu kho; nến cuối cùng có thể là nến đang chạy. signal: báo thôi, không chờ nữa. -> { i, n, px, idle }
   range(tf, i, n, signal) { return this.#retry(() => this.#range(tf, i, n, signal), signal); }
@@ -113,10 +116,7 @@ export class Store {
   async #filed(tf, from, to) {
     const ready = f => { const { list } = this.#under(f, tf, from, to); return (f === tf || list.length < 3) && list.every(b => this.shelf.near(this.url(f, b))); };
     const via = [...this.#finer(tf, Object.keys(this.tf)), tf].findLast(ready) ?? tf, { list, lo, hi } = this.#under(via, tf, from, to);
-    const parts = await Promise.all(list.map(async b => {
-      const { px, idle } = await this.load(via, b), at = b * this.block, a = Math.max(0, lo - at), z = Math.min(this.block, hi - at), run = { first: at + a, px: px.subarray(4 * a, 4 * z), idle: idle.subarray(a, z) };
-      return via === tf ? run : fold(run, this.tf[via], this.tf[tf]);
-    }));
+    const parts = await Promise.all(list.map(b => { const at = b * this.block; return this.load(via, b, Math.max(0, lo - at), Math.min(this.block, hi - at), via === tf ? undefined : tf); }));
     return weave(parts, from, to - from, via === tf ? null : this.#seam(tf));
   }
   // Những nến [lo, hi) của khung f nằm trong các nến [from, to) của khung tf, và chúng ở những khối nào.
@@ -178,9 +178,9 @@ export class Store {
   // Khung phải tải: việc có url, và into: những khung lớn hơn cần gộp luôn từ khối đó, mỗi khung gộp từ khung of.
   // Khung gộp: việc không có url mà có under: những khối của khung root phải quét xong trước.
   jobs(tf, tfs = [tf]) {
-    const meta = this.tf[tf], { px, idle, form } = this.tail[tf], last = meta.blocks.length - 1, grid = f => ({ start: this.tf[f].start, step: this.tf[f].step });
+    const meta = this.tf[tf], { px, idle, form } = this.tail[tf], last = meta.blocks.length - 1;
     const via = f => this.#finer(f, tfs).at(-1), rootOf = f => via(f) ? rootOf(via(f)) : f, root = rootOf(tf);
-    const into = Object.keys(this.tf).filter(f => f !== tf && tfs.includes(f) && rootOf(f) === tf).map(f => ({ tf: f, of: via(f), ...grid(f) }));
+    const into = Object.keys(this.tf).filter(f => f !== tf && tfs.includes(f) && rootOf(f) === tf).map(f => ({ tf: f, of: via(f), ...this.#grid(f) }));
     const short = meta.count - last * this.block <= this.overlap; // khối cuối nằm trọn trong phần chồng của khối áp chót
     const tail = this.size(tf) > meta.count ? { px: Int32Array.from(form ? [...px, ...form.px] : px), idle: Uint8Array.from(form ? [...idle, form.idle] : idle), form: !!form } : undefined;
     return meta.blocks.map((_, b) => {
@@ -189,7 +189,7 @@ export class Store {
         store: this, tf, first, n,
         starts: b === last ? undefined : this.block,
         tail: b === last || (short && b === last - 1) ? tail : undefined,
-        ...(root === tf ? { url, hash, grid: grid(tf), into } : { root, under: this.#under(root, tf, first, first + n).list, seam: this.#seam(tf) }),
+        ...(root === tf ? { url, hash, grid: this.#grid(tf), into } : { root, under: this.#under(root, tf, first, first + n).list, seam: this.#seam(tf) }),
       };
     });
   }

@@ -14,9 +14,10 @@ export function h(tag, props, ...kids) {
   return el;
 }
 
-// Chỉ ghi khi thật sự đổi, để trình đọc màn hình không đọc đi đọc lại phần cập nhật liên tục.
+// Chỉ ghi khi thật sự đổi, để trình đọc màn hình không đọc đi đọc lại phần cập nhật liên tục, và trình duyệt khỏi tính lại cả trang mỗi nhịp.
 export const put = (el, text) => { if (el.textContent !== text) el.textContent = text; };
 export const attr = (el, name, v) => { if (el.getAttribute(name) !== String(v)) el.setAttribute(name, v); };
+export const hide = (el, off) => { if (el.hidden !== !!off) el.hidden = !!off; };
 
 // Nhóm nút bật tắt. list: [[giá trị, chữ trên nút, tên đầy đủ]]; on(giá trị): nút có đang bật không.
 // Chỉ dựng lại khi danh sách đổi: thay nút đang được chọn bằng nút mới thì người dùng bàn phím mất chỗ đang đứng.

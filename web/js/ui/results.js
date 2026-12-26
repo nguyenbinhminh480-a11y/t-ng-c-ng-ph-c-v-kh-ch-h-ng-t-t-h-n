@@ -2,12 +2,15 @@
 import { $, h } from './dom.js';
 import { drawHit } from './draw.js';
 import { TF_NAME, pct, pctClass, rangePct, score, when } from './format.js';
+import { fine } from '../core/score.js';
+import { unlike } from '../core/shape.js';
 import { aftermath } from '../service/search.js';
 
 export class Results {
-  #stop = null; #latest = null; // lượt tải đang chạy; kết quả mới nhất, kể cả khi còn đang tải nến của nó
+  #stop = null; #latest = null; #drawn = 0; // lượt tải đang chạy; kết quả mới nhất, kể cả khi còn đang tải nến của nó; bề ngang danh sách lúc vẽ hình lần gần nhất
   found = null; // kết quả đang hiện: { hits, sample, n, realPrice }
-  constructor() { new ResizeObserver(() => this.paint()).observe($('hits')); }
+  // Chỉ bề ngang mới làm hình đổi. Danh sách vừa thay hay vừa hiện lại thì trình duyệt cũng báo đổi khổ, mà hình đã vẽ đúng khổ đó rồi.
+  constructor() { new ResizeObserver(() => { if ($('hits').clientWidth !== this.#drawn) this.paint(); }).observe($('hits')); }
 
   // Tải nến của các đoạn vừa tìm được rồi mới thay danh sách cũ. ahead: xem tiếp bao nhiêu nến, 0 là bằng mẫu.
   // -> false nếu giữa chừng có lượt khác thay thế hoặc signal báo dừng; khi đó danh sách cũ còn nguyên
@@ -17,9 +20,9 @@ export class Results {
     if (signal?.aborted) quit(); else signal?.addEventListener('abort', quit, { once: true });
     this.#latest = found;
     try {
-      const { hits, n, realPrice } = found, rows = await aftermath(hits, n, ahead || n, stop.signal);
+      const { hits, n, sample, realPrice } = found, rows = await aftermath(hits, n, ahead || n, stop.signal), each = n > 1 && fine(n) > 0; // từng cây có đáng kể không: một nến thì điểm số đã nói đủ, quá dài thì cả đoạn mới là hình cần so
       if (stop.signal.aborted) return false;
-      this.found = { ...found, hits: rows.map(x => ({ ...x, realPrice })) };
+      this.found = { ...found, hits: rows.map(x => ({ ...x, realPrice, odd: each ? unlike(sample, x.px, n) : null })) }; // odd: những nến khác dáng hẳn với mẫu, xem core/shape.js
       this.#draw();
       return true;
     } catch (e) {
@@ -46,16 +49,18 @@ export class Results {
   }
   paint() {
     if (!this.found) return;
-    const { hits, sample } = this.found;
-    $('hits').querySelectorAll('canvas').forEach((c, k) => { if (c.clientWidth) drawHit(c, hits[k], sample); });
+    const { hits, sample } = this.found, list = $('hits');
+    this.#drawn = list.clientWidth;
+    list.querySelectorAll('canvas').forEach((c, k) => { if (c.clientWidth) drawHit(c, hits[k], sample); });
   }
 }
 
-function row({ store, tf, i, score: s, px, then }, n) {
+function row({ store, tf, i, score: s, px, then, odd }, n) {
   const name = `${store.asset} ${TF_NAME[tf]}`, from = when(tf, store.timeOf(tf, i)), span = text => h('span', null, text), sum = px[1] + px[2];
   const more = n > 1 ? `đến ${when(tf, store.timeOf(tf, i + n - 1))}` : sum > 0 && `biên độ ${rangePct(200 * (px[1] - px[2]) / sum)}`; // một nến thì cao thấp mấy phần trăm có ích hơn giờ kết thúc
+  const fit = odd && `khớp dáng ${n - odd.length}/${n}`, where = odd?.length ? `, khác dáng ở nến ${odd.slice(0, 10).map(k => k + 1).join(', ')}${odd.length > 10 ? ` và ${odd.length - 10} nến nữa` : ''}` : '';
   return h('li', null,
-    h('div', null, h('div.score', null, score(s)), h('div.where', null, h('b', null, name), span(from), more && span(more))),
-    h('canvas', { role: 'img', 'aria-label': `Đoạn giống ${score(s)}, ${name}, bắt đầu ${from}` }),
+    h('div', null, h('div.score', null, score(s)), fit && h('span.fit', null, fit), h('div.where', null, h('b', null, name), span(from), more && span(more))),
+    h('canvas', { role: 'img', 'aria-label': `Đoạn giống ${score(s)}, ${name}, bắt đầu ${from}${fit ? `, ${fit} nến${where}` : ''}` }),
     h('div.then', null, then ? [h('b', { class: pctClass(then.change) || null }, pct(then.change)), span(`sau ${then.bars} nến`), span(`cao ${pct(then.high)}`), span(`thấp ${pct(then.low)}`)] : span('Đoạn mới nhất, chưa có nến sau đó')));
 }

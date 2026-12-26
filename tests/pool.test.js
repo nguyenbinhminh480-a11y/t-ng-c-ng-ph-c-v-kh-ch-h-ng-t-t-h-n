@@ -255,6 +255,12 @@ test('máy ngủ giữa chừng rồi dậy: không coi worker là đã chết',
   p.stop(); await assert.rejects(job, { name: 'AbortError' });
 }));
 
+test('bấm Dừng chỉ bỏ việc tìm: việc đọc nến đang dở thì giao lại cho worker mới', t => crew(t, ['chậm', 'chậm', 'tốt', 'tốt'], async (p, made) => {
+  const find = p.run('scan', 'a'), look = p.run('cut', 'b'), wait = p.run('scan', 'c'), later = p.run('cut', 'd'); await settle();
+  p.stop('scan'); for (const j of [find, wait]) await assert.rejects(j, { name: 'AbortError' });
+  assert.deepEqual(await Promise.all([look, later]), ['b', 'd']); assert.ok(made[0].terminated && made[1].terminated && !made[2].terminated);
+}));
+
 test('số worker xin là 0, âm hay không phải số thì vẫn có một worker', () => {
   for (const [size, want] of [[0, 1], [-3, 1], [NaN, 1], [undefined, 1], [2.9, 2], [6, 6]]) assert.equal(pool(size).size, want);
 });

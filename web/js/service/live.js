@@ -81,6 +81,12 @@ export class Feed {
   get latest() { return this.form ?? this.rows.at(-1); }
   // Giờ đóng của nến cuối cùng khi sàn đã ngừng ra nến mới; null khi sàn chạy bình thường.
   get silent() { return this.stale && this.latest ? after(this.store, this.tf, this.latest) : null; }
+  // Giá đang hiện là giá của lúc nào, khi nó không còn là giá bây giờ: sàn đã nghỉ, mới chỉ có nến trong kho, hay mất mạng đã quá một phút.
+  get dated() {
+    if (!this.latest) return null;
+    if (this.stale || !this.live) return after(this.store, this.tf, this.latest);
+    return now() - this.asked > STALE_GRACE_MS ? this.asked : null;
+  }
   // Còn bao nhiêu mili giây nữa thì nến đang chạy đóng; null khi chưa có nến đang chạy.
   get left() { return this.form && after(this.store, this.tf, this.form) - now(); }
 

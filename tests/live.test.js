@@ -94,6 +94,13 @@ test('sàn trả về nến vô lý: báo lỗi, không nhận một nến nào,
   await f.poll(); tidy(f, 5 * M); assert.equal(f.rows.length, 320);
 });
 
+test('giá không còn mới thì biết là giá của lúc nào: sàn nghỉ, mất mạng quá một phút, hay lấy tạm từ kho', async () => {
+  const f = new Feed(stores.ETH, '5m'); assert.equal(f.dated, null, 'chưa có giá nào'); await f.poll(); assert.equal(f.dated, null);
+  const { asked } = f; mock.timers.tick(50_000); assert.equal(f.dated, null, 'mất vài nhịp thì chưa phải là cũ'); mock.timers.tick(15_000); assert.equal(f.dated, asked); await f.poll(); assert.equal(f.dated, null);
+  site.halt = site.now(); mock.timers.tick(45 * M); await f.poll(); assert.equal(f.dated, f.silent); site.halt = Infinity; await f.poll(); assert.equal(f.dated, null);
+  const g = new Feed(stores.SOL, '1h'); await g.stored(); assert.equal(g.dated, g.rows.at(-1).t + 60 * M, 'giờ đóng của nến cuối trong kho');
+});
+
 test('sàn bảo trì: nói rõ sàn ngừng từ lúc nào, mở lại thì nối tiếp liền mạch', async () => {
   const f = new Feed(stores.ETH, '5m'); await f.poll();
   assert.equal(f.silent, null);
