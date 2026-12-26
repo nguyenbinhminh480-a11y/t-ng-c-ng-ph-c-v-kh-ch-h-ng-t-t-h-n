@@ -58,7 +58,8 @@ export const liveStatus = (ok, hadLive, stale = false, noData = false) => ok ===
   : ok === null ? ['init', 'Đang kết nối…']
   : hadLive ? ['retry', 'Mất kết nối, đang thử lại']
   : ['offline', noData ? 'Không gọi được Binance và chưa tải được dữ liệu' : 'Không gọi được Binance, dùng dữ liệu có sẵn'];
-export const findLabel = left => left > 0 ? ['Tìm', mb(left), `Tìm đoạn giống (tải ${mb(left)})`] : ['Tìm', '', 'Tìm đoạn giống'];
+// Tên đọc lên phải chứa nguyên văn chữ đang hiện trên nút (WCAG 2.5.3): người điều khiển bằng giọng nói đọc đúng chữ họ thấy.
+export const findLabel = left => left > 0 ? ['Tìm', mb(left), `Tìm ${mb(left)}: tải nến về rồi tìm đoạn giống`] : ['Tìm', '', 'Tìm đoạn giống'];
 export const parseIntRange = (raw, min, max = Infinity) => {
   const s = String(raw ?? '').trim();
   if (!/^\d+$/.test(s)) return null;

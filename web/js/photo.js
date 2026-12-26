@@ -33,6 +33,8 @@ export class Photo {
     this.canvas.addEventListener('keydown', e => this.#keys(e));
     this.loupe.addEventListener('pointerdown', e => this.#grab(e));
     this.loupe.addEventListener('keydown', e => this.#tune(e));
+    // Esc thì thôi khoanh hay chỉ màu, dù đang đứng ở nút nào: bấm nút bằng chuột thì tiêu điểm nằm ở nút chứ không ở ảnh.
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && this.mode && !e.defaultPrevented) { e.preventDefault(); this.#mode(null); } });
     this.loupe.addEventListener('focus', () => this.draw()); this.loupe.addEventListener('blur', () => { this.nudge = null; this.draw(); });
     new ResizeObserver(() => this.draw()).observe(this.canvas.parentElement);
     // Bấm nút bằng bàn phím (detail = 0) thì hiện dấu cộng ở giữa ảnh để dời bằng phím mũi tên.

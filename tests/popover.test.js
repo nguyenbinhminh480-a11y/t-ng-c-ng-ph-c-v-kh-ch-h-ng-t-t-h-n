@@ -291,8 +291,8 @@ test('thanh đầu trực tiếp gói gọn 1 hàng: giá, biến động, đế
 test('nút Tìm ngắn gọn và luôn nằm chung 1 hàng với ô phạm vi trên cả máy tính lẫn điện thoại', () => {
   assert.deepEqual(findLabel(0), ['Tìm', '', 'Tìm đoạn giống']);
   assert.deepEqual(findLabel(-5), ['Tìm', '', 'Tìm đoạn giống']);
-  assert.deepEqual(findLabel(500_000), ['Tìm', '0,50 MB', 'Tìm đoạn giống (tải 0,50 MB)']);
-  assert.deepEqual(findLabel(15_900_000), ['Tìm', '15,9 MB', 'Tìm đoạn giống (tải 15,9 MB)']);
+  assert.deepEqual(findLabel(500_000), ['Tìm', '0,50 MB', 'Tìm 0,50 MB: tải nến về rồi tìm đoạn giống']);
+  assert.deepEqual(findLabel(15_900_000), ['Tìm', '15,9 MB', 'Tìm 15,9 MB: tải nến về rồi tìm đoạn giống']);
 
   const html = read('web/index.html'), css = read('web/style.css'), appJs = read('web/js/app.js');
   assert.match(html, /id="find"[^>]*>Tìm<\/button>/, 'nút tìm mặc định chỉ ghi "Tìm"');

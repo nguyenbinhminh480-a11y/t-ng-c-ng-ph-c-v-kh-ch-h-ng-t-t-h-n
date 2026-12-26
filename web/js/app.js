@@ -21,7 +21,8 @@ let stores, sampler, live;
 let mode = 'live'; // mặc định mở thẳng nến trực tiếp; bấm biểu tượng quét ảnh hoặc dán ảnh chuyển sang 'photo'
 let result = null, span = [0, 0], running = false, stopper = null;
 let round = 0; // tăng mỗi khi mẫu đổi, để bỏ kết quả của mẫu cũ
-let tfs = pref('tfs', Array.isArray, SETS[2][1]).filter(t => TFS.includes(t)), assets = pref('assets', Array.isArray, null);
+let tfs = pref('tfs', Array.isArray, []).filter(t => TFS.includes(t)), assets = pref('assets', Array.isArray, []);
+if (!tfs.length) tfs = [...SETS[2][1]];
 let aheadPick = pref('ahead', v => Number.isSafeInteger(v) && v >= 0, 0);
 const cores = navigator.hardwareConcurrency || 2;
 const pool = new Pool(Math.max(1, Math.min(4, (navigator.deviceMemory ?? 8) <= 2 ? 1 : cores - 1)));
@@ -135,7 +136,8 @@ $('src-photo').onclick = () => { setMode('photo'); if (!photo.image) loadSample(
 $('src-live').onclick = () => setMode('live');
 
 const sample = () => mode === 'live' ? (sampler?.key ? sampler.sample() : null) : photo.candles.length ? photo.sample(...span) : null;
-const gate = () => { const off = mode === 'live' ? !sampler?.key : photo.reading || !photo.candles.length; if ($('find').disabled !== off) $('find').disabled = off; };
+// Chưa có nến nào vì không gọi được cả sàn lẫn kho thì nút Tìm vẫn bấm được, để người dùng tự thử lại.
+const gate = () => { const off = mode === 'live' ? !sampler?.key && live?.ok !== false : photo.reading || !photo.candles.length; if ($('find').disabled !== off) $('find').disabled = off; };
 
 // Chọn dãy nến cần hỏi sàn liên tục.
 function follow() {
@@ -224,6 +226,12 @@ async function find(list = scope(), scroll = false) {
   clear();
   if (running) return;
   if (!list.length) return fail(new Error('Hãy chọn ít nhất một đồng và một khung thời gian.'));
+  if (mode === 'live' && !sampler.key) {
+    const feed = sampler.feed;
+    try { await feed.stored(); } catch (e) { return fail(e); }
+    if (mode !== 'live' || sampler.feed !== feed || running) return;
+    sampler.paint(true); gate();
+  }
   const s = sample(), turn = round;
   if (!s?.length) return;
   const realPrice = mode === 'live', before = realPrice ? sampler.feed.rows.at(-sampler.n)?.t : undefined;
@@ -319,7 +327,8 @@ function drawStatus() {
 window.started();
 try {
   stores = await Store.open(new URL('../data/', import.meta.url));
-  assets = Object.keys(stores).filter(a => assets?.includes(a) ?? true);
+  assets = Object.keys(stores).filter(a => assets?.includes(a));
+  if (!assets.length) assets = Object.keys(stores); // chưa chọn bao giờ, hoặc bản lưu hỏng
   const feeds = new Map(), feedOf = (a, tf) => { const k = `${a}/${tf}`; if (!feeds.has(k)) feeds.set(k, new Feed(stores[a], tf)); return feeds.get(k); };
   sampler = new LiveSample(stores, feedOf, pref('live', v => v && typeof v === 'object', {}), (pick, moved) => { keepPref('live', pick); clear(); forget(); gate(); drawScope(); if (moved) follow(); settle(); });
   live = new Live(beat);
