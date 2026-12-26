@@ -1,4 +1,5 @@
-// Chữ và số hiện trên trang: ngày giờ, giá, phần trăm, dung lượng, tên dáng nến.
+// Chữ và số hiện trên trang: ngày giờ, giá, phần trăm, dung lượng, tên dáng nến, tín hiệu bối cảnh.
+import { UPPER } from '../core/context.js';
 import { TINY, BIG, UP, SOLID, ENGULF, INSIDE, HAMMER, STAR } from '../core/shape.js';
 
 export const TF_NAME = {
@@ -49,6 +50,29 @@ export const big = b => b >= 1e9 ? `${N1.format(b / 1e9)} GB` : mb(b);
 // Tên dáng của một nến, từ các cờ của core/shape.js. Chỉ tả hình: trang không nói dáng nào báo hiệu điều gì.
 export const shapeName = f => [f & ENGULF && `nhấn chìm ${f & UP ? 'tăng' : 'giảm'}`, f & INSIDE && 'nằm trong nến trước', f & TINY && 'doji',
   f & BIG ? 'thân rất lớn' : f & SOLID && 'thân lớn', f & HAMMER && 'râu dưới dài', f & STAR && 'râu trên dài'].filter(Boolean).join(', ') || 'bình thường';
+// Tín hiệu bối cảnh (core/context.js) bằng lời, theo thứ tự hiện trên trang: [tên trong câu, tên đứng đầu dòng nếu khác, giá trị thành chữ].
+// Chỉ tả nến đang đứng ở đâu: trang không nói tín hiệu nào báo hiệu điều gì.
+const full = v => `${N0.format(100 * v)}%`, way = d => d > 0 ? 'tăng' : d < 0 ? 'giảm' : 'đứng giá', times = v => `${P2.format(v)} lần`;
+const sides = (inside, top = '', low = '') => [inside, `quét đỉnh${top}`, `quét đáy${low}`, `đóng trên đỉnh${top}`, `đóng dưới đáy${low}`], [NEAR, FAR, LAST] = [sides('trong biên độ'), sides('trong biên độ', ' (PDH)', ' (PDL)'), sides('trong kênh')];
+const upper = k => [tf => UPPER[tf] ? `nến ${UPPER[tf][k]}` : 'nến khung lớn', null, ({ k, m, dir, at }) => `${way(dir)}, xong ${k}/${m}, giá ở ${full(at)}`];
+const SIGNS = {
+  up1: upper(0), up2: upper(1),
+  sweep: ['Donchian 14', null, ({ side, at }) => side ? LAST[side] : `${LAST[0]}, giá ở ${full(at)}`],
+  fvg: ['FVG', null, v => v ? way(v) : 'không có'],
+  atr: ['nến/ATR', 'Nến / ATR 14', times],
+  streak: ['chuỗi nến', null, v => v ? `${Math.abs(v) < 4 ? '' : 'từ '}${Math.abs(v)} nến ${way(v)}` : 'nến không thân'],
+  ibs: ['IBS và râu', 'IBS', ({ at, up, low }) => `${P2.format(at)}, râu trên ${full(up)}, dưới ${full(low)}`],
+  er: ['ER 14', null, v => `${v <= -PCT_ZERO ? '−' : ''}${P2.format(Math.abs(v))}`],
+  hour: ['giờ', 'Giờ đóng nến', (_, closed) => clock(closed)],
+  day: ['hôm trước', null, v => FAR[v]], session: ['phiên trước', null, v => NEAR[v]],
+  round: ['số tròn', null, v => ['ở xa mốc', 'chạm mốc, đóng bên trên', 'chạm mốc, đóng bên dưới', 'sát trên mốc', 'sát dưới mốc'][v]],
+  pace: ['ATR 14/100', 'ATR 14 / ATR 100', times],
+};
+const named = (k, tf) => { const [name] = SIGNS[k]; return typeof name === 'string' ? name : name(tf); };
+// facts: kết quả của read(); closed: giờ đóng của nến cuối mẫu, để ghi theo giờ máy người xem. -> [[tên, giá trị], ...], bỏ tín hiệu mà mẫu không có
+export const signs = (facts, tf, closed) => Object.keys(SIGNS).filter(k => facts[k] !== null).map(k => { const [, title, say] = SIGNS[k], name = title ?? named(k, tf); return [name[0].toUpperCase() + name.slice(1), say(facts[k], closed)]; });
+// Tên những tín hiệu trong list của một đoạn khung tf, viết liền thành một câu.
+export const signNames = (list, tf) => [...new Set(Object.keys(SIGNS).filter(k => list.includes(k)).map(k => named(k, tf)))].join(', ');
 export const countdown = sec => {
   if (!Number.isFinite(sec)) return '';
   const s = Math.max(0, Math.round(sec)), two = v => String(v).padStart(2, '0');

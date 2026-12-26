@@ -3,6 +3,7 @@ import { $, attr, numberBox, put } from './dom.js';
 import { drawLive } from './draw.js';
 import { TF_NAME, countdown, liveStatus, pct, pctClass, price, since } from './format.js';
 import { AssetPicker, TimeframePicker } from './pickers.js';
+import { LEAD } from '../core/context.js';
 import { CTX_LEN, MIN_LEN, contextMeta } from '../core/score.js';
 
 export class LiveSample {
@@ -43,12 +44,13 @@ export class LiveSample {
     this.show();
     return true;
   }
-  // before: chỉ so với quá khứ, bỏ những đoạn trùng thời gian với chính mẫu.
+  // before: chỉ so với quá khứ, bỏ những đoạn trùng thời gian với chính mẫu. around: đủ nến để đọc tín hiệu bối cảnh, xem search().
   take() {
-    const { feed: { rows }, n, key } = this, at = rows.length - n;
+    const { feed: { rows }, n, key, tf } = this, at = rows.length - n;
     if (!key) return null;
     const px = this.sample(), meta = contextMeta(px, rows.slice(Math.max(0, at - CTX_LEN), at).flatMap(r => r.px), true);
-    return { px, meta, before: rows[at].t, key, realPrice: true };
+    const store = this.stores[this.asset], back = rows.slice(-(LEAD + 1));
+    return { px, meta, before: rows[at].t, key, realPrice: true, around: { store, tf, first: store.slot(tf, back[0].t), px: back.flatMap(r => r.px) } };
   }
 
   #set(pick) {

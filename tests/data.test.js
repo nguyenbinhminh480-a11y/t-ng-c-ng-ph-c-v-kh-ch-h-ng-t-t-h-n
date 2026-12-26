@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import path from 'node:path';
 import './fake-browser.js';
-import { allScores, best } from './oracle.js';
+import { allScores, best, signals, unlike } from './oracle.js';
 
 // Trình duyệt cấm lưu trữ, như trong khung nhúng: cả tệp này chạy như thế, vì chỉ đọc kho thật.
 globalThis.caches = { open: async () => { throw new DOMException('Bị chặn', 'SecurityError'); } };
@@ -13,7 +13,8 @@ const { Store } = await import('../web/js/service/store.js');
 const { decode } = await import('../web/js/core/codec.js');
 const { weave } = await import('../web/js/core/frame.js');
 const { Best, scan } = await import('../web/js/core/match.js');
-const { prepare } = await import('../web/js/core/score.js');
+const { contextMeta, prepare } = await import('../web/js/core/score.js');
+const { LEAD } = await import('../web/js/core/context.js');
 const { search, aftermath } = await import('../web/js/service/search.js');
 const { run } = await import('../web/js/service/jobs.js');
 
@@ -175,5 +176,23 @@ test('chỉ chọn một đồng, một khung: đúng 20 đoạn giống nhất,
       const sample = [...(await s.range(tf, Math.floor((blk.n - n) * 0.95), n)).px];
       assert.deepEqual(scan(prepare(sample), blk, blk.n).slice(0, 20).map(h => h.i), best(allScores(sample, blk), n, 20).map(h => h.i), `${a} ${tf} ${n} nến`);
     }
+  }
+});
+
+test('mẫu trực tiếp trên nến thật: so cả mười ba tín hiệu vẫn đúng 20 đoạn như vét cạn, đúng điểm và đúng tên tín hiệu bị lệch', async () => {
+  const all = await open(), here = { run: async (op, args) => run({ op, args: args() }), stop() {} }, frames = [['SOL', '4h'], ['LINK', '1d'], ['BTC', '1w']]; binance = async () => { throw new TypeError('offline'); };
+  // Dãy nến [from, hết kho) nhìn bằng mắt trọng tài, kèm các phiên 8 giờ của đồng đó.
+  const land = async (a, tf, from = 0) => {
+    const s = all[a], series = await s.range(tf, from, s.count(tf) - from), eight = await s.range('8h', 0, s.count('8h'));
+    return { series, world: { tf, time: i => s.timeOf(tf, from + i), sessions: Array.from({ length: eight.n }, (_, k) => ({ t: s.timeOf('8h', k), h: eight.px[4 * k + 1], l: eight.px[4 * k + 2] })) } };
+  };
+  const lands = await Promise.all(frames.map(f => land(...f)));
+  // Mẫu là những nến cuối cùng của kho, như lúc trang vừa mở mà chưa gọi được sàn. Đồng làm mẫu không nằm trong những đồng đem tìm.
+  for (const [tf, n] of [['5m', 1], ['15m', 5], ['1h', 30]]) {
+    const first = all.ETH.count(tf) - LEAD - 1, { series, world } = await land('ETH', tf, first), px = [...series.px], sample = px.slice(-4 * n), meta = n < 5 ? contextMeta(sample, px.slice(-4 * (n + 14), -4 * n), true) : null, want = signals(series, LEAD, world);
+    assert.ok(Object.values(want).every(v => v !== null), `mẫu ${tf} phải đủ mười ba tín hiệu`);
+    const truth = lands.flatMap(({ series, world }, k) => best(allScores(sample, series, meta, { want, world }), n, 20).map(h => ({ ...h, k }))).sort((a, b) => b.score - a.score).slice(0, 20);
+    const { hits } = await search(frames.map(([a, tf]) => ({ store: all[a], tf })), here, sample, () => {}, undefined, { meta, around: { store: all.ETH, tf, first, px } });
+    assert.deepEqual(hits.map(h => [`${h.store.asset} ${h.tf} ${h.i}`, h.score.toFixed(9), h.miss.toSorted()]), truth.map(h => [`${frames[h.k].join(' ')} ${h.i}`, h.score.toFixed(9), unlike(want, signals(lands[h.k].series, h.i + n - 1, lands[h.k].world)).sort()]), `mẫu ${n} nến ${tf}`);
   }
 });

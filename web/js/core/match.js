@@ -109,10 +109,11 @@ function sift(q, block, first, last, quiet, cut, offer) {
 // Quét mọi đoạn bắt đầu trong [begin, starts). Trả về tối đa keep đoạn tốt nhất có điểm trên floor, không đoạn nào chồng quá nửa đoạn khác.
 // edges: mảng nhận thêm những đoạn mà việc giữ hay bỏ còn tuỳ khối bên cạnh, chưa bỏ đoạn chồng nhau, xem Best.
 // open: phía nào có khối bên cạnh. Đoạn bắt đầu ở khối đó có thể loại đoạn của khối này, và đoạn bị loại lại nhường chỗ cho đoạn khác.
+// block.where: chỗ đứng của khối, cần khi mẫu có tín hiệu bối cảnh. Chặn trên của điểm hình cũng là chặn trên của điểm, vì tín hiệu chỉ làm điểm thấp đi.
 export const LEFT = 1, RIGHT = 2;
 const most = k => k > 0 ? Math.floor(k) : 0; // số đoạn muốn giữ; số âm hay không phải số thì không giữ đoạn nào
 export function scan(q, block, starts, keep = 40, floor = 0, edges, begin = 0, open = LEFT | RIGHT) {
-  const { px } = block, { n } = q, first = Math.max(0, begin | 0), last = Math.min(starts, block.n - n + 1), apart = Math.ceil(n / 2);
+  const { px, where } = block, { n } = q, first = Math.max(0, begin | 0), last = Math.min(starts, block.n - n + 1), apart = Math.ceil(n / 2);
   keep = most(keep);
   if (!keep || first >= last) return [];
   const top = []; // sắp giảm dần theo điểm; bằng điểm thì đoạn đứng trước xếp trên
@@ -138,7 +139,7 @@ export function scan(q, block, starts, keep = 40, floor = 0, edges, begin = 0, o
       let best = null;
       for (const h of near) {
         if (h.most <= cut || (best && h.most < best.score)) break;
-        h.score ??= score(q, px, h.i, cut);
+        h.score ??= score(q, px, h.i, cut, where, h.most);
         if (!best || worse(best, h)) best = h;
       }
       if (!(best?.score > cut)) break;
@@ -152,7 +153,7 @@ export function scan(q, block, starts, keep = 40, floor = 0, edges, begin = 0, o
     near = [];
   };
   const offer = (i, most) => {
-    const exact = most === Infinity ? most = score(q, px, i, cut) : undefined;
+    const exact = most === Infinity ? most = score(q, px, i, cut, where) : undefined;
     if (most > cut && near.length && i - near.at(-1).i >= apart) settle(); // xa mọi đoạn đang chờ nên không đụng nhau; ngưỡng có thể vừa lên
     if (most > cut) near.push({ i, most, score: exact });
     return cut;
@@ -161,7 +162,7 @@ export function scan(q, block, starts, keep = 40, floor = 0, edges, begin = 0, o
   const { kernel } = block, quiet = Math.floor(n * MAX_IDLE);
   if (kernel?.fits(n)) kernel.sift(q, block, first, last, quiet, cut, offer); else sift(q, block, first, last, quiet, cut, offer);
   settle();
-  for (const h of rim) if (h.most > cut && (h.score ??= score(q, px, h.i, cut)) > cut) edges.push({ i: h.i, score: h.score });
+  for (const h of rim) if (h.most > cut && (h.score ??= score(q, px, h.i, cut, where, h.most)) > cut) edges.push({ i: h.i, score: h.score });
   return top;
 }
 const worse = (a, b) => a.score < b.score || (a.score === b.score && a.i > b.i);

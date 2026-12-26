@@ -3,7 +3,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
-import { TF_NAME, TF_GROUPS, countdown, liveStatus, findLabel, parseIntRange, pct, pctClass, rangePct, price, int, score, mb, summarizeScope, summarizeSpan, summarizeConfig } from '../web/js/ui/format.js';
+import { TF_NAME, TF_GROUPS, clock, countdown, liveStatus, findLabel, parseIntRange, pct, pctClass, rangePct, price, int, score, mb, signs, signNames, summarizeScope, summarizeSpan, summarizeConfig } from '../web/js/ui/format.js';
+import { LEAD, NAMES, UPPER } from '../web/js/core/context.js';
 import { placePopover } from '../web/js/ui/popover.js';
 import { ink, fit, drawHit } from '../web/js/ui/draw.js';
 
@@ -452,16 +453,41 @@ test('pct, pctClass và rangePct không bao giờ hiện +0,00% / −0,00% kèm 
 });
 
 test('take() kiểm tra mẫu rỗng trước khi đọc mốc thời gian before của mẫu', async () => {
-  const { LiveSample } = await import('../web/js/ui/live-sample.js');
+  const { LiveSample } = await import('../web/js/ui/live-sample.js'), store = { slot: (tf, t) => t / 1000 + 7 };
   const take = (count, len) => {
     const rows = Array.from({ length: count }, (_, k) => ({ t: 1000 * (k + 1), px: [100 + k, 110 + k, 90 + k, 105 + k] }));
-    return Object.assign(Object.create(LiveSample.prototype), { feedOf: () => ({ rows, form: null }), asset: 'BTC', tf: '5m', len }).take();
+    return Object.assign(Object.create(LiveSample.prototype), { feedOf: () => ({ rows, form: null }), stores: { BTC: store }, asset: 'BTC', tf: '5m', len }).take();
   };
   assert.equal(take(0, 40), null, 'chưa có nến nào thì không có mẫu, và không được ném TypeError');
   const all = take(3, 40), some = take(50, 40);
   assert.equal(all.px.length, 12); assert.equal(all.before, 1000, 'mẫu ngắn hơn yêu cầu thì tính từ nến đầu tiên đang có');
   assert.equal(some.px.length, 160); assert.equal(some.before, 11000, 'chỉ so với những đoạn kết thúc trước nến đầu của mẫu');
   assert.ok(some.meta.rel > 0 && some.realPrice && some.key === 'BTC/5m/40/50000');
+  // Tín hiệu bối cảnh nhìn lại xa hơn mẫu, nên phải đưa kèm đủ nến đứng trước, và nói đúng nến đầu là nến nào của kho.
+  assert.deepEqual({ ...some.around, px: some.around.px.length }, { store, tf: '5m', first: 8, px: 200 }, 'có ít nến thì đưa hết');
+  const long = take(300, 1).around; assert.equal(long.px.length, 4 * (LEAD + 1)); assert.equal(long.first, 300 - LEAD + 7); assert.deepEqual(long.px.slice(-4), [399, 409, 389, 404], 'nến cuối phải là nến cuối của mẫu');
+});
+
+test('tín hiệu của mẫu và tín hiệu bị lệch được ghi bằng lời, theo khung của đúng đoạn đang nói tới', () => {
+  const closed = Date.UTC(2026, 11, 26, 7, 35), side = (side, at = 0.5) => ({ side, at });
+  const full = { up1: { k: 2, m: 3, dir: -1, at: 0.351 }, up2: { k: 7, m: 12, dir: 1, at: 0.8 }, sweep: side(0, 0.349), fvg: 0, atr: 1.4166, streak: -3, ibs: { at: 0.8249, up: 0.05, low: 0.4 }, er: -0.352, hour: 455, day: 2, session: 0, round: 1, pace: 1.12 };
+  assert.deepEqual(Object.keys(full).sort(), [...NAMES].sort(), 'tín hiệu nào cũng phải có lời');
+  assert.deepEqual(signs(full, '5m', closed), [
+    ['Nến 15m', 'giảm, xong 2/3, giá ở 35%'], ['Nến 1h', 'tăng, xong 7/12, giá ở 80%'], ['Donchian 14', 'trong kênh, giá ở 35%'], ['FVG', 'không có'], ['Nến / ATR 14', '1,42 lần'], ['Chuỗi nến', '3 nến giảm'],
+    ['IBS', '0,82, râu trên 5%, dưới 40%'], ['ER 14', '−0,35'], ['Giờ đóng nến', clock(closed)], ['Hôm trước', 'quét đáy (PDL)'], ['Phiên trước', 'trong biên độ'], ['Số tròn', 'chạm mốc, đóng bên trên'], ['ATR 14 / ATR 100', '1,12 lần'],
+  ]);
+  const say = (k, v, tf = '5m') => signs({ ...Object.fromEntries(NAMES.map(x => [x, null])), [k]: v }, tf, closed).map(([, text]) => text).join();
+  assert.deepEqual([1, 2, 3, 4].map(k => say('sweep', side(k))), ['quét đỉnh', 'quét đáy', 'đóng trên đỉnh', 'đóng dưới đáy']);
+  assert.deepEqual([0, 1, 2, 3, 4].map(k => say('day', k)), ['trong biên độ', 'quét đỉnh (PDH)', 'quét đáy (PDL)', 'đóng trên đỉnh (PDH)', 'đóng dưới đáy (PDL)']);
+  assert.deepEqual([0, 1, 2, 3, 4].map(k => say('session', k)), ['trong biên độ', 'quét đỉnh', 'quét đáy', 'đóng trên đỉnh', 'đóng dưới đáy']);
+  assert.deepEqual([0, 1, 2, 3, 4].map(k => say('round', k)), ['ở xa mốc', 'chạm mốc, đóng bên trên', 'chạm mốc, đóng bên dưới', 'sát trên mốc', 'sát dưới mốc']);
+  assert.deepEqual([1, -1].map(k => say('fvg', k)), ['tăng', 'giảm']); assert.deepEqual([0, 1, 4, -4].map(k => say('streak', k)), ['nến không thân', '1 nến tăng', 'từ 4 nến tăng', 'từ 4 nến giảm']);
+  assert.equal(say('up1', { k: 1, m: 1, dir: 0, at: 0.5 }), 'đứng giá, xong 1/1, giá ở 50%'); assert.deepEqual([0, 0.004, 1].map(v => say('er', v)), ['0,00', '0,00', '1,00']);
+  // Tín hiệu mẫu không có thì không ghi ra, chứ không ghi số 0.
+  assert.deepEqual(signs({ ...full, day: null, session: null }, '5m', closed).map(([k]) => k).filter(k => /trước/.test(k)), []);
+  // Đoạn 1 giờ thì nến lớn của nó là 4 giờ và 1 ngày; khung tuần không có nến nào lớn hơn để so.
+  assert.equal(signNames(['pace', 'hour', 'up2', 'up1'], '1h'), 'nến 4h, nến 1d, giờ, ATR 14/100'); assert.equal(signNames(['day', 'up1', 'up2', 'ibs', 'round'], '1w'), 'nến khung lớn, IBS và râu, hôm trước, số tròn'); assert.equal(signNames([], '5m'), '');
+  for (const tf in TF_NAME) assert.equal(signNames(NAMES, tf).split(', ').length, UPPER[tf] ? NAMES.length : NAMES.length - 1, tf);
 });
 
 test('price, int, score và mb trả chuỗi rỗng với đầu vào không hữu hạn hoặc digits không hợp lệ', () => {

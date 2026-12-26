@@ -5,9 +5,9 @@ Tập trung vào nhiệm vụ phục vụ khách hàng chủ động
 
 Trang web lưu hình dáng chính xác của mọi nến BTC, ETH, BNB, SOL và LINK ở 15 khung thời gian, từ ngày đầu có dữ liệu đến nay, và tìm những đoạn lịch sử giống với mẫu của bạn. Mẫu là ảnh chart, hoặc chính những nến đang chạy trên sàn. Dùng được trên cả máy tính lẫn điện thoại, không cần máy chủ: ảnh được xử lý ngay trên máy người xem và không gửi đi đâu.
 
-- **Nến trực tiếp:** chọn đồng, khung (5 phút, 15 phút hay bất kỳ khung nào) và số nến, từ 1 nến. Mẫu là những nến vừa đóng trên Binance; mỗi khi có nến mới đóng, trang tự tìm lại.
+- **Nến trực tiếp:** chọn đồng, khung (5 phút, 15 phút hay bất kỳ khung nào) và số nến, từ 1 nến. Mẫu là những nến vừa đóng trên Binance; mỗi khi có nến mới đóng, trang tự tìm lại. Ngoài hình nến, trang so cả 13 tín hiệu bối cảnh: nến khung lớn, quét thanh khoản, FVG, đỉnh đáy hôm trước, giờ trong ngày…
 - **Ảnh chart:** dán, chọn hoặc kéo thả ảnh. Trang đọc từng nến và vẽ đè lên ảnh để bạn kiểm tra, sửa.
-- **Kết quả:** 20 đoạn giống nhất trong lịch sử của các đồng và khung đã chọn, kèm ngày giờ, độ giống và diễn biến sau đó.
+- **Kết quả:** 20 đoạn giống nhất trong lịch sử của các đồng và khung đã chọn, kèm ngày giờ, độ giống, những tín hiệu bị lệch và diễn biến sau đó.
 
 Mọi thao tác trên ảnh và biểu đồ làm được bằng chuột, bằng ngón tay, hoặc chỉ bằng bàn phím: mũi tên trái, phải để chọn nến, Enter để sửa, mũi tên lên, xuống để dời từng mức giá, Esc để thôi. Trang nhắc phím ngay tại chỗ cần dùng.
 
@@ -40,7 +40,7 @@ npm run dev                             # rồi mở http://localhost:3000
 
 Khung: 1, 3, 5, 15, 30 phút; 1, 2, 4, 6, 8, 12 giờ; 1 và 3 ngày; tuần; tháng. Nến Binance trong kho là nến gốc của từng khung, lấy thẳng từ sàn. Nến Bitstamp là nến 1 phút, gộp lên các khung lớn.
 
-Trang chỉ tải những khối cần dùng và giữ lại cho lần sau. Tìm nhiều khung một lúc thì chỉ phải tải khung nhỏ nhất: khung lớn được gộp ngay trên máy người xem, đúng bằng nến gốc tới từng số. Nhờ vậy tìm trên cả 5 đồng từ khung 1 giờ cần 1,7 MB, từ 15 phút 6,0 MB, từ 5 phút 15,9 MB, cả 15 khung 62,1 MB. Khi mở, trang tự gọi Binance để nối nến mới; nếu không gọi được, dòng trạng thái ghi rõ dữ liệu dừng ở đâu.
+Trang chỉ tải những khối cần dùng và giữ lại cho lần sau. Tìm nhiều khung một lúc thì chỉ phải tải khung nhỏ nhất: khung lớn được gộp ngay trên máy người xem, đúng bằng nến gốc tới từng số. Nhờ vậy tìm trên cả 5 đồng từ khung 1 giờ cần 1,7 MB, từ 15 phút 6,0 MB, từ 5 phút 15,9 MB, cả 15 khung 62,1 MB. Mẫu trực tiếp cần thêm 0,3 MB nến 8 giờ, tải một lần, để biết đỉnh đáy phiên trước và hôm trước. Khi mở, trang tự gọi Binance để nối nến mới; nếu không gọi được, dòng trạng thái ghi rõ dữ liệu dừng ở đâu.
 
 Những điều cần biết về độ chính xác:
 
@@ -78,11 +78,38 @@ Một nửa điểm là tương quan của đường giá mở, cao, thấp, đ�
 - Hai nửa đó là trung bình của cả đoạn, nên một cây sai hẳn dáng dễ bị những cây khác che đi. Vì vậy cây nào có dáng nói ngược với mẫu (chỗ nhấn chìm lại là nến nằm trong, chỗ doji lại là nến thân lớn, búa với sao băng, thân lớn trái màu) thì bị trừ điểm riêng. Với mẫu 20 nến, trong danh sách 20 đoạn giống nhất, số đoạn không có cây nào sai dáng tăng từ 52% lên gần 100%. Mẫu dài hơn 300 nến thì không trừ nữa.
 - Mẫu 1 đến 4 nến còn được so kích thước: biên độ tính theo phần trăm giá, và to hay nhỏ so với 14 nến đứng trước.
 
-Mẫu được so với mọi đoạn trong những đồng và khung bạn chọn. Danh sách 20 đoạn đúng như khi so lần lượt từng đoạn một: bài kiểm thử đối chiếu hai cách trên cả nến thật. Các đoạn cách nhau chưa tới nửa mẫu chỉ giữ lại đoạn giống nhất. Tìm trong cả 42 triệu nến mất khoảng 1,5 giây trên máy 4 nhân, dù mẫu 1 hay 300 nến, nhờ phần tính nặng chạy bằng WebAssembly; trình duyệt không chạy được WebAssembly thì trang dùng JavaScript, lâu gấp đôi mà kết quả y hệt. Mẫu 2.000 nến mất khoảng 8 giây. Điện thoại lâu hơn.
+#### Mẫu trực tiếp còn được so cả bối cảnh
+
+Với mẫu ngắn thì chỉ so hình là không đủ: 20 đoạn đứng đầu đều giống gần như tuyệt đối. Nến đang chạy thì trang biết giờ, giá thật và những nến đứng trước, nên so thêm mười ba tín hiệu, đọc ở nến cuối của mẫu và ở nến cuối của từng đoạn. Ảnh không cho biết những thứ đó nên mẫu từ ảnh vẫn chỉ so hình.
+
+| Tín hiệu | Đọc gì | Khớp khi |
+|---|---|---|
+| Nến khung lớn, hai tín hiệu | Cây nến lớn đang chạy đã đi được mấy phần, đang tăng hay giảm, giá đứng đâu trong biên độ đã đi. Mẫu 5 phút xem nến 15 phút và 1 giờ, mẫu 15 phút xem 1 giờ và 4 giờ | Lệch không quá một phần sáu cây nến, cùng chiều, chỗ đứng lệch không quá 25% |
+| Donchian 14 | So với đỉnh đáy 14 nến trước: quét rồi đóng trở vào, đóng hẳn ra ngoài, hay còn trong kênh | Cùng loại; còn trong kênh thì chỗ đứng lệch không quá 20% |
+| FVG | Khoảng trống giá giữa nến cuối và nến cách nó một cây: tăng, giảm hay không có | Giống nhau |
+| Nến / ATR 14 | Biên độ nến cuối bằng mấy lần trung bình 14 nến trước | Hơn kém không quá 1,3 lần |
+| Chuỗi nến | Mấy nến liền nhau cùng màu; từ 4 trở lên coi như nhau | Cùng số nến, cùng chiều |
+| IBS và râu | Giá đóng nằm đâu trong nến, râu trên và râu dưới chiếm bao nhiêu phần | Mỗi số lệch không quá 15% |
+| ER 14 | Hệ số Kaufman: 14 nến qua giá đi thẳng (1) hay loanh quanh (0), thêm dấu theo chiều | Lệch không quá 0,15 |
+| Giờ đóng nến | Giờ trong ngày, với nến tới 4 giờ | Cách nhau không quá 2 giờ |
+| Hôm trước (PDH, PDL) | So với đỉnh đáy ngày hôm trước, như với Donchian; với nến dưới 1 ngày. Ngày tính theo giờ UTC | Cùng loại |
+| Phiên trước | Như trên, với phiên 8 giờ liền trước; với nến tới 4 giờ. Phiên mở lúc 0:00, 8:00, 16:00 UTC | Cùng loại |
+| Số tròn | Nến có chạm mốc gần nhất không và đóng trên hay dưới mốc, hay còn cách chưa tới một ATR, hay ở xa. Mốc là bội của 1 hay 5 × 10ᵏ, thưa ít nhất bằng 5 lần ATR | Giống nhau |
+| ATR 14 / ATR 100 | Thị trường đang dữ hay đang yên so với 100 nến qua | Hơn kém không quá 1,25 lần |
+
+- Khớp hết thì giữ nguyên điểm hình, lệch hết thì còn một nửa. Mỗi đoạn ghi khớp mấy tín hiệu và lệch những cái nào; giá trị của mẫu nằm ở dòng gập phía trên danh sách.
+- Tín hiệu nào mẫu không có (nến 1 ngày thì không có giờ) thì bỏ qua. Mẫu có mà đoạn cũ không đủ nến để đọc thì tính là lệch. Không lấy được nến 8 giờ thì trang không so hôm trước và phiên trước, và nói ra.
+- Đo trên cả 42 triệu nến với mẫu 5 phút lấy bất kỳ từ năm 2023: trong 20 đoạn đứng đầu, phần tín hiệu khớp tăng từ 46% lên 84% với mẫu 1 nến, từ 50% lên 84% với mẫu 5 nến. Đổi lại, điểm hình giảm từ 98,4 xuống 93,4 và từ 97,1 xuống 93,0. Nến lấy bất kỳ khớp sẵn khoảng 30%.
+
+#### Đủ và đúng 20 đoạn
+
+Mẫu được so với mọi đoạn trong những đồng và khung bạn chọn. Danh sách 20 đoạn đúng như khi so lần lượt từng đoạn một: bài kiểm thử đối chiếu hai cách trên cả nến thật. Các đoạn cách nhau chưa tới nửa mẫu chỉ giữ lại đoạn giống nhất. Tìm trong cả 42 triệu nến mất 1,4 đến 2 giây trên máy 4 nhân với mẫu 1 đến 300 nến, kể cả việc so tín hiệu, nhờ phần tính nặng chạy bằng WebAssembly; trình duyệt không chạy được WebAssembly thì trang dùng JavaScript, lâu gấp đôi mà kết quả y hệt. Mẫu 2.000 nến mất khoảng 7,5 giây. Điện thoại lâu hơn.
 
 ### Đoạn giống có báo trước được giá không
 
-Không, theo phép đo của chính dự án. Thử ở 1.494 thời điểm bất kỳ từ 2021 đến 2026, đi theo số đông của 20 đoạn đúng 51% số lần (khoảng tin cậy 95%: 48 đến 54%), ngang tung đồng xu. Những lần có từ 14 đoạn trở lên cùng chiều cũng chỉ đúng 52%. Mỗi lần thử chỉ dùng những nến đã có trước thời điểm đó.
+Không, theo phép đo của chính dự án. Thử ở 5.941 thời điểm bất kỳ từ 2021 đến 2026, đi theo số đông của 20 đoạn đúng 51% số lần (khoảng tin cậy 95%: 50 đến 53%), ngang tung đồng xu; lúc nào cũng đoán tăng thì cũng đúng 51%. Những lần có từ 14 đoạn trở lên cùng chiều chỉ đúng 50%. Mỗi lần thử chỉ dùng những nến đã có trước thời điểm đó.
+
+Đó là khi đã so cả 13 tín hiệu. Chỉ so hình thì đúng 50% (49 đến 52%): thêm tín hiệu làm đoạn tìm được giống lúc này hơn, chứ không làm nó báo trước được giá.
 
 Vì vậy trang chỉ cho xem từng đoạn đã diễn ra thế nào, không đếm bao nhiêu đoạn tăng hay giảm và không gợi ý mua bán.
 
@@ -105,7 +132,8 @@ npm run check                                     # khoảng 1 phút: thêm soá
 node tests/e2e.cjs [thư mục ảnh] [lọc tên]        # chỉ vài kịch bản trình duyệt, lưu cả ảnh chụp màn hình
 node tests/bench/run.mjs moc                      # đo bộ đọc ảnh trên 240 ảnh cất sẵn, khoảng nửa phút
 node tests/bench/speed.cjs                        # đo thời gian một lượt tìm, khoảng nửa phút
-node tests/bench/forecast.mjs 1500                # đo lại khả năng báo trước giá, khoảng 6 phút
+node tests/bench/context.mjs                      # đo số tín hiệu bối cảnh khớp với mẫu, khoảng 20 giây
+node tests/bench/forecast.mjs 6000                # đo lại khả năng báo trước giá, khoảng 5 phút
 python3 tools/build.py update                     # nối nến mới vào web/data
 python3 tools/fetch.py && python3 tools/build.py  # dựng lại kho từ đầu (tải khoảng 2 GB)
 python3 tools/verify.py                           # so mẫu ngẫu nhiên với API của sàn, khoảng 40 giây
