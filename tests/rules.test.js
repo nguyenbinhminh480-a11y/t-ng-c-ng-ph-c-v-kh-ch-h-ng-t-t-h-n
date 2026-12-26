@@ -108,11 +108,6 @@ test('quy trình trên GitHub: mã ngoài ghim đúng bản, quyền ghi chỉ c
   }
   for (const [, spec] of text('tools/requirements.txt').matchAll(/^(\w[^\\]*)/gm)) assert.match(spec, /^[\w-]+==[\d.]+ $/); // và gói nào cũng kèm mã băm, nên pip tự từ chối tệp lạ
   assert.equal((text('tools/requirements.txt').match(/^\w/gm)).length, (text('tools/requirements.txt').match(/^\w.*\\\n +--hash=sha256:/gm)).length);
-  // Tệp khoá do bun hay AI Studio ghi lại thì rơi mất mã băm, và chỉ còn gói cho đúng một loại máy: npm 10 vẫn cài được, npm 11 trên GitHub thì từ chối, nên mọi lần kiểm đều đỏ.
-  const { packages: { '': root, ...locked } } = JSON.parse(text('package-lock.json')), wanted = [root, ...Object.values(locked)].flatMap(p => Object.keys({ ...p.dependencies, ...p.devDependencies, ...p.optionalDependencies }));
-  assert.deepEqual(root.devDependencies, JSON.parse(text('package.json')).devDependencies, 'package-lock.json đi sau package.json');
-  assert.deepEqual(wanted.filter(n => !locked[`node_modules/${n}`]), [], 'package-lock.json thiếu gói. Dựng lại: xoá tệp đó và node_modules, rồi npm install --ignore-scripts');
-  assert.deepEqual(Object.keys(locked).filter(n => !locked[n].integrity?.startsWith('sha512-') || !locked[n].resolved?.startsWith('https://registry.npmjs.org/')), [], 'gói không kèm mã băm thì tệp lạ cũng cài vào được');
 });
 
 test('số hiệu cách ghi tệp nến ở trang và ở công cụ dựng kho là một', () => {
@@ -190,6 +185,46 @@ test('sổ bài học và tài liệu bảo mật: mọi bài kiểm được nh
   }
   // CI dùng npm ci thì kho bắt buộc phải có package-lock.json khớp package.json.
   if (files('.github/workflows').some(f => /\bnpm ci\b/.test(text(f)))) assert.ok(existsSync(at('package-lock.json')), 'CI chạy npm ci nhưng thiếu package-lock.json');
+});
+
+// Tệp khoá do bun hay AI Studio ghi lại thì rơi mất mã băm, và chỉ còn gói cho đúng một loại máy: npm 10 vẫn cài được, npm 11 trên GitHub thì từ chối, nên mọi lần kiểm đều đỏ.
+test('khóa gói (package-lock.json) khớp package.json, ghim mã băm toàn vẹn, không trùng khóa và CI chạy đủ mọi bước kiểm', () => {
+  const pkg = JSON.parse(text('package.json')), lock = JSON.parse(text('package-lock.json')), pkgs = lock.packages ?? {};
+  assert.ok(lock.lockfileVersion >= 3, `lockfileVersion phải >= 3, đang là ${lock.lockfileVersion}`);
+  assert.deepEqual(pkgs['']?.dependencies ?? {}, pkg.dependencies ?? {}, 'dependencies trong package-lock.json lệch package.json');
+  assert.deepEqual(pkgs['']?.devDependencies ?? {}, pkg.devDependencies ?? {}, 'devDependencies trong package-lock.json lệch package.json');
+
+  const resolveInLock = (ownerKey, dep) => {
+    const parts = ownerKey ? ownerKey.split('/node_modules/') : [];
+    for (let i = parts.length; i >= 0; i--) {
+      const prefix = i ? `${parts.slice(0, i).join('/node_modules/')}/node_modules/` : 'node_modules/';
+      if (Object.hasOwn(pkgs, `${prefix}${dep}`)) return true;
+    }
+    return false;
+  };
+  const missing = [], unpinned = [];
+  for (const [key, entry] of Object.entries(pkgs)) {
+    if (key === '' || entry.link) continue;
+    if (typeof entry.resolved !== 'string' || !entry.resolved.startsWith('https://registry.npmjs.org/')) unpinned.push(`${key}: thiếu resolved`);
+    if (typeof entry.integrity !== 'string' || !/^sha512-[A-Za-z0-9+/=]+$/.test(entry.integrity)) unpinned.push(`${key}: thiếu integrity sha512`);
+    for (const dep of [...Object.keys(entry.dependencies ?? {}), ...Object.keys(entry.optionalDependencies ?? {})]) {
+      if (!resolveInLock(key, dep)) missing.push(`${key} -> ${dep}`);
+    }
+  }
+  for (const dep of [...Object.keys(pkg.dependencies ?? {}), ...Object.keys(pkg.devDependencies ?? {})]) {
+    if (!resolveInLock('', dep)) missing.push(`root -> ${dep}`);
+  }
+  assert.deepEqual(unpinned, [], `gói chưa ghim nguồn/mã băm toàn vẹn:\n${unpinned.slice(0, 10).join('\n')}`);
+  assert.deepEqual(missing, [], `package-lock.json thiếu gói phụ thuộc (làm npm ci hỏng). Dựng lại: xoá tệp đó và node_modules, rồi npm install --ignore-scripts:\n${missing.slice(0, 10).join('\n')}`);
+
+  const competing = ['bun.lock', 'bun.lockb', 'yarn.lock', 'pnpm-lock.yaml'].filter(f => existsSync(at(f)));
+  assert.deepEqual(competing, [], `chỉ dùng một nguồn khóa gói duy nhất là package-lock.json, không giữ khóa trùng: ${competing.join(', ')}`);
+
+  const declaredSteps = [...text('tools/check.mjs').matchAll(/^  (\w+): \{ what:/gm)].map(m => m[1]);
+  const matrixRaw = text('.github/workflows/check.yml').match(/matrix: \{ steps: \[([^\]]+)\] \}/)?.[1] ?? assert.fail('check.yml thiếu matrix.steps');
+  const ciSteps = matrixRaw.split(/[,\s]+/).filter(Boolean);
+  assert.deepEqual(declaredSteps.filter(s => !ciSteps.includes(s)), [], 'CI check.yml bỏ sót bước kiểm của tools/check.mjs');
+  assert.deepEqual(ciSteps.filter(s => !declaredSteps.includes(s)), [], 'CI check.yml gọi bước kiểm không tồn tại trong tools/check.mjs');
 });
 
 test('hướng dẫn cho AI ngắn gọn (CLAUDE.md nạp vào mọi phiên) và công thức nào cũng nạp được', () => {

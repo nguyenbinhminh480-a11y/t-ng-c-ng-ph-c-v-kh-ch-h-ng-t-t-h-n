@@ -282,6 +282,7 @@ interface ScanJobSpec {
   first: number;
   n: number;
   starts: number | undefined;
+  open: number;
   tail: CandleTail | undefined;
   url?: string | undefined;
   hash?: string | undefined;
@@ -553,6 +554,7 @@ interface ScanTaskInput {
   starts?: number | undefined;
   scanStarts?: number | undefined;
   cuts?: Array<[number, number]> | undefined;
+  open?: number | undefined;
   keep: number;
   floor: number;
   aheads: number[];
