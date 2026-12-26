@@ -56,7 +56,7 @@ export class Photo {
 
   reset() {
     if (this.image) this.image.width = this.image.height = 0; // giải phóng bộ đệm GPU của ảnh cũ ngay (nhất là trên iOS Safari)
-    Object.assign(this, { image: null, crop: null, candles: [], sel: -1, level: 0, nudge: null, undo: [], colors: null, fixed: false, mode: null, draft: null, picks: [], cursor: null });
+    Object.assign(this, { image: null, crop: null, candles: [], sel: -1, level: 0, lens: null, nudge: null, undo: [], colors: null, fixed: false, mode: null, draft: null, picks: [], cursor: null });
   }
   #middle() { return [this.image.width, this.image.height].map(v => Math.round(v / 2)); }
 
@@ -298,13 +298,24 @@ export class Photo {
   // Kéo một vạch, hoặc chạm vào chỗ muốn đặt vạch gần nhất.
   #grab(e) {
     if (this.sel < 0 || !e.isPrimary || e.button) return;
+    const lens = this.#lens();
+    if (!(lens.k > 0)) return;
     e.preventDefault(); this.loupe.setPointerCapture(e.pointerId);
     this.#save();
-    const { c, k, oy, w } = this.lens = this.#lens(), box = this.loupe.getBoundingClientRect(), up = c.c >= c.o, levels = this.#levels(c);
+    const snap = this.undo.at(-1), { c, k, oy, w } = this.lens = lens, box = this.loupe.getBoundingClientRect(), up = c.c >= c.o, levels = this.#levels(c);
+    const still = () => this.candles[this.sel] === c && this.lens === lens;
     const price = m => -((m.clientY - box.top) / k + oy), p0 = price(e), far = i => Math.abs(levels[i][1] - p0), [i, j] = e.clientX - box.left > w / 2 ? [0, 3] : [1, 2], at = this.level = far(i) <= far(j) ? i : j;
-    track(this.loupe, e, m => { this.#put(c, up, at, levels[at][1] + price(m) - p0); this.draw(); }, how => {
+    track(this.loupe, e, m => { if (!still()) return; this.#put(c, up, at, levels[at][1] + price(m) - p0); this.draw(); }, how => {
+      if (!still()) { if (this.lens === lens) this.lens = null; return; }
+      this.lens = null;
+      if (how === 'cancel') {
+        if (this.undo.at(-1) === snap) this.undo.pop();
+        Object.assign(c, snap.candles[this.sel]);
+        this.draw();
+        return;
+      }
       if (how === 'tap') this.#put(c, up, at, p0);
-      this.lens = null; this.#changed();
+      this.#changed();
     });
   }
   #tune(e) {
