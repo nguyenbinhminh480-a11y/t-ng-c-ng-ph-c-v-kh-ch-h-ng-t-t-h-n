@@ -6,6 +6,8 @@
 // Hai số hạng đầu là trung bình của cả đoạn, nên một cây nến sai hẳn dáng bị mấy chục cây khác che đi. Số hạng thứ ba là để không che được.
 // Mẫu 1 nến: một nửa điểm là độ lệch tỉ lệ thân, râu trên, râu dưới, vì hai số hạng đầu gần như bằng 1 với mọi nến na ná nhau.
 // Mẫu 1 đến 4 nến: điểm gốc còn nhân với độ khớp kích thước. Từ 5 nến trở lên thì tương quan trong đoạn đã giữ tỉ lệ giữa các nến.
+// Đó là điểm hình. Mẫu là nến đang chạy thì biết thêm bối cảnh (context.js): điểm hình nhân với 1 - AROUND × phần tín hiệu bị lệch.
+import { aim, misses } from './context.js';
 import { looks, banned, clashes, bodies } from './shape.js';
 
 export const MIN_LEN = 1, CTX_LEN = 14; // CTX_LEN: số nến liền trước dùng làm thước đo to nhỏ
@@ -13,6 +15,8 @@ const SIZE_WEIGHT = [0, 0.55, 0.35, 0.2, 0.1]; // theo số nến của mẫu
 // Trừ bao nhiêu điểm cho một nến sai dáng, đo bằng tests/bench/shape.mjs. Mẫu dài thì không đoạn nào khớp dáng hết được, trừ nặng sẽ chỉ làm hỏng đường giá;
 // quá 300 nến thì cả đoạn mới là hình cần so, từng cây không còn đáng kể.
 export const fine = n => n > 300 ? 0 : Math.min(0.1, 25 / n ** 1.5);
+// Lệch hết mọi tín hiệu thì mất nửa điểm. Đo bằng tests/bench/context.mjs: nặng tay hơn thì hình xấu đi nhiều hơn phần tín hiệu khớp thêm.
+export const AROUND = 0.5;
 
 // Kích thước thật của mẫu. before: các nến liền trước mẫu. real: giá là giá sàn thật (ảnh thì chỉ có toạ độ điểm ảnh, không biết biên độ là mấy phần trăm).
 // -> { amp: biên độ trung bình chia mức giá, rel: biên độ trung bình so với CTX_LEN nến liền trước }, số nào không biết thì là 0; null khi không biết gì
@@ -31,7 +35,8 @@ export function contextMeta(sample, before = null, real = false) {
 }
 
 // px: mảng [mở, cao, thấp, đóng, ...] của mẫu, đơn vị nào cũng được (cent hay pixel lật ngược), từ 1 nến trở lên. meta: như contextMeta trả về.
-export function prepare(px, meta = null) {
+// facts: tín hiệu bối cảnh của mẫu, như read trong context.js trả về; không có thì chỉ so hình.
+export function prepare(px, meta = null, facts = null) {
   const m = px.length, n = m / 4, flat = () => new RangeError('Mẫu phẳng, không có hình dạng để so');
   if (!Number.isInteger(n) || n < MIN_LEN) throw new RangeError(`Mẫu cần ít nhất ${MIN_LEN} nến`);
   let mean = 0;
@@ -55,7 +60,7 @@ export function prepare(px, meta = null) {
   st = Math.sqrt(st) || 1;
   for (let k = 0; k < shape.length; k++) shape[k] /= st;
   const marks = looks(px, 0, n), sure = v => Number.isFinite(v) && v > 0 ? v : 0, amp = sure(meta?.amp), rel = sure(meta?.rel);
-  return { n, path, shape, geo, amp, rel, weight: amp || rel ? SIZE_WEIGHT[n] ?? 0 : 0, marks, ban: banned(marks), body: bodies(marks), fine: fine(n) };
+  return { n, path, shape, geo, amp, rel, weight: amp || rel ? SIZE_WEIGHT[n] ?? 0 : 0, marks, ban: banned(marks), body: bodies(marks), fine: fine(n), aim: aim(facts), blame: AROUND };
 }
 
 // Độ khớp kích thước của đoạn bắt đầu ở nến i, từ 0 đến 1: biên độ tính theo phần trăm giá, và biên độ so với các nến liền trước.
@@ -78,7 +83,18 @@ function fit({ n, amp, rel }, px, i) {
 
 // Điểm của đoạn bắt đầu ở nến i. Giá không đổi suốt đoạn thì không có hình dạng để so: -Infinity.
 // cut: chỉ cần đúng tuyệt đối khi điểm trên mức này; biết chắc là không trên thì trả về ngay một số không trên nó.
-export function score(q, px, i, cut = -Infinity) {
+// where: chỗ đứng của dãy nến (place trong context.js), cần khi mẫu có tín hiệu bối cảnh. most: chặn trên đã biết của điểm hình.
+// Xét tín hiệu trước vì mẫu dài tới đâu cũng chỉ tốn chừng đó, mà phần lớn các đoạn lệch quá nhiều nên khỏi phải tính điểm hình.
+export function score(q, px, i, cut = -Infinity, where, most = 1 + 1e-9) {
+  const { aim: use, blame, n } = q;
+  if (!use) return form(q, px, i, cut);
+  const all = use.length, spare = cut > 0 ? (1 - cut / most) * all / blame + 1e-9 : all, bad = misses(use, px, i + n - 1, where, spare); // 1e-9, 1e-12: sai số làm tròn
+  if (bad > spare) return -Infinity;
+  const left = 1 - blame * bad / all, s = form(q, px, i, cut / left - 1e-12);
+  return s > 0 ? s * left : s; // điểm hình không dương thì để nguyên, nhân nhỏ lại sẽ thành cao hơn
+}
+
+function form(q, px, i, cut) {
   const { n, path, shape, geo, ban, weight } = q, m = 4 * n, base = 4 * i, x0 = px[base];
   let s = 0, ss = 0, d = 0, e = 0, ee = 0;
   for (let j = 0; j < m; j++) { const v = px[base + j] - x0; s += v; ss += v * v; d += path[j] * v; }

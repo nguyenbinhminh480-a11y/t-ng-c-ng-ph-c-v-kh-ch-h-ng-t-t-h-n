@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { shelf } from './fake-browser.js';
 import { FakeBinance } from './fake-binance.js';
-import { candles, edition, gather, halt, START, HOUR } from './fake-store.js';
+import { candles, coarser, edition, halt, DAY, START, HOUR } from './fake-store.js';
 
 let menu, files, sea = null, asked = [];
 globalThis.fetch = async u => {
@@ -21,16 +21,6 @@ const { merge } = await import('../web/js/core/match.js');
 const { run } = await import('../web/js/service/jobs.js');
 const page = { run: async (op, args) => run({ op, args: args() }), stop() {} };
 
-const DAY = 24 * HOUR, every = (step, phase = 0) => t => t - (((t - phase) % step) + step) % step + step, month = t => { const d = new Date(t); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1); };
-const GRIDS = { '2h': [2 * HOUR, 0], '4h': [4 * HOUR, 0], '6h': [6 * HOUR, 0], '12h': [12 * HOUR, 0], '1d': [DAY, 0], '3d': [3 * DAY, DAY], '1w': [7 * DAY, 4 * DAY], '1M': [0, 0] };
-// Khung lớn dựng theo định nghĩa từ dãy 1 giờ. -> { '4h': { rows, start, step, end }, ... }
-function coarser(rows, start = START, names = Object.keys(GRIDS)) {
-  return Object.fromEntries(names.map(tf => {
-    const [step, phase] = GRIDS[tf], next = step ? every(step, phase) : month, { rows: out, last } = gather(rows, start, HOUR, next);
-    const first = step ? next(start) - step : Date.UTC(new Date(start).getUTCFullYear(), new Date(start).getUTCMonth(), 1), short = last > start + rows.length * HOUR;
-    return [tf, { rows: out, start: first, step, end: short ? (step ? last - step : Date.UTC(new Date(last - 1).getUTCFullYear(), new Date(last - 1).getUTCMonth(), 1)) : last }];
-  }));
-}
 let name = 0;
 async function visit(e) { menu = e.manifest; files = e.files; shelf.clear(); asked = []; sea = null; return (await Store.open(new URL(`http://khung${name++}.test/data/`))).BTC; }
 const flat = rows => rows.flatMap(r => r.slice(0, 4)), view = rows => ({ px: Int32Array.from(flat(rows)), idle: Uint8Array.from(rows, r => r[4] ?? 0) });

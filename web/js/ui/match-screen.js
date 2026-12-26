@@ -6,28 +6,28 @@ import { findLabel, summarizeConfig } from './format.js';
 import { intake } from './intake.js';
 import { LiveSample } from './live-sample.js';
 import { clear, fail } from './notice.js';
-import { PhotoSample } from './photo-sample.js';
 import { bindPopover, closePopovers } from './popover.js';
 import { Results } from './results.js';
 import { Scope } from './scope.js';
 
 const FEED = 'nến trực tiếp', PHOTO = 'đọc ảnh', SETTLE = 600; // tên việc, để lời báo lỗi tự gỡ khi chính việc đó chạy lại được; chờ người dùng thôi đổi mẫu rồi mới tự tìm
+const UNOPENED = { blank: true, filled: false, ready: false, err: null, summary: '', show() {}, quit: () => false }; // nguồn mẫu ảnh lúc chưa mở màn ảnh lần nào, xem #lens
 
 export class MatchScreen {
-  #prefs; #ahead; #calm = 0;
+  #prefs; #ahead; #calm = 0; #coming = null; // phần ảnh đang tải hay đã tải
   mode = 'live'; // hoặc 'photo'
+  photo = UNOPENED;
   live = null; // có sau khi mở được kho nến
   // pool, reader: nhóm worker để tìm và để đọc ảnh; demo(): ảnh mẫu, hoặc null; free(): số byte được tự tải khi tự tìm lại; onFollow(): dãy nến cần theo dõi (focus) vừa đổi.
   constructor({ pool, reader, prefs, demo, free, onFollow }) {
-    Object.assign(this, { demo, onFollow, ahead: prefs.get('ahead', v => Number.isSafeInteger(v) && v >= 0, 0) }); // ahead: xem tiếp bao nhiêu nến, 0 là bằng mẫu
+    Object.assign(this, { reader, demo, onFollow, ahead: prefs.get('ahead', v => Number.isSafeInteger(v) && v >= 0, 0) }); // ahead: xem tiếp bao nhiêu nến, 0 là bằng mẫu
     this.#prefs = prefs;
     this.results = new Results();
-    this.scope = new Scope(prefs, () => this.draw());
-    this.photo = new PhotoSample(reader, { onChange: (err, fresh) => this.#photoTook(err, fresh), onSpan: () => this.draw(), onWait: () => this.#gate() });
+    this.scope = new Scope(prefs, () => this.draw(), () => this.mode === 'live' ? this.live?.asset ?? null : null);
     this.finder = new Finder({ pool, prefs, scope: this.scope, results: this.results, source: () => this.source, ahead: () => this.ahead, free, onIdle: () => this.draw() });
     this.#ahead = numberBox($('ahead'), { min: 0, none: 0, now: () => this.ahead, set: v => { this.ahead = v; prefs.set('ahead', v); this.draw(); this.results.again(v).catch(fail); } });
     bindPopover($('scope-btn'), $('scope-pop'));
-    $('src-photo').onclick = () => { this.use('photo'); this.#greet().catch(e => fail(e, PHOTO)); };
+    $('src-photo').onclick = () => { this.use('photo'); this.#greet(); };
     $('src-live').onclick = () => this.use('live');
     intake($('view-match'), { onImage: f => this.show(f), onWrong: () => fail(new Error('Hãy thả một tệp ảnh vào đây.'), PHOTO) });
     // Esc thì thôi khoanh hay thôi chỉ màu, dù đang đứng ở nút nào: bấm nút bằng chuột thì tiêu điểm nằm ở nút chứ không ở ảnh.
@@ -52,7 +52,7 @@ export class MatchScreen {
   // Mở lại màn của lần trước.
   async start() {
     if (this.#prefs.get('mode', v => v === 'photo' || v === 'live', 'live') === 'photo') this.use('photo');
-    try { await this.#greet(); } catch (e) { fail(e, PHOTO); }
+    await this.#greet();
   }
 
   use(mode) {
@@ -62,15 +62,28 @@ export class MatchScreen {
     clear(); this.finder.forget(); this.draw(); this.paint(); this.onFollow();
     if (mode === 'photo' && this.photo.err) fail(this.photo.err, PHOTO); // ảnh hỏng từ trước, hoặc vừa hỏng trong lúc đang xem nến trực tiếp
   }
+  // Phần khoanh vùng, đọc và sửa nến chỉ tải khi mở màn ảnh: đa số lần mở trang chỉ xem nến trực tiếp. Mạng chậm thì phải đợi, nên báo ngay là đang đọc.
+  #lens() { return this.#coming ??= this.#load(); }
+  #load() {
+    hide($('shot-wait'), false);
+    return import('./photo-sample.js').then(({ PhotoSample }) => {
+      this.photo = new PhotoSample(this.reader, { onChange: (err, fresh) => this.#photoTook(err, fresh), onSpan: () => this.draw(), onWait: () => this.#gate() });
+    }, cause => { throw new Error('Chưa tải được phần đọc ảnh, có thể do mạng yếu. Hãy tải lại trang.', { cause }); }) // trình duyệt nhớ luôn lần hỏng, nên xin lại trong cùng một lần mở trang cũng vô ích
+      .finally(() => hide($('shot-wait'), true));
+  }
   // Đưa một ảnh vào làm mẫu. note: câu ghi cạnh số nến.
   async show(blob, note) {
     this.use('photo'); closePopovers(); clear();
-    try { await this.photo.open(blob, note); } catch (e) { if (this.mode === 'photo') fail(e, PHOTO); }
+    try { await this.#lens(); await this.photo.open(blob, note); } catch (e) { if (this.mode === 'photo') fail(e, PHOTO); }
   }
   // Vào màn ảnh mà chưa có ảnh nào thì đọc ảnh mẫu, để thấy ngay trang làm được gì.
   async #greet() {
-    const wants = () => this.mode === 'photo' && this.photo.blank, blob = wants() && await this.demo();
-    if (blob && wants()) await this.show(blob, 'Ảnh mẫu · thay bằng ảnh của bạn');
+    const wants = () => this.mode === 'photo' && this.photo.blank;
+    if (!wants()) return;
+    try {
+      const [blob] = await Promise.all([this.demo(), this.#lens()]);
+      if (blob && wants()) await this.show(blob, 'Ảnh mẫu · thay bằng ảnh của bạn');
+    } catch (e) { if (this.mode === 'photo') fail(e, PHOTO); }
   }
   #photoTook(err, fresh) {
     if (this.mode !== 'photo') return; // đã sang nến trực tiếp trong lúc chờ: phần ảnh tự giữ, use() sẽ hiện lại

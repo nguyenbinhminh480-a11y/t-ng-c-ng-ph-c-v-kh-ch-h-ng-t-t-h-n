@@ -5,6 +5,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { createHash } from 'node:crypto';
+import { NAMES, aim } from '../web/js/core/context.js';
 import { Store } from '../web/js/service/store.js';
 import { ours } from '../web/js/ui/notice.js';
 
@@ -66,15 +67,17 @@ test('tệp nào trang, kiểu chữ hay bản khai báo cài đặt nhắc tớ
   const app = JSON.parse(text('web/manifest.webmanifest')), named = [...app.icons.map(i => i.src), app.start_url, ...[...text('web/index.html').matchAll(/(?:src|href)="(?!data:|#|https:)([^"]+)"/g), ...text('web/style.css').matchAll(/url\(([^)]+)\)/g)].map(m => m[1])];
   assert.ok(named.length > 10);
   for (const f of named) assert.ok(!f.startsWith('/') && existsSync(at(`web/${f.split('#')[0]}`)), `${f} không có, hoặc không tính từ thư mục của trang`);
+  // Bộ đo tốc độ bấm nút như người dùng mà npm run check không chạy nó: ô nào nó tìm cũng phải còn trên trang.
+  for (const [, id] of text('tests/bench/speed.cjs').matchAll(/'#([\w-]+)/g)) assert.ok(text('web/index.html').includes(`id="${id}"`), `tests/bench/speed.cjs tìm #${id}, trang không còn ô đó`);
 });
 
 test('trang xin sớm đúng những tệp mà lần mở đầu cần, và gói tải lần đầu dưới trần', () => {
   const reach = (...from) => { for (const f of from) for (const g of needs(f, false)) if (!from.includes(g)) from.push(g); return from; };
   const early = text('web/index.html').match(/<script src="js\/guard\.js" data-next="([^"]*)">/)?.[1] ?? assert.fail('không còn danh sách xin sớm'), want = reach('web/js/main.js').slice(1).map(f => f.slice(7, -3)).sort().join(' ');
   assert.equal(early, want, `danh sách đúng là:\n${want}`); assert.match(text('web/js/guard.js'), /dataset\.next/);
-  // Từ lúc mở tới lúc tìm được trên nến trực tiếp, máy chủ nén gzip. Bộ đọc ảnh và ảnh mẫu chỉ tải khi mở màn ảnh, không được lẫn vào đây.
+  // Từ lúc mở tới lúc tìm được trên nến trực tiếp, máy chủ nén gzip. Mọi thứ của màn ảnh (bộ đọc, khoanh vùng, sửa nến, ảnh mẫu) chỉ tải khi mở màn đó, không được lẫn vào đây.
   const all = new Set(['web/index.html', 'web/style.css', 'web/js/guard.js', 'web/data/manifest.json', ...reach('web/js/main.js'), ...reach('web/js/worker.js'), ...WEB.filter(f => f.endsWith('.woff2'))]);
-  for (const f of all) assert.doesNotMatch(f, /core\/reader/);
+  for (const f of all) assert.doesNotMatch(f, /core\/reader|ui\/(?:photo|editor)/);
   const kb = [...all].reduce((s, f) => s + (f.endsWith('.woff2') ? statSync(at(f)).size : gzipSync(readFileSync(at(f)), { level: 6 }).length), 0) / 1000, max = MOC['trang']['trần tải lần mở đầu, đã nén (KB)'];
   assert.ok(kb <= max, `lần mở đầu phải tải ${kb.toFixed(1)} KB, trần là ${max} KB`);
 });
@@ -121,9 +124,9 @@ test('bảng dữ liệu và dung lượng tải trong README khớp với kho n
     return `| ${a} | ${t.slice(8, 10)}/${t.slice(5, 7)}/${t.slice(0, 4)} ${t.slice(11, 16)} | ${source(a)} | ${vi(count(Object.values(tf)), 2)} triệu | ${vi(size(Object.values(tf)), 1)} MB |`;
   });
   says(readme, rows.join('\n'));
-  const every = all.flatMap(v => Object.values(v.tf)), from = tf => vi(Object.keys(assets).reduce((s, a) => s + new Store('https://x.test/', man, a).left(order.slice(order.indexOf(tf))), 0) / 1e6, 1);
+  const every = all.flatMap(v => Object.values(v.tf)), left = (...x) => vi(Object.keys(assets).reduce((s, a) => s + new Store('https://x.test/', man, a).left(...x), 0) / 1e6, 1), from = tf => left(order.slice(order.indexOf(tf)));
   says(readme, `| **Cả ${all.length}** | | | **${vi(count(every), 2)} triệu** | **${vi(size(every), 0)} MB** |`);
-  says(readme, `tìm trên cả ${all.length} đồng từ khung 1 giờ cần ${from('1h')} MB, từ 15 phút ${from('15m')} MB, từ 5 phút ${from('5m')} MB, cả 15 khung ${from('1m')} MB`);
+  says(readme, `tìm trên cả ${all.length} đồng từ khung 1 giờ cần ${from('1h')} MB, từ 15 phút ${from('15m')} MB, từ 5 phút ${from('5m')} MB, cả 15 khung ${from('1m')} MB. Mẫu trực tiếp cần thêm ${left([], true)} MB nến 8 giờ`);
   const bits = 8 * size(every) / count(every), max = MOC['kho nến']['trần dung lượng (bit mỗi nến)'];
   assert.ok(bits <= max, `kho tốn ${vi(bits, 2)} bit mỗi nến, trần là ${vi(max, 2)}`);
 });
@@ -133,6 +136,19 @@ test('README nói đúng những con số đã đo', () => {
   says(readme, `${first}/${n} ảnh tìm lại đúng đoạn gốc ở hạng 1`); says(readme, `${good}/${n} ảnh có ít nhất 95% số nến được đọc đúng`);
   const [measured] = text('web/index.html').match(/Thử ở [\d.]+ thời điểm[^.]*số lần/) ?? assert.fail('trang phải nói rõ đã đo khả năng dự báo');
   says(readme, measured);
+});
+
+test('README kể đủ mười ba tín hiệu bối cảnh, với đúng mức cho phép lệch trong mã', () => {
+  const part = text('README.md').split(/^#+ /m).find(s => s.startsWith('Mẫu trực tiếp còn được so cả bối cảnh')) ?? assert.fail('thiếu mục nói về tín hiệu'), rows = part.split('\n').filter(l => l.startsWith('| ') && !l.startsWith('| Tín hiệu |'));
+  assert.equal(rows.length, NAMES.length - 1, 'hai khung lớn chung một dòng');
+  // Mỗi dòng: tín hiệu, một giá trị, giá trị còn khớp ở sát mép, giá trị vừa quá mép; mép là con số ghi trong README.
+  const said = (row, re) => +(rows.find(l => l.startsWith(`| ${row}`))?.split('|')[3].match(re)?.[1] ?? assert.fail(`dòng ${row} không ghi mức lệch`)).replace(',', '.');
+  const pct = /(\d+)%/, times = /([\d,]+) lần/, up = said('Nến khung lớn', pct) / 100, cage = said('Donchian', pct) / 100, ibs = said('IBS', pct) / 100, er = said('ER', /không quá ([\d,]+)/), hour = 60 * said('Giờ', /(\d+) giờ/);
+  const same = (name, a, b) => aim({ [name]: a })[0].signal.same(a, b), edge = (name, a, make, d) => { assert.ok(same(name, a, make(d * 0.999)), `${name}: lệch ${d} vẫn phải khớp`); assert.ok(!same(name, a, make(d * 1.001)), `${name}: lệch quá ${d} thì không khớp`); };
+  edge('up1', { k: 6, m: 12, dir: 1, at: 0.5 }, d => ({ k: 6, m: 12, dir: 1, at: 0.5 + d }), up); edge('sweep', { side: 0, at: 0.5 }, d => ({ side: 0, at: 0.5 + d }), cage);
+  for (const k of ['at', 'up', 'low']) edge('ibs', { at: 0.5, up: 0.2, low: 0.2 }, d => ({ at: 0.5, up: 0.2, low: 0.2, [k]: { at: 0.5, up: 0.2, low: 0.2 }[k] + d }), ibs);
+  edge('er', 0.5, d => 0.5 + d, er); edge('hour', 600, d => 600 + d, hour); edge('atr', 1, d => d, said('Nến / ATR 14', times)); edge('pace', 1, d => d, said('ATR 14 / ATR 100', times));
+  assert.ok(same('up1', { k: 6, m: 12, dir: 1, at: 0.5 }, { k: 8, m: 12, dir: 1, at: 0.5 })); assert.ok(!same('up1', { k: 6, m: 12, dir: 1, at: 0.5 }, { k: 9, m: 12, dir: 1, at: 0.5 }), 'một phần sáu cây nến lớn');
 });
 
 test('lệnh và đường dẫn trong tài liệu đều có thật', () => {

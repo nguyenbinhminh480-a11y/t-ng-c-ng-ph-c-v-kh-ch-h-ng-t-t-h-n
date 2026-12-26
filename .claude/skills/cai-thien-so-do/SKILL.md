@@ -10,8 +10,9 @@ Con số không nhúc nhích thì thay đổi đó vô ích, dù nghe hợp lý 
 | Con số | Lệnh đo | Mốc hiện tại | Tự dao động |
 |---|---|---|---|
 | Ảnh đọc đúng, ảnh tìm lại đúng đoạn | `node tests/bench/run.mjs moc` (nửa phút) | `tests/moc.json` | Không, máy nào cũng ra cùng số: 240 ảnh đã cất sẵn. Ảnh vẽ mới thì khác: riêng việc đổi bản trình duyệt đã làm lệch tới 9 ảnh |
-| Thời gian một lượt tìm cả kho | `node tests/bench/speed.cjs` (20 giây) | `README.md` | Khoảng 20%: đo bản cũ và bản mới sát nhau |
-| Khả năng báo trước giá | `node tests/bench/forecast.mjs 1500` (6 phút) | 51% | Khoảng 3 điểm |
+| Thời gian một lượt tìm cả kho | `node tests/bench/speed.cjs` (nửa phút) | `README.md` | Khoảng 20%: đo bản cũ và bản mới sát nhau |
+| Tín hiệu bối cảnh khớp với mẫu, và hình phải nhường bao nhiêu | `node tests/bench/context.mjs` (20 giây) | `README.md` | Không: lần nào cũng đúng những mẫu đó |
+| Khả năng báo trước giá | `node tests/bench/forecast.mjs 6000` (5 phút) | 51% | Khoảng 1,5 điểm |
 | Dung lượng trang | `npm test` | Trần trong `tests/moc.json` | Không |
 | Dung lượng kho nến | `npm test` | 21,9 bit mỗi nến, trần trong `tests/moc.json` | Không: cùng nến thì cùng số byte |
 

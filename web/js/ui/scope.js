@@ -7,10 +7,10 @@ const flip = (all, now, x) => all.filter(y => (y === x) !== now.includes(y)); //
 
 export class Scope {
   stores = null; assets = []; // chưa mở được kho thì chưa có gì để tìm
-  // onChange(): vừa đổi lựa chọn, hoặc phần đã có trên máy vừa đổi.
-  constructor(prefs, onChange) {
+  // onChange(): vừa đổi lựa chọn, hoặc phần đã có trên máy vừa đổi. own(): đồng của mẫu trực tiếp đang dùng, null khi mẫu là ảnh.
+  constructor(prefs, onChange, own) {
     const tfs = prefs.get('tfs', Array.isArray, []).filter(t => TFS.includes(t));
-    Object.assign(this, { prefs, tfs: tfs.length ? tfs : SETS[2][1] });
+    Object.assign(this, { prefs, own, tfs: tfs.length ? tfs : SETS[2][1] });
     const pick = (k, list) => { this[k] = list; prefs.set(k, list); onChange(); };
     onChip($('as-chips'), 'asset', a => pick('assets', flip(this.names, this.assets, a)));
     onChip($('tf-sets'), 'set', i => pick('tfs', SETS[i][1]));
@@ -27,7 +27,11 @@ export class Scope {
   get names() { return Object.keys(this.stores ?? {}); }
   get shelf() { return Object.values(this.stores)[0].shelf; } // mọi đồng chung một kệ
   get list() { return TFS.filter(t => this.tfs.includes(t)).flatMap(tf => this.assets.map(a => ({ store: this.stores[a], tf }))); }
-  get bytes() { return this.assets.reduce((s, a) => s + this.stores[a].left(this.tfs), 0); } // còn phải tải
+  // Còn phải tải bao nhiêu. Mẫu trực tiếp thì so cả đỉnh đáy phiên trước, nên cần thêm nến 8 giờ của các đồng đang tìm và của chính đồng làm mẫu.
+  get bytes() {
+    const own = this.own(), all = this.list.length ? this.names.filter(a => a === own || this.assets.includes(a)) : [];
+    return all.reduce((s, a) => s + this.stores[a].left(this.assets.includes(a) ? this.tfs : [], own !== null), 0);
+  }
   get summary() { return summarizeScope(this.assets, this.names, this.tfs, SETS); }
 
   draw() {

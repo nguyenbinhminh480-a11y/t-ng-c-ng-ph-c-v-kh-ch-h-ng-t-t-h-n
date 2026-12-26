@@ -4,7 +4,7 @@ import { encode } from '../tools/codec.mjs';
 // rows: [[mở, cao, thấp, đóng, 1 nếu không có giao dịch], ...], giá là số nguyên
 export const pack = rows => Buffer.from(encode({ n: rows.length, px: rows.flatMap(r => r.slice(0, 4)), idle: Uint8Array.from(rows, r => r[4] ?? 0) }));
 
-export const START = Date.UTC(2024, 0, 1), HOUR = 36e5;
+export const START = Date.UTC(2024, 0, 1), HOUR = 36e5, DAY = 24 * HOUR;
 // Một dãy nến của kho. -> { meta: mục trong danh mục, files: { 'btc/1h-00.bin': Buffer } }
 export function series(name, rows, { block, overlap, start = START, step = HOUR, end = start + rows.length * step }) {
   const files = {}, blocks = [];
@@ -40,4 +40,15 @@ export function gather(rows, start, step, next) {
     if (last[4]) out[out.length - 1] = [o, h, l, c, 0]; else { last[1] = Math.max(last[1], h); last[2] = Math.min(last[2], l); last[3] = c; }
   });
   return { rows: end > start + rows.length * step ? out.slice(0, -1) : out, last: end }; // ô cuối chưa đủ nến thì chưa đóng
+}
+
+const every = (step, phase = 0) => t => t - (((t - phase) % step) + step) % step + step, month = t => { const d = new Date(t); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1); };
+const GRIDS = { '2h': [2 * HOUR, 0], '4h': [4 * HOUR, 0], '6h': [6 * HOUR, 0], '8h': [8 * HOUR, 0], '12h': [12 * HOUR, 0], '1d': [DAY, 0], '3d': [3 * DAY, DAY], '1w': [7 * DAY, 4 * DAY], '1M': [0, 0] }; // độ dài nến, lệch so với mốc 0
+// Khung lớn dựng theo định nghĩa từ dãy 1 giờ. -> { '4h': { rows, start, step, end }, ... }
+export function coarser(rows, start = START, names = Object.keys(GRIDS)) {
+  return Object.fromEntries(names.map(tf => {
+    const [step, phase] = GRIDS[tf], next = step ? every(step, phase) : month, { rows: out, last } = gather(rows, start, HOUR, next);
+    const first = step ? next(start) - step : Date.UTC(new Date(start).getUTCFullYear(), new Date(start).getUTCMonth(), 1), short = last > start + rows.length * HOUR;
+    return [tf, { rows: out, start: first, step, end: short ? (step ? last - step : Date.UTC(new Date(last - 1).getUTCFullYear(), new Date(last - 1).getUTCMonth(), 1)) : last }];
+  }));
 }

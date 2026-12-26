@@ -8,6 +8,7 @@ import { sane } from '../core/candles.js';
 import { nests, slot, timeOf, weave } from '../core/frame.js';
 import { Shelf } from './shelf.js';
 
+const EIGHT = '8h'; // khung mà ba nến là trọn một ngày: mỗi nến là một phiên
 const asks = new Map(); // khối sắp mở -> những đoạn cần lấy ra, chung cho mọi đồng
 // Danh mục mới nhất. opening: đang mở trang, nên không lấy được thì dùng danh mục của lần mở trước: nến cũ hơn nhưng vẫn đúng, và phần
 // mới hơn thì hỏi sàn. Còn khi tệp nến vừa không khớp danh mục đang giữ thì bản cũ không giúp gì, phải nói rõ là không lấy được.
@@ -81,7 +82,12 @@ export class Store {
   #finer(tf, tfs) { return Object.keys(this.tf).filter(f => tfs.includes(f) && nests(this.tf[f], this.tf[tf])); }
   // Cùng tìm trong các khung tfs thì phải tải những khung nào, và còn bao nhiêu byte chưa có trên máy. Khung nào không kể ra thì gộp được từ khung nhỏ hơn.
   needs(tfs) { return tfs.filter(tf => !this.#finer(tf, tfs).length); }
-  left(tfs) { return this.needs(tfs).flatMap(tf => this.tf[tf].blocks.map((b, k) => this.shelf?.has(this.url(tf, k)) ? 0 : b.bytes)).reduce((a, b) => a + b, 0); }
+  // wide: kể cả các phiên 8 giờ mà tín hiệu bối cảnh cần, xem sessions.
+  left(tfs, wide = false) {
+    const all = this.needs(tfs);
+    if (wide && !all.includes(EIGHT) && this.#via(EIGHT, 0, this.tf[EIGHT].count) === EIGHT) all.push(EIGHT);
+    return all.flatMap(tf => this.tf[tf].blocks.map((b, k) => this.shelf?.has(this.url(tf, k)) ? 0 : b.bytes)).reduce((a, b) => a + b, 0);
+  }
 
   // Những gì cần để tải và kiểm khối b.
   #part(tf, b) { return { url: this.url(tf, b), hash: this.tf[tf].blocks[b].hash, n: Math.min(this.block + this.overlap, this.tf[tf].count - b * this.block) }; }
@@ -113,10 +119,23 @@ export class Store {
     if (filed > from) { const old = await until(this.#filed(tf, from, filed), signal); px.set(old.px); idle.set(old.idle); } // khối đang tải thì cứ tải tiếp: chỗ khác có thể cũng đang chờ
     return { i: from, n, px, idle };
   }
-  // Nến [from, to) nằm trong tệp. Chưa có tệp của khung này mà máy đã có khung nhỏ hơn thì gộp từ đó, miễn là chỉ phải mở một hai khối.
+  // Các phiên 8 giờ đã đóng, gồm mọi phiên đóng trước nến mở lúc ms, cho tín hiệu đỉnh đáy phiên trước và hôm trước (core/context.js).
+  // -> { start, px }, hoặc null khi không lấy được đủ: thà không xét còn hơn so với phiên cũ
+  async sessions(ms, signal) {
+    const short = () => this.count(EIGHT) < this.slot(EIGHT, ms);
+    try {
+      if (short()) await until(this.refresh(EIGHT, 9000).catch(() => {}), signal); // hỏi không được thì có thể vẫn đủ nhờ phần nối giữ trên máy
+      return short() ? null : { start: this.timeOf(EIGHT, 0), px: (await this.range(EIGHT, 0, this.count(EIGHT), signal)).px };
+    } catch (e) { if (e.code === 'stale' || signal?.aborted) throw e; return null; }
+  }
+  // Mở khung nào để có nến [from, to) của khung tf: chưa có tệp của khung này mà máy đã có khung nhỏ hơn thì gộp từ đó, miễn là chỉ phải mở một hai khối.
+  #via(tf, from, to) {
+    const ready = f => { const { list } = this.#under(f, tf, from, to); return (f === tf || list.length < 3) && list.every(b => this.shelf?.near(this.url(f, b))); };
+    return [...this.#finer(tf, Object.keys(this.tf)), tf].findLast(ready) ?? tf;
+  }
+  // Nến [from, to) nằm trong tệp.
   async #filed(tf, from, to) {
-    const ready = f => { const { list } = this.#under(f, tf, from, to); return (f === tf || list.length < 3) && list.every(b => this.shelf.near(this.url(f, b))); };
-    const via = [...this.#finer(tf, Object.keys(this.tf)), tf].findLast(ready) ?? tf, { list, lo, hi } = this.#under(via, tf, from, to);
+    const via = this.#via(tf, from, to), { list, lo, hi } = this.#under(via, tf, from, to);
     const parts = await Promise.all(list.map(b => { const at = b * this.block; return this.load(via, b, Math.max(0, lo - at), Math.min(this.block, hi - at), via === tf ? undefined : tf); }));
     return weave(parts, from, to - from, via === tf ? null : this.#seam(tf));
   }
