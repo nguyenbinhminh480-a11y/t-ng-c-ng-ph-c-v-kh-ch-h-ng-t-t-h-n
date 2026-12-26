@@ -135,9 +135,9 @@ test('worker bị hệ điều hành giết ngầm (không onerror, không trả
   await withFakeWorkers(w => (_, msg) => {
     // Worker 0 bị hệ điều hành giết vì hết bộ nhớ (im lặng hoàn toàn); worker 1 nhận việc ở mốc 35 ms, làm mất 60 ms và vẫn thưa mỗi lần được gọi; worker thay thế chạy việc thật.
     if (w.index === 0) return;
-    if (msg.call) setImmediate(() => w.onmessage({ data: { call: true } }));
-    else if (msg.args === 'sibling') setTimeout(() => w.onmessage({ data: { id: msg.id, ok: 'sibling-ok' } }), 60);
-    else run(msg).then(ok => w.onmessage({ data: { id: msg.id, ok } }));
+    if (msg.call) setImmediate(() => w.onmessage?.({ data: { call: true } }));
+    else if (msg.args === 'sibling') setTimeout(() => w.onmessage?.({ data: { id: msg.id, ok: 'sibling-ok' } }), 60);
+    else run(msg).then(ok => w.onmessage?.({ data: { id: msg.id, ok } }));
   }, async made => {
     const p = pool(2, { every: 15 });
     const stuck = p.run('scan', [{ raw, sample, starts: 6, keep: 2, floor: 0, aheads: [1] }]);

@@ -519,3 +519,55 @@ test('bật tắt Tự tìm lại khi có nến mới (#lv-auto): bật lên ph�
   }
 });
 
+test('chốt giao diện M1: tiến độ hẹp không hiện NaN%, nút xoá nến tự chặn <= 5 nến, kéo thả nhận ảnh type rỗng', async () => {
+  const stubEl = () => ({
+    hidden: false, disabled: false, checked: false, value: '', textContent: '', clientWidth: 180, clientHeight: 100, style: {},
+    classList: { toggle() {}, add() {}, remove() {} },
+    addEventListener() {}, removeEventListener() {},
+    setAttribute() {}, getAttribute: () => null, removeAttribute() {},
+    replaceChildren() {}, querySelector: () => null, querySelectorAll: () => [],
+    matches: () => false, focus() {},
+  });
+  const els = new Proxy({}, { get: (o, id) => o[id] ??= stubEl() });
+  const prevDoc = globalThis.document;
+  const prevAdd = globalThis.addEventListener;
+  const listeners = {};
+  globalThis.addEventListener = (k, fn) => { listeners[k] = fn; };
+  globalThis.document = { activeElement: null, hidden: false, getElementById: id => els[id], addEventListener() {}, removeEventListener() {} };
+  try {
+    // 1. Finder khung hẹp với all === 0 -> "Đã so 0%" thay vì "Đã so NaN%".
+    const { Finder } = await import('../web/js/ui/finder.js');
+    const store = { asset: 'BTC', block: 100, overlap: 10, built: 1, shelf: null, refresh: async () => {}, jobs: () => [], slot: () => 0, count: () => 0, size: () => 0 };
+    const finder = new Finder({
+      pool: { stop() {}, run: async () => ({ hits: [], folds: {}, rise: [], spent: [0, 0, 0, 0], fast: false, kept: true }) },
+      scope: { list: [{ store, tf: '5m' }], bytes: 0, shelf: undefined },
+      results: { show: async () => true, clear() {} },
+      prefs: { get: (_, __, d) => d, set() {} },
+      source: () => ({ key: 'k', take: () => ({ key: 'k', px: [100, 110, 90, 105] }) }),
+      ahead: () => 0, free: () => 5e6, onIdle() {},
+    });
+    await finder.find(true);
+    assert.doesNotMatch(els['bar-text'].textContent, /NaN/);
+
+    // 2. Editor #ed-del.onclick tự chặn khi còn đúng 5 nến hoặc sel < 0.
+    const candles = Array.from({ length: 5 }, (_, i) => ({ x: i * 10, o: 10, h: 12, l: 8, c: 11 }));
+    const editor = new Editor({ candles, image: null, pitch: 10, width: 6 }, { redraw() {}, edited() {}, leave() {} });
+    editor.sel = -1; els['ed-del'].onclick(); assert.equal(candles.length, 5);
+    editor.sel = 2; els['ed-del'].onclick(); assert.equal(candles.length, 5);
+
+    // 3. intake() cho phép kéo thả file có type === '' nhưng paste vẫn chỉ bắt image/*.
+    const { intake } = await import('../web/js/ui/intake.js');
+    const got = [], area = stubEl(); let wrong = 0, pastedPrevent = 0;
+    intake(area, { onImage: f => got.push(f), onWrong: () => wrong++ });
+    const emptyTypeFile = { type: '', name: 'chart.png' };
+    area.ondrop({ preventDefault() {}, dataTransfer: { files: [emptyTypeFile] } });
+    assert.deepEqual(got, [emptyTypeFile]);
+    assert.equal(wrong, 0);
+    listeners.paste({ preventDefault: () => pastedPrevent++, clipboardData: { files: [emptyTypeFile] } });
+    assert.equal(pastedPrevent, 0, 'paste không được chặn tệp type rỗng không phải ảnh');
+  } finally {
+    globalThis.document = prevDoc;
+    if (prevAdd === undefined) delete globalThis.addEventListener; else globalThis.addEventListener = prevAdd;
+  }
+});
+

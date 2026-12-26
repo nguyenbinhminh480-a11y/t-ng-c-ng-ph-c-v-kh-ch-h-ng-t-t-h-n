@@ -1,7 +1,14 @@
+import datetime
+import email.utils
+import hashlib
+import json
 import pathlib
+import stat
+import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
 from unittest import mock
 
 import numpy as np
@@ -9,6 +16,8 @@ import numpy as np
 sys.path.insert(0, str(pathlib.Path(__file__).parent.parent / "tools"))
 import build
 import codec
+import fetch
+import verify
 
 
 def random_candles(n, seed=1):
@@ -27,6 +36,13 @@ def hush(ohlc, idle):
     return ohlc, idle
 
 
+def make_zip(path, entries):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(path, "w") as z:
+        for name, data in entries:
+            z.writestr(name, data)
+
+
 class Codec(unittest.TestCase):
     def test_roundtrip_exact(self):
         ohlc, idle = random_candles(5000)
@@ -42,7 +58,7 @@ class Codec(unittest.TestCase):
     def test_rejects_impossible_candle(self):
         with self.assertRaisesRegex(ValueError, "bao trùm"):
             codec.encode(np.array([[10, 9, 8, 10]]), np.array([False]))
-        with self.assertRaisesRegex(AssertionError, "sức chứa"):  # số này mà bị cắt còn 32 bit thì lại thành giá hợp lệ
+        with self.assertRaisesRegex(ValueError, "sức chứa"):  # số này mà bị cắt còn 32 bit thì lại thành giá hợp lệ (kể cả dưới python3 -O)
             codec.encode(np.array([[10, 10, 10, 10]]) + 2**32, np.array([False]))
 
     def test_broken_file(self):
@@ -51,6 +67,123 @@ class Codec(unittest.TestCase):
         data[40] ^= 1
         with self.assertRaisesRegex(ValueError, "hỏng"):
             codec.decode(bytes(data))
+
+    def test_cross_language_codec_parity(self):
+        """So chéo từng bit tools/codec.py <-> tools/codec.mjs <-> web/js/core/codec.js trên các vector biên và từ chối đầu vào lỗi dưới -O."""
+        most = 2**30 - 1
+        step_rows = []
+        step_idle = []
+        for idx, unit in enumerate((1, 10, 100, 1000, 10000, 1)):
+            for j in range(10):
+                base = (1000 + idx * 50 + j) * unit
+                o = base
+                c = base + (unit if j % 2 == 0 else -unit)
+                h = max(o, c) + unit
+                l = max(1, min(o, c) - unit)
+                step_rows.append([o, h, l, c])
+                step_idle.append(False)
+                if j == 5:
+                    step_rows.append([c, c, c, c])
+                    step_idle.append(True)
+        vectors = {
+            "dust_live": (np.array([[1, 1, 1, 1]], np.int64), np.array([False])),
+            "dust_idle": (np.array([[1, 1, 1, 1]], np.int64), np.array([True])),
+            "most_flat": (np.array([[most, most, most, most]], np.int64), np.array([False])),
+            "most_span": (np.array([[1, most, 1, most], [most, most, 1, 1]], np.int64), np.array([False, False])),
+            "all_idle": (np.array([[100, 100, 100, 100]] * 50, np.int64), np.ones(50, bool)),
+            "all_idle_most": (np.array([[most, most, most, most]] * 25, np.int64), np.ones(25, bool)),
+            "single_candle": (np.array([[12345, 13000, 12000, 12500]], np.int64), np.array([False])),
+            "step_change": (np.array(step_rows, np.int64), np.array(step_idle, bool)),
+        }
+        payload = []
+        for name, (ohlc, idle) in vectors.items():
+            py_bytes = codec.encode(ohlc, idle)
+            payload.append({
+                "name": name,
+                "ohlc": ohlc.tolist(),
+                "idle": idle.astype(int).tolist(),
+                "py_hex": py_bytes.hex(),
+            })
+        root = pathlib.Path(__file__).resolve().parent.parent
+        script = (
+            "import { encode } from './tools/codec.mjs';\n"
+            "import { decode } from './web/js/core/codec.js';\n"
+            "import { readFileSync } from 'node:fs';\n"
+            "const items = JSON.parse(readFileSync(0, 'utf8'));\n"
+            "const out = items.map(it => {\n"
+            "  const n = it.ohlc.length;\n"
+            "  const px = Int32Array.from(it.ohlc.flat());\n"
+            "  const idle = Uint8Array.from(it.idle);\n"
+            "  const mjs = encode({ n, px, idle });\n"
+            "  const pyBuf = Buffer.from(it.py_hex, 'hex');\n"
+            "  const web = decode(pyBuf);\n"
+            "  return { name: it.name, mjs_hex: Buffer.from(mjs).toString('hex'), web_n: web.n, web_px: Array.from(web.px), web_idle: Array.from(web.idle) };\n"
+            "});\n"
+            "const rejected = [[0, 0, 0, 0], [-1, -1, -1, -1], [2 ** 30, 2 ** 30, 2 ** 30, 2 ** 30]].map(row => {\n"
+            "  try { encode({ n: 1, px: Int32Array.from(row), idle: Uint8Array.from([0]) }); return false; }\n"
+            "  catch { return true; }\n"
+            "});\n"
+            "console.log(JSON.stringify({ out, rejected }));\n"
+        )
+        res = subprocess.run(
+            ["node", "--input-type=module", "-e", script],
+            input=json.dumps(payload).encode(),
+            capture_output=True,
+            cwd=root,
+            check=True,
+        )
+        got = json.loads(res.stdout.decode())
+        self.assertEqual(got["rejected"], [True, True, True])
+        for item in got["out"]:
+            name = item["name"]
+            ohlc, idle = vectors[name]
+            py_bytes = codec.encode(ohlc, idle)
+            self.assertEqual(py_bytes.hex(), item["mjs_hex"], f"encoded mismatch on {name}")
+            self.assertEqual(item["web_n"], len(ohlc), name)
+            np.testing.assert_array_equal(np.array(item["web_px"], np.int64).reshape(-1, 4), ohlc)
+            np.testing.assert_array_equal(np.array(item["web_idle"], bool), idle)
+            py_o, py_i = codec.decode(bytes.fromhex(item["mjs_hex"]))
+            np.testing.assert_array_equal(py_o, ohlc)
+            np.testing.assert_array_equal(py_i, idle)
+
+        # Từ chối đầu vào lỗi ở Python (kể cả khi chạy python3 -O)
+        bad_cases = [
+            (np.empty((0, 4), np.int64), np.empty(0, bool)),
+            (np.array([[float("nan"), 1, 1, 1]]), np.array([False])),
+            (np.array([[float("inf"), 1, 1, 1]]), np.array([False])),
+            (np.array([[float("-inf"), 1, 1, 1]]), np.array([False])),
+            (np.array([[1.5, 2.0, 1.0, 1.5]]), np.array([False])),
+            (np.array([[0, 0, 0, 0]], np.int64), np.array([False])),
+            (np.array([[-1, -1, -1, -1]], np.int64), np.array([False])),
+            (np.array([[most + 1, most + 1, most + 1, most + 1]], np.int64), np.array([False])),
+            (np.array([[10, 10, 10, 10]], np.int64) + 2**32, np.array([False])),
+            (np.array([[1, 1, 1, 1]], np.int64), np.array([False, True])),
+            (np.array([[True, True, True, True]]), np.array([False])),
+        ]
+        for bad_ohlc, bad_idle in bad_cases:
+            with self.assertRaises(ValueError, msg=f"phải từ chối {bad_ohlc!r}"):
+                codec.encode(bad_ohlc, bad_idle)
+
+    def test_rejects_invalid_idle_values_and_dtypes(self):
+        one = np.array([[10, 10, 10, 10]], np.int64)
+        for bad_idle in (
+            [2],
+            [-1],
+            np.array([-1], np.int64),
+            np.array([255], np.uint8),
+            [0.5],
+            [0.0],
+            [1 + 0j],
+            ["0"],
+            np.array([10**50], dtype=object),
+        ):
+            with self.assertRaises(ValueError, msg=f"phải từ chối idle={bad_idle!r}"):
+                codec.encode(one, bad_idle)
+        # Các kiểu hợp lệ (bool, số nguyên 0/1) vẫn mã hoá đúng
+        for good_idle in ([True], [0], [1], np.array([1], np.uint8)):
+            o, i = codec.decode(codec.encode(one, good_idle))
+            np.testing.assert_array_equal(o, one)
+            self.assertEqual(i.tolist(), [bool(good_idle[0])])
 
 
 class Resample(unittest.TestCase):
@@ -96,7 +229,7 @@ class Assets(unittest.TestCase):
     def test_price_becomes_integer(self):
         self.assertEqual(build.units("ETH", np.array([[301.13, 4956.78]])).tolist(), [[30113, 495678]])
         self.assertEqual(build.units("LINK", np.array([[0.5355]])).tolist(), [[5355]])
-        with self.assertRaises(AssertionError):  # nhiều giá lẻ hơn mức khai báo: phải dừng, không làm tròn lặng lẽ
+        with self.assertRaises(ValueError):  # nhiều giá lẻ hơn mức khai báo: phải dừng kể cả khi chạy với python3 -O
             build.units("BTC", np.array([[1.001, 1.002, 1.003]]))
 
     def test_tick_size_saves_space(self):
@@ -121,7 +254,7 @@ class Assets(unittest.TestCase):
         a, b = build.read(build.write("BTC", "1h", 0, ohlc, idle, 0)["blocks"])
         np.testing.assert_array_equal(a, ohlc)
         np.testing.assert_array_equal(b, idle)
-        with self.assertRaises(AssertionError):
+        with self.assertRaises(ValueError):
             build.write("BTC", "1h", 0, ohlc + 2**31, idle, 0)
 
     def test_seam_candle_is_noted(self):
@@ -179,6 +312,463 @@ class Assets(unittest.TestCase):
                     _, _, got, _ = build.update("SOL", tf, old)
                 self.assertEqual(got, want, (tf, have))
                 self.assertEqual({b["file"]: (build.OUT / b["file"]).read_bytes() for b in got["blocks"]}, files)
+
+
+class UnitsAndUpdate(unittest.TestCase):
+    """Kiểm H-3 (units) và H-4 (update bảo toàn seam, khớp manifest, ghi tạm nguyên tử)."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = pathlib.Path(tmp.name)
+        for k, v in {"OUT": self.root, "BLOCK": 1000, "OVERLAP": 60}.items():
+            p = mock.patch.object(build, k, v)
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_units_rejects_nan_inf_zero_negative_and_overflow(self):
+        for bad in (
+            [[float("nan")]],
+            [[float("inf")]],
+            [[float("-inf")]],
+            [[0.0]],
+            [[-1.0]],
+            [[0.0001]],  # BTC có 2 số lẻ -> làm tròn thành 0 < 1
+            [[(build.MOST + 1) / 100]],  # đúng 2**30
+            [[1e308]],  # tràn khi nhân bước giá
+            [True],
+            [[True, False]],
+        ):
+            with self.assertRaises(ValueError, msg=f"phải từ chối {bad}"):
+                build.units("BTC", np.array(bad))
+        # Biên hợp lệ: 1 và MOST
+        self.assertEqual(build.units("LINK", np.array([[0.0001]])).tolist(), [[1]])
+        self.assertEqual(build.units("BTC", np.array([[build.MOST / 100]])).tolist(), [[build.MOST]])
+        # Bảo toàn 2 ngoại lệ lịch sử nhưng chặn từ giá thứ 3 trở lên (kể cả khi chạy python3 -O)
+        self.assertEqual(build.units("BTC", np.array([[1.001, 1.002]])).tolist(), [[100, 100]])
+        with self.assertRaises(ValueError):
+            build.units("BTC", np.array([[1.001, 1.002, 1.003]]))
+        self.assertEqual(build.units("BTC", np.empty((0, 4))).shape, (0, 4))
+
+    def test_update_preserves_seam_across_3_blocks(self):
+        tf = "6h"
+        switch = 30  # nhỏ hơn BLOCK (1000) -> khi có 3 khối (last >= 1), full[:pad] toàn số 0
+        at = int(build.slot(tf, build.SWITCH - 1))
+        start = build.slot_time(tf, at - switch + 1)
+        ohlc, idle = random_candles(2100, seed=7)
+        old = build.write("BTC", tf, start, ohlc[:2050], idle[:2050], switch)
+        self.assertEqual(len(old["blocks"]), 3)
+        want_seam = ohlc[switch - 1].tolist()
+        self.assertEqual(old["seam"], want_seam)
+        t_new = np.array([build.slot_time(tf, build.slot(tf, start, start) + k, start) for k in range(2050, 2100)])
+        with mock.patch.object(build, "api_klines", return_value=(t_new, ohlc[2050:], idle[2050:])):
+            _, _, got, _ = build.update("BTC", tf, old)
+        self.assertEqual(got["seam"], want_seam)
+        self.assertEqual(got["count"], 2100)
+        self.assertEqual(got["idle"], int(idle.sum()))
+        self.assertEqual(got["close"], int(ohlc[-1, 3]))
+
+    def test_update_rejects_manifest_mismatch_and_invalid_seam(self):
+        ohlc, idle = random_candles(120, seed=3)
+        meta = build.write("ETH", "1h", 1597104000000, ohlc, idle, 0)
+        mpath = self.root / "manifest.json"
+        for field, bad_val in (
+            ("format", build.FORMAT + 1),
+            ("format", True),
+            ("block", build.BLOCK + 1),
+            ("block", True),
+            ("overlap", build.OVERLAP + 1),
+            ("overlap", True),
+        ):
+            bad_man = {"format": build.FORMAT, "block": build.BLOCK, "overlap": build.OVERLAP, "assets": {}}
+            bad_man[field] = bad_val
+            mpath.write_text(json.dumps(bad_man))
+            with self.assertRaisesRegex(ValueError, field):
+                build.load_manifest(mpath, check_compat=True)
+            with self.assertRaisesRegex(ValueError, field):
+                build.update("ETH", "1h", meta, manifest=bad_man)
+        # seam bất ngờ (kể cả null) trên chuỗi không có điểm đổi sàn
+        for bad_seam in ([100, 110, 90, 105], None):
+            bad_meta = {**meta, "seam": bad_seam}
+            with self.assertRaisesRegex(ValueError, "seam"):
+                build.update("ETH", "1h", bad_meta)
+        # thiếu seam trên chuỗi BTC 6h có điểm đổi sàn
+        at = int(build.slot("6h", build.SWITCH - 1))
+        btc_meta = build.write("BTC", "6h", build.slot_time("6h", at - 9), ohlc[:30], idle[:30], 10)
+        no_seam = {k: v for k, v in btc_meta.items() if k != "seam"}
+        with self.assertRaisesRegex(ValueError, "seam"):
+            build.update("BTC", "6h", no_seam)
+
+    def test_commit_staged_replaces_manifest_last_and_rolls_back(self):
+        ohlc, idle = random_candles(120, seed=5)
+        old_meta = build.write("ETH", "1h", 1597104000000, ohlc[:60], idle[:60], 0)
+        old_file = self.root / old_meta["blocks"][0]["file"]
+        old_bytes = old_file.read_bytes()
+        mpath = self.root / "manifest.json"
+        old_man = {"format": build.FORMAT, "block": build.BLOCK, "overlap": build.OVERLAP, "assets": {"ETH": {"digits": 2, "tf": {"1h": old_meta}}}}
+        mpath.write_text(json.dumps(old_man))
+        stage = self.root / ".stage-test"
+        new_meta = build.write("ETH", "1h", 1597104000000, ohlc, idle, 0, stage=stage)
+        # Lỗi khi ghi manifest phải hoàn nguyên tệp .bin cũ
+        with mock.patch.object(build, "save", side_effect=OSError("đĩa đầy")), self.assertRaises(OSError):
+            build._commit_staged(stage, mpath, [("ETH", "1h", new_meta)], {"ETH": {"tf": {"1h": old_meta}}})
+        self.assertEqual(old_file.read_bytes(), old_bytes)
+        self.assertEqual(json.loads(mpath.read_text()), old_man)
+        # Khi thành công thì cả .bin và manifest đều cập nhật khớp nhau
+        new_meta = build.write("ETH", "1h", 1597104000000, ohlc, idle, 0, stage=stage)
+        out = build._commit_staged(stage, mpath, [("ETH", "1h", new_meta)], {"ETH": {"tf": {"1h": old_meta}}})
+        self.assertEqual(out["assets"]["ETH"]["tf"]["1h"]["count"], 120)
+        saved_block = json.loads(mpath.read_text())["assets"]["ETH"]["tf"]["1h"]["blocks"][0]
+        self.assertEqual(saved_block["hash"], codec.stamp(old_file.read_bytes()))
+        self.assertEqual(saved_block["bytes"], len(old_file.read_bytes()))
+        # _commit_staged dùng manifest_path.parent thay vì biến toàn cục OUT
+        with tempfile.TemporaryDirectory() as other_dir:
+            alt_root = pathlib.Path(other_dir)
+            alt_stage = alt_root / ".stage"
+            alt_mpath = alt_root / "manifest.json"
+            alt_meta = build.write("ETH", "1h", 1597104000000, ohlc, idle, 0, stage=alt_stage)
+            build._commit_staged(alt_stage, alt_mpath, [("ETH", "1h", alt_meta)], {})
+            self.assertTrue((alt_root / alt_meta["blocks"][0]["file"]).exists())
+            self.assertTrue(alt_mpath.exists())
+
+
+class ArchiveAndApi(unittest.TestCase):
+    """Kiểm M-1 (binance_archive) và M-2 (api_klines)."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.cache = pathlib.Path(tmp.name)
+        p = mock.patch.object(build, "CACHE", self.cache)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def _zip_csv(self, asset, tf, filename, lines, member="data.csv"):
+        path = self.cache / "binance" / f"{asset}USDT" / tf / filename
+        make_zip(path, [(member, "\n".join(lines).encode())])
+        return path
+
+    def test_binance_archive_microseconds_mixed_and_unsorted(self):
+        t_ms = 1735689540000
+        t_us = 1735689600000000
+        # Trộn ms và µs, cố ý đảo thứ tự; close_time µs kết thúc bằng 999 như Binance thật từ 2025
+        self._zip_csv("BTC", "1m", "2024-12.zip", [
+            f"{t_ms},100.00,105.00,99.00,102.00,10.5,{t_ms + 59999},1050.0,12,5.0,500.0,0",
+        ])
+        self._zip_csv("BTC", "1m", "2025-01.zip", [
+            f"{t_us + 60_000_000},103.00,104.00,101.00,102.00,0.0,{t_us + 119_999_999},0.0,0,0,0,0",
+            f"{t_us},102.00,106.00,100.00,103.00,3.2,{t_us + 59_999_999},320.0,4,1.0,100.0,0",
+        ])
+        t, px, idle = build.binance_archive("BTC", "1m")
+        self.assertEqual(t.tolist(), [t_ms, 1735689600000, 1735689660000])
+        self.assertEqual(idle.tolist(), [False, False, True])
+        self.assertEqual(px[0].tolist(), [10000, 10500, 9900, 10200])
+
+    def test_binance_archive_timestamp_boundaries_and_sub_ms(self):
+        # Đúng 10**14 giữ nguyên đơn vị ms
+        self._zip_csv("ETH", "1m", "a.zip", [f"{10**14},10,11,9,10,1,{10**14 + 59999},10,1,0,0,0"])
+        t, _, _ = build.binance_archive("ETH", "1m")
+        self.assertEqual(t.tolist(), [10**14])
+        # 10**14 + 1 (> 1e14, không chia hết 1000) bị từ chối
+        self._zip_csv("ETH", "1m", "a.zip", [f"{10**14 + 1},10,11,9,10,1,{10**14 + 59999},10,1,0,0,0"])
+        with self.assertRaisesRegex(ValueError, "micro giây"):
+            build.binance_archive("ETH", "1m")
+        # 10**14 + 1000 chia hết 1000 -> đổi đúng sang ms
+        self._zip_csv("ETH", "1m", "a.zip", [f"{10**14 + 1000},10,11,9,10,1,{10**14 + 60999},10,1,0,0,0"])
+        t, _, _ = build.binance_archive("ETH", "1m")
+        self.assertEqual(t.tolist(), [10**11 + 1])
+        # Lệch đơn vị open/close cả hai chiều
+        self._zip_csv("ETH", "1m", "a.zip", [f"{1735689600000000},10,11,9,10,1,{1735689659999},10,1,0,0,0"])
+        with self.assertRaisesRegex(ValueError, "lệch đơn vị"):
+            build.binance_archive("ETH", "1m")
+        self._zip_csv("ETH", "1m", "a.zip", [f"{1735689600000},10,11,9,10,1,{1735689659999999},10,1,0,0,0"])
+        with self.assertRaisesRegex(ValueError, "lệch đơn vị"):
+            build.binance_archive("ETH", "1m")
+
+    def test_binance_archive_empty_duplicate_and_bad_rows(self):
+        self._zip_csv("ETH", "1m", "empty.zip", [])
+        t, px, idle = build.binance_archive("ETH", "1m")
+        self.assertEqual((len(t), px.shape, len(idle)), (0, (0, 4), 0))
+        with self.assertRaisesRegex(ValueError, "rỗng"):
+            build.series("ETH", "1m")
+        # Trùng timestamp
+        self._zip_csv("ETH", "1m", "empty.zip", [
+            "1700000000000,10,11,9,10,1,1700000059999,10,1",
+            "1700000000000,10,11,9,10,1,1700000059999,10,1",
+        ])
+        with self.assertRaisesRegex(ValueError, "trùng"):
+            build.binance_archive("ETH", "1m")
+        bad_rows = [
+            "1700000000000,10,11,9,10,-1,1700000059999,10,1",  # volume âm
+            "1700000000000,10,11,9,10,1,1700000059999,-1,1",  # quote_volume âm
+            "1700000000000,10,11,9,10,1,1700000059999,10,-1",  # trades âm
+            "1700000000000,10,11,9,10,1,1700000000000,10,1",  # close_time == open_time
+            "1700000000000.0,10,11,9,10,1,1700000059999,10,1",  # float timestamp
+            "1700000000000,NaN,11,9,10,1,1700000059999,10,1",  # NaN OHLC
+            "1700000000000,10,9,11,10,1,1700000059999,10,1",  # high < low
+            "\u0661\u0667\u0660\u0660\u0660\u0660\u0660\u0660\u0660\u0660\u0660\u0660\u0660,10,11,9,10,1,1700000059999,10,1",  # chữ số Unicode không phải ASCII
+        ]
+        for row in bad_rows:
+            self._zip_csv("ETH", "1m", "empty.zip", [row])
+            with self.assertRaises(ValueError, msg=row):
+                build.binance_archive("ETH", "1m")
+
+    def test_binance_archive_bad_zip_guards(self):
+        zpath = self.cache / "binance" / "ETHUSDT" / "1m" / "bad.zip"
+        make_zip(zpath, [("a.csv", b"1"), ("b.csv", b"2")])
+        with self.assertRaisesRegex(ValueError, "đúng 1 tệp"):
+            build.binance_archive("ETH", "1m")
+        for member in ("../evil.csv", "/abs.csv", "a/../../b.csv"):
+            make_zip(zpath, [(member, b"")])
+            with self.assertRaisesRegex(ValueError, "không an toàn"):
+                build.binance_archive("ETH", "1m")
+        with zipfile.ZipFile(zpath, "w") as z:
+            info = zipfile.ZipInfo("link.csv")
+            info.external_attr = (stat.S_IFLNK | 0o777) << 16
+            z.writestr(info, b"/etc/passwd")
+        with self.assertRaisesRegex(ValueError, "không an toàn"):
+            build.binance_archive("ETH", "1m")
+        make_zip(zpath, [("ok.csv", b"1700000000000,10,11,9,10,1,1700000059999")])
+        with mock.patch.object(build, "MAX_ZIP_BYTES", 10), self.assertRaisesRegex(ValueError, "quá lớn|vượt trần"):
+            build.binance_archive("ETH", "1m")
+
+    def test_series_sorts_unsorted_archive_before_diff(self):
+        t0 = build.slot_time("1h", build.slot("1h", 1608422400000))
+        t = t0 + np.arange(5) * 60 * build.MIN
+        px = np.array([[100, 110, 90, 105]] * 5)
+        idle = np.zeros(5, bool)
+        rev = np.array([4, 2, 0, 3, 1])
+        asked = []
+
+        def api(asset, tf, a, b=None, until=None):
+            asked.append((a, b))
+            return np.empty(0, np.int64), np.empty((0, 4), np.int64), np.empty(0, bool)
+
+        with mock.patch.multiple(build, BAD_DAYS=[], api_klines=api, binance_archive=lambda *_: (t[rev], px[rev], idle[rev])):
+            start, ohlc, _, _, filled = build.series("SOL", "1h")
+        self.assertEqual((start, len(ohlc), filled), (t0, 5, 0))
+        self.assertEqual([a for a in asked if a[0] and a[1]], [])
+
+    def test_api_klines_validation_and_non_progress_guard(self):
+        now = 1798049113000
+        good = lambda t: [t, "10", "11", "9", "10", "5", t + 59999, "50", 3]
+        bad_pages = [
+            {"not": "a list"},
+            [[1700000000000, "NaN", "11", "9", "10", "1", 1700000059999]],
+            [[1700000000000, "Inf", "11", "9", "10", "1", 1700000059999]],
+            [[1700000000000, "0", "11", "9", "10", "1", 1700000059999]],
+            [[1700000000000, "-1", "11", "9", "10", "1", 1700000059999]],
+            [[1700000000000, "10", "9", "11", "10", "1", 1700000059999]],
+            [[1700000000000, "10", "11", "9", "10", "-1", 1700000059999]],
+            [[1700000000000, "10", "11", "9", "10", "1", 1700000000000]],
+            [[True, "10", "11", "9", "10", "1", 1700000059999]],
+            [good(1700000000000), good(1700000000000)],
+            [good(1700000060000), good(1700000000000)],
+            [good(1699999940000), good(1700000000000)],  # trang đầu có nến < start dù last_t >= start
+        ]
+        for page in bad_pages:
+            with mock.patch.object(build, "ask", return_value=page), self.assertRaises(ValueError, msg=str(page)):
+                build.api_klines("ETH", "1m", 1700000000000, until=now)
+        # Trang đầy 1000 nến không tiến tới at -> phải dừng bằng ValueError thay vì lặp vô hạn
+        page1 = [good(1700000000000 + i * 60000) for i in range(1000)]
+        with mock.patch.object(build, "ask", side_effect=[page1, page1]), self.assertRaisesRegex(ValueError, "không tiến"):
+            build.api_klines("ETH", "1m", 1700000000000, until=now)
+
+
+class VerifyChecks(unittest.TestCase):
+    """Kiểm H-2: verify.load(), phủ đủ đuôi 1m hằng ngày, --since/--tail và cảnh báo biên giá."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = pathlib.Path(tmp.name)
+        for p in (
+            mock.patch.object(build, "OUT", self.root),
+            mock.patch.object(build, "BLOCK", 1000),
+            mock.patch.object(build, "OVERLAP", 60),
+            mock.patch.object(verify, "OUT", self.root),
+            mock.patch.object(verify, "BLOCK", 1000),
+            mock.patch.object(verify, "OVERLAP", 60),
+        ):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_load_catches_tampered_metadata_and_blocks(self):
+        ohlc, idle = random_candles(1200, seed=11)
+        meta = build.write("ETH", "1h", 1597104000000, ohlc, idle, 0)
+        got_o, got_i = verify.load("ETH", "1h", meta)
+        np.testing.assert_array_equal(got_o, ohlc)
+        np.testing.assert_array_equal(got_i, idle)
+
+        # Sai bytes, sai hash, sai tổng idle
+        bad_bytes = {**meta, "blocks": [{**meta["blocks"][0], "bytes": meta["blocks"][0]["bytes"] + 1}, meta["blocks"][1]]}
+        with self.assertRaisesRegex(ValueError, "kích thước"):
+            verify.load("ETH", "1h", bad_bytes)
+        bad_hash = {**meta, "blocks": [{**meta["blocks"][0], "hash": "00" * 8}, meta["blocks"][1]]}
+        with self.assertRaisesRegex(ValueError, "mã băm"):
+            verify.load("ETH", "1h", bad_hash)
+        bad_idle = {**meta, "idle": meta["idle"] + 1}
+        with self.assertRaisesRegex(ValueError, "tổng cờ idle"):
+            verify.load("ETH", "1h", bad_idle)
+        # Chặn path traversal / đường dẫn tuyệt đối / backslash trong b['file']
+        for bad_file in ("../outside.bin", "/abs.bin", "eth\\1h-00.bin"):
+            bad_path_meta = {**meta, "blocks": [{**meta["blocks"][0], "file": bad_file}, meta["blocks"][1]]}
+            with self.assertRaisesRegex(ValueError, "không an toàn"):
+                verify.load("ETH", "1h", bad_path_meta)
+        # Chặn bool cho idle/count/binanceFrom
+        one_idle = np.zeros(10, bool)
+        one_idle[1] = True
+        o10, i10 = hush(ohlc[:10].copy(), one_idle)
+        m10 = build.write("SOL", "1h", 1597104000000, o10, i10, 0)
+        for field in ("idle", "count", "binanceFrom"):
+            with self.assertRaisesRegex(ValueError, "số nguyên"):
+                verify.load("SOL", "1h", {**m10, field: True})
+        # Phần chồng bị cắt cụt (k=1 khi OVERLAP=60)
+        partial_b0 = codec.encode(ohlc[:1001], idle[:1001])
+        partial_path = self.root / meta["blocks"][0]["file"]
+        orig_b0 = partial_path.read_bytes()
+        try:
+            partial_path.write_bytes(partial_b0)
+            partial_meta = {
+                **meta,
+                "blocks": [
+                    {**meta["blocks"][0], "bytes": len(partial_b0), "hash": codec.stamp(partial_b0)},
+                    meta["blocks"][1],
+                ],
+            }
+            with self.assertRaisesRegex(ValueError, "phần chồng"):
+                verify.load("ETH", "1h", partial_meta)
+        finally:
+            partial_path.write_bytes(orig_b0)
+
+        # Sai cờ idle ở phần chồng giữa 2 khối
+        real_decode = codec.decode
+
+        def flip_overlap_idle(raw):
+            o, i = real_decode(raw)
+            if len(o) == 1060:
+                i = i.copy()
+                i[1000] = ~i[1000]
+            return o, i
+
+        with mock.patch.object(verify.codec, "decode", side_effect=flip_overlap_idle), self.assertRaisesRegex(ValueError, "cờ idle giữa hai khối"):
+            verify.load("ETH", "1h", meta)
+
+        # Giá OHLC không hợp lệ và nến idle không phẳng
+        with self.assertRaisesRegex(ValueError, "ngoài khoảng"):
+            verify._check_ohlc_and_idle("ETH", "1h", np.array([[0, 0, 0, 0]]), np.array([False]))
+        with self.assertRaisesRegex(ValueError, "bao trùm"):
+            verify._check_ohlc_and_idle("ETH", "1h", np.array([[10, 9, 8, 10]]), np.array([False]))
+        with self.assertRaisesRegex(ValueError, "không phẳng"):
+            verify._check_ohlc_and_idle("ETH", "1h", np.array([[10, 12, 9, 11], [11, 13, 10, 12]]), np.array([False, True]))
+
+        # Kiểm seam trên BTC 6h
+        at = int(build.slot("6h", build.SWITCH - 1))
+        btc_meta = build.write("BTC", "6h", build.slot_time("6h", at - 9), ohlc[:40], idle[:40], 10)
+        verify.load("BTC", "6h", btc_meta)
+        with self.assertRaisesRegex(ValueError, "thiếu metadata seam"):
+            verify.load("BTC", "6h", {k: v for k, v in btc_meta.items() if k != "seam"})
+        with self.assertRaisesRegex(ValueError, "seam lệch"):
+            verify.load("BTC", "6h", {**btc_meta, "seam": ohlc[8].tolist()})
+
+    def test_daily_tail_window_since_and_headroom_warnings(self):
+        self.assertGreaterEqual(verify.DEFAULT_TAIL, 1440)
+        meta = {"start": 1597104000000, "binanceFrom": 0, "count": 5000}
+        starts = verify.pick_starts("1m", meta)
+        covered = set()
+        for st in starts:
+            covered.update(range(st, min(meta["count"], st + 1000)))
+        self.assertTrue(set(range(meta["count"] - 1800, meta["count"])).issubset(covered))
+        # --since và --tail
+        since_ms = meta["start"] + 4950 * build.MIN
+        self.assertEqual(verify.pick_starts("1m", meta, since_ms=since_ms), {4950})
+        self.assertEqual(verify.parse_args(["7", "SOL", "--since", "1700000000000", "--tail", "2000"]), (False, 7, 1700000000000, 2000, ["SOL"]))
+        with self.assertRaisesRegex(ValueError, ">= 0"):
+            verify.parse_args(["--since", "-1"])
+        with self.assertRaisesRegex(ValueError, "đồng thời"):
+            verify.parse_args(["all", "--since", "1000"])
+        # Cảnh báo dư địa giá
+        msgs = verify.headroom_warnings({
+            ("LINK", "1m"): (np.array([[1, 2, 1, 2]]), np.array([False])),
+            ("BTC", "1m"): (np.array([[build.MOST // 4, build.MOST // 4, build.MOST // 4, build.MOST // 4]]), np.array([False])),
+            ("ETH", "1m"): (np.array([[100, 105, 95, 102]]), np.array([False])),
+        })
+        self.assertEqual(len(msgs), 2)
+        self.assertTrue(any("LINK" in m for m in msgs))
+        self.assertTrue(any("BTC" in m for m in msgs))
+
+
+class FetchHardening(unittest.TestCase):
+    """Kiểm M-3: phân trang S3, SHA-256 CHECKSUM, Retry-After HTTP-date, save nguyên tử, Bitstamp JSON."""
+
+    def test_s3_pagination_with_next_marker_and_last_key_fallback(self):
+        page1 = b"""<ListBucketResult><IsTruncated>true</IsTruncated><Contents><Key>data/spot/monthly/klines/BTCUSDT/1m/a.zip</Key></Contents><NextMarker>m1</NextMarker></ListBucketResult>"""
+        page2 = b"""<ListBucketResult><IsTruncated>true</IsTruncated><Contents><Key>data/spot/monthly/klines/BTCUSDT/1m/b.zip</Key></Contents><Contents><Key>data/spot/monthly/klines/BTCUSDT/1m/b.zip.CHECKSUM</Key></Contents></ListBucketResult>"""
+        page3 = b"""<ListBucketResult><IsTruncated>false</IsTruncated><Contents><Key>data/spot/monthly/klines/BTCUSDT/1m/c.zip</Key></Contents></ListBucketResult>"""
+        called = []
+
+        def fake_get(url):
+            called.append(url)
+            if "marker=m1" in url:
+                return page2
+            if "marker=" in url:
+                return page3
+            return page1
+
+        with mock.patch.multiple(fetch, TFS=["1m"], get=fake_get):
+            jobs = list(fetch.binance_jobs("BTC"))
+        self.assertEqual([p.name for _, p in jobs], ["a.zip", "b.zip", "c.zip"])
+        self.assertTrue(any("b.zip.CHECKSUM" in u for u in called))
+
+    def test_verify_checksum_and_run_rejects_bad_zip_and_bad_bitstamp(self):
+        payload = b"zip-content"
+        digest = hashlib.sha256(payload).hexdigest()
+        fetch.verify_checksum(payload, f"{digest}  a.zip\n".encode(), "a.zip")
+        fetch.verify_checksum(payload, f"{digest} *a.zip\n".encode(), "a.zip")
+        with self.assertRaisesRegex(ValueError, "không khớp"):
+            fetch.verify_checksum(b"tampered", f"{digest}  a.zip\n".encode(), "a.zip")
+        with self.assertRaisesRegex(ValueError, "sai tên"):
+            fetch.verify_checksum(payload, f"{digest}  other.zip\n".encode(), "a.zip")
+        with self.assertRaisesRegex(ValueError, "rỗng"):
+            fetch.verify_checksum(payload, b"", "a.zip")
+        with self.assertRaisesRegex(ValueError, "đúng 1 dòng"):
+            fetch.verify_checksum(payload, f"{digest}  a.zip\n{'0' * 64}  evil.zip\n".encode(), "a.zip")
+        with self.assertRaisesRegex(ValueError, "định dạng"):
+            fetch.verify_checksum(payload, f"{digest} EXTRA a.zip\n".encode(), "a.zip")
+        for bad_key in ("a/C:bad.zip", "a/bad\x00.zip"):
+            with self.assertRaisesRegex(ValueError, "không an toàn"):
+                fetch._safe_zip_name(bad_key)
+        with tempfile.TemporaryDirectory() as d:
+            zpath = pathlib.Path(d) / "a.zip"
+            jpath = pathlib.Path(d) / "b.json"
+            with mock.patch.object(fetch, "get", side_effect=[b"bad", f"{digest}  a.zip\n".encode()]), self.assertRaisesRegex(ValueError, "không khớp"):
+                fetch.run([("https://x/a.zip", zpath)], 1, "test")
+            self.assertFalse(zpath.exists())
+            with mock.patch.object(fetch, "get", return_value=b'{"data":{"ohlc":"not-a-list"}}'), self.assertRaisesRegex(ValueError, "data.ohlc"):
+                fetch.run([("https://x/b.json", jpath)], 1, "test")
+            self.assertFalse(jpath.exists())
+            with mock.patch.object(fetch, "get", return_value=b'{"data":{"ohlc":[null]}}'), self.assertRaisesRegex(ValueError, "data.ohlc"):
+                fetch.run([("https://x/b.json", jpath)], 1, "test")
+            self.assertFalse(jpath.exists())
+
+    def test_retry_after_parsing_and_atomic_save(self):
+        self.assertEqual(fetch.parse_retry_after("12"), 12.0)
+        self.assertEqual(fetch.parse_retry_after("0.5"), 0.5)
+        self.assertEqual(fetch.parse_retry_after("invalid", 33.0), 33.0)
+        self.assertEqual(fetch.parse_retry_after("NaN", 33.0), 33.0)
+        self.assertEqual(fetch.parse_retry_after("1e308"), 3600.0)
+        self.assertEqual(fetch.parse_retry_after("Fri, 31 Dec 9999 23:59:59 GMT"), 3600.0)
+        self.assertEqual(fetch.parse_retry_after("120", max_wait=10.0), 10.0)
+        future = datetime.datetime.now(datetime.UTC) + datetime.timedelta(seconds=45)
+        wait = fetch.parse_retry_after(email.utils.format_datetime(future, usegmt=True))
+        self.assertTrue(40 <= wait <= 50, wait)
+        past = datetime.datetime.now(datetime.UTC) - datetime.timedelta(seconds=45)
+        self.assertEqual(fetch.parse_retry_after(email.utils.format_datetime(past, usegmt=True)), 0.0)
+        with tempfile.TemporaryDirectory() as d:
+            target = pathlib.Path(d) / "out.bin"
+            fetch.save(target, b"hello")
+            self.assertEqual(target.read_bytes(), b"hello")
+            self.assertEqual([p.name for p in pathlib.Path(d).iterdir()], ["out.bin"])
 
 
 if __name__ == "__main__":

@@ -629,7 +629,7 @@ test('máy hết chỗ: không nhận là đã có sẵn, dọn khối không d�
 
 test('thiếu chỗ thì bỏ khối của khung khác trước, và chỉ bỏ vừa đủ', async () => {
   const rows = candles(3000, 6e6), e = edition(rows), t = e.manifest.assets.BTC.tf;
-  t['2h'] = { ...t['1h'], step: 2 * HOUR, blocks: t['1h'].blocks.map((b, k) => ({ ...b, file: `btc/2h-0${k}.bin` })) };
+  t['2h'] = { ...t['1h'], step: 2 * HOUR, end: START + t['1h'].count * 2 * HOUR, blocks: t['1h'].blocks.map((b, k) => ({ ...b, file: `btc/2h-0${k}.bin` })) };
   for (const f of Object.keys(e.files)) e.files[f.replace('1h', '2h')] = e.files[f];
   serve(e); shelf.clear(); boxes.tail?.clear(); how = body => new Response(body); sea = new FakeBinance(e.manifest, () => START); sea.status = 500;
   const s = (await Store.open(new URL(`http://kho${name++}.test/data/`))).BTC, of = tf => s.tf[tf].blocks.filter((_, k) => shelf.has(s.url(tf, k))).length, find = tf => search([{ store: s, tf }], pool, flat(rows, 700, 730), () => {});
@@ -643,7 +643,8 @@ test('danh mục hỏng hay thiếu: nói rõ bằng tiếng Việt, không mở
   const { manifest } = edition(candles(900, 6e6)), open = () => Store.open(new URL(`http://kho${name++}.test/data/`), ['1h']), t = () => structuredClone(manifest), edit = f => { const m = t(); f(m.assets.BTC.tf['1h'], m); return m; };
   how = body => new Response(body); files = {};
   const wrongs = { 'trang báo lỗi thay cho danh mục': '<html>404</html>', 'rỗng': '', 'chữ null': 'null', 'thiếu đồng': { ...t(), assets: {} }, 'đồng trống': { ...t(), assets: { BTC: {} } }, 'thiếu khung': edit((x, m) => { m.assets.BTC.tf = { '2h': x }; }),
-    'thiếu một khối': edit(x => { x.blocks.pop(); }), 'số nến lẻ': edit(x => { x.count = 900.5; }), 'giá đóng bằng 0': edit(x => { x.close = 0; }), 'tệp trỏ ra ngoài': edit(x => { x.blocks[0].file = '//la.example/x.bin'; }), 'mã băm lạ': edit(x => { x.blocks[1].hash = 'zz'; }), 'tên đồng là một đoạn HTML': edit((_, m) => { m.assets['<img src=x onerror=alert(1)>'] = m.assets.BTC; }), 'tên đồng trùng tên có sẵn của JavaScript': edit((_, m) => { m.assets.constructor = m.assets.BTC; }), 'tên khung lạ': edit((x, m) => { m.assets.BTC.tf['1h<script>'] = x; }), 'thiếu cỡ khối': edit((_, m) => { delete m.block; }) };
+    'thiếu một khối': edit(x => { x.blocks.pop(); }), 'số nến lẻ': edit(x => { x.count = 900.5; }), 'giá đóng bằng 0': edit(x => { x.close = 0; }), 'tệp trỏ ra ngoài': edit(x => { x.blocks[0].file = '//la.example/x.bin'; }), 'mã băm lạ': edit(x => { x.blocks[1].hash = 'zz'; }), 'tên đồng là một đoạn HTML': edit((_, m) => { m.assets['<img src=x onerror=alert(1)>'] = m.assets.BTC; }), 'tên đồng trùng tên có sẵn của JavaScript': edit((_, m) => { m.assets.constructor = m.assets.BTC; }), 'tên khung lạ': edit((x, m) => { m.assets.BTC.tf['1h<script>'] = x; }), 'thiếu cỡ khối': edit((_, m) => { delete m.block; }),
+    'thiếu format': edit((_, m) => { delete m.format; }), 'idle âm': edit(x => { x.idle = -1; }), 'idle lớn hơn count': edit(x => { x.idle = x.count + 1; }), 'end sai': edit(x => { x.end += 1; }), 'trùng tên tệp khối': edit(x => { x.blocks[1].file = x.blocks[0].file; }), 'step bằng 0 ở 1h': edit(x => { x.step = 0; }), 'step khác 0 ở 1M': edit((x, m) => { m.assets.BTC.tf['1M'] = { ...x }; }), 'seam ở đồng khác BTC': edit((x, m) => { m.assets.ETH = { digits: 2, tf: { '1h': { ...x, binanceFrom: 1, seam: [10, 12, 9, 11], blocks: x.blocks.map(b => ({ ...b, file: b.file.replace('btc/', 'eth/') })) } } }; }) };
   for (const [what, m] of Object.entries(wrongs)) {
     const text = typeof m === 'string' ? m : JSON.stringify(m);
     how = body => new Response(typeof body === 'string' ? text : body); menu = {};
@@ -662,7 +663,7 @@ test('không lấy được danh mục thì mở kho bằng danh mục lần tr�
   }
   how = () => new Promise(() => {}); mock.timers.enable({ apis: ['setTimeout'] }); // mạng treo: chờ 6 giây rồi thôi
   try { let got = null; const job = reopen().then(x => { got = x; }); for (let k = 0; k < 6; k++) { await new Promise(ok => setImmediate(ok)); await new Promise(ok => setImmediate(ok)); assert.ok(!got, `bỏ cuộc sau ${k} giây`); mock.timers.tick(1000); } await job; assert.equal(got.count('1h'), 900); } finally { mock.timers.reset(); }
-  how = () => new Response(text.replace('{', '{"format":2,')); await assert.rejects(reopen(), { code: 'old', message: /đổi cách ghi.*Hãy tải lại trang/ });
+  how = () => new Response(text.replace('"format":1', '"format":2')); await assert.rejects(reopen(), { code: 'old', message: /đổi cách ghi.*Hãy tải lại trang/ });
   how = body => new Response(body); assert.equal((await reopen()).count('1h'), 900);
 });
 
@@ -714,3 +715,151 @@ test('mỗi lượt tìm ghi lại từng chặng: chờ sàn, quét; và trong 
   assert.deepEqual(Object.keys(spent), ['tải', 'mở nén', 'gộp', 'so']); const all = Object.values(spent); assert.ok(all.every(v => v >= 0) && spent.so > 0, JSON.stringify(spent));
   assert.ok(all.reduce((a, b) => a + b, 0) <= notes()[0].laps[1][1] + 1, 'một luồng thì các việc cộng lại không thể lâu hơn cả lượt quét'); assert.equal(fast, true);
 });
+
+test('Store: chặn khoảng trống vượt trần MAX_GAP (C-2), giữ tín hiệu full từ load() (M-2) và bỏ tail có nến idle không phẳng (L-2)', async () => {
+  // 1. C-2: sàn trả 1 nến cách xa 100.000 ô -> từ chối trước khi điền nến phẳng giả hay ghi IndexedDB.
+  const rows = candles(600, 6e6), s = await visit(rows, 500), prevFetch = globalThis.fetch;
+  const farSlot = 100_500, farTime = START + farSlot * HOUR;
+  try {
+    globalThis.fetch = async (u, init) => {
+      const url = new URL(u);
+      if (url.hostname === 'data-api.binance.vision' && url.pathname.endsWith('/klines')) {
+        return Response.json([[farTime, '60000.00', '60100.00', '59900.00', '60050.00', '1', farTime + HOUR - 1]]);
+      }
+      return prevFetch(u, init);
+    };
+    await assert.rejects(s.refresh('1h'), /Khoảng trống dữ liệu từ Binance quá lớn/);
+    assert.equal(s.count('1h'), 500, 'không được ghi thêm nến phẳng giả vào bộ nhớ');
+    assert.equal(boxes.tail?.get('BTC/1h'), undefined, 'không được ghi tail hỏng xuống IndexedDB');
+  } finally {
+    globalThis.fetch = prevFetch;
+  }
+
+  // 2. M-2: Store.load() truyền nguyên giá trị kept='full' sang Shelf.note().
+  const noted = [];
+  s.open = async () => ({ kept: 'full', runs: [{ px: new Int32Array(0), idle: new Uint8Array(0) }] });
+  s.shelf = { has: () => false, near: () => false, note: (u, kept) => noted.push([u, kept]) };
+  await s.load('1h', 0, 0, 0);
+  await new Promise(ok => setImmediate(ok));
+  assert.equal(noted.length, 1);
+  assert.equal(noted[0][1], 'full');
+
+  // 3. L-2: tail trong IndexedDB có nến đánh dấu idle=1 nhưng OHLC không phẳng ở giá đóng trước -> bị bỏ qua.
+  const reopened = await visit(rows, 500);
+  const prevClose = reopened.tf['1h'].close;
+  boxes.tail.set('BTC/1h', {
+    t: reopened.timeOf('1h', 500), digits: 2,
+    px: Int32Array.of(prevClose, prevClose + 100, prevClose, prevClose),
+    idle: Uint8Array.of(1),
+  });
+  await reopened.recall('1h');
+  assert.equal(reopened.tail['1h'].idle.length, 0);
+});
+
+test('Store.#pull(): chặn 50 nến 1m cách nhau đúng 10.000 ô (MAX_GAP cộng dồn), không ghi IndexedDB và giữ nguyên count', async () => {
+  const MIN = 60_000, START_1M = Date.UTC(2017, 7, 17, 4, 0, 0), rows = candles(500, 6e6);
+  const e = edition(rows);
+  const tf1m = e.manifest.assets.BTC.tf['1h'];
+  e.manifest.assets.BTC.tf = { '1m': { ...tf1m, start: START_1M, step: MIN, end: START_1M + tf1m.count * MIN, blocks: tf1m.blocks.map(b => ({ ...b, file: b.file.replace('1h', '1m') })) } };
+  for (const k of Object.keys(e.files)) { e.files[k.replace('1h', '1m')] = e.files[k]; delete e.files[k]; }
+  serve(e); shelf.clear(); boxes.tail?.clear(); disk.quota = Infinity; asked = []; visits++; how = body => new Response(body);
+  sea = new FakeBinance(e.manifest, () => START_1M + 1_000_000 * MIN);
+  const s = (await Store.open(new URL(`http://kho${name++}.test/data/`), ['1m'])).BTC;
+  const origSet = boxes.tail.set.bind(boxes.tail), writes = [];
+  boxes.tail.set = (k, v) => { writes.push(k); return origSet(k, v); };
+  const prevFetch = globalThis.fetch;
+  try {
+    const spaced = Array.from({ length: 50 }, (_, idx) => {
+      const t = START_1M + (500 + (idx + 1) * 10_000) * MIN;
+      return [t, '60000.00', '60100.00', '59900.00', '60050.00', '1', t + MIN - 1];
+    });
+    globalThis.fetch = async (u, init) => {
+      const url = new URL(u);
+      if (url.hostname === 'data-api.binance.vision' && url.pathname.endsWith('/klines')) return Response.json(spaced);
+      return prevFetch(u, init);
+    };
+    await assert.rejects(s.refresh('1m'), /Khoảng trống dữ liệu từ Binance quá lớn/);
+    assert.equal(s.count('1m'), 500, 'không được chèn nến phẳng giả khi tổng gap vượt MAX_GAP');
+    assert.equal(writes.length, 0, 'không được ghi IndexedDB khi bị từ chối');
+  } finally {
+    globalThis.fetch = prevFetch;
+    boxes.tail.set = origSet;
+  }
+});
+
+test('Store.#pull(): lỗi vượt MAX_GAP ở trang 2 hoàn nguyên nguyên tử t.px/t.idle/t.form và không ghi IndexedDB', async () => {
+  const MIN = 60_000, START_1M = Date.UTC(2017, 7, 17, 4, 0, 0), rows = candles(500, 6e6);
+  const row = slotIdx => { const t = START_1M + slotIdx * MIN; return [t, '60000.00', '60100.00', '59900.00', '60050.00', '1', t + MIN - 1]; };
+  const open1m = async () => {
+    const e = edition(rows);
+    const tf1m = e.manifest.assets.BTC.tf['1h'];
+    e.manifest.assets.BTC.tf = { '1m': { ...tf1m, start: START_1M, step: MIN, end: START_1M + tf1m.count * MIN, blocks: tf1m.blocks.map(b => ({ ...b, file: b.file.replace('1h', '1m') })) } };
+    for (const k of Object.keys(e.files)) { e.files[k.replace('1h', '1m')] = e.files[k]; delete e.files[k]; }
+    serve(e); shelf.clear(); boxes.tail?.clear(); disk.quota = Infinity; asked = []; visits++; how = body => new Response(body);
+    sea = new FakeBinance(e.manifest, () => START_1M + 1_000_000 * MIN);
+    return (await Store.open(new URL(`http://kho${name++}.test/data/`), ['1m'])).BTC;
+  };
+
+  // Kịch bản A: page 1 (999 nến liên tiếp + khoảng trống 10.000 = MAX_GAP), page 2 (khoảng trống 1 -> tổng 10.001).
+  const s1 = await open1m();
+  const origSet1 = boxes.tail.set.bind(boxes.tail), writes1 = [], starts1 = [];
+  boxes.tail.set = (k, v) => { writes1.push(k); return origSet1(k, v); };
+  const prevFetch = globalThis.fetch;
+  try {
+    let call = 0;
+    const page1 = [...Array.from({ length: 999 }, (_, idx) => row(500 + idx)), row(500 + 999 + 10_000)];
+    const page2 = [row(500 + 999 + 10_000 + 2)];
+    globalThis.fetch = async (u, init) => {
+      const url = new URL(u);
+      if (url.hostname === 'data-api.binance.vision' && url.pathname.endsWith('/klines')) {
+        starts1.push(Number(url.searchParams.get('startTime')));
+        call++;
+        if (call === 1 || call === 3) return Response.json(page1);
+        return Response.json(page2);
+      }
+      return prevFetch(u, init);
+    };
+    await assert.rejects(s1.refresh('1m'), /Khoảng trống dữ liệu từ Binance quá lớn/);
+    assert.equal(writes1.length, 0, 'lượt 1: không được ghi IndexedDB');
+    assert.equal(s1.count('1m'), 500, 'lượt 1: phải hoàn nguyên count về đúng 500');
+    assert.equal(s1.tail['1m'].px.length, 0, 'lượt 1: t.px phải rỗng');
+    assert.equal(s1.tail['1m'].idle.length, 0, 'lượt 1: t.idle phải rỗng');
+    assert.equal(s1.tail['1m'].form, null, 'lượt 1: t.form phải null');
+
+    // Gọi refresh() lần 2 phải bắt đầu lại đúng từ mốc 500, không cộng dồn tiếp.
+    await assert.rejects(s1.refresh('1m'), /Khoảng trống dữ liệu từ Binance quá lớn/);
+    assert.equal(starts1[2], START_1M + 500 * MIN, 'lượt 2: phải hỏi lại từ nến 500');
+    assert.equal(writes1.length, 0, 'lượt 2: vẫn không được ghi IndexedDB');
+    assert.equal(s1.count('1m'), 500, 'lượt 2: vẫn giữ nguyên count = 500');
+  } finally {
+    globalThis.fetch = prevFetch;
+    boxes.tail.set = origSet1;
+  }
+
+  // Kịch bản B: page 1 (khoảng trống 6.000), page 2 (khoảng trống 4.001 -> tổng 10.001).
+  const s2 = await open1m();
+  const origSet2 = boxes.tail.set.bind(boxes.tail), writes2 = [];
+  boxes.tail.set = (k, v) => { writes2.push(k); return origSet2(k, v); };
+  try {
+    let call = 0;
+    const page1 = [...Array.from({ length: 999 }, (_, idx) => row(500 + idx)), row(500 + 999 + 6_000)];
+    const page2 = [row(500 + 999 + 6_000 + 1 + 4_001)];
+    globalThis.fetch = async (u, init) => {
+      const url = new URL(u);
+      if (url.hostname === 'data-api.binance.vision' && url.pathname.endsWith('/klines')) {
+        return Response.json(++call === 1 ? page1 : page2);
+      }
+      return prevFetch(u, init);
+    };
+    await assert.rejects(s2.refresh('1m'), /Khoảng trống dữ liệu từ Binance quá lớn/);
+    assert.equal(writes2.length, 0, '6000+4001: không được ghi IndexedDB');
+    assert.equal(s2.count('1m'), 500, '6000+4001: phải hoàn nguyên count về đúng 500');
+    assert.equal(s2.tail['1m'].px.length, 0, '6000+4001: t.px phải rỗng');
+    assert.equal(s2.tail['1m'].idle.length, 0, '6000+4001: t.idle phải rỗng');
+    assert.equal(s2.tail['1m'].form, null, '6000+4001: t.form phải null');
+  } finally {
+    globalThis.fetch = prevFetch;
+    boxes.tail.set = origSet2;
+  }
+});
+

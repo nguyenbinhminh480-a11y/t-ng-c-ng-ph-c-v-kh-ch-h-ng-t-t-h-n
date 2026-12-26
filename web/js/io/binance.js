@@ -45,8 +45,27 @@ export function parseServerTime(data) {
 const clock = new Clock(async () => parseServerTime(await get('time')));
 export const now = () => clock.now(), sync = () => clock.sync(), skew = () => clock.off == null ? null : { off: clock.off, err: clock.err };
 
+const DEC = /^\d+(?:\.\d+)?$/;
 /** @param {unknown} raw */
-const number = raw => typeof raw === 'number' || (typeof raw === 'string' && raw.trim()) ? Number(raw) : NaN;
+const number = raw => {
+  if (typeof raw === 'number') return Number.isFinite(raw) ? raw : NaN;
+  if (typeof raw !== 'string') return NaN;
+  return DEC.test(raw) ? Number(raw) : NaN;
+};
+/** Đổi chuỗi thập phân sang số nguyên 10^-digits không qua nhân float (tránh 1.005 * 100 === 100.49999999999999).
+ * @param {unknown} raw @param {number} digits */
+function scaled(raw, digits) {
+  let text = '';
+  if (typeof raw === 'string') text = raw;
+  else if (typeof raw === 'number' && Number.isFinite(raw) && raw >= 0 && !/e/i.test(String(raw))) text = String(raw);
+  else return NaN;
+  if (!DEC.test(text)) return NaN;
+  const [whole = '0', frac = ''] = text.split('.');
+  const pad = frac.padEnd(digits, '0'), base = Number(whole + pad.slice(0, digits)), tail = pad.slice(digits);
+  if (!Number.isSafeInteger(base)) return NaN;
+  const out = base + (tail.length > 0 && (tail[0] ?? '0') >= '5' ? 1 : 0);
+  return Number.isSafeInteger(out) ? out : NaN;
+}
 /** Câu trả lời thô của sàn -> [{ t: giờ mở, closed, idle, px: [o, h, l, c] }], giá là số nguyên của 10^-digits USD.
  * clock: giờ sàn chắc chắn đã qua khi sàn đưa ra các số này. Nến đóng sau lúc đó thì coi như còn đang chạy.
  * fits(t): giờ mở này có đúng vạch của khung không.
@@ -55,17 +74,17 @@ export function parseKlines(rows, digits, clockMs, fits = () => true) {
   if (!Number.isInteger(digits) || digits < 0 || digits > DIGITS) throw new RangeError('Số chữ số thập phân không hợp lệ');
   if (!Number.isFinite(clockMs)) throw new RangeError('Mốc thời gian không hợp lệ');
   if (!Array.isArray(rows)) throw wrong('Dữ liệu nến từ Binance');
-  const k = 10 ** digits;
   let last = -1;
   return rows.map((/** @type {unknown} */ r) => {
     if (!Array.isArray(r) || r.length < FIELDS) throw wrong('Dữ liệu nến từ Binance');
     const t = r[0], end = r[6];
     /** @type {OhlcTuple} */
-    const px = [Math.round(number(r[1]) * k), Math.round(number(r[2]) * k), Math.round(number(r[3]) * k), Math.round(number(r[4]) * k)];
+    const px = [scaled(r[1], digits), scaled(r[2], digits), scaled(r[3], digits), scaled(r[4], digits)];
     const volume = number(r[5]);
     if (typeof t !== 'number' || typeof end !== 'number' || !Number.isSafeInteger(t) || !Number.isSafeInteger(end) || t <= last || end <= t || !fits(t)) throw wrong('Mốc thời gian nến từ Binance');
     if (!sane(px[0], px[1], px[2], px[3])) throw wrong('Giá nến từ Binance');
     if (!(volume >= 0 && volume < Infinity)) throw wrong('Khối lượng nến từ Binance');
+    if (volume === 0 && px[1] !== px[2]) throw wrong('Giá nến từ Binance');
     last = t;
     return { t, closed: end + SETTLE < clockMs, idle: volume === 0 ? 1 : 0, px };
   });
