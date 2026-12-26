@@ -5,6 +5,8 @@ import { createHash } from 'node:crypto';
 import { decode } from '../web/js/core/codec.js';
 import { CSP } from './stamp.mjs';
 
+const CORE_SHELL = ['index.html', 'style.css', 'js/main.js', 'js/worker.js', 'js/guard.js', 'manifest.webmanifest'];
+const HASH_RE = /^[0-9a-f]{16}$/;
 /** @param {Buffer | Uint8Array | string} data */
 const hash = data => createHash('sha256').update(data).digest('hex').slice(0, 16);
 /** @param {number} ms @returns {Promise<void>} */
@@ -36,9 +38,17 @@ export async function inspect(home) {
   /** @type {{ block?: number, assets: Record<string, ManifestAsset> }} */
   let man = { assets: {} };
   await look('sw.js', b => {
-    const parsed = /** @type {unknown} */ (JSON.parse(String(b).match(/const FILES = (\{.*?\}), CSP/)?.[1] ?? '{}'));
-    files = typeof parsed === 'object' && parsed !== null ? /** @type {Record<string, string>} */ (parsed) : {};
-    return Object.keys(files).length > 40 ? '' : 'chưa được đóng dấu';
+    const m = String(b).match(/const FILES = (\{.*?\}), CSP = ("(?:\\.|[^"\\])*");/);
+    if (!m) return 'chưa được đóng dấu';
+    const parsed = /** @type {unknown} */ (JSON.parse(m[1] ?? '{}'));
+    const swCsp = /** @type {unknown} */ (JSON.parse(m[2] ?? '""'));
+    const entries = typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)
+      ? /** @type {Record<string, string>} */ (parsed) : {};
+    const stamped = CORE_SHELL.every(f => Object.hasOwn(entries, f))
+      && Object.values(entries).every(h => typeof h === 'string' && HASH_RE.test(h));
+    if (!stamped) return 'chưa được đóng dấu';
+    files = entries;
+    return swCsp === CSP ? '' : 'không có chính sách kết nối của bản này';
   });
   await Promise.all(Object.entries(files).map(([f, sum]) => look(f, b => hash(b) === sum ? '' : 'không đúng mã băm')));
   await look('data/manifest.json', b => {
