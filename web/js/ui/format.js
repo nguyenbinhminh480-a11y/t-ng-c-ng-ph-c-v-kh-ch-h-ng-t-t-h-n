@@ -17,6 +17,21 @@ export const when = (tf, ms) => tf === '1M' ? M.format(ms) : daily(tf) ? D.forma
 export const day = ms => LD.format(ms);
 export const clock = ms => LT.format(ms);
 export const since = (ms, today = Date.now()) => `${day(ms) === day(today) ? '' : `${day(ms).slice(0, 5)} `}${clock(ms)}`; // khác hôm nay thì ghi thêm ngày
+// Những mốc tròn để ghi dưới chân hình, trong các nến [a, z): giờ chẵn, đầu ngày, đầu tháng, hai mốc cách nhau ít nhất need nến. time(i): giờ mở của nến i.
+// Giờ máy người xem với nến trong ngày, ngày UTC với nến từ 1 ngày, như when(). -> [[i, chữ], ...]
+const MIN = 60000, DAY = 1440 * MIN, STEPS = [5, 10, 15, 30, 60, 120, 180, 240, 360, 720, 1440, 2880, 10080].map(m => m * MIN), MONTHS = [1, 2, 3, 6, 12, 24, 60];
+export function ticks(a, z, time, need) {
+  if (z - a < 2) return [];
+  const each = (time(z - 1) - time(a)) / (z - 1 - a), wall = ms => each < DAY ? ms - new Date(ms).getTimezoneOffset() * MIN : ms, least = need * each * 0.999;
+  const step = STEPS.find(s => s >= least), months = MONTHS.find(m => m * 30 * DAY >= least) ?? 120, out = [];
+  const mark = t => { if (step) return Math.floor((t + 3 * DAY) / step); const d = new Date(t); return Math.floor((12 * d.getUTCFullYear() + d.getUTCMonth()) / months); }; // cộng 3 ngày để tuần bắt đầu từ thứ hai
+  for (let i = a, was, eve; i < z; i++) {
+    const t = wall(time(i)), m = mark(t), day = Math.floor(t / DAY), s = new Date(t).toISOString();
+    if (i > a && m !== was) out.push([i, !step ? months < 12 ? `${s.slice(5, 7)}/${s.slice(0, 4)}` : s.slice(0, 4) : day !== eve ? `${s.slice(8, 10)}/${s.slice(5, 7)}` : s.slice(11, 16)]);
+    was = m; eve = day;
+  }
+  return out;
+}
 const P2 = new Intl.NumberFormat('vi-VN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const N0 = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 0 }), N1 = new Intl.NumberFormat('vi-VN', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const P4 = new Intl.NumberFormat('vi-VN', { minimumFractionDigits: 2, maximumFractionDigits: 4 });
