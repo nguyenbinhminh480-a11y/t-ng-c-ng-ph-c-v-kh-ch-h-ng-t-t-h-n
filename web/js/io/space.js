@@ -7,4 +7,3 @@ export async function room() {
 }
 // Xin trình duyệt đừng tự xoá. -> true, false, hoặc null khi trình duyệt không có việc này.
 export const persist = async () => { try { return await storage.persist(); } catch { return null; } };
-export const persisted = async () => { try { return await storage.persisted(); } catch { return null; } };

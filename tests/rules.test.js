@@ -161,12 +161,23 @@ test('lệnh và đường dẫn trong tài liệu đều có thật', () => {
   assert.deepEqual(missing, []);
 });
 
-test('sổ bài học: bài kiểm được nhắc tên vẫn còn đó, hướng đã thử phải kèm số đo', () => {
+test('sổ bài học và tài liệu bảo mật: mọi bài kiểm được nhắc tên vẫn còn đó, hướng đã thử phải kèm số đo', () => {
   const items = part => text('docs/bai-hoc.md').split(/^## /m).find(s => s.startsWith(part))?.split('\n').filter(l => l.startsWith('- ')) ?? [], tests = [...files('tests', 'fixtures').filter(f => /\.(js|cjs|py)$/.test(f)).map(text), ...files('tests/fixtures').map(f => `ảnh ${path.parse(f).name}`)].join('\n');
   const guarded = items('Đã sai'), tried = items('Đã thử');
   assert.ok(guarded.length && tried.length);
   for (const l of guarded) { const names = [...(l.split('Canh:')[1] ?? '').matchAll(/`([^`]+)`/g)].map(m => m[1]); assert.ok(names.length, `thiếu "Canh: \`tên bài kiểm\`": ${l}`); for (const n of names) assert.ok(tests.includes(n), `không còn bài kiểm "${n}" mà sổ nói đang canh: ${l}`); }
   for (const l of tried) assert.match(l, /\d/, `chưa có số đo thì chưa phải là đã thử: ${l}`);
+  // Tài liệu kiến trúc được dẫn chiếu trong luật tầng phải tồn tại, và mọi bài canh trong docs/bao-mat.md phải còn thật.
+  assert.ok(existsSync(at('docs/kien-truc.md')), 'thiếu docs/kien-truc.md');
+  const secRows = text('docs/bao-mat.md').split('\n').filter(l => /^\| .+ \| [GSCLNV, ]+ \| .+ \| `.+` \|$/.test(l));
+  assert.ok(secRows.length >= 15, `docs/bao-mat.md chỉ còn ${secRows.length} dòng canh bảo mật`);
+  for (const row of secRows) {
+    const cell = row.split('|').at(-2) ?? '', names = [...cell.matchAll(/`([^`]+)`/g)].map(m => m[1]);
+    assert.ok(names.length, `dòng bảo mật thiếu bài canh: ${row}`);
+    for (const n of names) assert.ok(tests.includes(n), `không còn bài kiểm "${n}" mà docs/bao-mat.md nói đang canh`);
+  }
+  // CI dùng npm ci thì kho bắt buộc phải có package-lock.json khớp package.json.
+  if (files('.github/workflows').some(f => /\bnpm ci\b/.test(text(f)))) assert.ok(existsSync(at('package-lock.json')), 'CI chạy npm ci nhưng thiếu package-lock.json');
 });
 
 test('hướng dẫn cho AI ngắn gọn (CLAUDE.md nạp vào mọi phiên) và công thức nào cũng nạp được', () => {

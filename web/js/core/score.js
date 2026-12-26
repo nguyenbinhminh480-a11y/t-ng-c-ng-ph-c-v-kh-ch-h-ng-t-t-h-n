@@ -16,7 +16,7 @@ const SIZE_WEIGHT = [0, 0.55, 0.35, 0.2, 0.1]; // theo số nến của mẫu
 // quá 300 nến thì cả đoạn mới là hình cần so, từng cây không còn đáng kể.
 export const fine = n => n > 300 ? 0 : Math.min(0.1, 25 / n ** 1.5);
 // Lệch hết mọi tín hiệu thì mất nửa điểm. Đo bằng tests/bench/context.mjs: nặng tay hơn thì hình xấu đi nhiều hơn phần tín hiệu khớp thêm.
-export const AROUND = 0.5;
+const AROUND = 0.5;
 
 // Kích thước thật của mẫu. before: các nến liền trước mẫu. real: giá là giá sàn thật (ảnh thì chỉ có toạ độ điểm ảnh, không biết biên độ là mấy phần trăm).
 // -> { amp: biên độ trung bình chia mức giá, rel: biên độ trung bình so với CTX_LEN nến liền trước }, số nào không biết thì là 0; null khi không biết gì
