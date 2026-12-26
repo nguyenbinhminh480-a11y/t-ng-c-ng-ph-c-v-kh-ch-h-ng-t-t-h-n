@@ -24,6 +24,7 @@ async function extent(blob) {
 }
 
 export class Photo {
+  #inWorker = false;
   // onChange(lỗi hoặc null, vừa đọc lại ảnh hay chỉ sửa nến); onWait(): vừa bắt đầu hoặc vừa xong việc đọc; onMode(m): đang 'crop', 'pick' hay null.
   constructor(pool, onChange, onWait, onMode) {
     Object.assign(this, { pool, onChange, onWait, onMode, job: 0, canvas: $('shot') });
@@ -49,14 +50,21 @@ export class Photo {
   // Trong lúc đọc: báo cho người dùng và khoá nút tìm, để không tìm nhầm bằng nến của ảnh cũ.
   #wait(on) { this.reading = on; $('shot-wait').hidden = !on; this.onWait(); }
 
+  // Tăng thế hệ công việc chung cho cả open() lẫn read(); chỉ dừng worker khi thật sự đang chạy để giữ worker ấm.
+  #advance() {
+    const id = ++this.job;
+    if (this.#inWorker) { this.#inWorker = false; this.pool.stop?.('read'); }
+    return id;
+  }
+
   async open(blob) {
-    const turn = this.turn = {};
+    const id = this.#advance();
     let bmp = null, c = null;
     this.#wait(true);
     try {
       const [w, h] = await extent(blob), tooBig = w * h > MOST;
       if (!tooBig) try { bmp = await createImageBitmap(blob); } catch { bmp = null; }
-      if (turn !== this.turn) return; // người dùng đã chọn ảnh khác
+      if (id !== this.job) return; // người dùng đã chọn ảnh khác
       if (tooBig) throw new Error(`Ảnh này quá lớn, ${int(w)}×${int(h)} điểm. Hãy chụp màn hình phần chart rồi dùng ảnh đó.`);
       if (!bmp || !bmp.width || !bmp.height) throw new Error('Không mở được tệp này. Hãy chọn ảnh PNG, JPEG hoặc WebP.');
       const k = Math.min(1, MAX_SIDE / Math.max(bmp.width, bmp.height));
@@ -69,33 +77,36 @@ export class Photo {
       g.drawImage(bmp, 0, 0, c.width, c.height);
     } catch (e) {
       if (c) c.width = c.height = 0;
-      if (turn === this.turn) this.#wait(false);
+      if (id === this.job) this.#wait(false);
       throw e;
     } finally {
       bmp?.close?.();
     }
     this.reset();
     this.image = c;
-    await this.read();
+    await this.read(id);
   }
 
-  async read() {
-    const id = ++this.job, { width, height } = this.image;
+  async read(id = this.#advance()) {
+    const { width, height } = this.image;
     this.#mode(null); this.editor.select(-1); this.editor.undo = [];
     this.#wait(true); $('whole').hidden = !this.crop;
     this.draw();
-    const data = this.image.getContext('2d').getImageData(0, 0, width, height);
     try {
+      const data = this.image.getContext('2d').getImageData(0, 0, width, height);
+      this.#inWorker = true;
       const r = await this.pool.run('read', [{ width, height, data: data.data }, this.crop, this.fixed ? this.colors : null]);
       if (id !== this.job) return;
+      this.#inWorker = false;
       Object.assign(this, { candles: r.candles, pitch: r.pitch, width: r.width, colors: [r.colors.up, r.colors.down], warnings: r.warnings });
       this.onChange(null, true);
     } catch (e) {
       if (id !== this.job) return;
+      this.#inWorker = false;
       this.candles = [];
       this.onChange(e, true);
     } finally {
-      if (id === this.job) { this.#wait(false); this.draw(); }
+      if (id === this.job) { this.#inWorker = false; this.#wait(false); this.draw(); }
     }
   }
 
