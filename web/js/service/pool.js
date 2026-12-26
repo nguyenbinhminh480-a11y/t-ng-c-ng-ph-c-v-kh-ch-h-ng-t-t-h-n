@@ -85,11 +85,13 @@ export class Pool {
   // soon: làm trước những việc đang đợi.
   run(op, args, soon) { return new Promise((resolve, reject) => { this.queue[soon ? 'unshift' : 'push']({ op, args, resolve, reject, ill: 0 }); this.#pump(); }); }
 
-  stop() {
+  // op: chỉ bỏ loại việc đó, việc khác đang dở thì giao lại cho worker mới. Không nói thì bỏ hết.
+  stop(op) {
     clearTimeout(this.calling);
     for (const w of this.all.keys()) w.terminate();
-    const err = new DOMException('Đã dừng', 'AbortError');
-    for (const j of [...this.queue, ...this.wait.values()]) j.reject(err);
-    this.all.clear(); this.queue = []; this.wait.clear();
+    const jobs = [...this.wait.values(), ...this.queue], gone = j => !op || j.op === op, err = new DOMException('Đã dừng', 'AbortError');
+    this.all.clear(); this.wait.clear(); this.queue = jobs.filter(j => !gone(j));
+    for (const j of jobs) if (gone(j)) j.reject(err);
+    if (this.queue.length) this.#pump();
   }
 }

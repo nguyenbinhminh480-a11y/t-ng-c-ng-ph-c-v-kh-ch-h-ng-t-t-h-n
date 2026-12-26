@@ -7,8 +7,9 @@ import { CTX_LEN, prepare } from '../core/score.js';
 // before: chỉ lấy những đoạn kết thúc trước mốc thời gian này (ms).
 // aheads: những số nến "sau đó" cần có mốc để so.
 // meta: biên độ và bối cảnh của mẫu (contextMeta trong core/score.js), chỉ có nghĩa với mẫu ngắn.
+// ahead: định xem tiếp mấy nến sau mỗi đoạn. Có thì đoạn nào cũng kèm sẵn nến để vẽ (near, xem jobs.js).
 // watch: đồng hồ bấm giờ từng chặng (journal.js).
-// -> { hits: [{ store, tf, i, score }], stale: số dãy không lấy được nến mới, total,
+// -> { hits: [{ store, tf, i, score, near }], stale: số dãy không lấy được nến mới, total,
 //      spent: mọi luồng cộng lại, mỗi việc mất bao nhiêu mili giây; fast: quét bằng WebAssembly hay JavaScript,
 //      rise(store, tf, ahead): [số lần tăng, số lần giảm] sau ahead nến, tính trên mọi đoạn đã quét của dãy đó }
 export async function search(...args) {
@@ -17,19 +18,19 @@ export async function search(...args) {
   if (!list?.length) return { hits: [], stale: 0, total: 0, spent: {}, rise: () => undefined };
   const { store } = list[0], { built } = store;
   let quit;
-  const stopped = new Promise((_, no) => { quit = () => { pool.stop(); no(signal.reason); }; });
+  const stopped = new Promise((_, no) => { quit = () => { pool.stop('scan'); no(signal.reason); }; });
   stopped.catch(() => {});
   signal?.addEventListener('abort', quit, { once: true });
   try {
     try { return await once(stopped, ...args); } catch (e) {
       if (e?.code !== 'stale') throw e;
-      pool.stop();
+      pool.stop('scan');
       if (!await Promise.race([stopped, store.renew(built)])) throw e;
     }
     return await once(stopped, ...args); // kho vừa có bản mới trong lúc tìm: làm lại từ đầu với danh mục mới
   } finally { signal?.removeEventListener('abort', quit); }
 }
-async function once(stopped, list, pool, sample, onProgress, signal, { before, keep = 20, aheads = [], meta = null, watch } = {}) {
+async function once(stopped, list, pool, sample, onProgress, signal, { before, keep = 20, aheads = [], ahead, meta = null, watch } = {}) {
   const q = prepare(sample, meta), { n } = q, best = new Best(n, keep), { shelf, block, overlap } = list[0].store;
   // Mẫu ngắn được chấm cả bối cảnh: CTX_LEN nến đứng trước. Đoạn nằm ngay đầu một khối thì những nến đó ở khối trước, nên mỗi khối
   // nhường các đoạn đầu của mình cho khối trước, miễn là phần chồng đủ dài.
@@ -55,9 +56,16 @@ async function once(stopped, list, pool, sample, onProgress, signal, { before, k
   await Promise.race([stopped, shelf.ready(urls)]);
   const spent = { 'tải': 0, 'mở nén': 0, 'gộp': 0, so: 0 }, table = new Map(), key = (store, tf) => `${store.asset}/${tf}`;
   const ask = async (task, soon) => {
-    const found = await pool.run('scan', () => [{ ...task, sample, meta, keep: 2 * keep, floor: best.floor }], soon);
+    const found = await pool.run('scan', () => [{ ...task, sample, meta, ahead, keep: 2 * keep, floor: best.floor }], soon);
     Object.keys(spent).forEach((k, x) => { spent[k] += found.spent[x]; });
     return found;
+  };
+  // Nến kèm theo chỉ giữ cho những đoạn còn cơ vào danh sách: cả kho gửi về tới bốn nghìn đoạn. Bỏ rồi mà sau lại được chọn thì aftermath tự lấy lại.
+  const gather = (store, tf, first, hits) => {
+    const all = [...best.apart, ...hits.map(h => ({ ...h, store, tf, i: first + h.i }))];
+    best.add(all.slice(best.apart.length));
+    const held = new Set(best.apart);
+    for (const h of all) if (!held.has(h)) h.near = null;
   };
   let done = 0, fast;
   onProgress(0, total);
@@ -67,7 +75,7 @@ async function once(stopped, list, pool, sample, onProgress, signal, { before, k
     ({ fast } = found);
     const sum = table.get(key(j.store, j.tf)) ?? aheads.map(() => [0, 0]);
     table.set(key(j.store, j.tf), sum.map(([a, b], k) => [a + found.rise[k][0], b + found.rise[k][1]]));
-    best.add(found.hits.map(h => ({ store: j.store, tf: j.tf, i: j.first + h.i, score: h.score })));
+    gather(j.store, j.tf, j.first, found.hits);
     if (j.url) shelf.note(j.url, found.kept, urls);
     if (!signal?.aborted) onProgress(done += weight(j), total);
     j.parts = null;
@@ -85,7 +93,7 @@ async function once(stopped, list, pool, sample, onProgress, signal, { before, k
   await Promise.race([stopped, Promise.all(seams.map(async ({ store, tf, from, starts }) => {
     const begin = wary ? Math.min(CTX_LEN, from) : 0, { i, px, idle, n: size } = await store.range(tf, from - begin, begin + starts + n - 1, signal);
     const found = await ask({ raw: { n: size, px, idle }, begin, starts: Math.min(begin + starts, size - n + 1), aheads: [] }, true);
-    best.add(found.hits.map(h => ({ store, tf, i: i + h.i, score: h.score })));
+    gather(store, tf, i, found.hits);
   }))]);
   watch?.lap('quét');
   shelf.tell();
@@ -97,7 +105,8 @@ const weight = j => Math.min(j.store.block, j.store.count(j.tf) - j.first);
 // -> mỗi đoạn kèm { n, ahead, px: nến của chính nó, after: nến đứng sau, then: tóm tắt phần đứng sau, null nếu chưa có nến nào }
 export function aftermath(hits, n, ahead, signal) {
   return Promise.all(hits.map(async hit => {
-    const { store, tf, i } = hit, { px } = await store.range(tf, i, n + Math.max(0, Math.min(ahead, store.count(tf) - i - n)), signal), after = px.slice(4 * n); // chỉ lấy nến đã đóng
-    return { ...hit, n, ahead, px: px.slice(0, 4 * n), after, then: outcome(px[4 * n - 1], after) };
+    const { store, tf, i } = hit, want = n + Math.max(0, Math.min(ahead, store.count(tf) - i - n)); // chỉ lấy nến đã đóng
+    const near = hit.near?.length >= 4 * want ? hit.near : (await store.range(tf, i, want, signal)).px, after = near.slice(4 * n, 4 * want);
+    return { ...hit, near, n, ahead, px: near.slice(0, 4 * n), after, then: outcome(near[4 * n - 1], after) };
   }));
 }

@@ -12,9 +12,9 @@ globalThis.caches = { open: async () => { throw new DOMException('Bị chặn', 
 const { Store } = await import('../web/js/service/store.js');
 const { decode } = await import('../web/js/core/codec.js');
 const { weave } = await import('../web/js/core/frame.js');
-const { scan } = await import('../web/js/core/match.js');
+const { Best, scan } = await import('../web/js/core/match.js');
 const { prepare } = await import('../web/js/core/score.js');
-const { search } = await import('../web/js/service/search.js');
+const { search, aftermath } = await import('../web/js/service/search.js');
 const { run } = await import('../web/js/service/jobs.js');
 
 const dir = path.resolve(import.meta.dirname, '../web/data') + '/';
@@ -112,6 +112,47 @@ test('trình duyệt cấm lưu trữ: tìm xong thì xem các đoạn cũng ch�
   const { hits } = await search(list, { run: async (op, args) => run({ op, args: args() }), stop() {} }, px, () => {}); asked = [];
   for (const h of [...hits, { tf: '4h', i: 5000 }, { tf: '1d', i: 700 }]) await s.range(h.tf, h.i, 80);
   assert.ok(asked.every(f => f.startsWith('sol/15m-')), asked.join(' '));
+});
+
+test('tìm xong là có sẵn nến của từng đoạn, đúng như trong kho, nên vẽ ra hay rút ngắn phần xem tiếp thì không phải mở lại tệp nào', async () => {
+  const all = await open(), list = [['BNB', '1h'], ['BNB', '4h'], ['BNB', '1d'], ['LINK', '30m']].map(([a, tf]) => ({ store: all[a], tf })), here = { run: async (op, args) => run({ op, args: args() }), stop() {} }; binance = async () => { throw new TypeError('offline'); };
+  for (const [n, ahead] of [[1, 1], [5, 20], [40, 40], [300, 250]]) {
+    const { px } = await all.BNB.range('1h', 21000, n), { hits } = await search(list, here, px, () => {}, undefined, { ahead }); asked = [];
+    const rows = await aftermath(hits, n, ahead), fewer = await aftermath(rows, n, 1); assert.equal(rows.length, 20); assert.deepEqual(asked, [], `${n} nến: phải mở lại tệp`); const more = await aftermath(rows, n, ahead + 30);
+    for (const [k, { store: s, tf, i, px, after, then }] of rows.entries()) {
+      const want = [...(await s.range(tf, i, n + Math.max(0, Math.min(ahead, s.count(tf) - i - n)))).px]; assert.deepEqual([[...px], [...after]], [want.slice(0, 4 * n), want.slice(4 * n)], `${n} nến, ${s.asset} ${tf} ${i}`);
+      assert.equal(then?.bars ?? 0, want.length / 4 - n); assert.deepEqual([...fewer[k].after], want.slice(4 * n, 4 * n + 4));
+      assert.deepEqual([...more[k].after], [...(await s.range(tf, i + n, Math.max(0, Math.min(ahead + 30, s.count(tf) - i - n)))).px], 'xem tiếp dài hơn phần kèm sẵn thì phải lấy thêm');
+    }
+  }
+});
+
+test('nến kèm theo đoạn giống chỉ giữ cho những đoạn còn cơ vào danh sách, không giữ cho hàng nghìn đoạn mà các khối gửi về', async t => {
+  const { LINK } = await open(), list = Object.keys(LINK.tf).map(tf => ({ store: LINK, tf })), { px } = await LINK.range('1h', 21000, 300); let best, came = 0; binance = async () => { throw new TypeError('offline'); };
+  const { add } = Best.prototype; t.mock.method(Best.prototype, 'add', function (hits) { best = this; came += hits.filter(h => h.near).length; return add.call(this, hits); });
+  const { hits } = await search(list, { run: async (op, args) => run({ op, args: args() }), stop() {} }, px, () => {}, undefined, { ahead: 300 });
+  assert.ok(came > 400 && hits.every(h => h.near), `${came} đoạn gửi về`); assert.ok(best.all.filter(h => h.near).length <= 40, `còn giữ nến của ${best.all.filter(h => h.near).length} đoạn`);
+});
+
+test('nến kèm theo đoạn giống không gồm nến đang chạy: nến ấy đóng ở giá khác thì phần xem tiếp phải theo giá đã đóng', async () => {
+  const s = await store('LINK'), at = s.count('1w'), t = s.tail['1w'], list = [{ store: s, tf: '1w' }], here = { run: async (op, args) => run({ op, args: args() }), stop() {} }, { px } = await s.range('1w', at - 5, 5); binance = async () => { throw new TypeError('offline'); };
+  t.form = { t: s.timeOf('1w', at), px: [2000, 3000, 1000, 2500], idle: 0 }; const { hits } = await search(list, here, px, () => {}, undefined, { ahead: 3 }), me = rows => rows.find(h => h.i === at - 5);
+  assert.deepEqual([...me(hits).near], [...px]); t.px.push(2000, 4000, 1000, 1100); t.idle.push(0); t.form = null; assert.deepEqual([...me(await aftermath(hits, 5, 3)).after], [2000, 4000, 1000, 1100]);
+  // Không cần xem tiếp, hay cần xem dài quá, thì không gửi kèm: khối nào cũng trả về tới 40 đoạn.
+  for (const [ahead, sent] of [[undefined, false], [595, true], [596, false]]) assert.equal((await run({ op: 'scan', args: [{ ...s.jobs('1w')[0], sample: px, meta: null, keep: 40, aheads: [], ahead }] })).hits.some(h => h.near), sent, `xem tiếp ${ahead}`);
+});
+
+test('bấm Dừng thì lượt tìm chỉ bỏ việc quét của nó, không động tới việc đọc nến mà chỗ khác đang chờ', async () => {
+  const s = await store('LINK'), { px } = await s.range('1w', 100, 5), stops = [], began = Promise.withResolvers(), gate = new AbortController(); binance = async () => { throw new TypeError('offline'); };
+  const job = search([{ store: s, tf: '1w' }], { run: () => { began.resolve(); return new Promise(() => {}); }, stop: (...a) => stops.push(a) }, px, () => {}, gate.signal);
+  await began.promise; gate.abort(); await assert.rejects(job, { name: 'AbortError' }); assert.deepEqual(stops, [['scan']]);
+});
+
+test('đọc nến thì việc mở tệp giao hết cho bên ngoài (trang giao cho worker), mỗi tệp chỉ mở một lần dù nhiều đoạn cùng cần, và ra đúng từng nến', async () => {
+  const jobs = [], cut = async (part, spans) => { jobs.push(part.url.split('/data/')[1].split('?')[0]); return run({ op: 'cut', args: [part, spans] }); }, plain = (await open()).BTC, { BTC: s } = await Store.open(pathToFileURL(dir), undefined, cut);
+  const wants = [['15m', 100, 50], ['15m', 262100, 100], ['15m', 5000, 1], ['4h', 9000, 128], ['1w', 100, 40]], got = await Promise.all(wants.map(w => s.range(...w)));
+  assert.deepEqual([...jobs].sort(), [...new Set(jobs)].sort(), 'có tệp phải mở hai lần'); assert.equal(jobs.length, 4); // 15m: hai khối vì có đoạn vắt qua chỗ nối; 4h; 1w
+  for (const [k, w] of wants.entries()) assert.deepEqual(got[k], await plain.range(...w), w.join(' '));
 });
 
 test('mẫu cắt từ kho thật tìm lại đúng chỗ, hạng 1', async () => {

@@ -1,7 +1,7 @@
 // Nguồn mẫu trực tiếp: những nến mới nhất trên sàn, cập nhật liên tục.
 import { $, attr, numberBox, put } from './dom.js';
 import { drawLive } from './draw.js';
-import { TF_NAME, countdown, liveStatus, pct, pctClass, price } from './format.js';
+import { TF_NAME, countdown, liveStatus, pct, pctClass, price, since } from './format.js';
 import { AssetPicker, TimeframePicker } from './pickers.js';
 import { CTX_LEN, MIN_LEN, contextMeta } from '../core/score.js';
 
@@ -79,10 +79,6 @@ export class LiveSample {
     const shown = cur ? price(cur[3], digits) : '';
     put($('lv-num'), shown || (feed.storedErr ? 'Chưa có dữ liệu' : 'Đang tải…'));
     put($('lv-unit'), shown ? ' USDT' : '');
-    const move = cur && cur[0] > 0 ? (cur[3] / cur[0] - 1) * 100 : NaN;
-    put($('lv-move'), pct(move));
-    const mv = pctClass(move);
-    if ($('lv-move').className !== mv) $('lv-move').className = mv;
     const sig = `${canvas.clientWidth}x${canvas.clientHeight}|${asset}|${tf}|${n}|${rows.at(-1)?.t ?? ''}|${form ? form.px.join(',') : ''}`;
     if (!force && sig === this.frameSig) return;
     this.frameSig = sig;
@@ -90,11 +86,14 @@ export class LiveSample {
     attr(canvas, 'aria-label', `Biểu đồ ${this.name}, ${n} nến gần nhất`);
   }
 
-  // Đếm ngược tới giờ đóng nến, gọi mỗi giây.
+  // Dòng nhỏ dưới giá, gọi mỗi giây: nến đang chạy đổi bao nhiêu và bao lâu nữa thì đóng. Giá đã cũ thì thay bằng lời nói rõ là giá của lúc nào.
   tick() {
-    const { left } = this.feed, el = $('lv-left'), txt = left == null ? '' : countdown(left / 1000);
-    put(el, txt);
-    if (txt) attr(el, 'aria-label', `Đóng nến sau ${txt}`); else el.removeAttribute('aria-label');
+    const { dated, stale, left, latest } = this.feed, cur = latest?.px, move = cur && cur[0] > 0 && dated === null ? (cur[3] / cur[0] - 1) * 100 : NaN, up = pctClass(move);
+    const el = $('lv-left'), wait = left == null ? '' : countdown(left / 1000), old = dated !== null && `${stale ? 'sàn nghỉ từ' : 'giá lúc'} ${since(dated)}`;
+    put($('lv-move'), pct(move)); if ($('lv-move').className !== up) $('lv-move').className = up;
+    put(el, old || wait); attr(el, 'data-old', !!old);
+    attr(el, 'title', old ? 'Chưa có giá mới hơn' : 'Thời gian còn lại tới lúc đóng nến');
+    if (wait && !old) attr(el, 'aria-label', `Đóng nến sau ${wait}`); else el.removeAttribute('aria-label');
   }
   // Chấm tình trạng cạnh giá. ok: nhịp hỏi sàn vừa rồi được không.
   state(ok) {
