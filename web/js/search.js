@@ -8,8 +8,10 @@ import { late } from './net.js';
 // -> { hits: [{ store, tf, i, score }], stale: số dãy không lấy được nến mới, total,
 //      rise(store, tf, ahead): [số lần tăng, số lần giảm] sau ahead nến, tính trên mọi đoạn đã quét của dãy đó }
 export async function search(...args) {
-  const [list, pool, , , signal] = args, { store } = list[0], { built } = store;
+  const [list, pool, , , signal] = args;
   if (signal?.aborted) throw signal.reason;
+  if (!list?.length) return { hits: [], stale: 0, total: 0, rise: () => undefined };
+  const { store } = list[0], { built } = store;
   let onAbort;
   const stopped = new Promise((_, no) => {
     if (!signal) return;

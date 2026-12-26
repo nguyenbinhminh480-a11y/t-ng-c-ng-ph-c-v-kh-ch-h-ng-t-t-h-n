@@ -280,3 +280,26 @@ test('merge() và Best hoàn toàn tất định khi nhiều ứng viên bằng 
   }
 });
 
+test('scan(), merge() và Best không crash và không rò kết quả vô hạn khi keep <= 0 hoặc NaN', () => {
+  const b = walk(20, 11), q = prepare(cut(b, 0, 2));
+  const hits = [
+    { store: 'BTC', tf: '1m', i: 0, score: 0.9 },
+    { store: 'BTC', tf: '1m', i: 5, score: 0.8 },
+    { store: 'BTC', tf: '1m', i: 10, score: 0.7 },
+  ];
+  for (const badKeep of [0, -1, -100, 0.5, NaN, -Infinity, null]) {
+    const edges = [];
+    assert.deepEqual(scan(q, b, b.n, badKeep, -1, edges), [], `scan keep=${String(badKeep)}`);
+    assert.deepEqual(edges, [], `scan edges keep=${String(badKeep)}`);
+    assert.deepEqual(merge(hits, 2, badKeep), [], `merge keep=${String(badKeep)}`);
+    const box = new Best(2, badKeep);
+    box.add(hits);
+    assert.deepEqual(box.all, [], `Best.all keep=${String(badKeep)}`);
+    assert.deepEqual(box.list(), [], `Best.list keep=${String(badKeep)}`);
+  }
+  assert.equal(scan(q, b, b.n, 2.9, -1).length, 2, 'keep thập phân dương phải lấy phần nguyên sàn');
+  assert.equal(merge(hits, 2, 2.9).length, 2, 'merge keep thập phân dương phải lấy phần nguyên sàn');
+  assert.equal(merge(hits, 2, Infinity).length, 3, 'merge keep=Infinity giữ hết các đoạn không chồng');
+});
+
+
