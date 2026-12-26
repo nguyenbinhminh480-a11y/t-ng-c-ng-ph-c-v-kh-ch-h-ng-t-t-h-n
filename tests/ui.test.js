@@ -131,6 +131,86 @@ test('MatchScreen.beat: nhịp cũ đọc kho chậm không được ghi đè tr
   }
 });
 
+test('MatchScreen: tải phần đọc ảnh thất bại tạm thời không khoá vĩnh viễn màn ảnh và thử lại thành công khi mạng ổn', async t => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const stubEl = () => ({
+    hidden: true, disabled: false, value: '', textContent: '', style: {},
+    classList: { toggle() {}, add() {}, remove() {} },
+    addEventListener() {}, removeEventListener() {},
+    setAttribute() {}, getAttribute: () => null, removeAttribute() {},
+    replaceChildren() {}, querySelector: () => null, querySelectorAll: () => [],
+  });
+  const els = new Proxy({}, { get: (o, id) => o[id] ??= stubEl() });
+  const prevDoc = globalThis.document;
+  const prevRO = globalThis.ResizeObserver;
+  const prevAdd = globalThis.addEventListener;
+  globalThis.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
+  globalThis.addEventListener = () => {};
+  globalThis.document = {
+    activeElement: null, hidden: false,
+    getElementById: id => els[id],
+    addEventListener() {}, removeEventListener() {},
+  };
+  try {
+    const { MatchScreen } = await import('../web/js/ui/match-screen.js');
+    let loads = 0, constructed = 0, releaseSecond;
+    const opened = [], attempts = [];
+    class FakePhotoSample {
+      blank = true; filled = false; ready = false; err = null; summary = '';
+      constructor() { constructed++; }
+      show() {}
+      quit() { return false; }
+      take() { return null; }
+      async open(blob, note) { this.blank = false; this.filled = true; this.ready = true; opened.push([blob, note]); }
+    }
+    const screen = new MatchScreen({
+      pool: {}, reader: {}, demo: async () => null, free: () => 0, onFollow() {},
+      prefs: { get: (_, __, d) => d, set() {} },
+      loadPhoto: attempt => {
+        attempts.push(attempt);
+        loads++;
+        if (loads === 1) return Promise.reject(new TypeError('Failed to fetch'));
+        return new Promise(ok => { releaseSecond = () => ok({ PhotoSample: FakePhotoSample }); });
+      },
+    });
+
+    // Lần 1: bấm sang màn ảnh lúc mạng rớt tạm thời -> báo lỗi dễ hiểu, tắt vòng chờ, chưa có ảnh.
+    els['src-photo'].onclick();
+    await new Promise(ok => setImmediate(ok));
+    assert.deepEqual(attempts, [0]);
+    assert.equal(constructed, 0);
+    assert.equal(els['shot-wait'].hidden, true);
+    assert.equal(els.error.hidden, false);
+    assert.match(els.error.textContent, /^Chưa tải được phần đọc ảnh.*tải lại trang/);
+    assert.equal(screen.photo.blank, true);
+
+    // Lần 2: mạng đã hồi phục -> gọi đồng thời (#src-photo + mở ảnh) phải thử tải lại đúng 1 lần và gỡ lỗi cũ.
+    els['src-photo'].onclick();
+    const retryA = screen.show(new Blob(['a']));
+    const retryB = screen.show(new Blob(['b']));
+    assert.deepEqual(attempts, [0, 1], 'sau khi lỗi tạm thời phải thử tải lại với số lần thử tăng lên và gộp gọi song song');
+    assert.equal(els['shot-wait'].hidden, false, 'đang tải lại phải hiện vòng chờ');
+    assert.equal(els.error.hidden, true, 'thử lại phải gỡ lỗi cũ');
+    releaseSecond();
+    await Promise.all([retryA, retryB]);
+
+    assert.equal(constructed, 1, 'PhotoSample chỉ dựng đúng một lần');
+    assert.equal(els['shot-wait'].hidden, true);
+    assert.equal(els.error.hidden, true, 'tải thành công thì lỗi cũ phải biến mất');
+    assert.equal(opened.length, 2);
+
+    // Lần 3: đã nạp thành công thì giữ nguyên bản đã tải, không gọi import lại.
+    await screen.show(new Blob(['c']));
+    assert.equal(loads, 2, 'đã nạp xong thì không tải lại nữa');
+    assert.equal(constructed, 1);
+    assert.equal(opened.length, 3);
+  } finally {
+    globalThis.document = prevDoc;
+    if (prevRO === undefined) delete globalThis.ResizeObserver; else globalThis.ResizeObserver = prevRO;
+    if (prevAdd === undefined) delete globalThis.addEventListener; else globalThis.addEventListener = prevAdd;
+  }
+});
+
 test('edition.keep: tháo listener statechange sau khi worker cài xong và bỏ qua reg.update() khi tab đang ẩn', async t => {
   t.mock.timers.enable({ apis: ['setInterval', 'Date'], now: 10_000_000 });
   const prevDoc = globalThis.document;
