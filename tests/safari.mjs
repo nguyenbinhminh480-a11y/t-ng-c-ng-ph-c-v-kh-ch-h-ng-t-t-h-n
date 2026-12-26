@@ -51,18 +51,22 @@ try {
     await press('find'); await until('tìm theo ảnh, ra 20 đoạn', () => document.querySelectorAll('#hits li').length === 20 && document.querySelector('#hits .where b').textContent === 'BTC 4 giờ' && document.querySelector('#hits .score').textContent === '99,9%');
     return hits();
   };
-  // Trang nhận được những sự kiện nào trong một cú vuốt. Safari bị điều khiển báo khác ngón tay thật (cả cú vuốt có khi chỉ một lần dời), mà ở đây không ai xem tận mắt được, nên ghi hết ra.
-  const watch = () => run(() => { window.seen = []; for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) addEventListener(type, e => { window.seen.push(`${type.slice(7)} ${Math.round(e.clientX)},${Math.round(e.clientY)}`); }, true); });
+  // Trang nhận được những sự kiện nào trong một cú vuốt hay một cú chạm, ở phần tử nào. Safari bị điều khiển báo khác ngón tay thật (cả cú vuốt có khi chỉ một lần dời), mà ở đây không ai xem tận mắt được, nên ghi hết ra.
+  const watch = () => run(() => { window.seen = []; for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'touchend', 'touchcancel', 'click']) addEventListener(type, e => { const at = e.changedTouches?.[0] ?? e; window.seen.push(`${type.replace('pointer', '')} ${e.target.id || e.target.nodeName} ${Math.round(at.clientX)},${Math.round(at.clientY)}`); }, { capture: true, passive: true }); });
+  const heard = () => run(() => window.seen.splice(0).join(' | ') || 'không gì cả');
+  // Đợi tối đa hai giây cho trang nhận được một trong những sự kiện này, vì máy bận thì nó tới trễ. -> có tới không
+  const comes = async (...types) => { for (let k = 0; k < 20; k++) { if (await run(types => window.seen.some(s => types.includes(s.split(' ')[0])), types)) return true; await pause(100); } return false; };
   // Ngón tay của iPhone, hay chuột của máy Mac, đi từ một chỗ trên hình.
   const drag = async (sel, dx, dy) => {
     const [x, y] = await run(sel => { const b = document.querySelector(sel).getBoundingClientRect(); return [Math.round(b.x + b.width / 2), Math.round(b.y + b.height / 3)]; }, sel);
     await go('/actions', { actions: [{ type: 'pointer', id: 'tay', parameters: { pointerType: KIND === 'iphone' ? 'touch' : 'mouse' }, actions: [{ type: 'pointerMove', duration: 0, x, y }, { type: 'pointerDown', button: 0 }, { type: 'pointerMove', duration: 250, x: x + dx, y: y + dy }, { type: 'pointerUp', button: 0 }] }] });
-    for (let k = 0; k < 20 && !await run(() => /up|cancel/.test(window.seen.at(-1))); k++) await pause(100); // máy bận thì cú nhấc tay tới trễ
-    log(`vuốt ${sel} từ ${x},${y} đi ${dx},${dy}. Trang nhận được: ${await run(() => window.seen.splice(0).join(' | '))}`);
+    // Ngón tay còn đặt trên màn thì cú chạm sau thành ngón thứ hai, không bấm được nút nào. Vì vậy trình điều khiển quên nhấc thì bảo nó nhấc.
+    if (!await comes('up', 'cancel')) { await call('DELETE', `/session/${id}/actions`); log(`trình điều khiển chưa nhấc tay, bảo nó nhấc: ${await comes('up', 'cancel') ? 'được' : 'vẫn chưa'}`); }
+    log(`vuốt ${sel} từ ${x},${y} đi ${dx},${dy}. Trang nhận được: ${await heard()}`);
   };
   const tap = async sel => {
     const [id] = Object.values(await go('/element', { using: 'css selector', value: sel })), over = await run(sel => { const b = document.querySelector(sel).getBoundingClientRect(), e = document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2); return e?.closest(sel) ? '' : e?.outerHTML.slice(0, 80) ?? 'ngoài màn hình'; }, sel);
-    assert.equal(over, '', `${sel} bị che, chạm không tới`); await go(`/element/${id}/click`);
+    assert.equal(over, '', `${sel} bị che, chạm không tới`); await go(`/element/${id}/click`); await comes('click'); log(`chạm ${sel}. Trang nhận được: ${await heard()}`);
   }, scrolled = () => run(() => Math.round(scrollY));
   await go('/url', { url: host.url }); log(await run(() => navigator.userAgent)); await watch(); await ready();
   await until('có nến trên chart', () => /\d/.test(document.getElementById('lv-num').textContent)); assert.equal(await run(() => document.getElementById('lv-now').hidden), true);
