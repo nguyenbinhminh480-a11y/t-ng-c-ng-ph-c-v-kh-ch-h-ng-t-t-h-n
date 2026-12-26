@@ -30,14 +30,16 @@ const reader = new Pool(1);
 bindPopover($('tune-btn'), $('tune-pop'), { align: 'end' });
 bindPopover($('scope-btn'), $('scope-pop'), { align: 'start' });
 
+let beatErrText = null;
 const fail = e => { // lỗi lập trình thì câu chữ của trình duyệt không giúp gì cho người dùng
-  if (e?.name === 'AbortError') return;
-  const box = $('error');
-  if (e instanceof TypeError || e instanceof ReferenceError) console.error(e);
-  box.textContent = e instanceof TypeError || e instanceof ReferenceError ? 'Trang gặp lỗi ngoài dự kiến. Hãy tải lại trang.' : e.message || String(e);
-  box.hidden = false;
+  if (e?.name === 'AbortError') return null;
+  const box = $('error'), prog = e instanceof TypeError || e instanceof ReferenceError;
+  if (prog) console.error(e);
+  const msg = prog ? 'Trang gặp lỗi ngoài dự kiến. Hãy tải lại trang.' : e.message || String(e);
+  if (box.hidden || box.textContent !== msg) { box.textContent = msg; box.hidden = false; }
+  return msg;
 };
-const clear = () => { $('error').hidden = true; };
+const clear = () => { $('error').hidden = true; beatErrText = null; };
 
 const syncTuneState = () => { $('tune-btn').dataset.active = photo.mode === 'pick' ? 'true' : 'false'; };
 
@@ -144,17 +146,28 @@ function follow() {
 let lastBeatKey = '';
 async function beat() {
   drawStatus();
-  if (mode === 'live') {
-    if (!live.ok || sampler.feed.stale) await sampler.feed.stored();
-    sampler.paint(); gate();
-    const beatKey = `${sampler.summary}|${scopeBytes()}`;
-    if (beatKey !== lastBeatKey) { lastBeatKey = beatKey; drawScope(); }
-    const [st, msg] = liveStatus(live.ok, sampler.feed.live, sampler.feed.stale), dot = $('lv-state');
-    if (dot.dataset.state !== st) { dot.dataset.state = st; dot.title = msg; }
-    put(dot.firstElementChild, msg);
-    armed ||= scope().length > 0 && !scopeBytes();
-    auto();
+  if (mode !== 'live') return;
+  const feed = sampler.feed;
+  let err = null;
+  if (!live.ok || feed.stale) {
+    try { await feed.stored(); } catch (e) { err = e; }
   }
+  if (mode !== 'live' || sampler.feed !== feed) return;
+  const noData = !feed.rows.length && !feed.form;
+  if (err && noData) beatErrText = fail(err);
+  else if (beatErrText) {
+    if ($('error').textContent === beatErrText) clear();
+    else beatErrText = null;
+  }
+  sampler.paint(); gate();
+  const beatKey = `${sampler.summary}|${scopeBytes()}`;
+  if (beatKey !== lastBeatKey) { lastBeatKey = beatKey; drawScope(); }
+  const [st, msg] = liveStatus(live.ok, feed.live, feed.stale, noData && !!feed.storedErr), dot = $('lv-state');
+  if (dot.dataset.state !== st) dot.dataset.state = st;
+  if (dot.title !== msg) dot.title = msg;
+  put(dot.firstElementChild, msg);
+  armed ||= scope().length > 0 && !scopeBytes();
+  auto();
 }
 
 /* ---------- cấu hình mẫu + phạm vi tìm gộp ---------- */
