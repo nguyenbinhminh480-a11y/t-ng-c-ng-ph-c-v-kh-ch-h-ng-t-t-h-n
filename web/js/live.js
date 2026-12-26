@@ -5,6 +5,8 @@
 import { klines, now } from './binance.js';
 
 const BASE_KEEP = 320, BEAT = 2000, REST = 60000, NEAR_SLOTS = 900, KLINE_LIMIT = 1000;
+const RATE_LIMIT_STATUSES = [418, 429];
+const isRateLimit = err => Boolean(err && RATE_LIMIT_STATUSES.includes(err.status));
 export const STALE_GRACE_MS = 60_000; // quá 1 phút sau giờ đóng của nến mới nhất mà sàn chưa mở nến tiếp theo
 
 // Kiểm tra dãy nến trực tiếp có bị sàn ngừng cập nhật hay không (đúng cho mọi khung kể cả 1M có step = 0).
@@ -88,7 +90,7 @@ export class Feed {
 
   // Bổ sung nến lịch sử phía trước khi người dùng chọn mẫu dài hơn số nến đang giữ trong bộ nhớ.
   // Lặp tuần tự nếu mục tiêu keep tăng trong lúc đang tải, và chỉ nối khi liền mạch từng nến với đầu dãy hiện tại.
-  async ensure(want) {
+  async ensure(want, { refresh = true, onRateLimit } = {}) {
     const need = Math.max(BASE_KEEP, Math.floor(want) || 0);
     if (need > this.keep) this.keep = need;
     if (!this.rows.length || this.rows.length >= this.keep) return false;
@@ -101,7 +103,10 @@ export class Feed {
         if (firstSlot <= 0) break;
         const from = Math.max(0, firstSlot - (this.keep - this.rows.length)), count = firstSlot - from;
         if (count <= 0) break;
-        if (firstSlot > store.count(tf)) await store.refresh(tf).catch(() => {});
+        if (firstSlot > store.count(tf)) {
+          if (!refresh) break;
+          try { await store.refresh(tf); } catch (e) { if (isRateLimit(e)) onRateLimit?.(); }
+        }
         if (firstSlot > store.count(tf)) break; // ngoại tuyến còn khoảng hổng giữa kho và nến trực tiếp: không nối gãy
         const r = await store.range(tf, from, count);
         if (!r.n || !this.rows.length) break;
@@ -128,6 +133,8 @@ export class Live {
     document.addEventListener('visibilitychange', () => { if (!document.hidden) this.wake(); });
     addEventListener('online', () => this.wake());
   }
+  get cooling() { return this.rest > Date.now(); }
+  pauseForRateLimit() { this.rest = Date.now() + REST; }
   set(focus) {
     if (focus === this.focus) return;
     this.focus = focus ?? null;
@@ -144,7 +151,7 @@ export class Live {
     try { await focus.poll(); } catch (e) { err = e; }
     this.ok = !err;
     this.fails = err ? this.fails + 1 : 0;
-    if (err && [418, 429].includes(err.status)) this.rest = Date.now() + REST; // sàn bảo hỏi chậm lại
+    if (isRateLimit(err)) this.pauseForRateLimit(); // sàn bảo hỏi chậm lại
     (async () => this.onBeat())().catch(e => console.error(e)); // không chờ: phần vẽ có thể đang đợi tải một khối nến
     this.busy = false;
     clearTimeout(this.timer);

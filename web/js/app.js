@@ -321,7 +321,10 @@ try {
   stores = await Store.open(new URL('../data/', import.meta.url));
   assets = Object.keys(stores).filter(a => assets?.includes(a) ?? true);
   const feeds = new Map(), feedOf = (a, tf) => { const k = `${a}/${tf}`; if (!feeds.has(k)) feeds.set(k, new Feed(stores[a], tf)); return feeds.get(k); };
-  sampler = new LiveSample(stores, feedOf, pref('live', v => v && typeof v === 'object', {}), (pick, moved) => { keepPref('live', pick); clear(); forget(); gate(); drawScope(); if (moved) follow(); settle(); });
+  sampler = new LiveSample(stores, feedOf, pref('live', v => v && typeof v === 'object', {}), (pick, moved) => { keepPref('live', pick); clear(); forget(); gate(); drawScope(); if (moved) follow(); settle(); }, {
+    canRefresh: () => live?.ok === true && !live.cooling,
+    onRateLimit: () => live?.pauseForRateLimit(),
+  });
   live = new Live(beat);
   drawStatus(); drawScope(); gate();
   if (pref('mode', v => v === 'photo' || v === 'live', 'live') === 'photo') setMode('photo');

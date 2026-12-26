@@ -8,9 +8,17 @@ import { AssetPicker, TimeframePicker } from './popover.js';
 const $ = id => document.getElementById(id);
 
 export class LiveSample {
-  constructor(stores, feedOf, pick, onPick) {
+  constructor(stores, feedOf, pick, onPick, opts = {}) {
     const names = Object.keys(stores), { asset, tf, len } = pick;
-    Object.assign(this, { stores, feedOf, onPick, asset: names.includes(asset) ? asset : names[0], tf: Object.hasOwn(TF_NAME, tf) ? tf : '5m', len: Number.isSafeInteger(len) && len >= MIN_LEN ? len : 40 });
+    Object.assign(this, {
+      stores, feedOf, onPick,
+      canRefresh: opts.canRefresh ?? (() => true),
+      onRateLimit: opts.onRateLimit ?? (() => {}),
+      growKey: null,
+      asset: names.includes(asset) ? asset : names[0],
+      tf: Object.hasOwn(TF_NAME, tf) ? tf : '5m',
+      len: Number.isSafeInteger(len) && len >= MIN_LEN ? len : 40,
+    });
     this.assetPicker = new AssetPicker($('lv-asset-btn'), $('lv-asset-pop'), $('lv-assets'), names, v => this.#set({ asset: v }));
     this.tfPicker = new TimeframePicker($('lv-tf-btn'), $('lv-tf-pop'), $('lv-tf-grid'), v => this.#set({ tf: v }));
     const box = $('lv-len');
@@ -53,13 +61,17 @@ export class LiveSample {
   #set(pick) {
     const was = this.feed;
     Object.assign(this, pick);
-    this.#controls(); this.show(); this.#grow();
+    this.#controls(); this.show(); this.#grow(true);
     this.onPick({ asset: this.asset, tf: this.tf, len: this.len }, this.feed !== was);
   }
-  #grow() {
+  #grow(force = false) {
     const feed = this.feed, want = this.len;
     if (want <= feed.rows.length || !feed.rows.length) return;
-    feed.ensure(want).then(grew => {
+    const refresh = this.canRefresh();
+    const key = `${this.asset}/${this.tf}/${want}/${feed.rows[0].t}/${refresh}`;
+    if (!force && key === this.growKey) return;
+    this.growKey = key;
+    feed.ensure(want, { refresh, onRateLimit: this.onRateLimit }).then(grew => {
       if (grew && this.feed === feed) {
         this.show();
         this.onPick({ asset: this.asset, tf: this.tf, len: this.len }, false);
