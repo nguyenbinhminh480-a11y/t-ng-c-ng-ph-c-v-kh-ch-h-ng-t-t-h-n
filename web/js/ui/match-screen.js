@@ -14,7 +14,7 @@ const FEED = 'nến trực tiếp', PHOTO = 'đọc ảnh', SETTLE = 600; // tê
 const UNOPENED = { blank: true, filled: false, ready: false, err: null, summary: '', show() {}, quit: () => false }; // nguồn mẫu ảnh lúc chưa mở màn ảnh lần nào, xem #lens
 
 export class MatchScreen {
-  #prefs; #ahead; #calm = 0; #coming = null; // phần ảnh đang tải hay đã tải
+  #prefs; #ahead; #calm = 0; #coming = null; #beatSeq = 0; // phần ảnh đang tải hay đã tải; nhịp hỏi sàn mới nhất
   mode = 'live'; // hoặc 'photo'
   photo = UNOPENED;
   live = null; // có sau khi mở được kho nến
@@ -57,6 +57,7 @@ export class MatchScreen {
 
   use(mode) {
     if (mode === this.mode) return;
+    ++this.#beatSeq;
     closePopovers();
     this.mode = mode; this.#prefs.set('mode', mode);
     clear(); this.finder.forget(); this.draw(); this.paint(); this.onFollow();
@@ -95,11 +96,11 @@ export class MatchScreen {
 
   // Một nhịp hỏi sàn vừa xong. ok: có số mới không.
   async beat(ok) {
-    const { live } = this, { feed } = live;
+    const { live } = this, { feed } = live, turn = ++this.#beatSeq;
     if (this.mode !== 'live') return;
     let err = null;
     if (!ok || feed.stale) try { await feed.stored(); } catch (e) { err = e; }
-    if (this.mode !== 'live' || live.feed !== feed) return;
+    if (turn !== this.#beatSeq || this.mode !== 'live' || live.feed !== feed) return;
     if (err && live.empty) fail(err, FEED); else clear(FEED);
     live.paint(); live.state(ok); this.draw();
     this.finder.armed ||= this.scope.list.length > 0 && !this.scope.bytes;

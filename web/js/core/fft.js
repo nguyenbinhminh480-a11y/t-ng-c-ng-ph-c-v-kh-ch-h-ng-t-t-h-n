@@ -63,6 +63,5 @@ export function plan(size) {
 }
 
 const BASE = plan(SIZE);
-export const MIRROR = BASE.mirror;
 export const forward = BASE.forward;
 export const inverse = BASE.inverse;

@@ -82,3 +82,124 @@ test('khung phóng to: nhãn của bốn vạch không đè lên nhau, kể cả
     assert.ok(high.h > -100 && high.l === -100, `kéo râu lên: ${JSON.stringify(high)}`); assert.ok(low.l < -100 && low.h === -100, `kéo râu xuống: ${JSON.stringify(low)}`);
   });
 });
+
+test('MatchScreen.beat: nhịp cũ đọc kho chậm không được ghi đè trạng thái của nhịp mới hơn', async t => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const stubEl = () => ({
+    hidden: false, disabled: false, value: '', textContent: '', style: {},
+    classList: { toggle() {}, add() {}, remove() {} },
+    addEventListener() {}, removeEventListener() {},
+    setAttribute() {}, getAttribute: () => null, removeAttribute() {},
+    replaceChildren() {}, querySelector: () => null, querySelectorAll: () => [],
+  });
+  const els = new Proxy({}, { get: (o, id) => o[id] ??= stubEl() });
+  const prevDoc = globalThis.document;
+  const prevRO = globalThis.ResizeObserver;
+  const prevAdd = globalThis.addEventListener;
+  globalThis.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
+  globalThis.addEventListener = () => {};
+  globalThis.document = {
+    activeElement: null, hidden: false,
+    getElementById: id => els[id],
+    addEventListener() {}, removeEventListener() {},
+  };
+  try {
+    const { MatchScreen } = await import('../web/js/ui/match-screen.js');
+    const screen = new MatchScreen({
+      pool: {}, reader: {}, demo: async () => null, free: () => 0, onFollow() {},
+      prefs: { get: (_, __, d) => d, set() {} },
+    });
+    let releaseSlow;
+    const states = [];
+    const feed = { stale: false, stored: () => new Promise(ok => { releaseSlow = ok; }) };
+    screen.live = {
+      feed, empty: false, ready: true, summary: '',
+      paint() {}, state(ok) { states.push(ok); }, show() {}, tick() {},
+    };
+    screen.finder.auto = () => {};
+
+    const slowOffline = screen.beat(false); // nhịp 1 chậm (đang await feed.stored)
+    await screen.beat(true);                // nhịp 2 mới hơn hoàn tất ngay với ok = true
+    releaseSlow();
+    await slowOffline;
+
+    assert.deepEqual(states, [true], 'nhịp cũ hoàn tất sau không được ghi đè trạng thái mới');
+  } finally {
+    globalThis.document = prevDoc;
+    if (prevRO === undefined) delete globalThis.ResizeObserver; else globalThis.ResizeObserver = prevRO;
+    if (prevAdd === undefined) delete globalThis.addEventListener; else globalThis.addEventListener = prevAdd;
+  }
+});
+
+test('edition.keep: tháo listener statechange sau khi worker cài xong và bỏ qua reg.update() khi tab đang ẩn', async t => {
+  t.mock.timers.enable({ apis: ['setInterval', 'Date'], now: 10_000_000 });
+  const prevDoc = globalThis.document;
+  const prevNavDesc = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  const prevHist = globalThis.history;
+  const prevAdd = globalThis.addEventListener;
+  const prevBC = globalThis.BroadcastChannel;
+  const listeners = new Map();
+  let updates = 0, freshCount = 0;
+
+  const docHandlers = {};
+  const worker = {
+    state: 'installing',
+    addEventListener(k, fn) { (listeners.get(k) ?? listeners.set(k, new Set()).get(k)).add(fn); },
+    removeEventListener(k, fn) { listeners.get(k)?.delete(fn); },
+  };
+  const reg = {
+    installing: worker, waiting: null, active: null,
+    addEventListener() {},
+    update: async () => { updates++; },
+  };
+
+  globalThis.BroadcastChannel = class { postMessage() {} close() {} };
+  globalThis.document = {
+    hidden: true,
+    documentElement: { dataset: { version: 'test1234' } },
+    addEventListener(k, fn) { docHandlers[k] = fn; },
+  };
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: {
+      serviceWorker: {
+        controller: {},
+        addEventListener() {},
+        register: async () => reg,
+        getRegistration: async () => reg,
+      },
+    },
+  });
+  globalThis.history = { state: null, replaceState() {} };
+  globalThis.addEventListener = () => {};
+
+  try {
+    const edition = await import(`../web/js/io/edition.js?test=${Date.now()}`);
+    await edition.keep(() => { freshCount++; });
+
+    assert.equal(listeners.get('statechange')?.size, 1, 'đang lắng nghe worker installing');
+    assert.equal(updates, 0, 'tab đang ẩn thì không gọi reg.update()');
+
+    // Cho qua hơn 1 giờ trong khi tab vẫn ẩn: setInterval vẫn phải bỏ qua reg.update()
+    t.mock.timers.tick(3_700_000);
+    assert.equal(updates, 0, 'tab ẩn suốt hơn 1 giờ vẫn không đánh thức reg.update()');
+
+    // Hiện tab lại: onWake gọi look() và cập nhật 1 lần
+    globalThis.document.hidden = false;
+    docHandlers.visibilitychange?.();
+    assert.equal(updates, 1, 'vừa mở lại tab phải kiểm tra bản mới ngay');
+
+    // Worker chuyển sang installed -> onFresh được gọi và listener statechange bị gỡ sạch
+    worker.state = 'installed';
+    for (const fn of Array.from(listeners.get('statechange') ?? [])) fn();
+    await Promise.resolve();
+    assert.equal(freshCount, 1);
+    assert.equal(listeners.get('statechange')?.size, 0, 'listener statechange phải được gỡ sau khi xong');
+  } finally {
+    globalThis.document = prevDoc;
+    if (prevNavDesc) Object.defineProperty(globalThis, 'navigator', prevNavDesc); else delete globalThis.navigator;
+    globalThis.history = prevHist;
+    globalThis.addEventListener = prevAdd;
+    if (prevBC === undefined) delete globalThis.BroadcastChannel; else globalThis.BroadcastChannel = prevBC;
+  }
+});

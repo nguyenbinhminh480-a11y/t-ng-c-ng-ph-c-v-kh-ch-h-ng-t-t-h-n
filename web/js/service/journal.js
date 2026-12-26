@@ -1,5 +1,5 @@
-// Sổ ghi của trang: lỗi và những việc lớn vừa làm, kèm từng chặng mất bao lâu. Chỉ nằm trong bộ nhớ của tab này, không gửi đi đâu:
-// người dùng đọc ở màn Trên máy, và tự chép ra khi muốn báo lỗi.
+// Sổ ghi của trang: lỗi và những việc lớn vừa làm, kèm từng chặng mất bao lâu. Chỉ nằm trong bộ nhớ của tab này, không gửi đi đâu;
+// phục vụ chẩn đoán trong phiên chạy, thẻ Performance của trình duyệt và kiểm thử tự động (xem docs/bao-mat.md mục A09).
 const MOST = 40, lines = []; // dòng mới nhất đứng đầu
 export const notes = () => lines;
 

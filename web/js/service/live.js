@@ -19,7 +19,7 @@ export function isFeedStale(store, tf, latest, clock) {
 
 // Gộp các nến đã đóng từ sàn vào dãy hiện tại theo slot: giữ thứ tự tăng dần tuyệt đối, không trùng lặp,
 // không cắt lùi khi gặp phản hồi cũ và giữ nguyên phần lịch sử ensure() đã nạp khi có giao nhau.
-export function mergeClosedRows(store, tf, current, closed, near, keep) {
+function mergeClosedRows(store, tf, current, closed, near, keep) {
   if (!closed.length) return current.slice(-keep);
   const last = current.at(-1), from = store.slot(tf, closed[0].t);
   if (last && store.slot(tf, closed.at(-1).t) < store.slot(tf, last.t)) return current.slice(-keep);
@@ -36,7 +36,7 @@ function bridge(store, tf, rows, next) {
 
 // Chọn nến đang chạy hợp lệ từ trang klines: luôn đứng sau nến đã đóng cuối cùng trong rows,
 // không nhân đôi nến biên khi đồng hồ lệch nhẹ và không lùi về quá khứ khi gặp phản hồi cũ.
-export function pickFormingRow(store, tf, rows, page, prevForm = null) {
+function pickFormingRow(store, tf, rows, page, prevForm = null) {
   const last = rows.length ? store.slot(tf, rows.at(-1).t) : -Infinity;
   if (page.length && store.slot(tf, page.at(-1).t) < last) return prevForm && store.slot(tf, prevForm.t) > last ? prevForm : null;
   return page.find(r => !r.closed && store.slot(tf, r.t) > last) ?? null;

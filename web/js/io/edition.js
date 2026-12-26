@@ -1,7 +1,7 @@
 // Bản của trang. Service worker (sw.js) giữ trọn một bản trên máy; ở đây là việc bật nó, hỏi xem có bản mới chưa, và đổi sang bản mới.
 // Chỉ có ở trang đã đóng dấu lúc đăng (tools/stamp.mjs). Chạy thử trong repo hay trên claude.ai thì mọi hàm ở đây không làm gì.
 import { late, pull } from './net.js';
-import { onWake } from './page.js';
+import { hidden, onWake } from './page.js';
 import { hear, say as shout } from './tabs.js';
 import { script } from './trust.js';
 
@@ -19,7 +19,15 @@ if (was) { // đổi bản thì tab nào cũng nạp lại, vì mã của hai b�
 const entry = () => sw.getRegistration().catch(() => undefined);
 export const held = async () => !!sw && !!(await entry())?.active; // đã giữ trọn một bản trên máy, nên mở lại được khi mất mạng
 const install = () => sw.register(script('sw.js'), { updateViaCache: 'none' });
-const past = (w, ...states) => new Promise(ok => { const see = () => { if (!states.includes(w.state)) ok(w.state !== 'redundant'); }; w.addEventListener('statechange', see); see(); }); // chờ w qua khỏi những trạng thái này. -> false nếu nó bị bỏ
+const past = (w, ...states) => new Promise(ok => {
+  if (!states.includes(w.state)) { ok(w.state !== 'redundant'); return; }
+  const see = () => {
+    if (states.includes(w.state)) return;
+    w.removeEventListener('statechange', see);
+    ok(w.state !== 'redundant');
+  };
+  w.addEventListener('statechange', see);
+}); // chờ w qua khỏi những trạng thái này. -> false nếu nó bị bỏ
 const done = w => past(w, 'installing');
 const say = (w, what, ms = 2000) => late(new Promise(ok => { const { port1, port2 } = new MessageChannel(); port1.onmessage = e => ok(e.data); w.postMessage(what, [port2]); }), ms).catch(() => false);
 
@@ -49,7 +57,7 @@ export async function keep(onFresh) {
   tell(reg.installing ?? reg.waiting);
   reg.addEventListener('updatefound', () => tell(reg.installing));
   let last = was ? 0 : Date.now();
-  const look = () => { if (Date.now() - last > EVERY) { last = Date.now(); reg.update().catch(() => {}); } }; // mất mạng thì lần sau hỏi lại
+  const look = () => { if (!hidden() && Date.now() - last > EVERY) { last = Date.now(); reg.update().catch(() => {}); } }; // mất mạng thì lần sau hỏi lại
   look(); onWake(look); setInterval(look, 6e4);
 }
 export async function swap() {

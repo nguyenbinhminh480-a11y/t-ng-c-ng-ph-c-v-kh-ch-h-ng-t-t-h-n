@@ -1,6 +1,6 @@
 // Màu trong ảnh chart: phép đo màu, bảng màu của ảnh, và những cặp màu có thể là màu nến.
 export const median = a => { const s = [...a].sort((x, y) => x - y); return s.length ? s[s.length >> 1] : 0; };
-export const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 export const chroma = c => Math.max(...c) - Math.min(...c);
 export const len2 = u => u[0] * u[0] + u[1] * u[1] + u[2] * u[2];
 export const dot = (u, z) => u[0] * z[0] + u[1] * z[1] + u[2] * z[2];
@@ -11,7 +11,7 @@ export function hue([r, g, b]) {
   const h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
   return (h * 60 + 360) % 360;
 }
-export const hueGap = (a, b) => { const d = Math.abs(hue(a) - hue(b)); return Math.min(d, 360 - d); };
+const hueGap = (a, b) => { const d = Math.abs(hue(a) - hue(b)); return Math.min(d, 360 - d); };
 
 // Màu khác hẳn cả hai màu nến (đường MA...): điểm ảnh gần chúng hơn thì không phải nến.
 export const others = (vivid, pair) => vivid.filter(c => pair.every(q => dist(q, c) > 70 && hueGap(q, c) > 14));
