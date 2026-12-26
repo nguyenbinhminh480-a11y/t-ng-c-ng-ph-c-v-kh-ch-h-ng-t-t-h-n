@@ -1,8 +1,9 @@
-// Nhân tính toán của một lượt quét, dịch sang WebAssembly SIMD bằng tools/kernel/build.mjs. Ba việc: giải mã tệp nến, sàng các đoạn,
-// đếm mốc để so. Nhân chỉ SÀNG: với mỗi đoạn nó đưa ra một chặn trên của điểm, đoạn nào chặn trên không vượt ngưỡng thì bỏ.
-// Điểm thật của những đoạn còn lại do web/js/core/match.js tính, nên có nhân hay không thì danh sách cuối cùng vẫn y hệt nhau.
+// Nhân tính toán của một lượt quét, dịch sang WebAssembly SIMD bằng tools/kernel/build.mjs. Hai việc: giải mã tệp nến, sàng các đoạn.
+// Nhân chỉ SÀNG: với mỗi đoạn nó đưa ra một chặn trên của điểm, đoạn nào chặn trên không vượt ngưỡng thì bỏ. Điểm thật của những đoạn
+// còn lại do web/js/core/score.js tính, nên có nhân hay không thì danh sách cuối cùng vẫn y hệt nhau.
 //
-// Tích của mẫu với mọi đoạn là phép tích chập, tính bằng biến đổi Fourier 1024 điểm trên số thực 32 bit, bốn số một lúc.
+// Mẫu 1 đến 4 nến được so thẳng, xem brief(). Từ 5 nến trở lên thì tích của mẫu với mọi đoạn là phép tích chập, tính bằng biến đổi
+// Fourier 1024 điểm trên số thực 32 bit, bốn số một lúc.
 // Sai số có chặn chứng minh được: một phép biến đổi 1024 điểm sai không quá 10·(u + 4u·√2) phần của chuẩn, u = 2^-24
 // (Higham, Accuracy and Stability of Numerical Algorithms, định lý 24.2). Đi, nhân, về cộng lại dưới 9e-6; ở đây lấy EPS = 1e-5.
 // Tổng dồn tính bằng số thực 64 bit: số nguyên đúng tuyệt đối tới 2^53, quá mức đó thì xem dust().
@@ -16,6 +17,9 @@ typedef signed int i32; typedef unsigned int u32; typedef unsigned short u16; ty
 #define API(name) __attribute__((export_name(name)))
 #define EPS 1e-5f
 #define COLS 5
+#define LONGEST 512 // mẫu dài nhất mà nhân nhận
+#define FEW 4       // mẫu tới chừng này nến thì so thẳng
+#define CTX 14      // số nến liền trước dùng làm thước đo to nhỏ, như trong score.js
 
 #define F wasm_f32x4_splat
 #define L(p) wasm_v128_load(p)
@@ -34,7 +38,7 @@ static ROW KP[COLS][2][N], KS[3][2][N]; static f32 MP[COLS], MS[3]; // phổ c�
 static ROW X[COLS][2][N], ZP[2][N], ZS[2][N];               // năm cột của hai khúc: đóng, thân, phần đỉnh thân trên giá đóng, râu trên, râu dưới
 static __attribute__((aligned(16))) f64 SUM[2][N + 8], SQ[2][N + 8], EN[2][N + 8], RANGE[2][N + 8]; static i32 QUIET[2][N + 8]; // tổng dồn
 static ROW BODY[2][N + 8]; // thân nến, bản để dành vì phép biến đổi ghi đè lên X
-static ROW EDGE[3][304]; // với từng nến của mẫu: sai dáng khi thân <= EDGE[0]·u, >= EDGE[1]·u hay |thân| <= EDGE[2]·u, u là biên độ trung bình của đoạn
+static ROW EDGE[3][LONGEST + 4]; // với từng nến của mẫu: sai dáng khi thân <= EDGE[0]·u, >= EDGE[1]·u hay |thân| <= EDGE[2]·u, u là biên độ trung bình của đoạn
 static i32 AT[2 * N]; static f32 MOST[2 * N]; static i32 next;
 
 API("heap") u32 heap(void) { return (u32)&__heap_base; }
@@ -85,24 +89,6 @@ API("gaps") void gaps(const i32 *body, const i32 *up, const i32 *down, i32 from,
   }
   mean = m; edge = s;
   SHUT;
-}
-
-API("slot") u32 slot(i32 k) { void *a[] = { TW, KP, KS, MP, MS, EDGE, AT, MOST, &next, KIND }; return (u32)a[k]; }
-
-/* ---------- mốc để so: bao nhiêu nến mà ahead nến sau giá đóng cao hơn, bao nhiêu thấp hơn ---------- */
-static inline v closes(const i32 *p) { return wasm_i32x4_shuffle(wasm_i32x4_shuffle(L(p), L(p + 4), 3, 7, 3, 7), wasm_i32x4_shuffle(L(p + 8), L(p + 12), 3, 7, 3, 7), 0, 1, 4, 5); }
-API("rises") u64 rises(i32 count, i32 starts, i32 ahead) {
-  i32 end = count - ahead, i = 0; if (starts < end) end = starts;
-  v up = wasm_i32x4_splat(0), down = up;
-  for (; i + 4 <= end; i += 4) {
-    v a = closes(PX + 4 * i), b = closes(PX + 4 * (i + ahead));
-    up = wasm_i32x4_sub(up, wasm_i32x4_gt(b, a)); down = wasm_i32x4_sub(down, wasm_i32x4_gt(a, b));
-  }
-  u32 more = 0, less = 0;
-  for (; i < end; i++) { i32 a = PX[4 * i + 3], b = PX[4 * (i + ahead) + 3]; more += b > a; less += b < a; }
-  more += wasm_i32x4_extract_lane(up, 0) + wasm_i32x4_extract_lane(up, 1) + wasm_i32x4_extract_lane(up, 2) + wasm_i32x4_extract_lane(up, 3);
-  less += wasm_i32x4_extract_lane(down, 0) + wasm_i32x4_extract_lane(down, 1) + wasm_i32x4_extract_lane(down, 2) + wasm_i32x4_extract_lane(down, 3);
-  return (u64)less << 32 | more;
 }
 
 /* ---------- biến đổi Fourier 1024 điểm, cơ số 4 ---------- */
@@ -196,7 +182,7 @@ static int load(int s, i32 from, i32 size, i32 end) {
 // Mọi phép so đều chặt hơn một phần triệu so với định nghĩa trong shape.js, nên làm tròn không bao giờ khiến nó đếm thừa.
 static f32 weigh(int s, i32 w, f32 most, f32 cut) {
   const f32 u = (f32)((RANGE[s][w + n] - RANGE[s][w]) / n), *body = BODY[s] + w;
-  const i32 enough = most - cut < fine * 400 ? (i32)((most - cut) / fine) + 1 : 400; // sai từng này nến là rớt
+  const i32 enough = most - cut < fine * n ? (i32)((most - cut) / fine) + 1 : n + 1; // sai từng này nến là rớt
   const v wide = F(u * 1.000001f), tight = F(u * 0.999999f);
   i32 bad = 0;
   for (i32 k = 0; k < n;) {
@@ -252,8 +238,69 @@ static i32 pick(int s, i32 from, i32 size, i32 end, f32 cut, i32 got) {
   return got;
 }
 
+/* ---------- mẫu 1 đến 4 nến: so thẳng ---------- */
+// Tính lại đúng các bước của score() trong score.js, bốn đoạn một lúc, trên số thực 32 bit. Hiệu giữa hai giá là số nguyên đúng tuyệt đối,
+// mọi thứ sau đó sai vài phần 2^24: phần đường giá nhiều nhất là 1,3e-5, các phần khác dưới 1e-5 cộng lại. NEAR lớn hơn tổng đó ba lần.
+// Độ khớp kích thước là trung bình nhân a^0,55·c^0,45, ở đây thay bằng trung bình cộng 0,55a + 0,45c, không bao giờ nhỏ hơn.
+// Nến sai dáng thì để score() trừ: mẫu ngắn thế này mà điểm đã cao thì hiếm khi sai dáng.
+#define NEAR 1e-4f
+#define LEAD 16 // chỗ cho CTX nến đứng trước khúc
+static struct { f32 path[4 * FEW], form[3 * FEW], geo[3], weight, amp, rel, both[2]; } AIM; // mẫu; JavaScript điền
+static ROW BAR[4][N + LEAD + 16]; // mở, cao, thấp, đóng của một khúc: số nguyên 32 bit, nến thứ k của khúc ở chỗ LEAD + k
+
+static inline v diff(v a, v b) { return wasm_f32x4_convert_i32x4(wasm_i32x4_sub(a, b)); }
+static inline v alike(v a, v b) { return wasm_f32x4_div(wasm_f32x4_pmin(b, a), wasm_f32x4_max(wasm_f32x4_max(a, b), F(1e-30f))); } // số nhỏ chia số lớn
+static i32 brief(i32 from, i32 last, f32 cut) {
+  i32 got = 0;
+  for (const i32 many = 4 * n; from < last && !got; from += N) {
+    const i32 end = last - from < N ? last - from : N, lead = from < LEAD ? from : LEAD;
+    const i32 *p = PX + 4 * (from - lead);
+    for (i32 k = LEAD - lead; k < LEAD + end + n - 1; k += 4, p += 16) { CANDLES(p, o, h, l, c) S(&BAR[0][k], o); S(&BAR[1][k], h); S(&BAR[2][k], l); S(&BAR[3][k], c); }
+    const v half = F(0.5f), low = F(cut), one = F(1), keep = F(1 - AIM.weight), part = F(AIM.weight), slack = F(NEAR), over = F(1.0f / many);
+    for (i32 w = 0; w < end; w += 4) {
+      const v first = L(&BAR[0][LEAD + w]);
+      v sum = F(0), sq = sum, line = sum, form = sum, all = sum, range = sum, mid = sum, body = sum, up = sum, down = sum;
+      for (i32 k = 0; k < n; k++) {
+        const i32 at = LEAD + w + k; const v o = L(&BAR[0][at]), h = L(&BAR[1][at]), l = L(&BAR[2][at]), c = L(&BAR[3][at]);
+        const v x[4] = { diff(o, first), diff(h, first), diff(l, first), diff(c, first) };
+        for (int j = 0; j < 4; j++) { sum = ADD(sum, x[j]); sq = ADD(sq, MUL(x[j], x[j])); line = ADD(line, MUL(x[j], F(AIM.path[4 * k + j]))); }
+        body = diff(c, o); up = diff(h, wasm_i32x4_max(o, c)); down = diff(wasm_i32x4_min(o, c), l);
+        form = ADD(form, ADD(MUL(body, F(AIM.form[3 * k])), ADD(MUL(up, F(AIM.form[3 * k + 1])), MUL(down, F(AIM.form[3 * k + 2])))));
+        all = ADD(all, ADD(MUL(body, body), ADD(MUL(up, up), MUL(down, down))));
+        range = ADD(range, diff(h, l)); mid = ADD(mid, ADD(wasm_f32x4_convert_i32x4(h), wasm_f32x4_convert_i32x4(l)));
+      }
+      const v spread = SUB(sq, MUL(MUL(sum, sum), over)); // giá đứng yên thì 0, ra 0/0 là NaN: không lớn hơn ngưỡng nào nên bị bỏ. Còn không thì ít nhất là 0,75
+      v most = ADD(MUL(half, wasm_f32x4_div(line, wasm_f32x4_sqrt(spread))), MUL(half, wasm_f32x4_div(form, wasm_f32x4_sqrt(wasm_f32x4_max(all, F(0.25f))))));
+      if (n == 1) {
+        const v per = wasm_f32x4_div(one, range);
+        const v miss = ADD(wasm_f32x4_abs(SUB(MUL(body, per), F(AIM.geo[0]))), ADD(wasm_f32x4_abs(SUB(MUL(up, per), F(AIM.geo[1]))), wasm_f32x4_abs(SUB(MUL(down, per), F(AIM.geo[2])))));
+        most = MUL(half, ADD(most, SUB(one, miss)));
+      }
+      most = ADD(most, slack);
+      if (!wasm_v128_any_true(wasm_f32x4_gt(most, low))) continue;
+      if (AIM.weight > 0) {
+        v near = F(0);
+        for (i32 k = LEAD + w - CTX; k < LEAD + w; k++) near = ADD(near, diff(L(&BAR[1][k]), L(&BAR[2][k])));
+        const v fit = ADD(MUL(F(AIM.both[0]), alike(range, MUL(mid, F(AIM.amp)))), MUL(F(AIM.both[1]), alike(range, MUL(near, F(AIM.rel)))));
+        most = wasm_v128_bitselect(ADD(MUL(most, ADD(keep, MUL(part, fit))), slack), most, wasm_f32x4_gt(most, F(0)));
+      }
+      f32 four[4]; S(four, most);
+      for (u32 bits = wasm_i32x4_bitmask(wasm_f32x4_gt(most, low)); bits; bits &= bits - 1) {
+        const int k = __builtin_ctz(bits); const i32 i = from + w + k;
+        if (w + k >= end) break;
+        i32 quiet = 0; for (i32 j = 0; j < n; j++) quiet += IDLE[i + j];
+        if (quiet > max_idle) continue;
+        AT[got] = i; MOST[got++] = AIM.rel > 0 && i < CTX ? __builtin_inff() : four[k]; // đầu dãy chưa đủ nến đứng trước: tính thẳng
+      }
+    }
+  }
+  next = from;
+  return got;
+}
+
 // Sàng các đoạn bắt đầu trong [from, last) cho tới khi có đoạn có thể vượt ngưỡng cut. -> số đoạn, ghi ở AT và MOST; lần sau đi tiếp từ next.
 API("sieve") i32 sieve(i32 from, i32 last, f64 cut) {
+  if (n <= FEW) return brief(from, last, (f32)cut - 1e-6f);
   const i32 step = N - n + 1; i32 got = 0;
   while (from < last && !got) {
     i32 at[2], size[2], end[2]; int live[2];
@@ -280,3 +327,5 @@ API("sieve") i32 sieve(i32 from, i32 last, f64 cut) {
   next = from;
   return got;
 }
+
+API("slot") u32 slot(i32 k) { void *a[] = { TW, KP, KS, MP, MS, EDGE, AT, MOST, &next, KIND, &AIM }; return (u32)a[k]; }

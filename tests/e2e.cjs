@@ -12,7 +12,7 @@ const MAN = JSON.parse(fs.readFileSync(path.join(WEB, 'data/manifest.json'))).as
 const offline = p => p.route(API, r => r.abort());
 // n nến của kho, từ nến chứa thời điểm iso. -> { at, px }
 async function cut(asset, tf, iso, n) {
-  const { decode } = await import('../web/js/codec.js'), m = MAN[asset].tf[tf], at = Math.floor((Date.parse(iso) - m.start) / m.step), b = m.blocks[Math.floor(at / 262144)], o = at % 262144;
+  const { decode } = await import('../web/js/core/codec.js'), m = MAN[asset].tf[tf], at = Math.floor((Date.parse(iso) - m.start) / m.step), b = m.blocks[Math.floor(at / 262144)], o = at % 262144;
   const { px } = decode(fs.readFileSync(path.join(WEB, 'data', b.file)), b.hash);
   return { at, px: [...px.subarray(4 * o, 4 * (o + n))].map(v => v / 10 ** MAN[asset].digits) };
 }
@@ -220,7 +220,7 @@ const tests = {
     assert.ok(await p.isHidden('#error')); await p.done();
   },
   async 'máy tính: thiếu một tệp mã hay không tải được nến thì nói rõ ở màn đang xem'(br) {
-    const lost = await open(br, 'thieuma', {}, null, p => p.route('**/js/popover.js', r => r.abort()));
+    const lost = await open(br, 'thieuma', {}, null, p => p.route('**/js/ui/popover.js', r => r.abort()));
     await says(lost, '#error', /tải lại trang/); await lost.context().close();
     const p = await open(br, 'thieunen', { viewport: { width: 1200, height: 800 } });
     await p.route('**/*.bin?*', r => r.abort());
@@ -230,9 +230,9 @@ const tests = {
     await p.done();
   },
   async 'máy tính: kho có bản mới trong lúc trang đang mở thì tự đọc lại, không ghi lệch ngày'(br) {
-    // Danh mục của bản trước: mỗi dãy ngắn hơn 100 nến, tệp cuối có mã băm khác.
+    // Danh mục của bản trước: mỗi dãy ngắn hơn 100 nến (dãy quá ngắn thì bớt ít hơn), tệp cuối có mã băm khác.
     const old = JSON.parse(fs.readFileSync(path.join(WEB, 'data/manifest.json')));
-    old.built = 1; for (const a of Object.values(old.assets)) for (const t of Object.values(a.tf)) { t.count -= 100; t.blocks.at(-1).hash = '0000000000'; }
+    old.built = 1; for (const a of Object.values(old.assets)) for (const t of Object.values(a.tf)) { t.count -= Math.min(100, t.count - 1 - t.binanceFrom); t.blocks.at(-1).hash = '0'.repeat(16); }
     let times = 0;
     const p = await open(br, 'banmoi', { viewport: { width: 1200, height: 800 } }, null, p => p.route('**/manifest.json', r => times++ ? r.continue() : r.fulfill({ json: old })));
     await openScan(p); await openPop(p, '#scope-btn', '#scope-pop'); await p.click('#tf-sets button:nth-child(1)'); await p.click('#find');

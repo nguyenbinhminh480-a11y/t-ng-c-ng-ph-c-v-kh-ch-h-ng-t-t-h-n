@@ -2,7 +2,7 @@
 // Việc gì cũng làm được bằng cả ba cách: kéo, chạm từng điểm, hoặc chỉ dùng bàn phím.
 import { fit } from './draw.js';
 import { put } from './format.js';
-import { CTX_LEN, contextMeta } from './match.js';
+import { CTX_LEN, contextMeta } from '../core/score.js';
 import { closePopovers } from './popover.js';
 
 const $ = id => document.getElementById(id), clip = (v, hi) => Math.max(0, Math.min(hi, v));

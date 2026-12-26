@@ -1,0 +1,78 @@
+// Màu trong ảnh chart: phép đo màu, bảng màu của ảnh, và những cặp màu có thể là màu nến.
+export const median = a => { const s = [...a].sort((x, y) => x - y); return s.length ? s[s.length >> 1] : 0; };
+export const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+export const chroma = c => Math.max(...c) - Math.min(...c);
+export const len2 = u => u[0] * u[0] + u[1] * u[1] + u[2] * u[2];
+export const dot = (u, z) => u[0] * z[0] + u[1] * z[1] + u[2] * z[2];
+export const minus = (c, bg) => [c[0] - bg[0], c[1] - bg[1], c[2] - bg[2]];
+export function hue([r, g, b]) {
+  const mx = Math.max(r, g, b), d = mx - Math.min(r, g, b);
+  if (!d) return 0;
+  const h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return (h * 60 + 360) % 360;
+}
+export const hueGap = (a, b) => { const d = Math.abs(hue(a) - hue(b)); return Math.min(d, 360 - d); };
+
+// Màu khác hẳn cả hai màu nến (đường MA...): điểm ảnh gần chúng hơn thì không phải nến.
+export const others = (vivid, pair) => vivid.filter(c => pair.every(q => dist(q, c) > 70 && hueGap(q, c) > 14));
+
+// Các cụm màu trong ảnh, nhiều điểm ảnh trước. Gom theo 16 mức mỗi kênh rồi gộp những cụm sát nhau.
+export function palette({ w, h, d }) {
+  const n = new Uint32Array(4096), sum = new Float64Array(3 * 4096), seen = [];
+  for (let p = 0; p < w * h * 4; p += 4) {
+    const key = (d[p] >> 4) << 8 | (d[p + 1] >> 4) << 4 | d[p + 2] >> 4;
+    if (!n[key]++) seen.push(key);
+    sum[3 * key] += d[p]; sum[3 * key + 1] += d[p + 1]; sum[3 * key + 2] += d[p + 2];
+  }
+  const out = [];
+  for (const key of seen.sort((a, b) => n[b] - n[a]).slice(0, 400)) {
+    const c = [0, 1, 2].map(k => sum[3 * key + k] / n[key]), near = out.find(o => dist(o.c, c) < 34);
+    if (near) near.n += n[key]; else out.push({ c, n: n[key] });
+  }
+  return out.sort((a, b) => b.n - a.n);
+}
+
+// Những cặp màu có thể là màu nến, cặp hợp lý nhất trước.
+export function colorPairs(pal, area) {
+  const bg = pal[0].c;
+  const inks = pal.slice(1).filter(p => p.n > Math.max(12, area * 2e-5) && dist(p.c, bg) > 60);
+  const vivid = inks.filter(p => chroma(p.c) >= 45).slice(0, 12);
+  // Cùng một màu nhưng nhạt hơn thường là cột khối lượng trong suốt: gộp theo sắc độ, giữ bản đậm nhất còn đáng kể.
+  const hues = [];
+  for (const p of vivid) {
+    const g = hues.find(h => hueGap(h[0].c, p.c) < 22);
+    if (g) g.push(p); else hues.push([p]);
+  }
+  const strong = (g, share) => { // bản đậm nhất trong nhóm mà vẫn chiếm ít nhất share so với bản phổ biến nhất
+    const most = Math.max(...g.map(p => p.n));
+    return g.filter(p => p.n >= most * share).sort((a, b) => dist(b.c, bg) - dist(a.c, bg))[0];
+  };
+  const groups = hues.sort((a, b) => Math.max(...b.map(p => p.n)) - Math.max(...a.map(p => p.n))).slice(0, 4);
+  const reps = groups.map(g => strong(g, 0.15));
+  const gray = inks.filter(p => chroma(p.c) < 45 && dist(p.c, bg) > 110).slice(0, 2);
+  const pairs = [];
+  for (let i = 0; i < reps.length; i++) for (let j = i + 1; j < reps.length; j++) pairs.push([reps[i].c, reps[j].c]);
+  for (const r of reps.slice(0, 2)) for (const g of gray) pairs.push([r.c, g.c]);
+  // Nến rỗng chỉ có viền mảnh nên ít điểm ảnh hơn hẳn cột khối lượng cùng màu: thử thêm bản đậm hơn.
+  const faint = groups.slice(0, 3).map(g => strong(g, 0.015));
+  for (let i = 0; i < faint.length; i++) for (let j = i + 1; j < faint.length; j++)
+    if (faint[i] !== reps[i] || faint[j] !== reps[j]) pairs.push([faint[i].c, faint[j].c]);
+  if (gray.length === 2 && !reps.length) pairs.push([gray[0].c, gray[1].c]);
+  // Viền nến rỗng quá mảnh nên màu đo được luôn nhạt hơn màu thật, và cột khối lượng (cũng là màu nến pha loãng) trông thành nến.
+  // Cột thì rộng nên đo màu được chính xác, và cột của hai màu pha loãng như nhau: màu nào có nến đặc sẽ cho biết
+  // độ pha loãng, từ đó suy ra màu thật của viền bên kia. Cột thật to không kém nến đặc; nhỏ hơn thì chỉ là rìa nhoè.
+  const top = g => g.reduce((a, b) => b.n > a.n ? b : a), most = Math.max(0, ...inks.map(p => p.n)), grays = inks.filter(p => chroma(minus(p.c, bg)) < dist(p.c, bg) * 0.25);
+  const toward = (c, t) => c.map((x, k) => bg[k] + (x - bg[k]) * t);
+  for (const g of groups) {
+    const full = strong(g, 0.15), pale = g.filter(p => dist(p.c, bg) < dist(full.c, bg) * 0.8), vol = pale.length && top(pale);
+    if (!vol || vol.n < Math.max(full.n * 0.8, most * 0.3)) continue;
+    const share = dist(vol.c, bg) / dist(full.c, bg);
+    if (share < 0.25 || dist(vol.c, toward(full.c, share)) > 20) continue;
+    for (const other of [...groups.filter(q => q !== g), grays].filter(q => q.length).map(top)) {
+      if (other.n < vol.n * 0.3 || other.n > vol.n * 3.3) continue;
+      const c = toward(other.c, 1 / share), real = c.map(x => Math.max(0, Math.min(255, x)));
+      if (dist(c, real) < 30 && !pairs.some(p => Math.min(dist(p[0], full.c) + dist(p[1], real), dist(p[1], full.c) + dist(p[0], real)) < 24)) pairs.push([full.c, real]);
+    }
+  }
+  return { bg, pairs: pairs.slice(0, 24), vivid: vivid.map(p => p.c), gray: inks.filter(p => chroma(p.c) < 45).slice(0, 4).map(p => p.c) };
+}

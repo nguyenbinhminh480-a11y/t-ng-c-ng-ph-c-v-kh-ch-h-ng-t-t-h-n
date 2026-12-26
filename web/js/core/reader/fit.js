@@ -1,0 +1,116 @@
+// Đo lại từng nến bằng bằng chứng của cả cột điểm ảnh, rồi nối cả dãy: giá mở nến này bằng giá đóng nến trước, nên một nến mờ hay bị che
+// được hai nến bên cạnh nói hộ. Cách nối tốt nhất toàn dãy được tìm bằng quy hoạch động, không chọn tham từng nến.
+import { median } from './color.js';
+import { Evidence, IDLE } from './evidence.js';
+import { Paint } from './paint.js';
+
+const SLIP = 0.6, JUMP = 5; // phạt mỗi hàng lệch giữa giá đóng nến trước và giá mở nến sau, và mức phạt nhiều nhất
+const GROW = 7; // bằng chứng tối thiểu để nhận thêm một nến ở mép
+// Một nến là rõ khi đủ bằng chứng, đủ trên từng hàng, và không đầu râu nào khuất dài quá HIDDEN lần bề dày nét râu. Ba mức này chọn theo
+// phép đo trên 44.510 nến: nến rõ đúng 99,4%, nến không rõ chỉ đúng 67%.
+const CLEAR = 10, CLEAR_ROW = 1.5, HIDDEN = 4;
+
+// Trả về các nến theo hàng của ảnh: k là màu, top và bottom là mép thân, high và low là đầu râu.
+export function fit(v, colors, best) {
+  const paint = new Paint(v, colors, best), ev = new Evidence(paint), known = new Map(best.cs.map(c => [c.slot, c])), { y0, rows, bw } = paint;
+  const place = s => ev.align(s, (known.get(s) ?? { high: best.band.y0 }).high, (known.get(s) ?? { low: best.band.y1 }).low);
+  if (bw >= 5) ev.hollow = pickHollow(ev, place);
+  let cells = Array.from({ length: paint.last - paint.first + 1 }, (_, i) => ({ s: paint.first + i, L: place(paint.first + i) }));
+  for (const dir of [-1, 1]) cells = grow(cells, dir, ev, place, best);
+
+  const { pen, joined } = pens(best.cs.filter(c => c.sure), best.up), cap = JUMP * Math.max(0, Math.min(1, (joined - 0.15) / 0.45));
+  const path = thread(cells, ev, { up: best.up, pen, cap });
+  return path.map(({ k, b, c }, i) => {
+    const { s, L } = cells[i], e = ev.weigh(s, L)[k], [a0, a1] = tie(q => e.out[q] - e.wick[q] - IDLE * q, e.high[b], 0, b), [d0, d1] = tie(q => e.wick[q] - e.out[q] + IDLE * q, e.low[c], c, rows);
+    // Đầu râu nằm trong một đoạn không rõ thì lấy giữa đoạn; đoạn quá dài thì lấy đầu gần thân.
+    const line = paint.w1 - paint.w0 + 1, zone = Math.max(4, Math.round(bw * 0.25), 8 * line), high = a1 - a0 <= zone ? (a0 + a1) / 2 : a1, low = d1 - d0 <= zone ? (d0 + d1) / 2 : d0;
+    const score = e.up[b] + e.down[c], sure = score >= CLEAR && score >= CLEAR_ROW * (Math.max(low, c) - Math.min(high, b)) && Math.max(a1 - a0, d1 - d0) <= HIDDEN * line;
+    return { slot: s, x: L + bw / 2, k, top: y0 + b, bottom: y0 + c - pen, high: y0 + Math.min(high, b), low: y0 + Math.max(low, c) - pen, score, sure };
+  });
+}
+
+// Nến đặc hay chỉ có viền: thử cả hai cách trên vài chục nến rải đều, cách nào hợp hơn hẳn thì theo.
+function pickHollow(ev, place) {
+  const { first, last } = ev.paint, sum = [0, [0, 0], [0, 0]], as = (s, L, hollow) => { ev.hollow = [false, hollow, hollow]; ev.weigh(s, L); return [0, ev.peak(1).t, ev.peak(2).t]; };
+  for (let s = first; s <= last; s += Math.max(1, Math.floor((last - first + 1) / 48))) {
+    const L = place(s), full = as(s, L, false), bare = as(s, L, true), k = Math.max(full[1], bare[1]) >= Math.max(full[2], bare[2]) ? 1 : 2;
+    sum[k][0] += Math.max(0, full[k]); sum[k][1] += Math.max(0, bare[k]);
+  }
+  return ev.paint.hollow.map((was, k) => k && sum[k][0] + sum[k][1] > 20 ? sum[k][1] > sum[k][0] * 1.08 : was);
+}
+
+// Nến sát mép ảnh hay bị che một phần: nhận thêm khi bằng chứng đủ mạnh và nối được với nến bên cạnh.
+function grow(cells, dir, ev, place, { cs }) {
+  const { paint } = ev, { w, y0, bw, w0, p, body } = paint, out = [...cells];
+  const least = Math.max(5, median(cs.filter(c => c.sure).map(c => c.low - c.high)) * 0.2); // thấp hơn mức này ở mép thì là vạch giá, không phải nến
+  const spill = (x, { b, c }) => { let n = 0; if (x >= 0 && x < w) for (let i = b; i < c; i++) n += Math.max(paint.ink((y0 + i) * w + x, body[1]), paint.ink((y0 + i) * w + x, body[2])) > 0.7; return n / (c - b); };
+  for (let more = true; more;) {
+    more = false;
+    const end = dir < 0 ? out[0] : out[out.length - 1], fresh = []; ev.weigh(end.s, end.L); const e = ev.strongest();
+    for (let t = 1; t <= 3 && !more; t++) {
+      const s = end.s + dir * t, L = place(s);
+      if (L + w0 < 0 || L < -bw * 0.5 || L + bw > w) break; // mép phải là trục giá nên nến bị cắt ở đó là nhãn
+      ev.weigh(s, L); const q = ev.strongest(); fresh.push({ s, L });
+      const alone = spill(L - 2, q) <= 0.35 && spill(L + bw + 1, q) <= 0.35 && (bw + 4 >= p || spill(L + bw + 3, q) <= 0.35); // mực tràn sang hai bên thì là chữ hay nhãn
+      const meets = q.a <= e.d + 2 && q.d >= e.a - 2 && Math.min(Math.abs(q.b - e.b), Math.abs(q.b - e.c), Math.abs(q.c - e.b), Math.abs(q.c - e.c)) <= 4;
+      if (q.t < GROW * t || q.d - q.a < least || !alone || !meets) continue;
+      if (dir < 0) out.unshift(...fresh.reverse()); else out.push(...fresh);
+      more = true;
+    }
+  }
+  return out;
+}
+
+// pen: nét vẽ mép dưới thân dày hơn mép trên bao nhiêu hàng, đo ở những cặp nến liền nhau cùng màu. joined: bao nhiêu phần nến nối liền nến trước.
+function pens(real, up) {
+  const tally = new Map(); let near = 0, pairs = 0;
+  for (let i = 1; i < real.length; i++) {
+    const a = real[i - 1], b = real[i]; if (b.slot !== a.slot + 1) continue;
+    const open = b.k === up ? b.bottom : b.top, g = a.k === up ? open - a.top : a.bottom - open;
+    pairs++; if (Math.abs(g) <= 3) near++;
+    if (a.k === b.k && g >= 0 && g <= 4) tally.set(g, (tally.get(g) ?? 0) + 1);
+  }
+  const most = [...tally].sort((a, b) => b[1] - a[1] || Math.abs(a[0] - 1) - Math.abs(b[0] - 1))[0];
+  return { pen: most ? most[0] : 1, joined: pairs ? near / pairs : 0 };
+}
+
+// Dãy nến hợp nhau nhất. Trạng thái là (màu, hàng của giá đóng). Trả về màu và thân [b, c) của từng ô.
+function thread(cells, ev, { up, pen, cap }) {
+  const n = ev.paint.rows, thin = Math.max(1, pen), back = [], fresh = () => [null, new Float64Array(n + 1).fill(-Infinity), new Float64Array(n + 1).fill(-Infinity)]; let was = null;
+  for (const { s, L } of cells) {
+    const k2 = ev.weigh(s, L), now = fresh(), open = [null, new Uint16Array(n + 1), new Uint16Array(n + 1)], T = new Float64Array(n + 1), from = new Uint32Array(n + 1);
+    if (was) { // T[r]: điểm tốt nhất của các nến trước nếu nến này mở ở hàng r; from[r]: nến trước đóng ở đâu, màu gì
+      let top = -Infinity, far = 0;
+      for (let r = 0; r <= n; r++) { const a = was[1][r] >= was[2][r]; T[r] = a ? was[1][r] : was[2][r]; from[r] = 2 * r + !a; if (T[r] > top) { top = T[r]; far = from[r]; } }
+      for (let r = 1; r <= n; r++) if (T[r - 1] - SLIP > T[r]) { T[r] = T[r - 1] - SLIP; from[r] = from[r - 1]; }
+      for (let r = n - 1; r >= 0; r--) if (T[r + 1] - SLIP > T[r]) { T[r] = T[r + 1] - SLIP; from[r] = from[r + 1]; }
+      for (let r = 0; r <= n; r++) if (top - cap > T[r]) { T[r] = top - cap; from[r] = far; }
+    }
+    { // nến tăng: mở ở mép dưới, đóng ở mép trên
+      const e = k2[up]; let top = -Infinity, arg = 0;
+      for (let b = n - thin; b >= 0; b--) { const c = b + thin, t = e.down[c] + T[Math.max(0, c - pen)]; if (t > top) { top = t; arg = c; } now[up][b] = e.up[b] + top; open[up][b] = arg; }
+    }
+    { // nến giảm: mở ở mép trên, đóng ở mép dưới
+      const k = 3 - up, e = k2[k]; let top = -Infinity, arg = 0;
+      for (let c = thin; c <= n; c++) { const b = c - thin, t = e.up[b] + T[b]; if (t > top) { top = t; arg = b; } const r = Math.max(0, c - pen), all = e.down[c] + top; if (all > now[k][r]) { now[k][r] = all; open[k][r] = arg; } }
+    }
+    back.push({ from: was && from, open }); was = now;
+  }
+  let k = 1, r = 0, top = -Infinity;
+  for (const q of [1, 2]) for (let i = 0; i <= n; i++) if (was[q][i] > top) { top = was[q][i]; k = q; r = i; }
+  const path = [];
+  for (const { from, open } of back.reverse()) {
+    const other = open[k][r], [b, c] = k === up ? [r, other] : [other, Math.max(other + thin, Math.min(n, r + pen))], first = k === up ? Math.max(0, c - pen) : b;
+    path.push({ k, b, c });
+    if (from) { r = from[first] >> 1; k = from[first] & 1 ? 2 : 1; }
+  }
+  return path.reverse();
+}
+
+// Đoạn hàng quanh at mà điểm gần như không đổi, trong khoảng [lo, hi].
+function tie(f, at, lo, hi) {
+  const least = f(at) - 0.35; let a = at, b = at;
+  while (a > lo && f(a - 1) >= least) a--;
+  while (b < hi && f(b + 1) >= least) b++;
+  return [a, b];
+}

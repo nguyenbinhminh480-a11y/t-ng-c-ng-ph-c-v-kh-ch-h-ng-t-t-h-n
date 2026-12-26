@@ -1,7 +1,7 @@
 // Kiểm thử vòng đời ImageBitmap và canvas nền của Photo.open(): chống rò rỉ bộ nhớ GPU, giữ sạch trạng thái khi lỗi hoặc đổi ảnh liên tiếp.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Photo } from '../web/js/photo.js';
+import { Photo } from '../web/js/ui/photo.js';
 
 function makeHarness({ contextFail = false, drawFail = false } = {}) {
   const els = new Map();

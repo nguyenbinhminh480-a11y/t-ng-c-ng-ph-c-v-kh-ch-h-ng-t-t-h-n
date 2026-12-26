@@ -39,7 +39,7 @@ test('máy chủ tĩnh phục vụ đúng tệp web/ và chặn truy cập trái
     assert.equal(head.body.length, 0);
     assert.equal(Number(head.headers['content-length']), home.body.length);
 
-    const js = await request(port, '/js/app.js');
+    const js = await request(port, '/js/main.js');
     assert.equal(js.status, 200);
     assert.match(js.headers['content-type'], /^text\/javascript/);
 

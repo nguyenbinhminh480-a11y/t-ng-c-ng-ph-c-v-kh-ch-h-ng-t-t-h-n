@@ -3,9 +3,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { TF_NAME, TF_GROUPS, countdown, liveStatus, findLabel, parseIntRange, pct, pctClass, rangePct } from '../web/js/format.js';
-import { placePopover, summarizeScope, summarizeSpan, summarizeConfig } from '../web/js/popover.js';
-import { ink, fit, drawHit } from '../web/js/draw.js';
+import { TF_NAME, TF_GROUPS, countdown, liveStatus, findLabel, parseIntRange, pct, pctClass, rangePct } from '../web/js/ui/format.js';
+import { placePopover, summarizeScope, summarizeSpan, summarizeConfig } from '../web/js/ui/popover.js';
+import { ink, fit, drawHit } from '../web/js/ui/draw.js';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const read = f => readFileSync(path.join(ROOT, f), 'utf8');
@@ -271,7 +271,7 @@ test('countdown và liveStatus gọn sạch: bỏ chữ "đóng nến sau" và c
 });
 
 test('thanh đầu trực tiếp gói gọn 1 hàng: giá, biến động, đếm ngược và chấm cảnh báo nằm trong .lv-bar, không còn .ticker thừa', () => {
-  const html = read('web/index.html'), css = read('web/style.css'), liveJs = read('web/js/live-sample.js');
+  const html = read('web/index.html'), css = read('web/style.css'), liveJs = read('web/js/ui/live-sample.js');
   assert.doesNotMatch(html, /class="ticker"/, 'không được tách riêng hàng .ticker gây thừa khoảng trống');
   assert.doesNotMatch(css, /\.ticker\b/, 'CSS không còn quy tắc .ticker thừa');
   assert.doesNotMatch(liveJs, /đóng nến sau /, 'không hiện chữ thừa "đóng nến sau" trước bộ đếm ngược');
@@ -294,9 +294,9 @@ test('nút Tìm ngắn gọn và luôn nằm chung 1 hàng với ô phạm vi tr
   assert.deepEqual(findLabel(500_000), ['Tìm', '0,50 MB', 'Tìm 0,50 MB: tải nến về rồi tìm đoạn giống']);
   assert.deepEqual(findLabel(15_900_000), ['Tìm', '15,9 MB', 'Tìm 15,9 MB: tải nến về rồi tìm đoạn giống']);
 
-  const html = read('web/index.html'), css = read('web/style.css'), appJs = read('web/js/app.js');
+  const html = read('web/index.html'), css = read('web/style.css'), appJs = read('web/js/main.js');
   assert.match(html, /id="find"[^>]*>Tìm<\/button>/, 'nút tìm mặc định chỉ ghi "Tìm"');
-  assert.doesNotMatch(appJs, /`Tìm đoạn giống/, 'app.js không được ghi lại chữ dài "Tìm đoạn giống" lên nút');
+  assert.doesNotMatch(appJs, /`Tìm đoạn giống/, 'main.js không được ghi lại chữ dài "Tìm đoạn giống" lên nút');
   assert.match(css, /\.act-row\{[^}]*grid-template-columns:minmax\(0,1fr\) auto/, 'hàng hành động phải đặt ô phạm vi + nút Tìm trên cùng 1 hàng');
   assert.doesNotMatch(css, /\.big\{[^}]*width:100%/, 'nút Tìm không kéo dãn full chiều rộng tạo khoảng trống thừa');
   const mobile = css.match(/@media\(max-width:560px\)\{([\s\S]*?)\n@media/)?.[1] ?? '';
@@ -353,13 +353,13 @@ test('drawHit vẽ an toàn với mẫu 1 nến và gộp theo cột điểm ả
 });
 
 test('Mẫu đối chiếu và Xem tiếp dùng ô nhập số thủ công không giới hạn (từ 1 trở lên), bỏ hẳn thanh trượt/nút bấm sẵn và bỏ toàn bộ khối tóm tắt + Giống ngay lúc này', () => {
-  const html = read('web/index.html'), css = read('web/style.css'), appJs = read('web/js/app.js'), liveJs = read('web/js/live-sample.js');
+  const html = read('web/index.html'), css = read('web/style.css'), appJs = read('web/js/main.js'), liveJs = read('web/js/ui/live-sample.js');
   // Không còn thanh trượt #lv-len dạng range hay dãy nút bấm sẵn #lv-lens / #ahead-chips
   assert.doesNotMatch(html, /type="range"[^>]*id="lv-len"|id="lv-len"[^>]*type="range"/, '#lv-len không còn là thanh trượt range');
   assert.doesNotMatch(html, /id="lv-lens"|id="ahead-chips"|id="lv-len-text"/, 'không còn nút chọn nhanh số nến hay xem tiếp');
   assert.match(html, /<input type="number" id="lv-len" inputmode="numeric" min="1" step="1">/, '#lv-len nhận số nguyên từ 1 và không có thuộc tính max');
   assert.match(html, /<input type="number" id="ahead" inputmode="numeric" min="0" step="1" placeholder="= mẫu">/, '#ahead nhận số nguyên từ 0 và không có thuộc tính max');
-  assert.doesNotMatch(appJs, /MAX_LEN|MAX_AHEAD/, 'app.js không còn trần giả MAX_LEN/MAX_AHEAD');
+  assert.doesNotMatch(appJs, /MAX_LEN|MAX_AHEAD/, 'main.js không còn trần giả MAX_LEN/MAX_AHEAD');
   assert.doesNotMatch(liveJs, /MAX_LEN/, 'live-sample.js không còn trần giả MAX_LEN');
 
   // Chống Safari iOS tự phóng to khi chạm ô nhập trên điện thoại
@@ -369,7 +369,7 @@ test('Mẫu đối chiếu và Xem tiếp dùng ô nhập số thủ công khôn
   // Bỏ hẳn toàn bộ khối tóm tắt (#summary, #sum-bar, #caveat) và bảng Giống ngay lúc này (#radar, #radar-grid)
   assert.doesNotMatch(html, /id="summary"|id="sum-bar"|id="sum-text"|id="sum-from"|id="caveat"|id="radar"|id="radar-grid"|id="radar-note"|class="found-head"|Giống ngay lúc này|Lưu ý thống kê/, 'không còn khối #summary hay #radar trong HTML');
   assert.doesNotMatch(css, /#summary|#sum-bar|#sum-text|#sum-from|#caveat|#radar|\.found-head/, 'không còn CSS thừa của #summary hay #radar');
-  assert.doesNotMatch(appJs, /radar\.js|stats\.js|sum-bar|sum-text|sum-from|caveat|radar-grid|radar-note|ahead-chips/, 'app.js không còn tham chiếu tới radar/stats/summary');
+  assert.doesNotMatch(appJs, /radar\.js|stats\.js|sum-bar|sum-text|sum-from|caveat|radar-grid|radar-note|ahead-chips/, 'main.js không còn tham chiếu tới radar/stats/summary');
   assert.doesNotMatch(liveJs, /lv-lens|lv-len-text/, 'live-sample.js không còn tham chiếu tới #lv-lens hay #lv-len-text');
 });
 
@@ -445,14 +445,14 @@ test('pct, pctClass và rangePct không bao giờ hiện +0,00% / −0,00% kèm 
     assert.equal(rangePct(bad), '');
   }
 
-  // Bất biến đồng bộ: app.js và live-sample.js đều dùng pctClass chung làm nguồn chân lý duy nhất.
-  const appJs = read('web/js/app.js'), liveJs = read('web/js/live-sample.js');
-  assert.match(appJs, /class="\$\{pctClass\(o\.change\)\}"/, 'app.js phải dùng pctClass(o.change)');
+  // Bất biến đồng bộ: main.js và live-sample.js đều dùng pctClass chung làm nguồn chân lý duy nhất.
+  const appJs = read('web/js/main.js'), liveJs = read('web/js/ui/live-sample.js');
+  assert.match(appJs, /class="\$\{pctClass\(o\.change\)\}"/, 'main.js phải dùng pctClass(o.change)');
   assert.match(liveJs, /pctClass\(move\)/, 'live-sample.js phải dùng pctClass(move)');
 });
 
 test('find() kiểm tra mẫu rỗng trước khi đọc mốc thời gian before của sampler', () => {
-  const appJs = read('web/js/app.js');
+  const appJs = read('web/js/main.js');
   const body = appJs.slice(appJs.indexOf('async function find('), appJs.indexOf('// Mẫu đã đổi:'));
   const guardAt = body.indexOf('if (!s');
   const beforeAt = body.indexOf('sampler.feed.rows.at(-sampler.n)');

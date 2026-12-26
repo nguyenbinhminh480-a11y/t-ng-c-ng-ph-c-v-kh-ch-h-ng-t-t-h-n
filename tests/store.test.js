@@ -4,15 +4,12 @@ import assert from 'node:assert/strict';
 import { FakeBinance } from './fake-binance.js';
 import { candles, edition, pack, START, HOUR } from './fake-store.js';
 import { allScores, best } from './oracle.js';
+import { shelf, boxes, disk } from './fake-browser.js';
 
-// Trình duyệt giả: nơi lưu tệp đã tải, và máy chủ mà bài kiểm thử đổi được từng phần.
-const shelf = new Map();
-let putHook = null;
-globalThis.caches = { open: async () => ({
-  match: async u => shelf.has(u) ? new Response(shelf.get(u)) : undefined, delete: async u => shelf.delete(u.url ?? u),
-  put: async (u, res) => { if (putHook) putHook(u); shelf.set(u, Buffer.from(await res.arrayBuffer())); }, keys: async () => [...shelf.keys()].map(url => ({ url })),
-}) };
-let menu, files, sea, asked = [], how = body => new Response(body);
+// Máy chủ mà bài kiểm thử đổi được từng phần.
+let menu, files, sea, asked = [], how = body => new Response(body), visits = 0;
+const tick = performance.now.bind(performance);
+performance.now = () => tick() + visits * 36e5; // mỗi lần mở trang cách nhau một giờ, để trang hỏi lại giờ sàn của bài đó
 globalThis.fetch = async (u, init = {}) => {
   u = new URL(u); asked.push(u.pathname);
   if (u.hostname === 'data-api.binance.vision') { const { status, body } = sea.reply(u); return Response.json(body, { status }); }
@@ -20,17 +17,21 @@ globalThis.fetch = async (u, init = {}) => {
   const f = files[u.pathname.replace('/data/', '')];
   return f ? how(f, init) : new Response('', { status: 404 });
 };
-const { Store } = await import('../web/js/store.js');
-const { decode } = await import('../web/js/codec.js');
-const { Pool } = await import('../web/js/pool.js');
-const { search } = await import('../web/js/search.js');
-const { run } = await import('../web/js/worker.js');
+const { Store } = await import('../web/js/service/store.js');
+const { decode } = await import('../web/js/core/codec.js');
+const { contextMeta } = await import('../web/js/core/score.js');
+const { Pool } = await import('../web/js/service/pool.js');
+const { search } = await import('../web/js/service/search.js');
+const { run } = await import('../web/js/service/jobs.js');
+const { pull } = await import('../web/js/io/net.js');
+const { now: exchangeNow } = await import('../web/js/io/binance.js');
+const { stopwatch, notes } = await import('../web/js/service/journal.js');
 const pool = { run: async (op, args) => run({ op, args: args() }), stop() {} };
 
 let name = 0;
 // Trang vừa mở khi máy chủ đang có bản dài opened; sàn đang ở nến thứ rows.length.
 async function visit(rows, opened) {
-  const e = edition(rows.slice(0, opened)); serve(e); shelf.clear(); asked = []; how = body => new Response(body);
+  const e = edition(rows.slice(0, opened)); serve(e); shelf.clear(); boxes.tail?.clear(); disk.quota = Infinity; asked = []; visits++; how = body => new Response(body);
   sea = new FakeBinance(e.manifest, () => START + rows.length * HOUR + 5000);
   sea.paint['BTC/1h'] = { from: 0, px: rows.flat().map(v => v / 100) };
   return (await Store.open(new URL(`http://kho${name++}.test/data/`))).BTC;
@@ -138,11 +139,10 @@ test('đang tải thì mạng nghẽn: bỏ sau 20 giây im lặng rồi thử l
   mock.timers.reset();
 });
 
-test('giá vượt sức chứa của Float32 (BTC trên 167.772 USD): đúng từng cent trong tệp, phần nối và lúc tìm', async () => {
+test('giá cao (BTC trên 167.772 USD, quá sức chứa của số thực 32 bit): đúng từng cent trong tệp, phần nối và lúc tìm', async () => {
   const rows = candles(1100, 17_000_001), s = await visit(rows, 1000);
   assert.ok(rows.flat().some(v => v > 2 ** 24 && v % 2), 'dữ liệu thử phải có giá lẻ trên 2^24');
   assert.deepEqual([...decode(pack(rows)).px], rows.flat());
-  assert.ok(decode(pack(candles(100, 6e6))).px instanceof Float32Array, 'giá vừa thì vẫn dùng loại gọn');
   await s.refresh('1h');
   assert.deepEqual([...(await s.range('1h', 0, 1100)).px], rows.flat());
   const { hits } = await search([{ store: s, tf: '1h' }], pool, flat(rows, 990, 1010), () => {});
@@ -167,8 +167,21 @@ test('nhiều đoạn giống nằm hai bên ranh giới khối: vẫn đúng 20
   assert.deepEqual(wrong, []);
 });
 
+test('lấy cả trăm đoạn thì ranh giới khối nào cũng có mặt: đoạn ở khối trước loại đoạn ở khối sau và ngược lại, danh sách vẫn đúng', async () => {
+  let seed = 4711, p = 5e6;
+  const r = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+  const rows = Array.from({ length: 1500 }, () => { const o = p, c = p = Math.round(o + (r() - 0.5) * 40000); return [o, Math.max(o, c) + Math.round(r() * 9000), Math.min(o, c) - Math.round(r() * 9000), c]; });
+  const e = edition(rows, { block: 30, overlap: 20 }), all = { px: rows.flat(), idle: new Uint8Array(rows.length), n: rows.length };
+  serve(e); shelf.clear(); how = body => new Response(body); sea = new FakeBinance(e.manifest, () => START + rows.length * HOUR); sea.status = 500;
+  const s = (await Store.open(new URL(`http://kho${name++}.test/data/`))).BTC, wrong = [];
+  for (const n of [5, 8, 13, 21]) for (let i = 11; i < rows.length - n; i += 311) {
+    const sample = flat(rows, i, i + n), { hits } = await search([{ store: s, tf: '1h' }], pool, sample, () => {}, undefined, { keep: 400 });
+    if (String(hits.map(h => h.i)) !== String(best(allScores(sample, all), n, 400).map(h => h.i))) wrong.push(`${n} nến từ ${i}`);
+  }
+  assert.deepEqual(wrong, []);
+});
+
 test('mẫu 1–4 nến kèm siêu dữ liệu bối cảnh qua nhiều ranh giới khối (overlap lớn lẫn overlap nhỏ): khớp tuyệt đối vét cạn và không đếm trùng rise()', async () => {
-  const { contextMeta } = await import('../web/js/match.js');
   // Đặt ứng viên giống hệt mẫu ngay tại biên khối i=500 (local 0 của khối 5) sau 14 nến biên độ lớn gấp 10 lần.
   let seed = 7919, p = 5e6;
   const r = () => (seed = seed * 16807 % 2147483647) / 2147483647;
@@ -189,7 +202,7 @@ test('mẫu 1–4 nến kèm siêu dữ liệu bối cảnh qua nhiều ranh gi�
 
   for (const overlap of [60, 8]) { // 60: tận dụng phần chồng sẵn (0 slice phụ); 8: tự cắt slice bối cảnh ở ranh giới
     const e = edition(rows, { block: 100, overlap });
-    serve(e); shelf.clear(); how = body => new Response(body); sea = new FakeBinance(e.manifest, () => START + rows.length * HOUR); sea.status = 500;
+    serve(e); shelf.clear(); boxes.tail?.clear(); how = body => new Response(body); sea = new FakeBinance(e.manifest, () => START + rows.length * HOUR); sea.status = 500;
     const s = (await Store.open(new URL(`http://kho${name++}.test/data/`))).BTC;
 
     for (const n of [1, 2, 3, 4]) {
@@ -239,7 +252,7 @@ test('bấm Dừng đúng lúc trang đang lấy danh mục mới: dừng ngay, 
 });
 
 test('không tạo được worker: làm lần lượt từng khối để trang vẫn bấm được, dừng là thôi, lượt sau thử worker lại', async () => {
-  const rows = candles(3000, 6e6), s = await visit(rows, 3000), here = new Pool(3), list = [{ store: s, tf: '1h' }], sample = flat(rows, 700, 730);
+  const rows = candles(3000, 6e6), s = await visit(rows, 3000), here = new Pool(3, { url: 'worker.js', here: async () => run }), list = [{ store: s, tf: '1h' }], sample = flat(rows, 700, 730);
   const want = (await search(list, pool, sample, () => {})).hits.map(h => h.i);
   let now = 0, most = 0, loads = 0;
   how = async body => { if (typeof body !== 'string') { loads++; most = Math.max(most, ++now); await new Promise(setImmediate); now--; } return new Response(body); };
@@ -256,13 +269,12 @@ test('không tạo được worker: làm lần lượt từng khối để trang
     for (const kind of [dead, lively]) {
       globalThis.Worker = kind; made = 0; fresh();
       assert.deepEqual((await search(list, here, sample, () => {})).hits.map(h => h.i), want);
-      assert.deepEqual([made, most], [3, kind === dead ? 1 : 3]);
+      assert.deepEqual([made, most], [3, kind === dead ? 1 : 6]); // mỗi worker tải sẵn việc kế tiếp
     }
   } finally { delete globalThis.Worker; }
 });
 
 test('hủy Store.range() và pull() bằng AbortSignal: dừng ngay, không làm hỏng bộ nhớ đệm dùng chung', async () => {
-  const { pull } = await import('../web/js/net.js');
   const rows = candles(900, 6e6), s = await visit(rows, 900);
   let release, waiting = false;
   const gate = new Promise(ok => { release = ok; });
@@ -295,7 +307,6 @@ test('hủy Store.range() và pull() bằng AbortSignal: dừng ngay, không là
 });
 
 test('nơi lưu báo đầy (QuotaExceededError): không đánh dấu "đã có sẵn" cho tệp chưa lưu được, phản ánh đúng từng khối', async () => {
-  const quotaErr = () => new DOMException('Quota exceeded', 'QuotaExceededError');
   const rows = candles(900, 6e6); // 2 khối (500 + 400)
   const s1 = await visit(rows, 900);
   const fullBytes = s1.bytes('1h');
@@ -303,38 +314,37 @@ test('nơi lưu báo đầy (QuotaExceededError): không đánh dấu "đã có 
 
   try {
     // 1. Nơi lưu đầy hoàn toàn khi search(): vẫn tìm đúng kết quả nhưng left() phải giữ nguyên 100% vì lưu được 0/2 khối.
-    putHook = () => { throw quotaErr(); };
+    disk.full = () => true;
     const { hits } = await search([{ store: s1, tf: '1h' }], pool, flat(rows, 100, 130), () => {});
     assert.equal(hits[0].i, 100);
-    assert.equal(shelf.size, 0);
+    assert.deepEqual([...shelf.keys()].filter(u => u.includes('.bin')), []);
     assert.equal(s1.left(['1h']), fullBytes, 'lưu 0/2 khối thì không được báo còn 0 byte');
 
     // 2. Nơi lưu đầy một nửa (chỉ lưu được khối 0, khối 1 báo đầy) qua Store.range(): left() phải đúng bằng dung lượng khối 1.
     const s2 = await visit(rows, 900);
     const [u0, u1] = [s2.url('1h', 0), s2.url('1h', 1)];
-    putHook = u => { if (u === u1) throw quotaErr(); };
+    disk.full = u => u === u1;
     assert.deepEqual([...(await s2.range('1h', 480, 40)).px], flat(rows, 480, 520));
     assert.equal(shelf.has(u0), true);
     assert.equal(shelf.has(u1), false);
     assert.equal(s2.left(['1h']), s2.tf['1h'].blocks[1].bytes, 'chỉ khối 0 lưu được nên left() phải đúng bằng khối 1');
 
-    // 3. Bản lưu cũ bị hỏng bị xóa khỏi Cache Storage, sau đó ghi lại gặp đầy chỗ: phải bỏ khỏi saved.
+    // 3. Bản lưu cũ bị hỏng bị xóa khỏi Cache Storage, sau đó ghi lại gặp đầy chỗ: phải coi là chưa có.
     const s3 = await visit(rows, 900);
     const b0 = s3.url('1h', 0);
     shelf.set(b0, Buffer.from('bản lưu hỏng'));
-    s3.saved.add(b0);
+    s3.shelf.note(b0, true);
     assert.equal(s3.left(['1h']), s3.tf['1h'].blocks[1].bytes);
-    putHook = () => { throw quotaErr(); };
+    disk.full = () => true;
     assert.deepEqual([...(await s3.range('1h', 10, 20)).px], flat(rows, 10, 30));
     assert.equal(shelf.has(b0), false);
-    assert.equal(s3.left(['1h']), s3.bytes('1h'), 'bản hỏng đã bị xóa và không ghi lại được thì phải bỏ khỏi saved');
+    assert.equal(s3.left(['1h']), s3.bytes('1h'), 'bản hỏng đã bị xóa và không ghi lại được thì phải coi là chưa có');
   } finally {
-    putHook = null;
+    disk.full = () => false;
   }
 });
 
 test('pull() xử lý sạch Response không có luồng res.body (body=null, HTTP 204) thay vì lỗi TypeError', async () => {
-  const { pull } = await import('../web/js/net.js');
   const payload = Uint8Array.from([1, 2, 3, 4, 5, 6]);
   const rows = candles(600, 6e6), s = await visit(rows, 600);
 
@@ -420,11 +430,10 @@ test('search() gỡ bỏ abort listener sau khi xong và từ chối ngay khi Ab
 });
 
 test('Store.refresh(): không nhân đôi nến vừa đóng vào t.form khi đồng hồ lệch nhẹ, và dừng ngay khi gặp nến đang chạy hoặc trang 1000 nến không tiến tới', async () => {
-  const { now: binanceNow } = await import('../web/js/binance.js');
   const rows = candles(1005, 6e6), s = await visit(rows, 1000);
   const kline = (slotIdx, px, open = false) => {
     const t = START + slotIdx * HOUR;
-    const closeTime = open ? Math.max(t + HOUR - 1, Math.ceil(binanceNow()) + 60_000) : t + HOUR - 1;
+    const closeTime = open ? Math.max(t + HOUR - 1, Math.ceil(exchangeNow()) + 60_000) : t + HOUR - 1;
     return [t, ...px.map(v => String(v / 100)), '1', closeTime];
   };
 
@@ -515,3 +524,91 @@ test('Store.refresh(): không nhân đôi nến vừa đóng vào t.form khi đ�
   }
 });
 
+test('máy hết chỗ: không nhận là đã có sẵn, dọn khối không dùng tới để giữ khối đang cần', async () => {
+  const rows = candles(3000, 6e6), s = await visit(rows, 3000), all = s.tf['1h'].blocks.map((b, k) => ({ url: s.url('1h', k), bytes: b.bytes })), sum = l => l.reduce((n, b) => n + b.bytes, 0);
+  const find = before => search([{ store: s, tf: '1h' }], pool, flat(rows, 700, 730), () => {}, undefined, { before }), held = () => sum(all.filter(b => shelf.has(b.url)));
+  disk.quota = sum(all.slice(0, 2)) + 10; // chỉ đủ chỗ cho hai khối trong sáu
+  await find();
+  assert.equal(shelf.size, 2); assert.equal(s.left(['1h']), sum(all) - held(), 'còn phải tải đúng phần chưa giữ được'); assert.equal(s.shelf.full, true);
+  await find(); assert.equal(shelf.size, 2, 'mọi khối đều cần thì không bỏ khối đang giữ để giữ khối khác');
+  // Kho khác trên cùng máy chủ (ví dụ bản thử của trang) không bị động tới; khối thừa của kho này thì được dọn.
+  shelf.clear(); disk.quota = Infinity; await s.shelf.look(); await find(); assert.equal(s.left(['1h']), 0); assert.equal(s.shelf.full, false);
+  assert.equal(s.shelf.used, sum(all)); await s.shelf.clear(); assert.equal(shelf.size, 0); assert.equal(s.left(['1h']), sum(all));
+});
+
+test('thiếu chỗ thì bỏ khối của khung khác trước, và chỉ bỏ vừa đủ', async () => {
+  const rows = candles(3000, 6e6), e = edition(rows), t = e.manifest.assets.BTC.tf;
+  t['2h'] = { ...t['1h'], step: 2 * HOUR, blocks: t['1h'].blocks.map((b, k) => ({ ...b, file: `btc/2h-0${k}.bin` })) };
+  for (const f of Object.keys(e.files)) e.files[f.replace('1h', '2h')] = e.files[f];
+  serve(e); shelf.clear(); boxes.tail?.clear(); how = body => new Response(body); sea = new FakeBinance(e.manifest, () => START); sea.status = 500;
+  const s = (await Store.open(new URL(`http://kho${name++}.test/data/`))).BTC, of = tf => s.tf[tf].blocks.filter((_, k) => shelf.has(s.url(tf, k))).length, find = tf => search([{ store: s, tf }], pool, flat(rows, 700, 730), () => {});
+  disk.quota = Infinity; await find('1h'); assert.equal(of('1h'), 6);
+  disk.quota = Math.round(s.bytes('1h') * 1.5); await find('2h'); // còn chỗ cho nửa số khối
+  assert.equal(of('2h'), 6); assert.equal(s.left(['2h']), 0); assert.ok(of('1h') >= 2 && of('1h') < 6, `giữ lại ${of('1h')} khối của khung kia`);
+  disk.quota = Infinity;
+});
+
+test('danh mục hỏng hay thiếu: nói rõ bằng tiếng Việt, không mở kho', async () => {
+  const { manifest } = edition(candles(900, 6e6)), open = () => Store.open(new URL(`http://kho${name++}.test/data/`), ['1h']), t = () => structuredClone(manifest), edit = f => { const m = t(); f(m.assets.BTC.tf['1h'], m); return m; };
+  how = body => new Response(body); files = {};
+  const wrongs = { 'trang báo lỗi thay cho danh mục': '<html>404</html>', 'rỗng': '', 'chữ null': 'null', 'thiếu đồng': { ...t(), assets: {} }, 'đồng trống': { ...t(), assets: { BTC: {} } }, 'thiếu khung': edit((x, m) => { m.assets.BTC.tf = { '2h': x }; }),
+    'thiếu một khối': edit(x => { x.blocks.pop(); }), 'số nến lẻ': edit(x => { x.count = 900.5; }), 'giá đóng bằng 0': edit(x => { x.close = 0; }), 'tệp trỏ ra ngoài': edit(x => { x.blocks[0].file = '//la.example/x.bin'; }), 'mã băm lạ': edit(x => { x.blocks[1].hash = 'zz'; }), 'thiếu cỡ khối': edit((_, m) => { delete m.block; }) };
+  for (const [what, m] of Object.entries(wrongs)) {
+    const text = typeof m === 'string' ? m : JSON.stringify(m);
+    how = body => new Response(typeof body === 'string' ? text : body); menu = {};
+    await assert.rejects(open(), /^Error: Danh mục dữ liệu nến không hợp lệ/, what);
+  }
+  how = body => new Response(body); menu = manifest; await open();
+});
+
+test('không lấy được danh mục thì mở kho bằng danh mục lần trước: đúng từng nến, và không phải chờ; máy chủ đổi cách ghi thì nói rõ', async () => {
+  const rows = candles(900, 6e6), s = await visit(rows, 900); await s.range('1h', 0, 900); await new Promise(ok => setTimeout(ok, 20));
+  const reopen = async () => { asked = []; visits++; return (await Store.open(new URL(s.base))).BTC; }, text = JSON.stringify(menu);
+  for (const [what, answer] of Object.entries({ 'mất mạng': () => { throw new TypeError('Failed to fetch'); }, 'máy chủ trả trang lỗi': () => new Response('<html>502</html>'), 'lỗi 503': () => new Response('', { status: 503 }) })) {
+    how = answer; const t = tick(), off = await reopen();
+    assert.equal(off.count('1h'), 900, what); assert.ok(tick() - t < 500, `${what}: mở mất ${Math.round(tick() - t)} ms`); assert.equal(asked.length, 1, what);
+    assert.deepEqual([...(await off.range('1h', 700, 200)).px], flat(rows, 700, 900), what); assert.deepEqual(asked.filter(p => p.endsWith('.bin')), [], `${what}: nến lấy từ máy`);
+  }
+  how = () => new Promise(() => {}); mock.timers.enable({ apis: ['setTimeout'] }); // mạng treo: chờ 6 giây rồi thôi
+  try { let got = null; const job = reopen().then(x => { got = x; }); for (let k = 0; k < 6; k++) { await new Promise(ok => setImmediate(ok)); await new Promise(ok => setImmediate(ok)); assert.ok(!got, `bỏ cuộc sau ${k} giây`); mock.timers.tick(1000); } await job; assert.equal(got.count('1h'), 900); } finally { mock.timers.reset(); }
+  how = () => new Response(text.replace('{', '{"format":2,')); await assert.rejects(reopen(), { code: 'old', message: /đổi cách ghi.*Hãy tải lại trang/ });
+  how = body => new Response(body); assert.equal((await reopen()).count('1h'), 900);
+});
+
+test('phần nến nối từ sàn được giữ trên máy: mở lại chỉ hỏi phần mới, mất mạng vẫn có, hỏng hay không liền thì bỏ', async () => {
+  const rows = candles(4600, 6e6), reopen = async () => { asked = []; return (await Store.open(new URL(menu.base))).BTC; }, asks = () => asked.filter(p => p.endsWith('/klines')).length;
+  const s = await visit(rows, 1000); menu.base = `http://kho${name - 1}.test/data/`;
+  await s.refresh('1h'); assert.equal(asks(), 4, 'lần đầu: 3.600 nến là 4 lần hỏi');
+  await new Promise(ok => setTimeout(ok, 20)); // ghi xuống máy là việc chạy ngầm
+  const again = await reopen(); await again.refresh('1h');
+  assert.equal(asks(), 1); assert.deepEqual([...(await again.range('1h', 900, 3700)).px], flat(rows, 900, 4600));
+  sea.status = 500; const off = await reopen(); await off.refresh('1h').catch(() => {});
+  assert.equal(off.count('1h'), 4600); assert.deepEqual([...(await off.range('1h', 4590, 10)).px], flat(rows, 4590, 4600)); sea.status = 200;
+  // Kho có bản dài hơn: phần đã nằm trong tệp thì thôi.
+  const { base } = menu; serve(edition(rows.slice(0, 3000))); menu.base = base;
+  const longer = await reopen(); await longer.refresh('1h'); assert.equal(asks(), 1); assert.deepEqual([...(await longer.range('1h', 2990, 1610)).px], flat(rows, 2990, 4600));
+  const [[key, good]] = boxes.tail;
+  for (const [what, bad] of Object.entries({ 'giá hỏng': { ...good, px: good.px.with(5, 0) }, 'khác bước giá': { ...good, digits: 4 }, 'cách tệp một quãng': { ...good, t: START + 3500 * HOUR }, 'giờ mở lệch khung': { ...good, t: good.t + 5 } })) {
+    boxes.tail.set(key, bad);
+    const x = await reopen(); await x.refresh('1h');
+    assert.deepEqual([...(await x.range('1h', 2990, 1610)).px], flat(rows, 2990, 4600), what); assert.equal(asks(), 2, `${what}: hỏi lại sàn từ đầu`);
+    await new Promise(ok => setTimeout(ok, 20));
+  }
+});
+
+test('giờ sàn đo được chậm hơn nến sàn trả về: dừng ở nến đang chạy, không hỏi mãi một trang', async () => {
+  const rows = candles(4600, 6e6), s = await visit(rows, 1000), reply = sea.reply.bind(sea);
+  sea.reply = u => u.pathname.endsWith('/time') ? { status: 200, body: { serverTime: START + 1200 * HOUR + 5000 } } : asked.length > 50 ? assert.fail('hỏi mãi') : reply(u);
+  await s.refresh('1h');
+  assert.equal(s.count('1h'), 1200); assert.equal(s.size('1h'), 1201);
+});
+
+test('mỗi lượt tìm ghi lại từng chặng: chờ sàn, quét; và trong lúc quét thì tải, mở nén, gộp, so mỗi thứ bao lâu', async () => {
+  const rows = candles(1600, 6e6), s = await visit(rows, 1000), watch = stopwatch('Tìm');
+  let turn = Promise.resolve();
+  const line = { run: (op, args) => turn = turn.then(() => run({ op, args: args() })), stop() {} }; // đúng một luồng: việc này xong mới tới việc kia
+  const { spent, fast } = await search([{ store: s, tf: '1h' }], line, flat(rows, 700, 730), () => {}, undefined, { watch });
+  watch.done('xong'); assert.deepEqual(notes()[0].laps.map(l => l[0]), ['chờ sàn', 'quét']);
+  assert.deepEqual(Object.keys(spent), ['tải', 'mở nén', 'gộp', 'so']); const all = Object.values(spent); assert.ok(all.every(v => v >= 0) && spent.so > 0, JSON.stringify(spent));
+  assert.ok(all.reduce((a, b) => a + b, 0) <= notes()[0].laps[1][1] + 1, 'một luồng thì các việc cộng lại không thể lâu hơn cả lượt quét'); assert.equal(fast, true);
+});
