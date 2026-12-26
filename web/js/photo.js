@@ -6,7 +6,7 @@ import { CTX_LEN, contextMeta } from './match.js';
 import { closePopovers } from './popover.js';
 
 const $ = id => document.getElementById(id), clip = (v, hi) => Math.max(0, Math.min(hi, v));
-const MARK = '#d400d4', GUESS = '#ff8a00', CHOSEN = '#101214', MAX_SIDE = 2400;
+const MARK = '#d400d4', GUESS = '#ff8a00', CHOSEN = '#101214', MAX_SIDE = 2400, PICK_RADIUS_PX = 4;
 const WAY = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 const HINT = {
   null: ['Dán (Ctrl+V) hoặc thả ảnh · xử lý tại máy'],
@@ -205,13 +205,24 @@ export class Photo {
   }
 
   #pick(x, y) {
-    // Màu hay gặp nhất quanh điểm chạm, bỏ qua nền.
-    const g = this.image.getContext('2d'), R = 4, d = g.getImageData(Math.max(0, x - R), Math.max(0, y - R), 2 * R + 1, 2 * R + 1).data, seen = new Map();
-    for (let i = 0; i < d.length; i += 4) {
-      const c = [d[i], d[i + 1], d[i + 2]], key = c.map(v => v >> 4).join(), s = seen.get(key) || { n: 0, c };
-      const i0 = i / 4, off = Math.hypot(i0 % (2 * R + 1) - R, Math.floor(i0 / (2 * R + 1)) - R);
-      s.n += 1 / (1 + off); seen.set(key, s);
+    // Màu hay gặp nhất quanh điểm chạm (cắt đúng trong biên ảnh, đo khoảng cách từ đúng pixel chạm).
+    const { width: W, height: H } = this.image;
+    const cx = Math.round(clip(x, W - 1)), cy = Math.round(clip(y, H - 1));
+    const x0 = Math.max(0, cx - PICK_RADIUS_PX), y0 = Math.max(0, cy - PICK_RADIUS_PX);
+    const w = Math.min(W, cx + PICK_RADIUS_PX + 1) - x0, h = Math.min(H, cy + PICK_RADIUS_PX + 1) - y0;
+    const d = this.image.getContext('2d').getImageData(x0, y0, w, h).data;
+    const seen = new Map(), tx = cx - x0, ty = cy - y0;
+    for (let py = 0, i = 0; py < h; py++) {
+      for (let px = 0; px < w; px++, i += 4) {
+        if (d[i + 3] === 0) continue;
+        const c = [d[i], d[i + 1], d[i + 2]];
+        const key = (c[0] >> 4) << 8 | (c[1] >> 4) << 4 | (c[2] >> 4);
+        const s = seen.get(key) || { n: 0, c };
+        s.n += 1 / (1 + Math.hypot(px - tx, py - ty));
+        seen.set(key, s);
+      }
     }
+    if (!seen.size) return;
     this.picks.push([...seen.values()].sort((a, b) => b.n - a.n)[0].c);
     if (this.picks.length < 2) return this.#ask(1);
     this.colors = this.picks; this.fixed = true;

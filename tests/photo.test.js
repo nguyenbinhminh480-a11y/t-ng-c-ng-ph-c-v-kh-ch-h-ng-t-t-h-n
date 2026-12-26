@@ -230,3 +230,130 @@ test('open() với ảnh tỷ lệ cực dài (10000x1): giữ chiều cao >= 1,
     h.restore();
   }
 });
+
+test('tự chỉ màu (pick) ở sát mép ảnh: không đọc tràn khỏi biên canvas và luôn ưu tiên đúng điểm chạm', async () => {
+  const W = 10, H = 10;
+  const pixels = new Uint8ClampedArray(W * H * 4);
+  const paint = (x, y, [r, g, b, a = 255]) => {
+    const i = (y * W + x) * 4;
+    pixels[i] = r; pixels[i + 1] = g; pixels[i + 2] = b; pixels[i + 3] = a;
+  };
+  // Nền trắng toàn ảnh; góc trái-trên (0..2, 0..2) có màu đỏ nến giảm, góc phải-dưới (7..9, 7..9) có màu xanh nến tăng.
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) paint(x, y, [255, 255, 255]);
+  for (let y = 0; y < 3; y++) for (let x = 0; x < 3; x++) paint(x, y, [240, 40, 60]);
+  for (let y = 7; y < 10; y++) for (let x = 7; x < 10; x++) paint(x, y, [0, 192, 135]);
+
+  const els = new Map();
+  const listeners = new Map();
+  const calls = [];
+  const makeEl = id => {
+    const el = {
+      id, hidden: false, disabled: false, checked: true, textContent: '',
+      style: {}, dataset: {}, clientWidth: W, clientHeight: H, width: W, height: H,
+      classList: { toggle() {}, add() {}, remove() {} },
+      setAttribute() {}, scrollIntoView() {}, focus() {}, matches() { return false; },
+      getBoundingClientRect() { return { left: 0, top: 0, width: W, height: H }; },
+      addEventListener(type, fn) {
+        const key = `${id}:${type}`;
+        if (!listeners.has(key)) listeners.set(key, []);
+        listeners.get(key).push(fn);
+      },
+      getContext() {
+        return {
+          setTransform() {}, fillRect() {}, drawImage() {}, clearRect() {},
+          beginPath() {}, rect() {}, fill() {}, strokeRect() {}, moveTo() {},
+          lineTo() {}, stroke() {}, setLineDash() {}, measureText() { return { width: 10 }; },
+          fillText() {},
+        };
+      },
+    };
+    el.parentElement = { clientWidth: W };
+    return el;
+  };
+  const emit = (id, type, evt) => {
+    for (const fn of listeners.get(`${id}:${type}`) ?? []) fn(evt);
+  };
+
+  const prev = {
+    document: globalThis.document,
+    ResizeObserver: globalThis.ResizeObserver,
+    createImageBitmap: globalThis.createImageBitmap,
+    devicePixelRatio: globalThis.devicePixelRatio,
+  };
+  globalThis.devicePixelRatio = 1;
+  globalThis.ResizeObserver = class { observe() {} disconnect() {} };
+  globalThis.document = {
+    getElementById(id) {
+      if (!els.has(id)) els.set(id, makeEl(id));
+      return els.get(id);
+    },
+    createElement() {
+      return {
+        width: 0,
+        height: 0,
+        getContext() {
+          return {
+            imageSmoothingQuality: 'low',
+            fillStyle: '',
+            fillRect() {},
+            drawImage() {},
+            getImageData(x, y, w, h) {
+              calls.push({ x, y, w, h });
+              const data = new Uint8ClampedArray(w * h * 4);
+              for (let py = 0; py < h; py++) {
+                for (let px = 0; px < w; px++) {
+                  const sx = x + px, sy = y + py;
+                  if (sx < 0 || sx >= W || sy < 0 || sy >= H) continue; // ngoài biên: [0,0,0,0] như canvas thật
+                  const si = (sy * W + sx) * 4, di = (py * w + px) * 4;
+                  data.set(pixels.subarray(si, si + 4), di);
+                }
+              }
+              return { data };
+            },
+          };
+        },
+      };
+    },
+  };
+
+  const pickedReads = [];
+  const pool = {
+    async run(_fn, args) {
+      pickedReads.push(args[2]);
+      return { candles: [{ x: 5, o: -5, h: -8, l: -2, c: -6 }], pitch: 4, width: 2, colors: { up: [0, 192, 135], down: [240, 40, 60] }, warnings: [] };
+    },
+  };
+
+  try {
+    globalThis.createImageBitmap = async () => fakeBitmap(W, H);
+    const photo = new Photo(pool, () => {}, () => {}, () => {});
+    await photo.open({ name: 'edge.png' });
+    calls.length = 0;
+
+    // Bật chế độ tự chỉ màu (click nút #pick)
+    els.get('pick').onclick({ detail: 1 });
+
+    // Chạm 1: sát góc phải-dưới (9, 9) — màu xanh tăng [0, 192, 135]
+    emit('shot', 'pointerdown', { isPrimary: true, button: 0, pointerId: 1, pointerType: 'mouse', clientX: 9, clientY: 9 });
+    emit('shot', 'pointerup', { pointerId: 1 });
+    // Chạm 2: sát góc trái-trên (0, 0) — màu đỏ giảm [240, 40, 60]
+    emit('shot', 'pointerdown', { isPrimary: true, button: 0, pointerId: 2, pointerType: 'mouse', clientX: 0, clientY: 0 });
+    emit('shot', 'pointerup', { pointerId: 2 });
+    await new Promise(setImmediate);
+
+    assert.equal(calls.length >= 2, true);
+    for (const c of calls.slice(0, 2)) {
+      assert.ok(c.x >= 0 && c.y >= 0, `getImageData không được âm: ${JSON.stringify(c)}`);
+      assert.ok(c.x + c.w <= W && c.y + c.h <= H, `getImageData không được tràn khỏi biên ảnh ${W}x${H}: ${JSON.stringify(c)}`);
+    }
+    const chosen = pickedReads.at(-1);
+    assert.deepEqual(chosen[0], [0, 192, 135], 'chạm mép phải-dưới phải lấy đúng màu xanh, không lấy [0,0,0] ngoài biên');
+    assert.deepEqual(chosen[1], [240, 40, 60], 'chạm mép trái-trên phải ưu tiên đúng điểm (0,0) màu đỏ, không bị lệch tâm sang nền trắng');
+  } finally {
+    for (const [k, v] of Object.entries(prev)) {
+      if (v === undefined) delete globalThis[k];
+      else globalThis[k] = v;
+    }
+  }
+});
+
