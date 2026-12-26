@@ -2,11 +2,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
-import { ink } from '../web/js/draw.js';
+import { ink } from '../web/js/ui/draw.js';
 
 const file = f => readFileSync(new URL(`../web/${f}`, import.meta.url), 'utf8');
 const CSS = file('style.css').replace(/\/\*[^]*?\*\/|@font-face\{[^}]*\}/g, '');
-const JS = readdirSync(new URL('../web/js/', import.meta.url)).filter(f => f.endsWith('.js')).map(f => [f, file(`js/${f}`).replace(/^\s*\/\/.*$/gm, '')]);
+const JS = readdirSync(new URL('../web/js/', import.meta.url), { recursive: true }).filter(f => f.endsWith('.js')).map(f => [f, file(`js/${f}`).replace(/^\s*\/\/.*$/gm, '')]);
 const rules = [...CSS.matchAll(/([^{}]*)\{([^{}]*)\}/g)].map(([, who, body]) => ({
   who: who.trim(),
   all: body.split(/;(?![^(]*\))/).map(d => d.match(/^\s*([\w-]+)\s*:\s*([^]*?)\s*$/)).filter(Boolean).map(m => [m[1], m[2]]),
@@ -80,7 +80,7 @@ test('nến tăng và nến giảm phân biệt được với người mù màu
 });
 
 test('bảng màu dự phòng của canvas trong draw.js khớp từng mã hex với style.css ở cả nền tối lẫn nền sáng', () => {
-  const drawSrc = file('js/draw.js');
+  const drawSrc = file('js/ui/draw.js');
   const requested = [...new Set([...drawSrc.matchAll(/ink\(\[([^\]]+)\]\)/g)].flatMap(m => [...m[1].matchAll(/'(--[\w-]+)'/g)].map(x => x[1])))];
   const paletteKeys = ['--bg', '--panel', '--veil', '--ink', '--soft', '--line', '--line-hi', '--up', '--down'];
   for (const k of requested) assert.ok(paletteKeys.includes(k), `draw.js gọi ink('${k}') nhưng chưa có trong danh sách kiểm bảng màu dự phòng`);

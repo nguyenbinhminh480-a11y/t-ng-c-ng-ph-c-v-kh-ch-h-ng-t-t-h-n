@@ -1,7 +1,6 @@
 // Nguồn mẫu trực tiếp của mục đối chiếu: những nến mới nhất trên sàn, cập nhật liên tục.
 import { drawLive } from './draw.js';
-import { now } from './binance.js';
-import { MIN_LEN, CTX_LEN, contextMeta } from './match.js';
+import { MIN_LEN, CTX_LEN, contextMeta } from '../core/score.js';
 import { TF_NAME, price, pct, pctClass, put, countdown, parseIntRange } from './format.js';
 import { AssetPicker, TimeframePicker } from './popover.js';
 
@@ -98,9 +97,9 @@ export class LiveSample {
 
   // Đếm ngược tới giờ đóng nến, gọi mỗi giây.
   tick() {
-    const { form } = this.feed, store = this.stores[this.asset], el = $('lv-left');
-    if (!form) { put(el, ''); el.removeAttribute('aria-label'); return; }
-    const txt = countdown((store.timeOf(this.tf, store.slot(this.tf, form.t) + 1) - now()) / 1000);
+    const { left } = this.feed, el = $('lv-left');
+    if (left == null) { put(el, ''); el.removeAttribute('aria-label'); return; }
+    const txt = countdown(left / 1000);
     put(el, txt);
     const label = `Đóng nến sau ${txt}`;
     if (el.getAttribute('aria-label') !== label) el.setAttribute('aria-label', label);

@@ -13,13 +13,14 @@ import { execFileSync } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 const { chromium } = createRequire(import.meta.url)('playwright');
 const S = import.meta.dirname, ROOT = path.resolve(S, '../..'), WEB = path.join(ROOT, 'web');
-const { decode } = await import(`${WEB}/js/codec.js`), { prepare, scan } = await import(`${WEB}/js/match.js`);
+const { decode } = await import(`${WEB}/js/core/codec.js`), { scan } = await import(`${WEB}/js/core/match.js`), { prepare } = await import(`${WEB}/js/core/score.js`);
 
 const [mode, arg] = process.argv.slice(2), { SO, SEED = '1' } = process.env, FIX = mode === 'fixtures', MOC = mode === 'moc', CAT = mode === 'cat', ONE = !FIX && arg != null;
 const seeds = SEED.split(',').map(Number), count = ONE ? 1 : +mode || 80, KHO = `${S}/anh`;
 const FIXTURES = ['1-1', '1-13', '1-24', '1-31', '1-44', '1-53', '1-59', '1-77', '5-37'].filter(k => !arg || k === arg || k === `1-${arg}`);
 const jobs = MOC ? JSON.parse(await readFile(`${KHO}/de.json`, 'utf8')).filter(d => !arg || d.key === arg) : FIX ? FIXTURES.map(k => k.split('-').map(Number)) : seeds.flatMap(s => ONE ? [[s, +arg]] : [...Array(count).keys()].map(id => [s, id]));
 
+const OLD = SO && `/goc/js/${execFileSync('git', ['ls-tree', '--name-only', SO, 'web/js/core/reader.js'], { cwd: ROOT }).length ? 'core/' : ''}reader.js`; // bản cũ hơn để bộ đọc ngay trong web/js
 const shots = new Map(), mime = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp' };
 const file = u => u.startsWith('/shot/') ? shots.get(u) : u.startsWith('/goc/') ? execFileSync('git', ['show', `${SO}:web${u.slice(4)}`], { cwd: ROOT })
   : readFile(u.startsWith('/web/') ? WEB + u.slice(4) : u.startsWith('/npm/') ? `${ROOT}/node_modules${u.slice(4)}` : S + u);
@@ -88,7 +89,7 @@ async function worker() {
       await p.goto(`http://127.0.0.1:${srv.address().port}/page.html`); await p.waitForFunction('window.ready');
     }
     const p = pages[dpr], { url, K, T } = await sheet(p, c);
-    const [o, was] = await p.evaluate(a => window.read(...a), [url, c.scale ?? 1, c.q ?? 0, CAT ? 'tệp' : FIX || ONE, ['/web/js/reader.js', ...SO ? ['/goc/js/reader.js'] : []]]), g = grade(c, T, K, o);
+    const [o, was] = await p.evaluate(a => window.read(...a), [url, c.scale ?? 1, c.q ?? 0, CAT ? 'tệp' : FIX || ONE, ['/web/js/core/reader.js', ...SO ? [OLD] : []]]), g = grade(c, T, K, o);
     res.push(g);
     if (SO) old.push(grade(c, T, K, was));
     shots.delete(url);

@@ -1,20 +1,20 @@
-import { Store } from './store.js';
-import { Pool } from './pool.js';
-import { Photo } from './photo.js';
-import { LiveSample } from './live-sample.js';
-import { Live, Feed } from './live.js';
-import { search } from './search.js';
-import { outcome, MIN_LEN } from './match.js';
-import { drawHit } from './draw.js';
-import { TF_NAME, TF_GROUPS, when, int, pct, pctClass, rangePct, score, mb, clock, day, put, chips, groupedChips, liveStatus, findLabel, parseIntRange } from './format.js';
-import { bindPopover, closePopovers, summarizeScope, summarizeSpan, summarizeConfig } from './popover.js';
+// Điểm vào của trang.
+import * as prefs from './io/prefs.js';
+import { Store } from './service/store.js';
+import { Pool } from './service/pool.js';
+import { Feeds, Live } from './service/live.js';
+import { search } from './service/search.js';
+import { outcome } from './core/match.js';
+import { MIN_LEN } from './core/score.js';
+import { Photo } from './ui/photo.js';
+import { LiveSample } from './ui/live-sample.js';
+import { drawHit } from './ui/draw.js';
+import { TF_NAME, TF_GROUPS, when, int, pct, pctClass, rangePct, score, mb, clock, day, put, chips, groupedChips, liveStatus, findLabel, parseIntRange } from './ui/format.js';
+import { bindPopover, closePopovers, summarizeScope, summarizeSpan, summarizeConfig } from './ui/popover.js';
 
 const $ = id => document.getElementById(id), TFS = Object.keys(TF_NAME);
 const TF_GROUP_CHIPS = TF_GROUPS.map(([label, keys]) => [label, keys.map(k => [k, k, TF_NAME[k]])]);
-const prefCache = new Map();
-const keepPref = (k, v) => { const s = JSON.stringify(v); if (prefCache.get(k) === s) return; prefCache.set(k, s); try { localStorage.setItem(`nen.${k}`, s); } catch { /* chế độ riêng tư */ } };
-// ok: kiểm giá trị đọc được, vì bản lưu có thể hỏng hoặc do một bản cũ của trang ghi.
-const pref = (k, ok, d) => { try { const v = JSON.parse(localStorage.getItem(`nen.${k}`)); return ok(v) ? v : d; } catch { return d; } };
+const { get: pref, set: keepPref } = prefs;
 const SETS = [['Từ 1 giờ', TFS.slice(5), '≥1h'], ['Từ 15 phút', TFS.slice(3), '≥15m'], ['Từ 5 phút', TFS.slice(2), '≥5m'], ['Cả 15 khung', TFS, '15 khung']];
 
 let stores, sampler, live;
@@ -25,8 +25,9 @@ let tfs = pref('tfs', Array.isArray, []).filter(t => TFS.includes(t)), assets = 
 if (!tfs.length) tfs = [...SETS[2][1]];
 let aheadPick = pref('ahead', v => Number.isSafeInteger(v) && v >= 0, 0);
 const cores = navigator.hardwareConcurrency || 2;
-const pool = new Pool(Math.max(1, Math.min(4, (navigator.deviceMemory ?? 8) <= 2 ? 1 : cores - 1)));
-const reader = new Pool(1);
+const worker = { url: new URL('./worker.js', import.meta.url), here: async () => (await import('./service/jobs.js')).run };
+const pool = new Pool(Math.min(4, (navigator.deviceMemory ?? 8) <= 2 ? 1 : cores - 1), { ...worker, rescue: true });
+const reader = new Pool(1, worker); // không cho trang làm thay: một ảnh lạ có thể làm phép tính chạy mãi, trang ôm vào thì đứng hình
 
 bindPopover($('tune-btn'), $('tune-pop'), { align: 'end' });
 bindPopover($('scope-btn'), $('scope-pop'), { align: 'start' });
@@ -326,11 +327,11 @@ function drawStatus() {
 /* ---------- khởi động ---------- */
 window.started();
 try {
-  stores = await Store.open(new URL('../data/', import.meta.url));
+  stores = await Store.open(new URL('../data/', import.meta.url), TFS);
   assets = Object.keys(stores).filter(a => assets?.includes(a));
   if (!assets.length) assets = Object.keys(stores); // chưa chọn bao giờ, hoặc bản lưu hỏng
-  const feeds = new Map(), feedOf = (a, tf) => { const k = `${a}/${tf}`; if (!feeds.has(k)) feeds.set(k, new Feed(stores[a], tf)); return feeds.get(k); };
-  sampler = new LiveSample(stores, feedOf, pref('live', v => v && typeof v === 'object', {}), (pick, moved) => { keepPref('live', pick); clear(); forget(); gate(); drawScope(); if (moved) follow(); settle(); });
+  const feeds = new Feeds(stores);
+  sampler = new LiveSample(stores, (a, tf) => feeds.of(a, tf), pref('live', v => v && typeof v === 'object', {}), (pick, moved) => { keepPref('live', pick); clear(); forget(); gate(); drawScope(); if (moved) follow(); settle(); });
   live = new Live(beat);
   drawStatus(); drawScope(); gate();
   if (pref('mode', v => v === 'photo' || v === 'live', 'live') === 'photo') setMode('photo');

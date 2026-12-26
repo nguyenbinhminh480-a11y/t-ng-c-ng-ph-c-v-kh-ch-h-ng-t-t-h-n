@@ -16,7 +16,7 @@ export const nests = (f, c) => f.step > 0 && f.step !== c.step && (c.step || DAY
 
 // Gộp một dãy nến khung f thành nến khung c. Hai nến ở hai đầu có thể mới được một phần, weave sẽ ghép nốt với dãy bên cạnh.
 export function fold({ first, px, idle }, f, c) {
-  const n = idle.length, at = slot(c, timeOf(f, first)), m = slot(c, timeOf(f, first + n - 1)) - at + 1, out = new px.constructor(4 * m), quiet = new Uint8Array(m);
+  const n = idle.length, at = slot(c, timeOf(f, first)), m = slot(c, timeOf(f, first + n - 1)) - at + 1, out = new Int32Array(4 * m), quiet = new Uint8Array(m);
   for (let k = 0, i = 0; k < m; k++) {
     const end = Math.min(n, (timeOf(c, at + k + 1) - f.start) / f.step - first);
     while (i < end - 1 && idle[i]) i++; // giá mở là của giao dịch đầu tiên, nên bỏ những nến không giao dịch đứng trước nó
@@ -31,7 +31,7 @@ export function fold({ first, px, idle }, f, c) {
 // Ghép các dãy, theo thứ tự thời gian, thành đúng những nến [first, first + n). Nến nằm vắt qua hai dãy thì gộp hai phần; hai dãy chồng lên nhau cũng không sao.
 // seam: { at, px } nến phải lấy theo danh mục chứ không gộp, vì nó chứa lúc đổi sàn.
 export function weave(parts, first, n, seam) {
-  const px = new (parts.some(p => p.px instanceof Float64Array) ? Float64Array : Float32Array)(4 * n), idle = new Uint8Array(n);
+  const px = new Int32Array(4 * n), idle = new Uint8Array(n);
   let have = 0;
   for (const p of parts) {
     let i = Math.max(0, first - p.first), k = p.first + i - first, size = Math.min(p.idle.length - i, n - k);

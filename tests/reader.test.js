@@ -4,9 +4,10 @@ import assert from 'node:assert/strict';
 import zlib from 'node:zlib';
 import path from 'node:path';
 import { readFile, readdir } from 'node:fs/promises';
-import { readChart, ReadError } from '../web/js/reader.js';
-import { decode } from '../web/js/codec.js';
-import { prepare, scan } from '../web/js/match.js';
+import { readChart, ReadError } from '../web/js/core/reader.js';
+import { decode } from '../web/js/core/codec.js';
+import { scan } from '../web/js/core/match.js';
+import { prepare } from '../web/js/core/score.js';
 
 function png(buf) { // PNG 8 bit, không xen dòng
   let at = 8, w, h, ch; const parts = [];

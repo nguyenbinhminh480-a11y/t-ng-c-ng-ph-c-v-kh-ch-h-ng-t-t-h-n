@@ -6,9 +6,10 @@
 import { Worker, isMainThread, workerData, parentPort } from 'node:worker_threads';
 import { readFile } from 'node:fs/promises';
 import os from 'node:os';
-import { decode } from '../../web/js/codec.js';
-import { prepare, scan, Best } from '../../web/js/match.js';
-import { Store } from '../../web/js/store.js';
+import { decode } from '../../web/js/core/codec.js';
+import { scan, Best, LEFT, RIGHT } from '../../web/js/core/match.js';
+import { prepare } from '../../web/js/core/score.js';
+import { Store } from '../../web/js/service/store.js';
 
 const DATA = new URL('../../web/data/', import.meta.url), man = JSON.parse(await readFile(new URL('manifest.json', DATA))), ROUNDS = +(process.argv[2] ?? 300);
 const stores = Object.fromEntries(Object.keys(man.assets).map(a => [a, new Store(DATA, man, a)]));
@@ -49,7 +50,7 @@ if (isMainThread) {
     for (const p of parts) {
       const home = stores[p.asset], stop = process.env.PEEK ? home.count(p.tf) - 2 * n + 1 : home.slot(p.tf, T) - 2 * n + 1, starts = Math.min(p.last ? Infinity : man.block, stop - p.first);
       if (starts <= 0) continue;
-      const edges = [], hits = scan(q, p, starts, 40, best.floor, edges);
+      const edges = [], hits = scan(q, p, starts, 40, best.floor, edges, 0, (p.first && LEFT) | (p.last ? 0 : RIGHT));
       best.add([...hits, ...edges].map(h => ({ store: home, tf: p.tf, i: p.first + h.i, score: h.score })));
     }
     const move = (a, t, i) => Math.sign(at(a, t, i + 2 * n - 1)[3] - at(a, t, i + n - 1)[3]);
