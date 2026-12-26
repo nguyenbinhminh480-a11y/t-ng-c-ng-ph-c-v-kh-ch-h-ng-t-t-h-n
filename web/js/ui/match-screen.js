@@ -10,6 +10,16 @@ import { Results } from './results.js';
 import { Scope } from './scope.js';
 
 const FEED = 'nến trực tiếp', PHOTO = 'đọc ảnh', SETTLE = 600;
+const PHOTO_CHUNK_RE = /^\.\/(?:photo-sample|chunks\/photo-sample-[\w-]+)\.js$/;
+/** Nạp phần đọc ảnh; khi thử lại sau lỗi mạng, gắn ?r=N để vượt mục null vĩnh viễn trong module map của trình duyệt.
+ * @param {number} attempt @returns {Promise<{ PhotoSample: PhotoSampleCtor }>} */
+const loadPhotoModule = attempt => {
+  if (!attempt) return import('./photo-sample.js');
+  const raw = document.querySelector?.('script[data-photo]')?.getAttribute('data-photo') ?? '';
+  const url = new URL(PHOTO_CHUNK_RE.test(raw) ? raw : './photo-sample.js', import.meta.url);
+  url.searchParams.set('r', String(attempt));
+  return /** @type {Promise<{ PhotoSample: PhotoSampleCtor }>} */ (import(url.href));
+};
 /** @type {PhotoSourceLike} */
 const UNOPENED = { blank: true, filled: false, ready: false, err: null, summary: '', show() {}, quit: () => false, take: () => null };
 
@@ -18,14 +28,16 @@ export class MatchScreen {
   /** @type {() => void} */ #ahead;
   /** @type {ReturnType<typeof setTimeout> | undefined} */ #calm;
   /** @type {Promise<void> | null} */ #coming = null;
+  /** @type {NonNullable<MatchScreenOpts['loadPhoto']>} */ #loadPhoto;
+  #loadTry = 0;
   #beatSeq = 0;
   /** @type {'live' | 'photo'} */ mode = 'live';
   /** @type {PhotoSourceLike} */ photo = UNOPENED;
   /** @type {LiveSample | null} */ live = null;
 
   /** @param {MatchScreenOpts} opts */
-  constructor({ pool, reader, prefs, demo, free, onFollow }) {
-    this.reader = reader; this.demo = demo; this.onFollow = onFollow;
+  constructor({ pool, reader, prefs, demo, free, onFollow, loadPhoto = loadPhotoModule }) {
+    this.reader = reader; this.demo = demo; this.onFollow = onFollow; this.#loadPhoto = loadPhoto;
     this.ahead = prefs.get('ahead', v => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0, 0);
     this.#prefs = prefs;
     this.results = new Results();
@@ -68,10 +80,15 @@ export class MatchScreen {
     clear(); this.finder.forget(); this.draw(); this.paint(); this.onFollow();
     if (mode === 'photo' && this.photo.err) fail(this.photo.err, PHOTO);
   }
-  #lens() { return this.#coming ??= this.#load(); }
+  #lens() {
+    return this.#coming ??= this.#load().catch(e => {
+      this.#coming = null;
+      throw e;
+    });
+  }
   #load() {
     hide($('shot-wait'), false);
-    return import('./photo-sample.js').then(({ PhotoSample }) => {
+    return this.#loadPhoto(this.#loadTry++).then(({ PhotoSample }) => {
       this.photo = new PhotoSample(this.reader, { onChange: (err, fresh) => this.#photoTook(err, fresh), onSpan: () => this.draw(), onWait: () => this.#gate() });
     }, cause => { throw new Error('Chưa tải được phần đọc ảnh, có thể do mạng yếu. Hãy tải lại trang.', { cause }); })
       .finally(() => hide($('shot-wait'), true));
@@ -84,8 +101,9 @@ export class MatchScreen {
   async #greet() {
     const wants = () => this.mode === 'photo' && this.photo.blank;
     if (!wants()) return;
+    clear(PHOTO);
     try {
-      const [blob] = await Promise.all([this.demo(), this.#lens()]);
+      const [blob] = await Promise.all([this.demo().catch(() => null), this.#lens()]);
       if (blob && wants()) await this.show(blob, 'Ảnh mẫu · thay bằng ảnh của bạn');
     } catch (e) { if (this.mode === 'photo') fail(e, PHOTO); }
   }

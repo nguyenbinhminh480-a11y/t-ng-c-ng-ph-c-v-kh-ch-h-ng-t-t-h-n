@@ -590,3 +590,62 @@ test('sàn bảo hỏi chậm lại thì cả trang ngừng hỏi, kể cả lư
   mock.timers.tick(11_000); assert.equal(live.cooling, false);
   await S.refresh('1d'); assert.ok(site.calls.length > n);
 });
+
+test('Live.#beat(): đổi dãy hoặc sang chế độ ảnh khi poll cũ đang chạy không được ghi đè trạng thái hay gọi onBeat sai dãy, nhưng vẫn giữ phạt 429 toàn cục', async () => {
+  const beats = [];
+  const live = new Live(() => { beats.push({ focus: live.focus, ok: live.ok, why: live.why, fails: live.fails }); });
+  const defer = () => {
+    let ok, no;
+    const p = new Promise((res, rej) => { ok = res; no = rej; });
+    return { p, ok, no };
+  };
+
+  // 1. feedA đang poll thì người dùng đổi sang feedB chưa từng tải: feedA xong không được báo ok=true hay gọi onBeat cho feedB.
+  const dA = defer(), dB = defer();
+  const feedA = { live: false, shared: -Infinity, n: 0, poll() { this.n++; return dA.p.then(() => { this.live = true; }); } };
+  const feedB = { live: false, shared: -Infinity, n: 0, poll() { this.n++; return dB.p.then(() => { this.live = true; }); } };
+  live.set(feedA); await rest();
+  assert.equal(feedA.n, 1);
+  live.set(feedB);
+  dA.ok(); await rest();
+  assert.equal(beats.length, 0, 'kết quả của feedA đã bỏ không được gọi onBeat cho feedB');
+  assert.equal(live.ok, null, 'feedA đã bỏ không được bật live.ok=true trước khi feedB trả lời');
+  mock.timers.tick(0); await rest();
+  assert.equal(feedB.n, 1, 'sau khi bỏ qua kết quả cũ, phải hỏi ngay feedB mới');
+  dB.ok(); await rest();
+  assert.equal(beats.length, 1);
+  assert.equal(live.ok, true);
+  assert.equal(beats[0].focus, feedB);
+
+  // 2. feedB đang poll lỗi thì người dùng chuyển sang chế độ ảnh (live.set(null)): lỗi cũ không được làm hỏng live.ok/why/fails hay gọi onBeat.
+  const dB2 = defer();
+  feedB.poll = function () { this.n++; return dB2.p; };
+  mock.timers.tick(2000); await rest();
+  assert.equal(feedB.n, 2);
+  live.set(null);
+  dB2.no(Object.assign(new Error('lỗi mạng cũ'), { code: 'odd' })); await rest();
+  assert.equal(beats.length, 1, 'lỗi của feed cũ sau khi set(null) không được gọi onBeat');
+  assert.equal(live.ok, true, 'lỗi của feed đã rời đi không được ghi đè live.ok thành false');
+  assert.equal(live.why, null);
+  assert.equal(live.fails, 0);
+
+  // 3. feedC dính 429 sau khi đã đổi sang feedD: vẫn phải bật cooling toàn cục 60s, nhưng không làm bẩn trạng thái hay gọi onBeat.
+  const dC = defer();
+  const feedC = { live: false, shared: -Infinity, n: 0, poll() { this.n++; return dC.p; } };
+  const feedD = { live: true, shared: -Infinity, n: 0, async poll() { this.n++; } };
+  live.set(feedC); await rest();
+  assert.equal(feedC.n, 1);
+  live.set(feedD);
+  dC.no(Object.assign(new Error('429'), { status: 429 })); await rest();
+  assert.equal(live.cooling, true, '429 tính theo IP nên vẫn phải bật cooling toàn cục');
+  assert.equal(beats.length, 1, 'lỗi 429 từ feedC cũ không được gọi onBeat cho feedD');
+  assert.equal(live.ok, true);
+  assert.equal(live.fails, 0);
+  mock.timers.tick(59_000); await rest();
+  assert.equal(feedD.n, 0, 'đang trong thời gian nghỉ 429 thì feedD chưa được hỏi');
+  mock.timers.tick(2_000); await rest();
+  assert.equal(feedD.n, 1, 'hết 60 giây nghỉ thì feedD tự hỏi tiếp');
+  assert.equal(beats.length, 2);
+  live.set(null); await rest();
+});
+

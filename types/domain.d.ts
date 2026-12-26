@@ -692,6 +692,7 @@ type SearchTarget = { store: StoreLike; tf: string };
 type SearchFn = (list: SearchTarget[], pool: WorkerPoolLike, sample: PriceSeries, onProgress: (done: number, total: number) => void, signal?: AbortSignal | null, opts?: SearchOptions) => Promise<SearchResult>;
 type SignSpec = [string | ((tf: string) => string), string | null, (v: SignalValue, closed: number) => string];
 type PhotoSourceLike = SampleSourceLike & { blank: boolean; filled: boolean; err: unknown; show(): void; quit(): boolean; open?(blob: Blob, note?: string | null): Promise<void> };
+type PhotoSampleCtor = new (pool: WorkerPoolLike, callbacks: { onChange: (err: unknown, fresh: boolean) => void; onSpan: () => void; onWait: () => void }) => PhotoSourceLike;
 interface MatchScreenOpts {
   pool: WorkerPoolLike;
   reader: WorkerPoolLike;
@@ -699,5 +700,6 @@ interface MatchScreenOpts {
   demo: () => Promise<Blob | null>;
   free: () => number;
   onFollow: () => void;
+  loadPhoto?: (attempt: number) => Promise<{ PhotoSample: PhotoSampleCtor }>;
 }
 

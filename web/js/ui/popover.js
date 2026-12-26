@@ -26,9 +26,11 @@ function wireGlobals() {
     if (!last) return;
     e.preventDefault(); e.stopPropagation(); last.close(true);
   }, true);
-  const repos = () => { for (const p of active) p.place(); };
-  addEventListener('resize', repos, { passive: true });
-  addEventListener('scroll', repos, { passive: true, capture: true });
+  addEventListener('resize', () => { for (const p of active) p.place(); }, { passive: true });
+  addEventListener('scroll', e => {
+    const target = e.target;
+    for (const p of active) if (!(target instanceof Node) || !p.panel.contains(target)) p.place();
+  }, { passive: true, capture: true });
 }
 
 /** @param {PopoverApi | null} [except] */
@@ -45,10 +47,13 @@ export function bindPopover(trigger, panel, { align = 'start', onOpen, onClose }
     trigger, panel, openNow: false,
     place() {
       if (!api.openNow) return;
+      const scrollTop = panel.scrollTop;
       panel.style.maxWidth = `${Math.max(200, innerWidth - 16)}px`;
+      panel.style.maxHeight = '';
       const pos = placePopover(trigger.getBoundingClientRect(), panel.getBoundingClientRect(), innerWidth, innerHeight, { align });
       panel.style.top = `${pos.top}px`; panel.style.left = `${pos.left}px`;
       panel.style.maxHeight = `${pos.maxHeight}px`; panel.dataset['placement'] = pos.placement;
+      if (scrollTop) panel.scrollTop = scrollTop;
     },
     open() {
       if (api.openNow) return;

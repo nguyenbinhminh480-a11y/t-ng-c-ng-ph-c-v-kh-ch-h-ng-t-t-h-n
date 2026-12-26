@@ -92,6 +92,11 @@ test('mỗi khối chỉ mang theo những phiên 8 giờ nó cần, mà nến n
       assert.ok(eight.px.length / 4 <= (where.time(a + n) - where.time(a)) / (8 * H) + 7, 'không mang theo phiên thừa');
     }
   }
+  // Khoảng nằm hoàn toàn trước phiên 8 giờ đầu tiên (to <= start - 8h) hay rỗng: trả về rỗng, không được cắt ngược từ cuối mảng bằng chỉ số âm.
+  const { where } = world('1h', 600), s0 = where.eight.start;
+  assert.equal(nearby(where.eight, s0 - 48 * H, s0 - 8 * H).px.length, 0, 'to < start phải trả về rỗng thay vì gần hết mảng phiên 8 giờ');
+  assert.equal(nearby(where.eight, s0 - 24 * H, s0).px.length, 0, 'to === start phải trả về rỗng');
+  assert.equal(nearby(where.eight, s0 + 200 * H, s0 + 100 * H).px.length, 0, 'khoảng rỗng (to < from) phải trả về rỗng');
 });
 
 test('đổi giá sang đơn vị nhỏ hơn mười lần thì tín hiệu không đổi', () => {

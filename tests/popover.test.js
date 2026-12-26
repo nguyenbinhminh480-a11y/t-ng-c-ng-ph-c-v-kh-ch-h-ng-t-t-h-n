@@ -5,7 +5,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { TF_NAME, TF_GROUPS, clock, countdown, liveStatus, findLabel, parseIntRange, pct, pctClass, rangePct, price, int, score, mb, signs, signNames, summarizeScope, summarizeSpan, summarizeConfig } from '../web/js/ui/format.js';
 import { LEAD, NAMES, UPPER } from '../web/js/core/context.js';
-import { placePopover } from '../web/js/ui/popover.js';
+import { bindPopover, placePopover } from '../web/js/ui/popover.js';
 import { ink, fit, drawHit } from '../web/js/ui/draw.js';
 import { View } from '../web/js/ui/view.js';
 
@@ -549,3 +549,92 @@ test('LiveSample.paint() không hiển thị đơn vị " USDT" mồ côi khi gi
     globalThis.document = prevDoc; globalThis.getComputedStyle = prevStyle; globalThis.devicePixelRatio = prevDpr;
   }
 });
+
+test('bindPopover().place() xóa maxHeight cũ trước khi đo lại chiều cao thật, tránh đè nút neo/tràn đáy khung nhìn và giữ nguyên scrollTop khi cuộn', () => {
+  const prevDoc = globalThis.document, prevAdd = globalThis.addEventListener, prevW = globalThis.innerWidth, prevH = globalThis.innerHeight, prevNode = globalThis.Node;
+  const listeners = new Map();
+  class FakeNode {
+    constructor(children = []) { this.children = children; }
+    contains(el) { return el === this || this.children.some(c => c.contains(el)); }
+  }
+  const makeEl = (rectFn, children = []) => Object.assign(new FakeNode(children), {
+    attrs: {}, dataset: {}, style: { maxWidth: '', maxHeight: '', top: '', left: '', visibility: '' },
+    hidden: false, scrollTop: 0,
+    classList: { set: new Set(), add(c) { this.set.add(c); }, remove(c) { this.set.delete(c); } },
+    setAttribute(k, v) { this.attrs[k] = v; },
+    addEventListener() {},
+    focus() {},
+    getBoundingClientRect: rectFn,
+  });
+
+  let vw = 667, vh = 375, triggerRect = { top: 327, bottom: 365, left: 16, right: 240 };
+  const NATURAL_H = 497;
+  const innerChild = makeEl(() => ({ top: 0, bottom: 0, left: 0, right: 0, width: 0, height: 0 }));
+  const trigger = makeEl(() => triggerRect);
+  const panel = makeEl(() => {
+    const mh = Number.parseFloat(panel.style.maxHeight);
+    return { top: 0, bottom: 0, left: 0, right: 360, width: 360, height: Number.isFinite(mh) ? Math.min(NATURAL_H, mh) : NATURAL_H };
+  }, [innerChild]);
+  // Mô phỏng hành vi thật của trình duyệt: bỏ maxHeight khiến phần tử giãn hết chiều cao tự nhiên và trình duyệt đặt scrollTop về 0.
+  let rawMaxH = '';
+  Object.defineProperty(panel.style, 'maxHeight', {
+    get: () => rawMaxH,
+    set: v => { rawMaxH = v; if (!v) panel.scrollTop = 0; },
+    enumerable: true,
+    configurable: true,
+  });
+
+  globalThis.Node = FakeNode;
+  globalThis.document = { addEventListener: (k, f) => { (listeners.get(`doc:${k}`) ?? listeners.set(`doc:${k}`, []).get(`doc:${k}`)).push(f); } };
+  globalThis.addEventListener = (k, f) => { (listeners.get(`win:${k}`) ?? listeners.set(`win:${k}`, []).get(`win:${k}`)).push(f); };
+  Object.defineProperty(globalThis, 'innerWidth', { get: () => vw, configurable: true });
+  Object.defineProperty(globalThis, 'innerHeight', { get: () => vh, configurable: true });
+
+  try {
+    const api = bindPopover(trigger, panel);
+
+    // 1. Mở ở màn hình thấp 667x375 -> bị kẹp maxHeight = 313px, đóng lại rồi mở ở 390x620 với nút neo ở gần đáy (top=552).
+    api.open();
+    assert.equal(panel.style.maxHeight, '313px');
+    api.close();
+
+    vw = 390; vh = 620; triggerRect = { top: 552, bottom: 590, left: 16, right: 240 };
+    api.open();
+    const top1 = Number.parseFloat(panel.style.top), maxH1 = Number.parseFloat(panel.style.maxHeight);
+    const renderedH1 = Math.min(NATURAL_H, maxH1);
+    assert.equal(panel.dataset.placement, 'top');
+    assert.equal(top1, 552 - 6 - NATURAL_H, 'phải đo chiều cao tự nhiên 497px thay vì 313px cũ');
+    assert.ok(top1 + renderedH1 <= triggerRect.top, `không được đè nút neo (${top1 + renderedH1} > ${triggerRect.top})`);
+    assert.ok(top1 + renderedH1 <= vh, `không được tràn đáy khung nhìn (${top1 + renderedH1} > ${vh})`);
+
+    // 2. Bị kẹp 160px ở dưới, sau đó chuyển sang nơi dưới có 180px và trên có 450px: phải lật lên trên thay vì kẹt dưới do đo nhầm 160 <= 180.
+    vw = 390; vh = 400; triggerRect = { top: 164, bottom: 200, left: 16, right: 240 }; // above=150, below=186 -> bottom, maxHeight=186
+    api.place();
+    assert.equal(panel.dataset.placement, 'bottom');
+    assert.equal(panel.style.maxHeight, '186px');
+
+    vw = 390; vh = 700; triggerRect = { top: 464, bottom: 500, left: 16, right: 240 }; // above=450, below=186
+    api.place();
+    assert.equal(panel.dataset.placement, 'top', 'phải lật lên trên vào khoảng 450px thay vì bị kẹt dưới do maxHeight cũ 186px');
+
+    // 3. Cuộn bên trong chính panel không được đặt lại scrollTop về 0; cuộn trang bên ngoài cũng phải giữ nguyên scrollTop của panel.
+    vw = 667; vh = 375; triggerRect = { top: 327, bottom: 365, left: 16, right: 240 };
+    api.place();
+    panel.scrollTop = 120;
+    for (const fn of listeners.get('win:scroll') ?? []) fn({ target: panel });
+    assert.equal(panel.scrollTop, 120, 'cuộn chính bảng nổi không được nhảy về đầu');
+    for (const fn of listeners.get('win:scroll') ?? []) fn({ target: innerChild });
+    assert.equal(panel.scrollTop, 120, 'cuộn phần tử con trong bảng nổi không được nhảy về đầu');
+    for (const fn of listeners.get('win:scroll') ?? []) fn({ target: new FakeNode() });
+    assert.equal(panel.scrollTop, 120, 'cuộn khung ngoài vẫn phải giữ nguyên vị trí cuộn của bảng nổi');
+
+    api.close();
+  } finally {
+    globalThis.document = prevDoc;
+    globalThis.addEventListener = prevAdd;
+    globalThis.Node = prevNode;
+    Object.defineProperty(globalThis, 'innerWidth', { value: prevW, writable: true, configurable: true });
+    Object.defineProperty(globalThis, 'innerHeight', { value: prevH, writable: true, configurable: true });
+  }
+});
+
