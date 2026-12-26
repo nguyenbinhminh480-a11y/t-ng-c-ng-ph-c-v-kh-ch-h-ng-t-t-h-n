@@ -7,11 +7,11 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-const SOURCE = path.join(import.meta.dirname, 'scan.c'), TO = path.resolve(import.meta.dirname, '../../web/js/core/kernel-code.js'), CLANG = process.env.CLANG ?? 'clang-18';
+const SOURCE = path.join(import.meta.dirname, 'scan.c'), TO = path.resolve(import.meta.dirname, '../../web/js/core/kernel-code.js'), CLANG = process.env['CLANG'] ?? 'clang-18';
 const FLAGS = ['--target=wasm32', '-O2', '-msimd128', '-nostdlib', '-ffreestanding', '-fno-math-errno', '-Wall', '-Wextra', '-Werror', '-Wl,--no-entry', '-Wl,--strip-all', '-Wl,-z,stack-size=16384'];
 
 const dir = mkdtempSync(path.join(tmpdir(), 'nhan-')), out = path.join(dir, 'scan.wasm');
-try { execFileSync(CLANG, [...FLAGS, '-o', out, SOURCE], { stdio: 'inherit' }); } catch (e) { console.error(`Không dịch được bằng ${CLANG}: ${e.message}`); process.exit(1); }
+try { execFileSync(CLANG, [...FLAGS, '-o', out, SOURCE], { stdio: 'inherit' }); } catch (e) { console.error(`Không dịch được bằng ${CLANG}: ${e instanceof Error ? e.message : String(e)}`); process.exit(1); }
 const code = readFileSync(out);
 rmSync(dir, { recursive: true });
 const text = `// Mã máy WebAssembly dịch từ tools/kernel/scan.c. Đừng sửa tay: chạy node tools/kernel/build.mjs.

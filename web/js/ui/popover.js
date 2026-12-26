@@ -1,4 +1,6 @@
 // Bảng nổi: đặt cạnh nút mở nó, lật lên khi hết chỗ, đóng khi bấm ra ngoài hay bấm Esc. Mỗi lúc chỉ mở một bảng.
+/** @param {{ top: number, bottom: number, left: number, right: number }} anchor @param {{ width: number, height: number }} panel
+ * @param {number} vw @param {number} vh @param {{ align?: 'start' | 'end', gap?: number, pad?: number }} [opts] */
 export function placePopover(anchor, panel, vw, vh, { align = 'start', gap = 6, pad = 8 } = {}) {
   const w = Math.min(panel.width, Math.max(0, vw - 2 * pad));
   const left = Math.round(Math.max(pad, Math.min(vw - pad - w, align === 'end' ? anchor.right - w : anchor.left)));
@@ -8,17 +10,20 @@ export function placePopover(anchor, panel, vw, vh, { align = 'start', gap = 6, 
   return { top, left, maxHeight, placement: flip ? 'top' : 'bottom' };
 }
 
+/** @type {Set<PopoverApi>} */
 const active = new Set();
 let wired = false;
 function wireGlobals() {
   if (wired) return;
   wired = true;
   document.addEventListener('pointerdown', e => {
-    for (const p of active) if (!p.panel.contains(e.target) && !p.trigger.contains(e.target)) p.close(false);
+    const target = e.target;
+    for (const p of active) if (!(target instanceof Node) || (!p.panel.contains(target) && !p.trigger.contains(target))) p.close(false);
   });
   document.addEventListener('keydown', e => {
     if (e.key !== 'Escape' || !active.size) return;
     const last = [...active].at(-1);
+    if (!last) return;
     e.preventDefault(); e.stopPropagation(); last.close(true);
   }, true);
   const repos = () => { for (const p of active) p.place(); };
@@ -26,13 +31,16 @@ function wireGlobals() {
   addEventListener('scroll', repos, { passive: true, capture: true });
 }
 
+/** @param {PopoverApi | null} [except] */
 export function closePopovers(except = null) { for (const p of active) if (p !== except) p.close(false); }
 
+/** @param {HTMLElement} trigger @param {HTMLElement} panel @param {{ align?: 'start' | 'end', onOpen?: () => void, onClose?: () => void }} [opts] @returns {PopoverApi} */
 export function bindPopover(trigger, panel, { align = 'start', onOpen, onClose } = {}) {
   wireGlobals();
   const hasNative = typeof panel.showPopover === 'function';
   if (hasNative) panel.setAttribute('popover', 'manual'); else panel.hidden = true;
   trigger.setAttribute('aria-expanded', 'false'); trigger.setAttribute('aria-haspopup', 'dialog');
+  /** @type {PopoverApi} */
   const api = {
     trigger, panel, openNow: false,
     place() {
@@ -40,7 +48,7 @@ export function bindPopover(trigger, panel, { align = 'start', onOpen, onClose }
       panel.style.maxWidth = `${Math.max(200, innerWidth - 16)}px`;
       const pos = placePopover(trigger.getBoundingClientRect(), panel.getBoundingClientRect(), innerWidth, innerHeight, { align });
       panel.style.top = `${pos.top}px`; panel.style.left = `${pos.left}px`;
-      panel.style.maxHeight = `${pos.maxHeight}px`; panel.dataset.placement = pos.placement;
+      panel.style.maxHeight = `${pos.maxHeight}px`; panel.dataset['placement'] = pos.placement;
     },
     open() {
       if (api.openNow) return;

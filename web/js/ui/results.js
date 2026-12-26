@@ -7,16 +7,21 @@ import { unlike } from '../core/shape.js';
 import { aftermath } from '../service/search.js';
 
 export class Results {
-  #stop = null; #latest = null; #drawn = 0; // lượt tải đang chạy; kết quả mới nhất, kể cả khi còn đang tải nến của nó; bề ngang danh sách lúc vẽ hình lần gần nhất
-  found = null; // kết quả đang hiện: { hits, sample, n, realPrice, facts, around }, hai thứ cuối như của search(), ảnh thì không có
+  /** @type {AbortController | null} */ #stop = null; // lượt tải đang chạy
+  /** @type {FoundPayload | null} */ #latest = null; // kết quả mới nhất, kể cả khi còn đang tải nến của nó
+  #drawn = 0; // bề ngang danh sách lúc vẽ hình lần gần nhất
+  /** kết quả đang hiện: { hits, sample, n, realPrice, facts, around }, hai thứ cuối như của search(), ảnh thì không có
+   * @type {DisplayedFound | null} */
+  found = null;
   // Chỉ bề ngang mới làm hình đổi. Danh sách vừa thay hay vừa hiện lại thì trình duyệt cũng báo đổi khổ, mà hình đã vẽ đúng khổ đó rồi.
   constructor() { new ResizeObserver(() => { if ($('hits').clientWidth !== this.#drawn) this.paint(); }).observe($('hits')); }
 
-  // Tải nến của các đoạn vừa tìm được rồi mới thay danh sách cũ. ahead: xem tiếp bao nhiêu nến, 0 là bằng mẫu.
-  // -> false nếu giữa chừng có lượt khác thay thế hoặc signal báo dừng; khi đó danh sách cũ còn nguyên
+  /** Tải nến của các đoạn vừa tìm được rồi mới thay danh sách cũ. ahead: xem tiếp bao nhiêu nến, 0 là bằng mẫu.
+   * -> false nếu giữa chừng có lượt khác thay thế hoặc signal báo dừng; khi đó danh sách cũ còn nguyên
+   * @param {FoundPayload} found @param {number} ahead @param {AbortSignal} [signal] @returns {Promise<boolean>} */
   async show(found, ahead, signal) {
     this.#stop?.abort();
-    const stop = this.#stop = new AbortController(), quit = () => stop.abort(signal.reason);
+    const stop = this.#stop = new AbortController(), quit = () => stop.abort(signal?.reason);
     if (signal?.aborted) quit(); else signal?.addEventListener('abort', quit, { once: true });
     this.#latest = found;
     try {
@@ -33,7 +38,7 @@ export class Results {
       if (this.#stop === stop) { this.#stop = null; this.#latest = this.found; } // không ai thay thế: cái đang hiện là cái mới nhất
     }
   }
-  // Đổi số nến xem tiếp. Đang tải dở một kết quả mới thì tải lại chính nó, không quay về kết quả cũ.
+  /** Đổi số nến xem tiếp. Đang tải dở một kết quả mới thì tải lại chính nó, không quay về kết quả cũ. @param {number} ahead */
   async again(ahead) { if (this.#latest) await this.show(this.#latest, ahead); }
   clear() {
     this.#stop?.abort(); this.#stop = this.#latest = this.found = null;
@@ -41,6 +46,7 @@ export class Results {
   }
 
   #draw() {
+    if (!this.found) return;
     const { hits, n } = this.found;
     $('empty-hits').hidden = hits.length > 0;
     $('empty-hits').textContent = hits.length ? '' : 'Không có đoạn nào giống. Thử rút ngắn mẫu, thêm đồng hoặc thêm khung.';
@@ -50,9 +56,11 @@ export class Results {
   }
   // Tín hiệu bối cảnh của mẫu, gập sẵn để không đẩy danh sách xuống. -> số tín hiệu đã đem so
   #signs() {
-    const { hits, facts, around } = this.found, { store, tf, first, px } = around ?? {}, list = facts ? signs(facts, tf, store.timeOf(tf, first + px.length / 4)) : [];
+    if (!this.found) return 0;
+    const { hits, facts, around } = this.found;
+    const list = facts && around ? signs(facts, around.tf, around.store.timeOf(around.tf, around.first + around.px.length / 4)) : [];
     hide($('signs'), !list.length || !hits.length);
-    put($('signs-name'), `${list.length} tín hiệu của mẫu${lost(facts, tf) ? '. Chưa lấy được nến 8 giờ nên không so hôm trước và phiên trước.' : ''}`);
+    put($('signs-name'), `${list.length} tín hiệu của mẫu${around && lost(facts, around.tf) ? '. Chưa lấy được nến 8 giờ nên không so hôm trước và phiên trước.' : ''}`);
     $('signs-list').replaceChildren(...list.map(([name, text]) => h('li', null, `${name} `, h('b', null, text))));
     return list.length;
   }
@@ -60,16 +68,21 @@ export class Results {
     if (!this.found) return;
     const { hits, sample } = this.found, list = $('hits');
     this.#drawn = list.clientWidth;
-    list.querySelectorAll('canvas').forEach((c, k) => { if (c.clientWidth) drawHit(c, hits[k], sample); });
+    list.querySelectorAll('canvas').forEach((c, k) => { const hit = hits[k]; if (c.clientWidth && hit) drawHit(c, hit, sample); });
   }
 }
 
-// Khung dưới một ngày thì lúc nào cũng có hôm trước để so, trừ khi không lấy được nến 8 giờ.
+/** Khung dưới một ngày thì lúc nào cũng có hôm trước để so, trừ khi không lấy được nến 8 giờ.
+ * @param {ContextFacts | null} facts @param {string} tf */
 const lost = (facts, tf) => facts?.day === null && !['1d', '3d', '1w', '1M'].includes(tf);
 
-function row({ store, tf, i, score: s, px, then, odd, miss }, n, known) {
-  const name = `${store.asset} ${TF_NAME[tf]}`, from = when(tf, store.timeOf(tf, i)), span = text => h('span', null, text), sum = px[1] + px[2];
-  const more = n > 1 ? `đến ${when(tf, store.timeOf(tf, i + n - 1))}` : sum > 0 && `biên độ ${rangePct(200 * (px[1] - px[2]) / sum)}`; // một nến thì cao thấp mấy phần trăm có ích hơn giờ kết thúc
+/** @param {DisplayHit} hit @param {number} n @param {number} known */
+function row({ store, tf, i, score: s, px, then, odd, miss = [] }, n, known) {
+  const name = `${store.asset} ${TF_NAME[tf] ?? tf}`, from = when(tf, store.timeOf(tf, i));
+  /** @param {string} text */
+  const span = text => h('span', null, text);
+  const hi = /** @type {number} */ (px[1]), lo = /** @type {number} */ (px[2]), sum = hi + lo;
+  const more = n > 1 ? `đến ${when(tf, store.timeOf(tf, i + n - 1))}` : sum > 0 ? `biên độ ${rangePct(200 * (hi - lo) / sum)}` : false; // một nến thì cao thấp mấy phần trăm có ích hơn giờ kết thúc
   const fit = odd && `khớp dáng ${n - odd.length}/${n}`, where = odd?.length ? `, khác dáng ở nến ${odd.slice(0, 10).map(k => k + 1).join(', ')}${odd.length > 10 ? ` và ${odd.length - 10} nến nữa` : ''}` : '';
   return h('li', null,
     h('div', null, h('div.score', null, score(s)), fit && h('span.fit', null, fit), known > 0 && h('span.fit', null, `tín hiệu ${known - miss.length}/${known}`), h('div.where', null, h('b', null, name), span(from), more && span(more))),

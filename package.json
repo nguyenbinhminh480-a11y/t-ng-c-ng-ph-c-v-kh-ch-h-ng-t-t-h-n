@@ -4,16 +4,22 @@
   "scripts": {
     "dev": "node tools/serve.mjs",
     "start": "node tools/serve.mjs",
-    "build": "node tools/check.mjs oxlint",
-    "lint": "node tools/check.mjs oxlint",
+    "typecheck": "node tools/typecheck.mjs",
+    "build": "node tools/check.mjs tsc oxlint bundle",
+    "lint": "node tools/check.mjs oxlint tsc",
     "test": "node tools/check.mjs js py",
     "check": "node tools/check.mjs",
     "browser": "npm i --no-save --ignore-scripts playwright@1.63.0 && playwright install --with-deps chromium"
   },
-  "engines": { "node": ">=22" },
+  "engines": {
+    "node": ">=22"
+  },
   "devDependencies": {
+    "@types/node": "^26.6.12",
     "axe-core": "^4.14.1",
+    "esbuild": "^0.28.2",
     "klinecharts": "^9.8.12",
-    "oxlint": "^1.99.0"
+    "oxlint": "^1.99.0",
+    "typescript": "^7.1.2"
   }
 }

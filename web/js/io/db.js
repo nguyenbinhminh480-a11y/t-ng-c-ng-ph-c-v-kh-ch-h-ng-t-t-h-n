@@ -2,11 +2,14 @@
 // Đổi cách lưu thì thêm một bước vào cuối STEPS, không sửa bước cũ: máy nào đang ở bước nào cũng đi tiếp được từ đó.
 import { late } from './net.js';
 
+/** @type {Array<(db: IDBDatabase) => void>} */
 const STEPS = [
   // Giữ kho 'sample' trong bước v1 để tương thích ngược với cơ sở dữ liệu đã tạo ở các bản trước.
   db => { db.createObjectStore('tail'); db.createObjectStore('sample', { keyPath: 'id' }); },
 ];
+/** @type {Promise<IDBDatabase> | null} */
 let ready = null;
+/** @returns {Promise<IDBDatabase>} */
 function open() {
   return ready ??= late(new Promise((ok, no) => {
     const ask = indexedDB.open('nen', STEPS.length);
@@ -18,8 +21,9 @@ function open() {
       db.onclose = () => { ready = null; };
       ok(db);
     };
-  }), 4000).catch(e => { ready = null; throw e; });
+  }), 4000).catch((/** @type {unknown} */ e) => { ready = null; throw e; });
 }
+/** @template T @param {string} box @param {IDBTransactionMode} mode @param {(store: IDBObjectStore) => IDBRequest<T>} work @returns {Promise<T>} */
 async function run(box, mode, work) {
   const db = await open();
   return new Promise((ok, no) => {
@@ -28,5 +32,7 @@ async function run(box, mode, work) {
     t.onabort = () => no(t.error ?? ask.error);
   });
 }
+/** @param {string} box @param {IDBValidKey} key @returns {Promise<unknown>} */
 export const get = (box, key) => run(box, 'readonly', s => s.get(key));
+/** @param {string} box @param {unknown} value @param {IDBValidKey} [key] @returns {Promise<IDBValidKey>} */
 export const put = (box, value, key) => run(box, 'readwrite', s => s.put(value, key));

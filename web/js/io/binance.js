@@ -14,11 +14,18 @@ const FIELDS = 7, DIGITS = 12;
 // Vì vậy chỗ nghỉ nằm ngay ở cửa ra này: nhịp trực tiếp, lượt tìm, việc so giờ, và mọi tab khác, đều nghỉ cùng nhau.
 let until = -Infinity;
 export const resting = () => Math.max(0, until - performance.now()); // còn phải nghỉ bao nhiêu mili giây
-export const slowed = e => [418, 429].includes(e?.status);
+/** @param {unknown} e */
+export const slowed = e => {
+  const s = typeof e === 'object' && e !== null && 'status' in e ? /** @type {{ status?: unknown }} */ (e).status : undefined;
+  return s === 418 || s === 429;
+};
+/** @param {number} ms */
 export function rest(ms) { if (ms > 0) until = Math.max(until, performance.now() + Math.min(ms, REST)); }
 export function slowDown() { if (!resting()) { rest(REST); say('rest', REST); } }
 
+/** @param {number} status @returns {CodedError} */
 const refuse = status => Object.assign(new Error(`Binance trả lời ${status}`), { status });
+/** @param {string} path @returns {Promise<unknown>} */
 async function get(path) {
   if (resting()) throw refuse(429);
   const res = await fetch(API + path, { signal: AbortSignal.timeout(SLOW) });
@@ -26,38 +33,46 @@ async function get(path) {
   if (!res.ok) throw refuse(res.status);
   try { return await res.json(); } catch (cause) { throw new Error('Phản hồi từ Binance không đọc được', { cause }); }
 }
+/** @param {string} what @returns {CodedError} */
 const wrong = what => Object.assign(new Error(`${what} không hợp lệ`), { code: 'odd' });
 
+/** @param {unknown} data @returns {number} */
 export function parseServerTime(data) {
-  const t = data?.serverTime;
-  if (!Number.isSafeInteger(t) || t <= 0) throw wrong('Giờ máy chủ Binance');
+  const t = typeof data === 'object' && data !== null && 'serverTime' in data ? /** @type {{ serverTime?: unknown }} */ (data).serverTime : undefined;
+  if (typeof t !== 'number' || !Number.isSafeInteger(t) || t <= 0) throw wrong('Giờ máy chủ Binance');
   return t;
 }
 const clock = new Clock(async () => parseServerTime(await get('time')));
 export const now = () => clock.now(), sync = () => clock.sync(), skew = () => clock.off == null ? null : { off: clock.off, err: clock.err };
 
+/** @param {unknown} raw */
 const number = raw => typeof raw === 'number' || (typeof raw === 'string' && raw.trim()) ? Number(raw) : NaN;
-// Câu trả lời thô của sàn -> [{ t: giờ mở, closed, idle, px: [o, h, l, c] }], giá là số nguyên của 10^-digits USD.
-// clock: giờ sàn chắc chắn đã qua khi sàn đưa ra các số này. Nến đóng sau lúc đó thì coi như còn đang chạy.
-// fits(t): giờ mở này có đúng vạch của khung không.
-export function parseKlines(rows, digits, clock, fits = () => true) {
+/** Câu trả lời thô của sàn -> [{ t: giờ mở, closed, idle, px: [o, h, l, c] }], giá là số nguyên của 10^-digits USD.
+ * clock: giờ sàn chắc chắn đã qua khi sàn đưa ra các số này. Nến đóng sau lúc đó thì coi như còn đang chạy.
+ * fits(t): giờ mở này có đúng vạch của khung không.
+ * @param {unknown} rows @param {number} digits @param {number} clockMs @param {(t: number) => boolean} [fits] @returns {KlineRow[]} */
+export function parseKlines(rows, digits, clockMs, fits = () => true) {
   if (!Number.isInteger(digits) || digits < 0 || digits > DIGITS) throw new RangeError('Số chữ số thập phân không hợp lệ');
-  if (!Number.isFinite(clock)) throw new RangeError('Mốc thời gian không hợp lệ');
+  if (!Number.isFinite(clockMs)) throw new RangeError('Mốc thời gian không hợp lệ');
   if (!Array.isArray(rows)) throw wrong('Dữ liệu nến từ Binance');
   const k = 10 ** digits;
   let last = -1;
-  return rows.map(r => {
+  return rows.map((/** @type {unknown} */ r) => {
     if (!Array.isArray(r) || r.length < FIELDS) throw wrong('Dữ liệu nến từ Binance');
-    const [t] = r, end = r[6], px = [1, 2, 3, 4].map(j => Math.round(number(r[j]) * k)), volume = number(r[5]);
-    if (!Number.isSafeInteger(t) || !Number.isSafeInteger(end) || t <= last || end <= t || !fits(t)) throw wrong('Mốc thời gian nến từ Binance');
-    if (!sane(...px)) throw wrong('Giá nến từ Binance');
+    const t = r[0], end = r[6];
+    /** @type {OhlcTuple} */
+    const px = [Math.round(number(r[1]) * k), Math.round(number(r[2]) * k), Math.round(number(r[3]) * k), Math.round(number(r[4]) * k)];
+    const volume = number(r[5]);
+    if (typeof t !== 'number' || typeof end !== 'number' || !Number.isSafeInteger(t) || !Number.isSafeInteger(end) || t <= last || end <= t || !fits(t)) throw wrong('Mốc thời gian nến từ Binance');
+    if (!sane(px[0], px[1], px[2], px[3])) throw wrong('Giá nến từ Binance');
     if (!(volume >= 0 && volume < Infinity)) throw wrong('Khối lượng nến từ Binance');
     last = t;
-    return { t, closed: end + SETTLE < clock, idle: volume === 0 ? 1 : 0, px };
+    return { t, closed: end + SETTLE < clockMs, idle: volume === 0 ? 1 : 0, px };
   });
 }
 
-// -> { raw, asked }: đưa cho parseKlines(), ở tab này hay ở tab khác. Nến cuối thường còn đang chạy.
+/** -> { raw, asked }: đưa cho parseKlines(), ở tab này hay ở tab khác. Nến cuối thường còn đang chạy.
+ * @param {string} asset @param {string} tf @param {string} query @returns {Promise<RawKlinesResponse>} */
 export async function klines(asset, tf, query) {
   await sync();
   const asked = now() - clock.err; // giờ trước khi hỏi, vì câu trả lời có thể đi đường mất vài giây
