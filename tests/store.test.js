@@ -378,6 +378,38 @@ test('manifest.json bị hỏng (HTML captive portal, JSON cụt, HTTP 204 hoặ
       block: 500, overlap: 40, built: 1,
       assets: { BTC: { digits: 2, tf: { '1h': { start: START, step: HOUR, count: 600, blocks: [] } } } },
     }), { status: 200 }),
+    () => new Response(JSON.stringify({
+      block: 500, overlap: 40, built: 1,
+      assets: { BTC: { digits: 2, tf: { '1h': { start: START, step: HOUR, count: -5, blocks: [] } } } },
+    }), { status: 200 }),
+    () => new Response(JSON.stringify({
+      block: 500, overlap: 40, built: 1,
+      assets: { BTC: { digits: 2, tf: { '1h': { start: START, step: HOUR, count: 10, blocks: [{ file: '../secret.bin', hash: '0123456789abcdef', bytes: 1 }] } } } },
+    }), { status: 200 }),
+    () => new Response(JSON.stringify({
+      block: 500, overlap: 40, built: 1,
+      assets: { BTC: { digits: 2, tf: { '1h': { start: START, step: HOUR, count: 10, blocks: [{ file: 'https://evil.test/x.bin', hash: '0123456789abcdef', bytes: 1 }] } } } },
+    }), { status: 200 }),
+    () => new Response(JSON.stringify({
+      block: 500, overlap: 40, built: 1,
+      assets: { BTC: { digits: 2, tf: { '1h': { start: START, step: HOUR, count: 10, blocks: [{ file: 'btc/1h-00.bin', hash: 'abc&x=1', bytes: 1 }] } } } },
+    }), { status: 200 }),
+    () => new Response(JSON.stringify({
+      block: 500, overlap: 40, built: 1,
+      assets: { '<img src=x onerror=alert(1)>': { digits: 2, tf: { '1h': { start: START, step: HOUR, count: 10, blocks: [{ file: 'btc/1h-00.bin', hash: '0123456789abcdef', bytes: 1 }] } } } },
+    }), { status: 200 }),
+    () => new Response(JSON.stringify({
+      block: 500, overlap: 40, built: 1,
+      assets: { constructor: { digits: 2, tf: { '1h': { start: START, step: HOUR, count: 10, blocks: [{ file: 'btc/1h-00.bin', hash: '0123456789abcdef', bytes: 1 }] } } } },
+    }), { status: 200 }),
+    () => new Response(JSON.stringify({
+      block: 500, overlap: 40, built: 1,
+      assets: { BTC: { digits: 2, tf: { '1h': { start: START, step: HOUR, count: 10, seam: [1, 2, NaN, 4], blocks: [{ file: 'btc/1h-00.bin', hash: '0123456789abcdef', bytes: 1 }] } } } },
+    }), { status: 200 }),
+    () => new Response(JSON.stringify({
+      block: 500, overlap: 40, built: 1,
+      assets: { BTC: { digits: 2, tf: { '1h<script>': { start: START, step: HOUR, count: 10, blocks: [{ file: 'btc/1h-00.bin', hash: '0123456789abcdef', bytes: 1 }] } } } },
+    }), { status: 200 }),
   ];
 
   for (const makeRes of badBodies) {
@@ -552,7 +584,7 @@ test('danh mục hỏng hay thiếu: nói rõ bằng tiếng Việt, không mở
   const { manifest } = edition(candles(900, 6e6)), open = () => Store.open(new URL(`http://kho${name++}.test/data/`), ['1h']), t = () => structuredClone(manifest), edit = f => { const m = t(); f(m.assets.BTC.tf['1h'], m); return m; };
   how = body => new Response(body); files = {};
   const wrongs = { 'trang báo lỗi thay cho danh mục': '<html>404</html>', 'rỗng': '', 'chữ null': 'null', 'thiếu đồng': { ...t(), assets: {} }, 'đồng trống': { ...t(), assets: { BTC: {} } }, 'thiếu khung': edit((x, m) => { m.assets.BTC.tf = { '2h': x }; }),
-    'thiếu một khối': edit(x => { x.blocks.pop(); }), 'số nến lẻ': edit(x => { x.count = 900.5; }), 'giá đóng bằng 0': edit(x => { x.close = 0; }), 'tệp trỏ ra ngoài': edit(x => { x.blocks[0].file = '//la.example/x.bin'; }), 'mã băm lạ': edit(x => { x.blocks[1].hash = 'zz'; }), 'thiếu cỡ khối': edit((_, m) => { delete m.block; }) };
+    'thiếu một khối': edit(x => { x.blocks.pop(); }), 'số nến lẻ': edit(x => { x.count = 900.5; }), 'giá đóng bằng 0': edit(x => { x.close = 0; }), 'tệp trỏ ra ngoài': edit(x => { x.blocks[0].file = '//la.example/x.bin'; }), 'mã băm lạ': edit(x => { x.blocks[1].hash = 'zz'; }), 'tên đồng là một đoạn HTML': edit((_, m) => { m.assets['<img src=x onerror=alert(1)>'] = m.assets.BTC; }), 'tên đồng trùng tên có sẵn của JavaScript': edit((_, m) => { m.assets.constructor = m.assets.BTC; }), 'tên khung lạ': edit((x, m) => { m.assets.BTC.tf['1h<script>'] = x; }), 'thiếu cỡ khối': edit((_, m) => { delete m.block; }) };
   for (const [what, m] of Object.entries(wrongs)) {
     const text = typeof m === 'string' ? m : JSON.stringify(m);
     how = body => new Response(typeof body === 'string' ? text : body); menu = {};

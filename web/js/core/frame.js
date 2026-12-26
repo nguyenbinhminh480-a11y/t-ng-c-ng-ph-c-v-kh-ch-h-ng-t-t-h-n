@@ -8,7 +8,7 @@
 const DAY = 864e5;
 const month = ms => { const d = new Date(ms); return (d.getUTCFullYear() - 1970) * 12 + d.getUTCMonth(); };
 
-export const timeOf = ({ start, step }, i) => { if (step) return start + i * step; const m = month(start) + i; return Date.UTC(1970 + Math.floor(m / 12), m % 12, 1); };
+export const timeOf = ({ start, step }, i) => step ? start + i * step : Date.UTC(1970, month(start) + i, 1);
 export const slot = ({ start, step }, ms) => step ? Math.floor((ms - start) / step) : month(ms) - month(start);
 
 // Khung c có gộp được từ khung f không: nến của c phải gồm trọn những nến của f, và f phải phủ hết c.
@@ -41,8 +41,10 @@ export function weave(parts, first, n, seam) {
       px[4 * k + 1] = Math.max(px[4 * k + 1], p.px[4 * i + 1]); px[4 * k + 2] = Math.min(px[4 * k + 2], p.px[4 * i + 2]); px[4 * k + 3] = p.px[4 * i + 3];
       i++; k++; size--;
     }
-    px.set(p.px.subarray(4 * i, 4 * (i + size)), 4 * k); idle.set(p.idle.subarray(i, i + size), k);
-    have = k + size;
+    if (size > 0) {
+      px.set(p.px.subarray(4 * i, 4 * (i + size)), 4 * k); idle.set(p.idle.subarray(i, i + size), k);
+      have = Math.max(have, k + size);
+    }
   }
   if (have < n) throw new Error('Thiếu nến để gộp thành khung lớn');
   if (seam?.at >= first && seam.at < first + n) { px.set(seam.px, 4 * (seam.at - first)); idle[seam.at - first] = 0; }
