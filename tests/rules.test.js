@@ -180,6 +180,45 @@ test('sổ bài học và tài liệu bảo mật: mọi bài kiểm được nh
   if (files('.github/workflows').some(f => /\bnpm ci\b/.test(text(f)))) assert.ok(existsSync(at('package-lock.json')), 'CI chạy npm ci nhưng thiếu package-lock.json');
 });
 
+test('khóa gói (package-lock.json) khớp package.json, ghim mã băm toàn vẹn, không trùng khóa và CI chạy đủ mọi bước kiểm', () => {
+  const pkg = JSON.parse(text('package.json')), lock = JSON.parse(text('package-lock.json')), pkgs = lock.packages ?? {};
+  assert.ok(lock.lockfileVersion >= 3, `lockfileVersion phải >= 3, đang là ${lock.lockfileVersion}`);
+  assert.deepEqual(pkgs['']?.dependencies ?? {}, pkg.dependencies ?? {}, 'dependencies trong package-lock.json lệch package.json');
+  assert.deepEqual(pkgs['']?.devDependencies ?? {}, pkg.devDependencies ?? {}, 'devDependencies trong package-lock.json lệch package.json');
+
+  const resolveInLock = (ownerKey, dep) => {
+    const parts = ownerKey ? ownerKey.split('/node_modules/') : [];
+    for (let i = parts.length; i >= 0; i--) {
+      const prefix = i ? `${parts.slice(0, i).join('/node_modules/')}/node_modules/` : 'node_modules/';
+      if (Object.hasOwn(pkgs, `${prefix}${dep}`)) return true;
+    }
+    return false;
+  };
+  const missing = [], unpinned = [];
+  for (const [key, entry] of Object.entries(pkgs)) {
+    if (key === '' || entry.link) continue;
+    if (typeof entry.resolved !== 'string' || !entry.resolved.startsWith('https://registry.npmjs.org/')) unpinned.push(`${key}: thiếu resolved`);
+    if (typeof entry.integrity !== 'string' || !/^sha512-[A-Za-z0-9+/=]+$/.test(entry.integrity)) unpinned.push(`${key}: thiếu integrity sha512`);
+    for (const dep of [...Object.keys(entry.dependencies ?? {}), ...Object.keys(entry.optionalDependencies ?? {})]) {
+      if (!resolveInLock(key, dep)) missing.push(`${key} -> ${dep}`);
+    }
+  }
+  for (const dep of [...Object.keys(pkg.dependencies ?? {}), ...Object.keys(pkg.devDependencies ?? {})]) {
+    if (!resolveInLock('', dep)) missing.push(`root -> ${dep}`);
+  }
+  assert.deepEqual(unpinned, [], `gói chưa ghim nguồn/mã băm toàn vẹn:\n${unpinned.slice(0, 10).join('\n')}`);
+  assert.deepEqual(missing, [], `package-lock.json thiếu gói phụ thuộc (làm npm ci hỏng):\n${missing.slice(0, 10).join('\n')}`);
+
+  const competing = ['bun.lock', 'bun.lockb', 'yarn.lock', 'pnpm-lock.yaml'].filter(f => existsSync(at(f)));
+  assert.deepEqual(competing, [], `chỉ dùng một nguồn khóa gói duy nhất là package-lock.json, không giữ khóa trùng: ${competing.join(', ')}`);
+
+  const declaredSteps = [...text('tools/check.mjs').matchAll(/^  (\w+): \{ what:/gm)].map(m => m[1]);
+  const matrixRaw = text('.github/workflows/check.yml').match(/matrix: \{ steps: \[([^\]]+)\] \}/)?.[1] ?? assert.fail('check.yml thiếu matrix.steps');
+  const ciSteps = matrixRaw.split(/[,\s]+/).filter(Boolean);
+  assert.deepEqual(declaredSteps.filter(s => !ciSteps.includes(s)), [], 'CI check.yml bỏ sót bước kiểm của tools/check.mjs');
+  assert.deepEqual(ciSteps.filter(s => !declaredSteps.includes(s)), [], 'CI check.yml gọi bước kiểm không tồn tại trong tools/check.mjs');
+});
+
 test('hướng dẫn cho AI ngắn gọn (CLAUDE.md nạp vào mọi phiên) và công thức nào cũng nạp được', () => {
   assert.ok(text('CLAUDE.md').length <= 6000, `CLAUDE.md dài ${text('CLAUDE.md').length} ký tự, trần là 6000: bớt điều mã đã tự nói ra`);
   const skills = files('.claude/skills').filter(f => f.endsWith('/SKILL.md'));
