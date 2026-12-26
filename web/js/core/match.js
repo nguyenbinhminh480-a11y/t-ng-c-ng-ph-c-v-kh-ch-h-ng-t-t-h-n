@@ -1,7 +1,7 @@
 // Tìm những đoạn giống mẫu nhất trong một dãy nến. Không phụ thuộc trình duyệt, chạy được trong worker và trong node.
 // Thế nào là giống thì xem score.js. Với mỗi đoạn, tính chặn trên của điểm; không vượt ngưỡng thì bỏ, còn lại mới tính điểm thật.
 import { plan, sizeFor } from './fft.js';
-import { score } from './score.js';
+import { cap, score } from './score.js';
 
 const MAX_IDLE = 0.25; // đoạn có hơn chừng này nến không giao dịch thì bỏ
 
@@ -146,6 +146,7 @@ export function scan(q, block, starts, keep = 40, floor = 0, edges, begin = 0, o
     const lastTop = top[keep - 1];
     if (top.length === keep && lastTop) cut = Math.max(floor, lastTop.score);
   };
+  const ctx = q.aim ? where : undefined;
   const settle = () => {
     const head = near[0], tail = near.at(-1);
     let left = head && tail && (head.i < from || tail.i > to) ? near : null;
@@ -157,6 +158,10 @@ export function scan(q, block, starts, keep = 40, floor = 0, edges, begin = 0, o
       let best = null;
       for (const h of near) {
         if (h.most <= cut || (best && h.most < best.score)) break;
+        if (ctx && h.score === undefined) {
+          const bound = h.cap ??= cap(q, px, h.i, ctx, h.most);
+          if (bound <= cut || (best && bound < best.score)) continue;
+        }
         const sc = h.score ??= score(q, px, h.i, cut, where, h.most);
         const scored = /** @type {CandidateHit & { score: number }} */ (h);
         if (!best || worse(best, { i: h.i, score: sc })) best = scored;
@@ -167,7 +172,7 @@ export function scan(q, block, starts, keep = 40, floor = 0, edges, begin = 0, o
       near = near.filter(h => Math.abs(h.i - chosen.i) >= apart);
       if (left) if (chosen.i >= from && chosen.i <= to && shaky.every(i => Math.abs(i - chosen.i) >= 2 * apart)) left = left.filter(h => h === chosen || Math.abs(h.i - chosen.i) >= apart); else shaky.push(chosen.i);
     }
-    if (left) for (const h of left) if (h.most > cut) rim.push(h);
+    if (left) for (const h of left) if (h.most > cut && (h.cap === undefined || h.cap > cut)) rim.push(h);
     near = [];
   };
   /** @param {number} i @param {number} m */
@@ -183,7 +188,7 @@ export function scan(q, block, starts, keep = 40, floor = 0, edges, begin = 0, o
   if (kernel?.fits(n)) kernel.sift(q, block, first, last, quiet, cut, offer); else sift(q, block, first, last, quiet, cut, offer);
   settle();
   if (edges) for (const h of rim) {
-    if (h.most > cut) {
+    if (h.most > cut && (h.cap === undefined || h.cap > cut)) {
       const sc = h.score ??= score(q, px, h.i, cut, where, h.most);
       if (sc > cut) edges.push({ i: h.i, score: sc });
     }

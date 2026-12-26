@@ -392,3 +392,25 @@ test('mẫu 1–4 nến kèm kích thước ở 14 nến đầu khối không b�
   }
 });
 
+test('chặn trên bối cảnh cap() luôn >= điểm thật và giữ tốc độ quét mẫu dài có bối cảnh không phình gấp nhiều lần', async () => {
+  const { place, read, LEAD } = await import('../web/js/core/context.js');
+  const { cap, score } = await import('../web/js/core/score.js');
+  const b = walk(8000, 91), where = place({ tf: '1h', start: Date.UTC(2020, 0, 1), step: 36e5, first: 0 });
+  const sample = cut(b, 5000, 600), facts = read(b.px, 5599, where), q = prepare(sample, null, facts);
+  const bw = { ...b, where };
+  // Bất biến chặn trên: với mọi vị trí, cap(q, px, i, where, most) >= score(q, px, i, -Infinity, where, most).
+  for (let i = LEAD; i <= b.n - q.n; i += 73) {
+    const exact = score(q, b.px, i, -Infinity, where), raw = score(prepare(sample), b.px, i, -Infinity, null);
+    const upper = cap(q, b.px, i, where, raw + 2e-6);
+    assert.ok(upper >= exact - 1e-12, `i=${i}: cap=${upper} < exact=${exact}`);
+  }
+  // Kết quả scan() kèm bối cảnh khớp tuyệt đối với brute-force oracle và giữ tốc độ sát đường không bối cảnh.
+  const tPlain = performance.now(), plain = scan(prepare(sample), b, b.n, 20, 0, [], 0, 0), msPlain = performance.now() - tPlain;
+  const tCtx = performance.now(), got = scan(q, bw, b.n, 20, 0, [], 0, 0), msCtx = performance.now() - tCtx;
+  assert.ok(plain.length > 0 && got.length > 0);
+  const truth = best(Array.from({ length: b.n - q.n + 1 }, (_, i) => score(q, b.px, i, -Infinity, where)), q.n, 20, 0);
+  assert.deepEqual(got.map(h => [h.i, h.score.toFixed(9)]), truth.map(h => [h.i, h.score.toFixed(9)]));
+  assert.ok(msCtx < Math.max(400, 5 * msPlain), `có bối cảnh mất ${msCtx.toFixed(1)} ms so với không bối cảnh ${msPlain.toFixed(1)} ms`);
+});
+
+
