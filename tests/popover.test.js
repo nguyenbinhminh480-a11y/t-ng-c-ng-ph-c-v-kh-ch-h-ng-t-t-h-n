@@ -484,3 +484,37 @@ test('price, int, score và mb trả chuỗi rỗng với đầu vào không h�
   assert.equal(mb(-1), '');
 });
 
+test('LiveSample.paint() không hiển thị đơn vị " USDT" mồ côi khi giá không hữu hạn', async () => {
+  const { LiveSample } = await import('../web/js/live-sample.js');
+  const makeEl = extra => ({ textContent: '', className: '', attrs: {}, getAttribute(k) { return this.attrs[k]; }, setAttribute(k, v) { this.attrs[k] = v; }, ...extra });
+  const ctx = { setTransform() {}, beginPath() {}, moveTo() {}, lineTo() {}, stroke() {}, setLineDash() {}, fillRect() {}, fillStyle: '', strokeStyle: '', lineWidth: 1, globalAlpha: 1 };
+  const els = {
+    'lv-chart': makeEl({ clientWidth: 320, clientHeight: 160, getContext: () => ctx }),
+    'lv-num': makeEl(),
+    'lv-unit': makeEl(),
+    'lv-move': makeEl(),
+  };
+  const vars = { '--up': '#00c087', '--down': '#f6465d', '--ink': '#f5f5f7', '--veil': '#17171b', '--panel': '#0a0a0c', '--line-hi': '#35353e' };
+  const prevDoc = globalThis.document, prevStyle = globalThis.getComputedStyle, prevDpr = globalThis.devicePixelRatio;
+  globalThis.devicePixelRatio = 1;
+  globalThis.document = { getElementById: id => els[id], documentElement: { dataset: {} }, body: { append() {} } };
+  globalThis.getComputedStyle = () => ({ getPropertyValue: n => vars[n] ?? '' });
+  try {
+    const paint = (rows, storedErr = null) => LiveSample.prototype.paint.call({
+      feed: { rows, form: null, storedErr }, n: rows.length, len: rows.length,
+      stores: { BTC: { digits: 2 } }, asset: 'BTC', tf: '5m', name: 'BTC 5 phút',
+      tick() {}, sample: () => rows.flatMap(r => r.px),
+    }, true);
+    paint([{ t: 0, px: [10000, 10100, 9900, 10050] }]);
+    assert.equal(els['lv-num'].textContent, '100,50');
+    assert.equal(els['lv-unit'].textContent, ' USDT');
+    paint([{ t: 0, px: [10000, 10100, 9900, NaN] }]);
+    assert.equal(els['lv-num'].textContent, 'Đang tải…');
+    assert.equal(els['lv-unit'].textContent, '');
+    paint([{ t: 0, px: [10000, 10100, 9900, Infinity] }], new Error('offline'));
+    assert.equal(els['lv-num'].textContent, 'Chưa có dữ liệu');
+    assert.equal(els['lv-unit'].textContent, '');
+  } finally {
+    globalThis.document = prevDoc; globalThis.getComputedStyle = prevStyle; globalThis.devicePixelRatio = prevDpr;
+  }
+});
