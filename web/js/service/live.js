@@ -168,7 +168,7 @@ export class Live {
   get cooling() { return resting() > 0; }
   pauseForRateLimit() { slowDown(); }
   /** @param {LiveFeedLike | null | undefined} focus */
-  set(focus) { if (focus !== this.focus) { this.focus = focus ?? null; this.wake(); } }
+  set(focus) { const next = focus ?? null; if (next !== this.focus) { this.focus = next; this.wake(); } }
   wake() { this.soon = true; clearTimeout(this.timer); if (!this.busy) void this.#beat(); }
 
   async #beat() {
@@ -180,14 +180,16 @@ export class Live {
     let err = null;
     if (!(performance.now() - focus.shared < 0.75 * BEAT)) try { await focus.poll(); } catch (e) { err = e; }
     const slow = slowed(err);
-    const code = typeof err === 'object' && err !== null && 'code' in err ? /** @type {CodedError} */ (err).code : undefined;
-    this.ok = err ? false : focus.live || this.ok;
-    this.why = slow ? 'slow' : code === 'odd' ? 'odd' : null;
-    this.fails = err ? this.fails + 1 : 0;
     if (slow) this.pauseForRateLimit();
-    (async () => this.onBeat())().catch(e => oops(e, 'nhịp hỏi sàn'));
+    if (this.focus === focus) {
+      const code = typeof err === 'object' && err !== null && 'code' in err ? /** @type {CodedError} */ (err).code : undefined;
+      this.ok = err ? false : focus.live || this.ok;
+      this.why = slow ? 'slow' : code === 'odd' ? 'odd' : null;
+      this.fails = err ? this.fails + 1 : 0;
+      (async () => this.onBeat())().catch(e => oops(e, 'nhịp hỏi sàn'));
+    }
     this.busy = false;
     clearTimeout(this.timer);
-    this.timer = setTimeout(() => void this.#beat(), this.soon ? 0 : Math.min(SLOWEST, BEAT * 2 ** this.fails));
+    if (this.focus) this.timer = setTimeout(() => void this.#beat(), this.soon ? 0 : Math.min(SLOWEST, BEAT * 2 ** this.fails));
   }
 }
