@@ -108,6 +108,11 @@ test('quy trình trên GitHub: mã ngoài ghim đúng bản, quyền ghi chỉ c
   }
   for (const [, spec] of text('tools/requirements.txt').matchAll(/^(\w[^\\]*)/gm)) assert.match(spec, /^[\w-]+==[\d.]+ $/); // và gói nào cũng kèm mã băm, nên pip tự từ chối tệp lạ
   assert.equal((text('tools/requirements.txt').match(/^\w/gm)).length, (text('tools/requirements.txt').match(/^\w.*\\\n +--hash=sha256:/gm)).length);
+  // Tệp khoá do bun hay AI Studio ghi lại thì rơi mất mã băm, và chỉ còn gói cho đúng một loại máy: npm 10 vẫn cài được, npm 11 trên GitHub thì từ chối, nên mọi lần kiểm đều đỏ.
+  const { packages: { '': root, ...locked } } = JSON.parse(text('package-lock.json')), wanted = [root, ...Object.values(locked)].flatMap(p => Object.keys({ ...p.dependencies, ...p.devDependencies, ...p.optionalDependencies }));
+  assert.deepEqual(root.devDependencies, JSON.parse(text('package.json')).devDependencies, 'package-lock.json đi sau package.json');
+  assert.deepEqual(wanted.filter(n => !locked[`node_modules/${n}`]), [], 'package-lock.json thiếu gói. Dựng lại: xoá tệp đó và node_modules, rồi npm install --ignore-scripts');
+  assert.deepEqual(Object.keys(locked).filter(n => !/^sha512-/.test(locked[n].integrity) || !locked[n].resolved?.startsWith('https://registry.npmjs.org/')), [], 'gói không kèm mã băm thì tệp lạ cũng cài vào được');
 });
 
 test('số hiệu cách ghi tệp nến ở trang và ở công cụ dựng kho là một', () => {
@@ -167,12 +172,23 @@ test('lệnh và đường dẫn trong tài liệu đều có thật', () => {
   assert.deepEqual(missing, []);
 });
 
-test('sổ bài học: bài kiểm được nhắc tên vẫn còn đó, hướng đã thử phải kèm số đo', () => {
+test('sổ bài học và tài liệu bảo mật: mọi bài kiểm được nhắc tên vẫn còn đó, hướng đã thử phải kèm số đo', () => {
   const items = part => text('docs/bai-hoc.md').split(/^## /m).find(s => s.startsWith(part))?.split('\n').filter(l => l.startsWith('- ')) ?? [], tests = [...files('tests', 'fixtures').filter(f => /\.(js|cjs|py)$/.test(f)).map(text), ...files('tests/fixtures').map(f => `ảnh ${path.parse(f).name}`)].join('\n');
   const guarded = items('Đã sai'), tried = items('Đã thử');
   assert.ok(guarded.length && tried.length);
   for (const l of guarded) { const names = [...(l.split('Canh:')[1] ?? '').matchAll(/`([^`]+)`/g)].map(m => m[1]); assert.ok(names.length, `thiếu "Canh: \`tên bài kiểm\`": ${l}`); for (const n of names) assert.ok(tests.includes(n), `không còn bài kiểm "${n}" mà sổ nói đang canh: ${l}`); }
   for (const l of tried) assert.match(l, /\d/, `chưa có số đo thì chưa phải là đã thử: ${l}`);
+  // Tài liệu kiến trúc được dẫn chiếu trong luật tầng phải tồn tại, và mọi bài canh trong docs/bao-mat.md phải còn thật.
+  assert.ok(existsSync(at('docs/kien-truc.md')), 'thiếu docs/kien-truc.md');
+  const secRows = text('docs/bao-mat.md').split('\n').filter(l => /^\| .+ \| [GSCLNV, ]+ \| .+ \| `.+` \|$/.test(l));
+  assert.ok(secRows.length >= 15, `docs/bao-mat.md chỉ còn ${secRows.length} dòng canh bảo mật`);
+  for (const row of secRows) {
+    const cell = row.split('|').at(-2) ?? '', names = [...cell.matchAll(/`([^`]+)`/g)].map(m => m[1]);
+    assert.ok(names.length, `dòng bảo mật thiếu bài canh: ${row}`);
+    for (const n of names) assert.ok(tests.includes(n), `không còn bài kiểm "${n}" mà docs/bao-mat.md nói đang canh`);
+  }
+  // CI dùng npm ci thì kho bắt buộc phải có package-lock.json khớp package.json.
+  if (files('.github/workflows').some(f => /\bnpm ci\b/.test(text(f)))) assert.ok(existsSync(at('package-lock.json')), 'CI chạy npm ci nhưng thiếu package-lock.json');
 });
 
 test('hướng dẫn cho AI ngắn gọn (CLAUDE.md nạp vào mọi phiên) và công thức nào cũng nạp được', () => {

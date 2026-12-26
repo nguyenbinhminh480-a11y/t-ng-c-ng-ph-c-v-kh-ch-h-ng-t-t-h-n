@@ -79,10 +79,19 @@ test('vuốt: hình đi theo ngón tay, nhấc tay lúc đang nhanh thì trôi t
   frames(5); assert.equal(frames(), 0, 'đứng yên rồi thì không được vẽ thêm khung hình nào');
 });
 
+test('vuốt nhanh tới mức trình duyệt gộp cả cú vuốt thành một lần báo thì hình vẫn đi đủ, và vẫn trôi theo đà', t => {
+  for (const [kind, slop] of [['touch', 8], ['mouse', 2]]) {
+    const { view, send, frames, idle, pass } = stage(t), hand = { pointerType: kind }, was = view.left;
+    send('pointerdown', { ...hand, clientX: 100 }); pass(40); send('pointermove', { ...hand, clientX: 220, clientY: 66 }); frames();
+    near((was - view.left) * view.step, 120 - slop * 120 / Math.hypot(120, 6), kind); const held = view.left; send('pointerup', { ...hand, clientX: 220, clientY: 66 }); idle();
+    if (kind === 'touch') assert.ok((held - view.left) * view.step > 300, `ngón tay đi 3 điểm mỗi mili giây mà chỉ trôi thêm ${((held - view.left) * view.step).toFixed(0)} điểm`); else near(view.left, held, 'chuột thì buông là đứng');
+  }
+});
+
 test('vuốt dọc là của trang: hình đứng yên và không chặn cuộn; vuốt ngang là của hình: chặn, để trình duyệt khỏi tưởng trang đang trôi mà nuốt mất lần chạm kế tiếp', t => {
   const { view, send, frames, idle } = stage(t), was = view.left, go = (x, y) => { send('pointermove', { clientX: x, clientY: y }); const { stopped } = send('touchmove'); frames(); return stopped; };
   send('pointerdown', { clientX: 200, clientY: 60 }); assert.equal(go(203, 63), false, 'chưa qua ngưỡng chạm'); for (const [x, y] of [[205, 75], [212, 100], [260, 130]]) assert.equal(go(x, y), false, 'vuốt dọc mà bị chặn thì trang không cuộn được'); send('pointerup', { clientX: 260, clientY: 130 }); idle(); near(view.left, was, 'vuốt dọc');
-  send('pointerdown', { clientX: 200, clientY: 60 }); assert.equal(go(212, 66), true); assert.equal(go(240, 120), true, 'đã nhận là vuốt ngang thì giữ tới lúc nhấc tay'); near((was - view.left) * view.step, 28, 'vuốt ngang'); send('pointercancel'); idle();
+  send('pointerdown', { clientX: 200, clientY: 60 }); assert.equal(go(212, 66), true); assert.equal(go(240, 120), true, 'đã nhận là vuốt ngang thì giữ tới lúc nhấc tay'); near((was - view.left) * view.step, 40 - 8 * 12 / Math.hypot(12, 6), 'vuốt ngang'); send('pointercancel'); idle();
   send('pointerdown', { pointerId: 1, clientX: 150, clientY: 60 }); send('pointerdown', { pointerId: 2, clientX: 200, clientY: 60, isPrimary: false }); assert.equal(send('touchmove').stopped, true, 'hai ngón là chụm, không phải cuộn trang');
 });
 

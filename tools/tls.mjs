@@ -16,6 +16,7 @@ export const ALLOWED_EC_CURVES = new Set(['secp384r1', 'secp521r1']);
 const MS_PER_DAY = 86_400_000;
 const PEM_CERT_RE = /-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/g;
 const HOST_SAFE_RE = /^[a-z0-9.-]+$/i;
+/** @type {Record<string, string>} */
 const EC_LABELS = {
   prime256v1: 'ECDSA P-256',
   secp256r1: 'ECDSA P-256',
@@ -32,6 +33,7 @@ export function supportsHybridPqc() {
   }
 }
 
+/** @param {unknown} raw */
 export function parseTarget(raw) {
   const input = String(raw ?? '').trim();
   if (!input) {
@@ -42,6 +44,7 @@ export function parseTarget(raw) {
   }
 
   if (input.includes('://')) {
+    /** @type {URL} */
     let parsed;
     try {
       parsed = new URL(input);
@@ -75,6 +78,7 @@ export function parseTarget(raw) {
   return validateHostPort(input, 443);
 }
 
+/** @param {string} host @param {number} port */
 function validateHostPort(host, port) {
   if (!host || (!net.isIP(host) && !HOST_SAFE_RE.test(host))) {
     throw new Error(`Tên miền hoặc địa chỉ máy chủ không hợp lệ: ${host}`);
@@ -85,6 +89,7 @@ function validateHostPort(host, port) {
   return { host, port };
 }
 
+/** @param {string | Buffer} pem */
 export function parsePemChain(pem) {
   const text = Buffer.isBuffer(pem) ? pem.toString('utf8') : String(pem ?? '');
   const blocks = text.match(PEM_CERT_RE);
@@ -94,6 +99,11 @@ export function parsePemChain(pem) {
   return blocks.map(block => new crypto.X509Certificate(block));
 }
 
+/** @typedef {{ ok: boolean, subject: string, issuer: string, validFrom: string, validTo: string, daysLeft: number | null, keyType: string, keyDetail: string, isSelfSigned: boolean, issues: string[], warnings: string[] }} CertAudit */
+/** @typedef {{ ok: boolean, deadline: string, daysToDeadline: number, minDaysLeft: number | null, certs: CertAudit[], issues: string[], warnings: string[] }} ChainAudit */
+/** @typedef {{ host: string, port: number, ok: boolean, protocol: string, cipher: string, pqc: boolean, keyExchange: string, chain: ChainAudit }} EndpointReport */
+
+/** @param {crypto.X509Certificate | string | Buffer} certInput @param {Date} [now] @param {{ warnDays?: number }} [opts] @returns {CertAudit} */
 export function auditCert(certInput, now = new Date(), { warnDays = WARN_EXPIRY_DAYS } = {}) {
   const cert = certInput instanceof crypto.X509Certificate
     ? certInput
@@ -101,8 +111,8 @@ export function auditCert(certInput, now = new Date(), { warnDays = WARN_EXPIRY_
   const { publicKey } = cert;
   const keyType = publicKey.asymmetricKeyType || 'unknown';
   const details = publicKey.asymmetricKeyDetails || {};
-  const issues = [];
-  const warnings = [];
+  /** @type {string[]} */ const issues = [];
+  /** @type {string[]} */ const warnings = [];
   let keyDetail = keyType;
 
   if (keyType === 'ec') {
@@ -127,6 +137,7 @@ export function auditCert(certInput, now = new Date(), { warnDays = WARN_EXPIRY_
   const validTo = new Date(cert.validTo);
   const fromIso = Number.isNaN(validFrom.getTime()) ? '' : validFrom.toISOString();
   const toIso = Number.isNaN(validTo.getTime()) ? '' : validTo.toISOString();
+  /** @type {number | null} */
   let daysLeft = null;
   if (!fromIso || !toIso) {
     issues.push('Thời hạn hiệu lực chứng chỉ không hợp lệ.');
@@ -156,6 +167,7 @@ export function auditCert(certInput, now = new Date(), { warnDays = WARN_EXPIRY_
   };
 }
 
+/** @param {crypto.X509Certificate[] | string | Buffer} chainInput @param {Date} [now] @param {{ warnDays?: number }} [opts] @returns {ChainAudit} */
 export function auditChain(chainInput, now = new Date(), { warnDays = WARN_EXPIRY_DAYS } = {}) {
   const certs = Array.isArray(chainInput) ? chainInput : parsePemChain(chainInput);
   if (certs.length === 0) {
@@ -163,20 +175,21 @@ export function auditChain(chainInput, now = new Date(), { warnDays = WARN_EXPIR
   }
 
   const results = certs.map(c => auditCert(c, now, { warnDays }));
-  const issues = [];
-  const warnings = [];
+  /** @type {string[]} */ const issues = [];
+  /** @type {string[]} */ const warnings = [];
 
   for (let i = 0; i < results.length; i++) {
     const label = i === 0 ? 'Chứng chỉ máy chủ (leaf)' : `CA cấp ${i}`;
-    for (const msg of results[i].issues) {
+    const res = /** @type {CertAudit} */ (results[i]);
+    for (const msg of res.issues) {
       issues.push(`[${label}] ${msg}`);
     }
-    for (const msg of results[i].warnings) {
+    for (const msg of res.warnings) {
       warnings.push(`[${label}] ${msg}`);
     }
     if (i + 1 < certs.length) {
-      const child = certs[i];
-      const parent = certs[i + 1];
+      const child = /** @type {crypto.X509Certificate} */ (certs[i]);
+      const parent = /** @type {crypto.X509Certificate} */ (certs[i + 1]);
       if (!child.checkIssued(parent)) {
         issues.push(`[${label}] Không khớp trường issuer với CA kế tiếp trong chuỗi.`);
       } else if (!child.verify(parent.publicKey)) {
@@ -200,6 +213,7 @@ export function auditChain(chainInput, now = new Date(), { warnDays = WARN_EXPIR
   };
 }
 
+/** @param {{ cert?: string | Buffer, key?: string | Buffer, ca?: string | Buffer | undefined, strictChain?: boolean, groups?: string, now?: Date, warnDays?: number }} [opts] @returns {tls.TlsOptions} */
 export function buildTlsOptions({
   cert,
   key,
@@ -214,11 +228,13 @@ export function buildTlsOptions({
   }
 
   const leafChain = parsePemChain(cert);
+  const leaf = leafChain[0];
+  if (!leaf) throw new Error('Không tìm thấy chứng chỉ leaf hợp lệ.');
   const fullChain = ca ? [...leafChain, ...parsePemChain(ca)] : leafChain;
 
   // Khóa bí mật phải khớp đúng chứng chỉ leaf trước khi mở cổng TLS.
   const keyPubDer = crypto.createPublicKey(key).export({ type: 'spki', format: 'der' });
-  const leafPubDer = leafChain[0].publicKey.export({ type: 'spki', format: 'der' });
+  const leafPubDer = leaf.publicKey.export({ type: 'spki', format: 'der' });
   if (!keyPubDer.equals(leafPubDer)) {
     throw new Error('Khóa bí mật (TLS_KEY) không khớp với chứng chỉ máy chủ (TLS_CERT).');
   }
@@ -238,9 +254,13 @@ export function buildTlsOptions({
   };
 }
 
+/** @param {tls.DetailedPeerCertificate | null | undefined} peerCert @returns {crypto.X509Certificate[]} */
 export function extractPeerChain(peerCert) {
+  /** @type {crypto.X509Certificate[]} */
   const certs = [];
+  /** @type {Set<string>} */
   const seen = new Set();
+  /** @type {tls.DetailedPeerCertificate | null | undefined} */
   let cur = peerCert;
   while (cur && cur.raw && !seen.has(cur.fingerprint256)) {
     seen.add(cur.fingerprint256);
@@ -250,8 +270,11 @@ export function extractPeerChain(peerCert) {
   return certs;
 }
 
+/** @param {{ host: string, port: number, servername: string, timeoutMs: number, rejectUnauthorized: boolean, minVersion?: tls.SecureVersion, ecdhCurve: string }} cfg
+ * @returns {Promise<{ protocol: string, cipher: string, ephemeralKey: string | null, peerCerts: crypto.X509Certificate[] }>} */
 function connectOnce({ host, port, servername, timeoutMs, rejectUnauthorized, minVersion, ecdhCurve }) {
   return new Promise((resolve, reject) => {
+    /** @type {tls.ConnectionOptions} */
     const opts = {
       host,
       port,
@@ -263,34 +286,39 @@ function connectOnce({ host, port, servername, timeoutMs, rejectUnauthorized, mi
     const socket = tls.connect(opts);
     let settled = false;
 
+    /** @param {unknown} err @param {{ protocol: string, cipher: string, ephemeralKey: string | null, peerCerts: crypto.X509Certificate[] }} [data] */
     const finish = (err, data) => {
       if (settled) return;
       settled = true;
       socket.destroy();
       if (err) reject(err);
-      else resolve(data);
+      else if (data) resolve(data);
     };
 
     socket.setTimeout(timeoutMs, () => finish(new Error(`Quá thời gian kết nối TLS (${timeoutMs}ms).`)));
     socket.once('error', err => finish(err));
     socket.once('secureConnect', () => {
       const peer = socket.getPeerCertificate(true);
-      const cipher = socket.getCipher() || {};
-      const ephem = socket.getEphemeralKeyInfo() || {};
+      const cipher = socket.getCipher();
+      const ephem = socket.getEphemeralKeyInfo();
+      const ephemeralKey = ephem && 'name' in ephem && typeof ephem.name === 'string' ? ephem.name : null;
       finish(null, {
         protocol: socket.getProtocol() || 'unknown',
-        cipher: cipher.standardName || cipher.name || 'unknown',
-        ephemeralKey: ephem.name || null,
+        cipher: cipher?.standardName || cipher?.name || 'unknown',
+        ephemeralKey,
         peerCerts: extractPeerChain(peer),
       });
     });
   });
 }
 
+/** @param {unknown} err */
 function isNetworkError(err) {
-  return Boolean(err && ['ENOTFOUND', 'ECONNREFUSED', 'EHOSTUNREACH', 'ENETUNREACH', 'ETIMEDOUT'].includes(err.code));
+  const code = typeof err === 'object' && err !== null && 'code' in err ? /** @type {{ code?: unknown }} */ (err).code : undefined;
+  return typeof code === 'string' && ['ENOTFOUND', 'ECONNREFUSED', 'EHOSTUNREACH', 'ENETUNREACH', 'ETIMEDOUT'].includes(code);
 }
 
+/** @param {string} host @param {number} [port] @param {{ servername?: string, timeoutMs?: number, rejectUnauthorized?: boolean, now?: Date, warnDays?: number }} [opts] @returns {Promise<EndpointReport>} */
 export async function probeEndpoint(
   host,
   port = 443,
@@ -300,6 +328,7 @@ export async function probeEndpoint(
   const sni = String(servername ?? target.host).trim();
 
   let pqc = false;
+  /** @type {{ protocol: string, cipher: string, ephemeralKey: string | null, peerCerts: crypto.X509Certificate[] }} */
   let handshake;
   // Thử bắt tay chỉ với X25519MLKEM768 để xác minh thực chất (tránh dương tính giả từ nhóm cổ điển).
   try {
@@ -314,7 +343,8 @@ export async function probeEndpoint(
     });
     pqc = true;
   } catch (err) {
-    if (isNetworkError(err) || /Quá thời gian/.test(err.message)) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (isNetworkError(err) || /Quá thời gian/.test(msg)) {
       throw err;
     }
     handshake = await connectOnce({
@@ -344,6 +374,7 @@ export async function probeEndpoint(
   };
 }
 
+/** @param {string} target */
 export function renderEdgeConfig(target) {
   if (target === 'nginx') {
     return [
@@ -379,6 +410,7 @@ export function renderEdgeConfig(target) {
   throw new Error('Chỉ hỗ trợ mẫu cấu hình: nginx, envoy hoặc cloudflare.');
 }
 
+/** @param {string} title @param {ChainAudit} chain @param {EndpointReport | null} [meta] */
 export function formatMarkdownSummary(title, chain, meta = null) {
   const lines = [`### ${title}`, ''];
   if (meta) {
@@ -394,7 +426,7 @@ export function formatMarkdownSummary(title, chain, meta = null) {
   }
   lines.push('', '| Cấp | Trạng thái | Khóa | Hết hạn | Chủ thể |', '|---|---|---|---|---|');
   for (let i = 0; i < chain.certs.length; i++) {
-    const c = chain.certs[i];
+    const c = /** @type {CertAudit} */ (chain.certs[i]);
     const role = i === 0 ? 'Leaf' : `CA#${i}`;
     lines.push(`| ${role} | ${c.ok ? 'ĐẠT' : 'LỖI'} | ${c.keyDetail} | ${c.validTo.slice(0, 10)} (${c.daysLeft}d) | ${c.subject.replace(/\|/g, '/')} |`);
   }
@@ -408,7 +440,9 @@ export function formatMarkdownSummary(title, chain, meta = null) {
   return lines.join('\n');
 }
 
+/** @param {string[]} argv */
 function parseCliFlags(argv) {
+  /** @type {string[]} */
   const positionals = [];
   let json = false;
   let warnDays = WARN_EXPIRY_DAYS;
@@ -428,9 +462,10 @@ function parseCliFlags(argv) {
   return { positionals, json, warnDays };
 }
 
+/** @param {ChainAudit} chain */
 function printChainReport(chain) {
   for (let i = 0; i < chain.certs.length; i++) {
-    const c = chain.certs[i];
+    const c = /** @type {CertAudit} */ (chain.certs[i]);
     const tag = c.ok ? 'ĐẠT' : 'LỖI';
     const role = i === 0 ? 'Leaf' : `CA#${i}`;
     console.log(`  [${tag}] ${role}: ${c.keyDetail} · hết hạn ${c.validTo.slice(0, 10)} (còn ${c.daysLeft} ngày) · ${c.subject}`);
@@ -443,13 +478,15 @@ function printChainReport(chain) {
   }
 }
 
+/** @param {string} md */
 async function writeStepSummary(md) {
-  const summaryPath = process.env.GITHUB_STEP_SUMMARY;
+  const summaryPath = process.env['GITHUB_STEP_SUMMARY'];
   if (summaryPath) {
     await appendFile(summaryPath, `${md}\n`, 'utf8');
   }
 }
 
+/** @param {string[]} argv */
 async function runCli(argv) {
   const { positionals, json, warnDays } = parseCliFlags(argv);
   const [cmd, arg] = positionals;
@@ -493,8 +530,8 @@ async function runCli(argv) {
 }
 
 if (import.meta.filename === process.argv[1]) {
-  runCli(process.argv.slice(2)).catch(err => {
-    console.error(`Lỗi: ${err.message}`);
+  runCli(process.argv.slice(2)).catch((/** @type {unknown} */ err) => {
+    console.error(`Lỗi: ${err instanceof Error ? err.message : String(err)}`);
     process.exitCode = 1;
   });
 }

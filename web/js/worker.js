@@ -2,7 +2,14 @@
 import { run, gifts } from './service/jobs.js';
 
 self.onmessage = async ({ data }) => {
-  if (data.call) { self.postMessage({ call: true }); return; } // trang gọi hỏi xem worker còn sống không
-  try { const ok = await run(data); self.postMessage({ id: data.id, ok }, gifts(ok)); }
-  catch (e) { self.postMessage({ id: data.id, error: e.message || String(e), name: e.name, code: e.code }); }
+  const req = /** @type {WorkerRequest} */ (data);
+  if (req.call) { self.postMessage({ call: true }); return; } // trang gọi hỏi xem worker còn sống không
+  try {
+    const ok = await run(req);
+    const xfer = typeof ok === 'object' && ok !== null ? gifts(/** @type {{ folds?: Record<string, FoldRun>, runs?: FoldRun[], hits?: ScanHit[] }} */ (ok)) : [];
+    self.postMessage({ id: req.id, ok }, xfer);
+  } catch (e) {
+    const err = typeof e === 'object' && e !== null ? /** @type {{ message?: unknown, name?: unknown, code?: unknown }} */ (e) : null;
+    self.postMessage({ id: req.id, error: (typeof err?.message === 'string' && err.message) || String(e), name: err?.name, code: err?.code });
+  }
 };

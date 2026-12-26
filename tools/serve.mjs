@@ -1,4 +1,4 @@
-// Máy chủ tệp tĩnh cho thư mục web/, không dùng thư viện ngoài.
+// Máy chủ tệp tĩnh cho thư mục web/ (hoặc SERVE_DIR), không dùng thư viện ngoài.
 // Mặc định chạy HTTP tại 0.0.0.0:3000; khi cấu hình TLS_CERT + TLS_KEY sẽ tự bật HTTPS TLS 1.3 + X25519MLKEM768.
 import { createServer as createHttpServer } from 'node:http';
 import { createServer as createHttpsServer } from 'node:https';
@@ -6,15 +6,20 @@ import { createReadStream } from 'node:fs';
 import { readFile, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { buildTlsOptions, PQC_ONLY_GROUP, TLS_MIN_VERSION } from './tls.mjs';
+import { CSP } from './stamp.mjs';
 
 const DEFAULT_ROOT = path.resolve(import.meta.dirname, '../web');
+const NO_CACHE_EXT = new Set(['.html', '.json', '.webmanifest', '.js', '.css']);
+export const SERVER_TIMEOUTS = Object.freeze({ headersTimeout: 15_000, requestTimeout: 30_000, keepAliveTimeout: 5_000 });
 
+/** @type {Record<string, string>} */
 const MIME = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
   '.mjs': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
+  '.map': 'application/json; charset=utf-8',
   '.webmanifest': 'application/manifest+json; charset=utf-8',
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
@@ -26,94 +31,117 @@ const MIME = {
   '.bin': 'application/octet-stream',
 };
 
+/** @param {string} target @param {string} base */
 function isInsideRoot(target, base) {
   const prefix = base.endsWith(path.sep) ? base : `${base}${path.sep}`;
   return target === base || target.startsWith(prefix);
 }
 
-function securityHeaders(req) {
+/** @param {import('node:http').IncomingMessage} req @param {string} cspValue @returns {Record<string, string>} */
+function securityHeaders(req, cspValue) {
+  /** @type {Record<string, string>} */
   const headers = {
     'x-content-type-options': 'nosniff',
     'referrer-policy': 'no-referrer',
     'permissions-policy': 'camera=(), microphone=(), geolocation=()',
   };
-  if (req.socket && req.socket.encrypted) {
+  if (cspValue) headers['content-security-policy'] = cspValue;
+  if (req.socket && 'encrypted' in req.socket && req.socket.encrypted) {
     headers['strict-transport-security'] = 'max-age=31536000; includeSubDomains';
   }
   return headers;
 }
 
-function sendError(req, res, code, message, headOnly) {
+/** @param {import('node:http').IncomingMessage} req @param {import('node:http').ServerResponse} res @param {number} code @param {string} message @param {boolean} headOnly @param {string} cspValue */
+function sendError(req, res, code, message, headOnly, cspValue) {
   const body = `${message}\n`;
   res.writeHead(code, {
-    ...securityHeaders(req),
+    ...securityHeaders(req, cspValue),
     'content-type': 'text/plain; charset=utf-8',
     'content-length': Buffer.byteLength(body),
   });
   res.end(headOnly ? undefined : body);
 }
 
-export function createStaticServer(rootDir = DEFAULT_ROOT, { tls } = {}) {
+/** @param {string} [rootDir] @param {{ tls?: Parameters<typeof buildTlsOptions>[0], csp?: boolean | string }} [opts] */
+export function createStaticServer(rootDir = DEFAULT_ROOT, { tls, csp = Boolean(tls) } = {}) {
   const root = path.resolve(rootDir);
+  const cspValue = typeof csp === 'string' ? csp : csp ? CSP : '';
+  /** @type {Promise<string> | null} */
+  let realRootPromise = null;
+  const getRealRoot = () => (realRootPromise ??= realpath(root).catch(err => { realRootPromise = null; throw err; }));
 
+  /** @param {import('node:http').IncomingMessage} req @param {import('node:http').ServerResponse} res */
   const handler = async (req, res) => {
     const method = req.method || 'GET';
     const headOnly = method === 'HEAD';
     if (method !== 'GET' && !headOnly) {
       res.setHeader('allow', 'GET, HEAD');
-      return sendError(req, res, 405, 'Method Not Allowed', false);
+      sendError(req, res, 405, 'Method Not Allowed', false, cspValue);
+      return;
     }
 
+    const [rawPath = '/', rawQuery = ''] = (req.url || '/').split('?');
     let pathname;
     try {
-      const raw = (req.url || '/').split('?')[0];
-      pathname = decodeURIComponent(raw);
+      pathname = decodeURIComponent(rawPath);
     } catch {
-      return sendError(req, res, 400, 'Bad Request', headOnly);
+      sendError(req, res, 400, 'Bad Request', headOnly, cspValue);
+      return;
     }
 
     // Chặn tuyệt đối đường dẫn thoát khỏi thư mục gốc (traversal) hoặc chứa byte rỗng.
     if (pathname.includes('\0')) {
-      return sendError(req, res, 400, 'Bad Request', headOnly);
+      sendError(req, res, 400, 'Bad Request', headOnly, cspValue);
+      return;
     }
 
     const relative = pathname.replace(/^\/+/, '');
     const lexicalPath = path.resolve(root, relative || 'index.html');
     if (!isInsideRoot(lexicalPath, root)) {
-      return sendError(req, res, 403, 'Forbidden', headOnly);
+      sendError(req, res, 403, 'Forbidden', headOnly, cspValue);
+      return;
     }
 
     let filePath;
     let info;
     try {
-      const realRoot = await realpath(root);
+      const realRoot = await getRealRoot();
       filePath = await realpath(lexicalPath);
       if (!isInsideRoot(filePath, realRoot)) {
-        return sendError(req, res, 403, 'Forbidden', headOnly);
+        sendError(req, res, 403, 'Forbidden', headOnly, cspValue);
+        return;
       }
       info = await stat(filePath);
       if (info.isDirectory()) {
         filePath = await realpath(path.join(filePath, 'index.html'));
         if (!isInsideRoot(filePath, realRoot)) {
-          return sendError(req, res, 403, 'Forbidden', headOnly);
+          sendError(req, res, 403, 'Forbidden', headOnly, cspValue);
+          return;
         }
         info = await stat(filePath);
       }
       if (!info.isFile()) {
-        return sendError(req, res, 404, 'Not Found', headOnly);
+        sendError(req, res, 404, 'Not Found', headOnly, cspValue);
+        return;
       }
     } catch (err) {
-      return sendError(req, res, err?.code === 'ELOOP' ? 403 : 404, err?.code === 'ELOOP' ? 'Forbidden' : 'Not Found', headOnly);
+      const code = typeof err === 'object' && err !== null && 'code' in err ? /** @type {{ code?: unknown }} */ (err).code : undefined;
+      sendError(req, res, code === 'ELOOP' ? 403 : 404, code === 'ELOOP' ? 'Forbidden' : 'Not Found', headOnly, cspValue);
+      return;
     }
 
     const ext = path.extname(filePath).toLowerCase();
+    /** @type {Record<string, string | number>} */
     const headers = {
-      ...securityHeaders(req),
+      ...securityHeaders(req, cspValue),
       'content-type': MIME[ext] || 'application/octet-stream',
       'content-length': info.size,
     };
-    if (['.html', '.json', '.webmanifest', '.js', '.css'].includes(ext)) {
+    if (NO_CACHE_EXT.has(ext)) {
       headers['cache-control'] = 'no-cache';
+    } else if (ext === '.woff2' || (ext === '.bin' && new URLSearchParams(rawQuery).has('h'))) {
+      headers['cache-control'] = 'public, max-age=31536000, immutable';
     }
 
     res.writeHead(200, headers);
@@ -125,7 +153,7 @@ export function createStaticServer(rootDir = DEFAULT_ROOT, { tls } = {}) {
     const stream = createReadStream(filePath);
     stream.on('error', () => {
       if (!res.headersSent) {
-        sendError(req, res, 500, 'Internal Server Error', false);
+        sendError(req, res, 500, 'Internal Server Error', false, cspValue);
       } else {
         res.destroy();
       }
@@ -133,45 +161,62 @@ export function createStaticServer(rootDir = DEFAULT_ROOT, { tls } = {}) {
     stream.pipe(res);
   };
 
-  return tls ? createHttpsServer(buildTlsOptions(tls), handler) : createHttpServer(handler);
+  const server = tls ? createHttpsServer(buildTlsOptions(tls), handler) : createHttpServer(handler);
+  Object.assign(server, SERVER_TIMEOUTS);
+  return server;
 }
 
 async function startFromEnv() {
-  const port = Number(process.env.PORT) || 3000;
-  const host = process.env.HOST || '0.0.0.0';
-  const certPath = process.env.TLS_CERT;
-  const keyPath = process.env.TLS_KEY;
+  const port = Number(process.env['PORT']) || 3000;
+  const host = process.env['HOST'] || '0.0.0.0';
+  const rootDir = process.env['SERVE_DIR'] ? path.resolve(process.env['SERVE_DIR']) : DEFAULT_ROOT;
+  const certPath = process.env['TLS_CERT'];
+  const keyPath = process.env['TLS_KEY'];
 
   if (Boolean(certPath) !== Boolean(keyPath)) {
     throw new Error('Cần cấu hình đồng thời cả TLS_CERT và TLS_KEY để bật HTTPS.');
   }
 
+  /** @type {Parameters<typeof buildTlsOptions>[0]} */
   let tls;
   if (certPath && keyPath) {
     const [cert, key, ca] = await Promise.all([
       readFile(certPath),
       readFile(keyPath),
-      process.env.TLS_CA ? readFile(process.env.TLS_CA) : Promise.resolve(undefined),
+      process.env['TLS_CA'] ? readFile(process.env['TLS_CA']) : Promise.resolve(undefined),
     ]);
     tls = {
       cert,
       key,
       ca,
-      strictChain: process.env.TLS_STRICT_CHAIN !== 'false',
+      strictChain: process.env['TLS_STRICT_CHAIN'] !== 'false',
     };
   }
 
-  const server = createStaticServer(DEFAULT_ROOT, { tls });
+  const csp = process.env['SERVE_CSP'] ? process.env['SERVE_CSP'] !== 'false' : Boolean(tls);
+  const server = createStaticServer(rootDir, { ...(tls ? { tls } : {}), csp });
   server.listen(port, host, () => {
     const proto = tls ? 'https' : 'http';
     const note = tls ? ` (${TLS_MIN_VERSION} · ${PQC_ONLY_GROUP})` : '';
     console.log(`Soi nến đang chạy tại ${proto}://${host}:${port}${note}`);
   });
+
+  let stopping = false;
+  const stop = () => {
+    if (stopping) return;
+    stopping = true;
+    const force = setTimeout(() => server.closeAllConnections?.(), 5_000);
+    force.unref();
+    server.closeIdleConnections?.();
+    server.close(() => clearTimeout(force));
+  };
+  process.once('SIGINT', stop);
+  process.once('SIGTERM', stop);
 }
 
 if (import.meta.filename === process.argv[1]) {
-  startFromEnv().catch(err => {
-    console.error(`Không thể khởi động máy chủ: ${err.message}`);
+  startFromEnv().catch((/** @type {unknown} */ err) => {
+    console.error(`Không thể khởi động máy chủ: ${err instanceof Error ? err.message : String(err)}`);
     process.exitCode = 1;
   });
 }
