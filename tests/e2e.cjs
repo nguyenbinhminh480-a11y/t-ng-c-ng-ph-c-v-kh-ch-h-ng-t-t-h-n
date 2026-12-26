@@ -177,9 +177,11 @@ const tests = {
     await p.mouse.click(box.x + box.width * 0.4, box.y + box.height * 0.5);
     await p.waitForSelector('#editor', { state: 'visible' });
     await p.snap('nen');
-    // Nến đoán thì nói bằng chữ và có nút tìm tới, không chỉ khác màu viền. Thêm hai nến, vì ảnh này nến nào cũng đọc rõ.
-    assert.ok(await p.isHidden('#unsure')); const name = () => text(p, '#ed-name'), at = +(await name()).match(/\d+/)[0]; await p.click('#ed-add'); await p.click('#ed-next'); await p.click('#ed-add'); assert.match(await text(p, '#read-note'), /^2 nến cam là đoán/); await p.click('#ed-next'); assert.equal(await name(), `Nến ${at + 4}/${n + 2}`);
-    for (const k of [at + 1, at + 3, at + 1]) { await p.click('#unsure'); assert.equal(await name(), `Nến ${k}/${n + 2} · đoán`); } await p.snap('doan'); await p.click('#ed-undo'); await p.click('#ed-undo'); assert.ok(await p.isHidden('#unsure')); assert.equal(await name(), `Nến ${at}/${n}`);
+    // Nến đoán thì nói bằng chữ và có nút tìm tới, không chỉ khác màu viền. Ảnh này có đúng một nến đoán: nến 1, đầu râu bị đường ngắm che. Thêm hai nến nữa.
+    const name = () => text(p, '#ed-name'), at = +(await name()).match(/\d+/)[0], guesses = async k => assert.match(await text(p, '#read-note'), new RegExp(`^${k} nến cam là đoán`));
+    await guesses(1); await p.click('#ed-add'); await p.click('#ed-next'); await p.click('#ed-add'); await guesses(3); await p.click('#ed-next'); assert.equal(await name(), `Nến ${at + 4}/${n + 2}`);
+    for (const k of [1, at + 1, at + 3, 1]) { await p.click('#unsure'); assert.equal(await name(), `Nến ${k}/${n + 2} · đoán`); } await p.snap('doan'); await p.click('#ed-undo'); await p.click('#ed-undo'); await guesses(1); assert.equal(await name(), `Nến ${at}/${n}`);
+    await p.click('#unsure'); await p.click('#ed-del'); assert.ok(await p.isHidden('#unsure'), 'không còn nến đoán thì nút tìm nến đoán phải ẩn'); await p.click('#ed-undo'); await guesses(1);
     await p.click('#ed-add'); assert.match(await text(p, '#read-count'), new RegExp(`${n + 1} nến`));
     await p.click('#ed-del'); await p.click('#ed-del'); assert.match(await text(p, '#read-count'), new RegExp(`${n - 1} nến`));
     for (let i = 0; i < 3; i++) await p.click('#ed-undo');
@@ -219,7 +221,7 @@ const tests = {
     await p.evaluate(() => { window.trail = []; addEventListener('focusin', e => trail.push(e.target.id)); });
     await p.focus('#find'); await key('Enter'); await p.waitForSelector('#find', { state: 'hidden' }); await p.waitForSelector('#find', { state: 'visible' }); assert.deepEqual(await p.evaluate(() => trail), ['find', 'stop', 'find']);
     await upload(p, '13.png'); const n = await count(), fx = JSON.parse(fs.readFileSync(path.join(FX, '13.json')));
-    await p.focus('#shot'); await key('ArrowRight'); assert.equal(await text(p, '#ed-name'), `Nến 1/${n}`);
+    await p.focus('#shot'); await key('ArrowRight'); assert.equal(await text(p, '#ed-name'), `Nến 1/${n} · đoán`);
     await key('ArrowRight', 2); assert.equal(await text(p, '#ed-name'), `Nến 3/${n}`); await key('End'); assert.equal(await text(p, '#ed-name'), `Nến ${n}/${n}`);
     await key('Enter'); assert.equal(await p.evaluate(() => document.activeElement.id), 'loupe', 'Enter đưa tới khung chỉnh');
     assert.ok(await p.isDisabled('#ed-undo')); await key('ArrowUp', 3); assert.match(await text(p, '#say'), /Cao/); assert.ok(await p.isEnabled('#ed-undo'));

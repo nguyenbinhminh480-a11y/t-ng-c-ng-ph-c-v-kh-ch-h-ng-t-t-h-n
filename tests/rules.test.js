@@ -180,6 +180,7 @@ test('sổ bài học và tài liệu bảo mật: mọi bài kiểm được nh
   for (const l of tried) assert.match(l, /\d/, `chưa có số đo thì chưa phải là đã thử: ${l}`);
   // Tài liệu kiến trúc được dẫn chiếu trong luật tầng phải tồn tại, và mọi bài canh trong docs/bao-mat.md phải còn thật.
   assert.ok(existsSync(at('docs/kien-truc.md')), 'thiếu docs/kien-truc.md');
+  for (const tier of ['ui', 'service', 'io', 'core']) assert.equal(+(text('docs/kien-truc.md').match(new RegExp(`${tier}/ +\\((\\d+) tệp\\)`))?.[1] ?? -1), files(`web/js/${tier}`).length, `docs/kien-truc.md ghi sai số tệp của tầng ${tier}`);
   const secRows = text('docs/bao-mat.md').split('\n').filter(l => /^\| .+ \| [GSCLNV, ]+ \| .+ \| `.+` \|$/.test(l));
   assert.ok(secRows.length >= 15, `docs/bao-mat.md chỉ còn ${secRows.length} dòng canh bảo mật`);
   for (const row of secRows) {

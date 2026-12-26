@@ -1,11 +1,12 @@
 // Đọc nến từ ảnh chart. Đầu vào là ImageData, đầu ra là nến theo đơn vị điểm ảnh (giá = -y).
 //
-// Cắt bỏ trục giá (reader/mask.js) -> đoán các cặp màu nến (reader/color.js) -> tô nhãn điểm ảnh, bỏ vạch giá và cột khối lượng
+// San nền chuyển sắc (reader/flat.js) -> cắt bỏ trục giá (reader/mask.js) -> đoán các cặp màu nến (reader/color.js) -> tô nhãn điểm ảnh, bỏ vạch giá và cột khối lượng
 // (reader/mask.js) -> tìm nhịp đều theo chiều ngang và nhận nến sơ bộ (reader/grid.js) -> giữ vài cách đọc hợp lý nhất -> học cách ảnh này
 // vẽ nến (reader/paint.js) -> đo lại từng nến theo bằng chứng của cả cột điểm ảnh rồi nối cả dãy (reader/evidence.js, reader/fit.js).
 // Tiền điện tử giao dịch 24/7 nên giá mở luôn sát giá đóng trước đó; nhờ vậy mà biết màu nào là tăng và nến nào đọc sai.
 import { checkColorPair, chroma, colorPairs, hue, palette } from './reader/color.js';
 import { fit } from './reader/fit.js';
+import { flat } from './reader/flat.js';
 import { extract, grids } from './reader/grid.js';
 import { axis, candleBand, dropPriceLine, dropVolume, gather, label, spots } from './reader/mask.js';
 
@@ -46,10 +47,10 @@ function continuity(cs, up) {
   return e.length ? e.reduce((a, b) => a + Math.min(b, 60), 0) / e.length : 60;
 }
 
-/** Mọi cách đọc ảnh theo một cặp màu, kèm điểm hợp lý.
- * @param {MaskState} m @param {ReaderView} v @param {RgbTuple} bg @param {ColorPair} pair @param {readonly RgbTuple[]} vivid @returns {Generator<ReadingCandidate>} */
-function* readings(m, v, bg, pair, vivid) {
-  label(m, v.d, bg, pair, vivid);
+/** Mọi cách đọc ảnh theo một cách hiểu màu nến, kèm điểm hợp lý.
+ * @param {MaskState} m @param {ReaderView} v @param {RgbTuple} bg @param {PairGuess} guess @param {readonly RgbTuple[]} vivid @returns {Generator<ReadingCandidate>} */
+function* readings(m, v, bg, { pair, edges: rims, shared }, vivid) {
+  m.shared = shared; label(m, v.d, bg, pair, vivid, rims);
   dropPriceLine(m); gather(m);
   if (!m.blobs || m.blobs.length > SHREDS) return;
   let band = candleBand(m);
@@ -65,7 +66,7 @@ function* readings(m, v, bg, pair, vivid) {
     const both = Math.min(cs.filter(c => c.k === 1).length, cs.filter(c => c.k === 2).length) / cs.length;
     const area = cs.reduce((a, c) => a + (c.R - c.L + 1) * (c.bottom - c.top) + (c.low - c.high), 0), cover = Math.min(1, 1.6 * area / (mass + 1));
     const quality = cover * m.purity ** 2 * fill * smooth * Math.min(1, 0.4 + both * 3) * Math.min(1, cs.length / 12) * Math.sqrt(cs.length) * Math.log(mass + 1);
-    yield { quality, cover, fill, smooth, cs, grid, band: activeBand, pair, up: e1 <= e2 ? 1 : 2, sureUp: Math.abs(e1 - e2) > 1, drop: m.drop };
+    yield { quality, cover, fill, smooth, cs, grid, band: activeBand, pair, edges: rims, shared, up: e1 <= e2 ? 1 : 2, sureUp: Math.abs(e1 - e2) > 1, drop: m.drop };
   }
 }
 
@@ -79,32 +80,34 @@ function habit({ pair, up }) {
 /** colors (tuỳ chọn): [[r,g,b],[r,g,b]] do người dùng chỉ, màu tăng trước.
  * @param {{ width: number, height: number, data: Uint8ClampedArray }} img @param {CropRect | null} [crop] @param {ColorPair | null} [colors] @returns {ReadChartResult} */
 export function readChart(img, crop, colors) {
-  let v = view(img, crop);
+  let v = flat(view(img, crop));
   const firstPal = palette(v)[0];
   if (!firstPal) throw new ReadError('Ảnh này không giống ảnh chụp màn hình chart: không có nền một màu. Hãy khoanh sát phần nến, hoặc chọn ảnh khác.');
   const right = axis(v, firstPal.c);
   if (right < v.w) v = { ...v, w: right, d: cut(v.d, v.w, 0, 0, right, v.h) };
   const pal = palette(v), mainBg = pal[0];
   if (!mainBg || mainBg.n < 0.25 * v.w * v.h) throw new ReadError('Ảnh này không giống ảnh chụp màn hình chart: không có nền một màu. Hãy khoanh sát phần nến, hoặc chọn ảnh khác.'); // ảnh chart thật: nền chiếm ít nhất 77%
-  const found = colorPairs(pal, v.w * v.h), { bg, vivid } = found;
+  const found = colorPairs(pal, v), { bg, vivid } = found;
   if (colors != null) {
     const why = checkColorPair(colors, bg);
     if (why) throw new ReadError(COLOR_ERR[why]);
   }
-  const tries = colors != null ? [colors] : found.pairs;
+  /** @type {PairGuess[]} */
+  const tries = colors != null ? [{ pair: colors, edges: [null, null], shared: false }] : found.pairs;
   if (!tries.length) throw new ReadError('Không thấy hai màu nến trong ảnh. Hãy khoanh sát phần nến, hoặc tự chỉ màu nến.');
   const m = spots(v, bg), all = tries.flatMap(pair => [...readings(m, v, bg, pair, vivid)]).sort((a, b) => b.quality - a.quality), first = all[0];
   /** @param {ReadingCandidate} r */
   const sound = r => r.cs.length >= 5 && r.fill >= 0.6 && r.smooth >= 0.15 && r.cover >= 0.3;
   if (!first || !sound(first)) throw new ReadError('Không đọc được dãy nến đều nhau. Hãy khoanh sát phần nến, dùng ảnh rõ hơn, hoặc tự chỉ màu nến.');
   // Cùng một nhịp mà khác cặp màu (đường MA hay cột khối lượng cũng có màu): đo hẳn từng cách, cách nào giải thích được nhiều mực nhất là đúng.
+  // Thêm một màu thì lúc nào cũng giải thích thêm được chút ít, nên mỗi màu phải trả giá: thua sát nút mà ít màu hơn thì vẫn được chọn.
   const worth = all.filter((r, i) => r.quality >= first.quality * 0.6 && Math.abs(r.grid.p / first.grid.p - 1) < 0.01 && sound(r) && all.findIndex(x => x.pair === r.pair) === i);
   /** @type {ReadingCandidate | null} */ let best = null;
   /** @type {FittedCandle[] | null} */ let cs = null;
   let most = -Infinity;
   for (const r of worth) {
     if (colors) r.up = 1; else if (!r.sureUp) r.up = habit(r);
-    const got = fit(v, found, r), sum = got.reduce((s, c) => s + c.score, 0);
+    const got = fit(v, found, r), tints = new Set([...r.pair, ...r.edges ?? []].map(String)).size, sum = got.reduce((s, c) => s + c.score, 0) * (1 - 0.025 * tints);
     if (sum > most) { best = r; cs = got; most = sum; }
   }
   if (!best || !cs) throw new ReadError('Không đọc được dãy nến đều nhau. Hãy khoanh sát phần nến, dùng ảnh rõ hơn, hoặc tự chỉ màu nến.');

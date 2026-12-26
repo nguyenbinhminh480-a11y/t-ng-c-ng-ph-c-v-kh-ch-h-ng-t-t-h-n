@@ -66,12 +66,59 @@ export function palette({ w, h, d }) {
   return out.sort((a, b) => b.n - a.n);
 }
 
+/** Viền đậm hơn ruột, hoặc là màu tươi quanh ruột trắng, đen (kiểu MT4). Màu nằm giữa ruột và nền thì chỉ là mép bị nhoè.
+ * @param {RgbTuple} rim @param {RgbTuple} fill @param {RgbTuple} bg @returns {boolean} */
+export function outlines(rim, fill, bg) {
+  const u = minus(fill, bg), e = minus(rim, bg), l2 = len2(u), t = dot(e, u) / l2;
+  return (len2(e) > l2 || (chroma(rim) >= 45 && chroma(fill) < 45)) && (t > 1.15 || len2([e[0] - t * u[0], e[1] - t * u[1], e[2] - t * u[2]]) > 0.06 * l2);
+}
+
+/** Ruột nào có viền khác màu: đi ngang một vệt màu ruột thì gặp màu viền ở cả hai đầu. Cột khối lượng, chữ, nhãn thì gặp nền.
+ * @param {Pick<ReaderView, 'w' | 'h' | 'd'>} view @param {RgbTuple} bg @param {readonly PaletteEntry[]} inks @returns {Map<PaletteEntry, RgbTuple>} màu ruột -> màu viền */
+function frames({ w, h, d }, bg, inks) {
+  const list = [bg, ...inks.map(p => p.c)], n = list.length, tally = new Uint32Array(n * n * n), total = new Uint32Array(n), row = new Int8Array(w); // tally[ruột][màu bên trái][màu bên phải]
+  /** màu đầu tiên gặp khi đi từ cột x về phía dir, bỏ qua tối đa hai điểm nhoè; -1 khi không rõ @param {number} x @param {number} dir */
+  const beside = (x, dir) => { for (let t = 0; t < 3; t++, x += dir) { const f = row[x] ?? -2; if (f !== -1) return f; } return -1; };
+  for (let y = 0; y < h; y += 2) { // cách một hàng là đủ
+    for (let x = 0, p = 4 * y * w; x < w; x++, p += 4) {
+      const r = /** @type {number} */ (d[p]), g = /** @type {number} */ (d[p + 1]), b = /** @type {number} */ (d[p + 2]);
+      let pick = -1, least = 2500; // màu gần nhất, không quá xa; điểm nhoè giữa hai màu thì bỏ trống
+      for (let i = 0; i < n; i++) { const c = /** @type {RgbTuple} */ (list[i]), f = (r - c[0]) ** 2 + (g - c[1]) ** 2 + (b - c[2]) ** 2; if (f < least) { least = f; pick = i; } }
+      row[x] = pick;
+    }
+    for (let x = 0; x < w;) {
+      const f = /** @type {number} */ (row[x]); let e = x; while (e < w && row[e] === f) e++;
+      if (f > 0 && e - x >= 2 && e - x < w / 6) {
+        const a = beside(x - 1, -1), b = beside(e, 1), at = (f * n + a) * n + b; total[f] = /** @type {number} */ (total[f]) + 1;
+        if (a >= 0 && b >= 0) tally[at] = /** @type {number} */ (tally[at]) + 1;
+      }
+      x = e;
+    }
+  }
+  /** @type {Map<PaletteEntry, RgbTuple>} */
+  const out = new Map();
+  inks.forEach((p, i) => {
+    /** bao nhiêu vệt có màu thứ a ở bên trái, màu thứ b ở bên phải @param {number} a @param {number} b */
+    const met = (a, b) => /** @type {number} */ (tally[((i + 1) * n + a) * n + b]), runs = /** @type {number} */ (total[i + 1]);
+    const both = list.map((_, a) => a === i + 1 ? 0 : met(a, a)), most = Math.max(...both), rim = inks[both.indexOf(most) - 1];
+    if (rim && runs > 20 && most > runs * 0.5 && outlines(rim.c, p.c, bg)) { out.set(p, rim.c); return; }
+    // Ruột trắng, đen, xám mà hai bên là cùng một sắc tươi thì chỉ có thể là nến kiểu MT4. Viền bị nhoè thành nhiều sắc độ, và cột khối lượng không viền cũng màu ấy, nên không đòi quá nửa.
+    if (chroma(p.c) >= 45) return;
+    const lively = inks.map((q, a) => ({ ...q, a: a + 1 })).filter(q => chroma(q.c) >= 45);
+    for (const q of [...lively].sort((x, y) => chroma(y.c) - chroma(x.c))) {
+      const kin = lively.filter(o => hueGap(o.c, q.c) < 22), sum = kin.reduce((s, x) => s + kin.reduce((t, y) => t + met(x.a, y.a), 0), 0);
+      if (sum > 20 && sum > runs * 0.25) { out.set(p, q.c); return; }
+    }
+  });
+  return out;
+}
+
 /** Những cặp màu có thể là màu nến, cặp hợp lý nhất trước.
- * @param {readonly PaletteEntry[]} pal @param {number} area @returns {ColorPairsResult} */
-export function colorPairs(pal, area) {
-  const bg = (/** @type {PaletteEntry} */ (pal[0])).c;
+ * @param {readonly PaletteEntry[]} pal @param {Pick<ReaderView, 'w' | 'h' | 'd'>} view @returns {ColorPairsResult} */
+export function colorPairs(pal, view) {
+  const bg = (/** @type {PaletteEntry} */ (pal[0])).c, area = view.w * view.h;
   const inks = pal.slice(1).filter(p => p.n > Math.max(12, area * 2e-5) && dist(p.c, bg) > 60);
-  const vivid = inks.filter(p => chroma(p.c) >= 45).slice(0, 12);
+  const vivid = inks.filter(p => chroma(p.c) >= 45).slice(0, 12), rims = frames(view, bg, inks.slice(0, 9));
   // Cùng một màu nhưng nhạt hơn thường là cột khối lượng trong suốt: gộp theo sắc độ, giữ bản đậm nhất còn đáng kể.
   /** @type {PaletteEntry[][]} */
   const hues = [];
@@ -85,17 +132,19 @@ export function colorPairs(pal, area) {
     return /** @type {PaletteEntry} */ (g.filter(p => p.n >= most * share).sort((a, b) => dist(b.c, bg) - dist(a.c, bg))[0]);
   };
   const groups = hues.sort((a, b) => Math.max(...b.map(p => p.n)) - Math.max(...a.map(p => p.n))).slice(0, 4);
-  const reps = groups.map(g => strong(g, 0.15));
-  const gray = inks.filter(p => chroma(p.c) < 45 && dist(p.c, bg) > 110).slice(0, 2);
+  const reps = groups.map(g => { // màu đậm nhất chỉ là viền thì lấy màu ruột
+    const s = strong(g, 0.15);
+    return g.filter(p => { const rim = rims.get(p); return rim && dist(rim, s.c) < 60; }).sort((a, b) => b.n - a.n)[0] ?? s;
+  });
+  const gray = inks.filter(p => chroma(p.c) < 45 && dist(p.c, bg) > 110).slice(0, 3);
   /** @type {ColorPair[]} */
   const pairs = [];
   for (let i = 0; i < reps.length; i++) for (let j = i + 1; j < reps.length; j++) pairs.push([(/** @type {PaletteEntry} */ (reps[i])).c, (/** @type {PaletteEntry} */ (reps[j])).c]);
-  for (const r of reps.slice(0, 2)) for (const g of gray) pairs.push([r.c, g.c]);
+  for (const r of reps.slice(0, 2)) for (const g of gray.slice(0, 2)) pairs.push([r.c, g.c]);
   // Nến rỗng chỉ có viền mảnh nên ít điểm ảnh hơn hẳn cột khối lượng cùng màu: thử thêm bản đậm hơn.
   const faint = groups.slice(0, 3).map(g => strong(g, 0.015));
   for (let i = 0; i < faint.length; i++) for (let j = i + 1; j < faint.length; j++)
     if (faint[i] !== reps[i] || faint[j] !== reps[j]) pairs.push([(/** @type {PaletteEntry} */ (faint[i])).c, (/** @type {PaletteEntry} */ (faint[j])).c]);
-  if (gray.length === 2 && !reps.length) pairs.push([(/** @type {PaletteEntry} */ (gray[0])).c, (/** @type {PaletteEntry} */ (gray[1])).c]);
   // Viền nến rỗng quá mảnh nên màu đo được luôn nhạt hơn màu thật, và cột khối lượng (cũng là màu nến pha loãng) trông thành nến.
   // Cột thì rộng nên đo màu được chính xác, và cột của hai màu pha loãng như nhau: màu nào có nến đặc sẽ cho biết
   // độ pha loãng, từ đó suy ra màu thật của viền bên kia. Cột thật to không kém nến đặc; nhỏ hơn thì chỉ là rìa nhoè.
@@ -117,5 +166,19 @@ export function colorPairs(pal, area) {
       if (dist(c, real) < 30 && !pairs.some(p => Math.min(dist(p[0], full.c) + dist(p[1], real), dist(p[1], full.c) + dist(p[0], real)) < 24)) pairs.push([full.c, real]);
     }
   }
-  return { bg, pairs: pairs.slice(0, 24), vivid: vivid.map(p => p.c), gray: inks.filter(p => chroma(p.c) < 45).slice(0, 4).map(p => p.c) };
+  /** màu viền của loại nến có ruột màu c @param {RgbTuple} c @returns {RgbTuple | null} */
+  const rimOf = c => [...rims].filter(([p]) => dist(p.c, c) < 60).sort((a, b) => dist(a[0].c, c) - dist(b[0].c, c))[0]?.[1] ?? null;
+  // Nến đen trắng: hoặc là hai sắc xám, hoặc là hai loại nến chung một màu viền (shared), chỉ ruột rỗng hay đặc mới nói tăng hay giảm.
+  // Cặp chung viền ghi [màu viền, màu ruột của nến đặc]; hai màu đó thường là một, riêng kiểu MT4 thì viền xanh mà ruột trắng.
+  const [r0, r1] = reps;
+  /** @type {ColorPair[]} */
+  const shared = gray.map(p => [p.c, p.c]);
+  if (r0 && r0.n > 3 * (r1?.n ?? 0)) shared.push([r0.c, r0.c]);
+  for (const [p, rim] of rims) if (chroma(p.c) < 45 && chroma(rim) >= 45) shared.push([rim, p.c]);
+  // Hai sắc xám sát nhau chỉ là một màu và rìa nhoè của nó, không nói được nến nào tăng.
+  const grayPairs = gray.flatMap((a, i) => gray.slice(i + 1).filter(b => dist(a.c, b.c) > 70).map(b => /** @type {ColorPair} */ ([a.c, b.c])));
+  /** @type {PairGuess[]} */
+  const guesses = [...pairs.slice(0, 24), ...grayPairs].map(pair => ({ pair, edges: [rimOf(pair[0]), rimOf(pair[1])], shared: false }));
+  for (const pair of shared) guesses.push({ pair, edges: [null, pair[0] === pair[1] ? null : pair[0]], shared: true });
+  return { bg, pairs: guesses, vivid: vivid.map(p => p.c), gray: inks.filter(p => chroma(p.c) < 45).slice(0, 4).map(p => p.c) };
 }
