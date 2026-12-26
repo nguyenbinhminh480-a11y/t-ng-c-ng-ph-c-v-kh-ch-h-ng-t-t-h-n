@@ -42,6 +42,7 @@ function makeHarness({ contextFail = false, drawFail = false } = {}) {
   globalThis.devicePixelRatio = 1;
   globalThis.ResizeObserver = class { observe() {} disconnect() {} };
   globalThis.document = {
+    addEventListener() {},
     getElementById(id) {
       if (!els.has(id)) els.set(id, makeEl(id));
       return els.get(id);
