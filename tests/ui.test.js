@@ -1,11 +1,15 @@
 // Những mảnh giao diện dùng chung: ô nhập số, ô báo lỗi, và diễn biến sau đoạn giống. Trang chạy thật thì đã có tests/e2e.cjs.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { numberBox } from '../web/js/ui/dom.js';
 import { Editor } from '../web/js/ui/editor.js';
 import { clear, fail } from '../web/js/ui/notice.js';
+import { TFS } from '../web/js/ui/format.js';
+import { Scope } from '../web/js/ui/scope.js';
 import { notes } from '../web/js/service/journal.js';
 import { aftermath } from '../web/js/service/search.js';
+import { Store } from '../web/js/service/store.js';
 
 const withPage = async (els, run) => { const was = globalThis.document; globalThis.document = { activeElement: null, getElementById: id => els[id] }; try { await run(globalThis.document); } finally { globalThis.document = was; } };
 
@@ -48,6 +52,15 @@ test('diễn biến sau đoạn giống: chỉ lấy nến đã đóng, đoạn 
   assert.equal(edge.then.bars, 3); assert.equal(last.after.length, 0); assert.equal(last.then, null);
   await assert.rejects(aftermath([{ store, tf: '1h', i: 1 }], 3, 5, AbortSignal.abort()), { name: 'AbortError' });
 });
+
+test('số MB ghi trên nút: mẫu trực tiếp thì kể cả nến 8 giờ của mọi đồng đang tìm và của chính đồng làm mẫu, ảnh thì không', () => withPage(new Proxy({}, { get: () => ({}) }), () => {
+  const man = JSON.parse(readFileSync(new URL('../web/data/manifest.json', import.meta.url))), stores = Object.fromEntries(Object.keys(man.assets).map(a => [a, Object.assign(new Store('https://x.test/', man, a), { shelf: { has: () => false, near: () => false } })]));
+  let own = null; const scope = new Scope({ get: (k, ok, none) => none, set() {} }, () => {}, () => own); scope.open(stores);
+  const size = (tfs, assets = Object.keys(stores)) => { Object.assign(scope, { tfs, assets }); return scope.bytes; }, small = TFS.slice(2), eight = a => stores[a].bytes('8h'), all = Object.keys(stores).reduce((s, a) => s + eight(a), 0);
+  const bare = size(small), one = size(['1h'], ['BTC']); assert.equal(bare, Object.values(stores).reduce((s, x) => s + x.bytes('5m'), 0)); assert.equal(one, stores.BTC.bytes('1h'));
+  own = 'ETH'; assert.equal(size(small), bare + all); assert.equal(size(['1h'], ['BTC']), one + eight('BTC') + eight('ETH'), 'mẫu là ETH mà chỉ tìm trong BTC thì vẫn phải biết đỉnh đáy phiên trước của ETH');
+  assert.equal(size(['8h'], ['ETH']), eight('ETH'), 'đang tìm trong khung 8 giờ thì không kể hai lần'); assert.equal(size([], ['BTC']), 0, 'chưa chọn khung nào thì chưa có gì để tải'); assert.equal(size(['1h'], []), 0);
+}));
 
 test('khung phóng to: nhãn của bốn vạch không đè lên nhau, kể cả khi nến chỉ là một vạch ngang', async t => {
   const words = [], g = new Proxy({ measureText: s => ({ width: 7 * s.length }), fillText: (s, x, y) => words.push({ s, x, y }) }, { get: (o, k) => o[k] ?? (() => {}), set: () => true });

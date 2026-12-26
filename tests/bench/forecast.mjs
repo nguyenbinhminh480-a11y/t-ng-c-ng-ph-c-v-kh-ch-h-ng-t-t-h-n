@@ -1,29 +1,24 @@
 // Đi theo số đông của 20 đoạn giống nhất thì đoán đúng hướng giá bao nhiêu phần trăm?
-//     node tests/bench/forecast.mjs [số lượt, mặc định 300]     (300 lượt khoảng 1 phút)
-//     PEEK=1 node tests/bench/forecast.mjs 60                   tự kiểm: cho nhìn trước tương lai thì "đoạn giống nhất" phải đúng 100%
-// Mỗi lượt: lấy một mẫu bất kỳ kết thúc ở thời điểm T, tìm như trang web vẫn tìm, nhưng chỉ trong những đoạn mà cả phần
+//     node tests/bench/forecast.mjs [số lượt, mặc định 300] [các cỡ mẫu]     (300 lượt 15 giây, 6000 lượt 5 phút, cỡ 1,5,20,40,60)
+//     PEEK=1 node tests/bench/forecast.mjs 60                                tự kiểm: cho nhìn trước tương lai thì "đoạn giống nhất" phải đúng 100%
+//     HINH=1 node tests/bench/forecast.mjs                                   chỉ so hình như mẫu từ ảnh, không so tín hiệu bối cảnh
+// Mỗi lượt: lấy một mẫu bất kỳ kết thúc ở thời điểm T, tìm như trang web vẫn tìm theo nến đang chạy, nhưng chỉ trong những đoạn mà cả phần
 // "sau đó" cũng đã xong trước T. Rồi so hướng đi của số đông với hướng giá thật sau T.
 import { Worker, isMainThread, workerData, parentPort } from 'node:worker_threads';
-import { readFile } from 'node:fs/promises';
 import os from 'node:os';
-import { decode } from '../../web/js/core/codec.js';
-import { scan, Best, LEFT, RIGHT } from '../../web/js/core/match.js';
-import { prepare } from '../../web/js/core/score.js';
-import { Store } from '../../web/js/service/store.js';
+import { cut, dice, load, pick, stands } from './kho.mjs';
+import { LEAD, read } from '../../web/js/core/context.js';
+import { slot, timeOf } from '../../web/js/core/frame.js';
+import { make } from '../../web/js/core/kernel.js';
+import { Best, scan } from '../../web/js/core/match.js';
+import { CTX_LEN, contextMeta, prepare } from '../../web/js/core/score.js';
 
-const DATA = new URL('../../web/data/', import.meta.url), man = JSON.parse(await readFile(new URL('manifest.json', DATA))), ROUNDS = +(process.argv[2] ?? 300);
-const stores = Object.fromEntries(Object.keys(man.assets).map(a => [a, new Store(DATA, man, a)]));
+const ROUNDS = +(process.argv[2] ?? 300), SIZES = (process.argv[3] ?? '1,5,20,40,60').split(',').map(Number), { PEEK, HINH } = process.env;
 
 if (isMainThread) {
-  const share = a => { const s = new a.constructor(new SharedArrayBuffer(a.byteLength)); s.set(a); return s; };
-  const parts = await Promise.all(Object.values(stores).flatMap(s => Object.keys(s.tf).filter(tf => tf !== '1m' && tf !== '3m').flatMap(tf => s.tf[tf].blocks.map(async (f, b) => {
-    const { n, px, idle } = decode(await readFile(new URL(f.file, DATA)), f.hash);
-    return { asset: s.asset, tf, first: b * man.block, last: b === s.tf[tf].blocks.length - 1, n, px: share(px), idle: share(idle) };
-  }))));
-  parts.sort((a, b) => a.n - b.n); // dãy ngắn trước để sớm có ngưỡng điểm
-  const threads = Math.max(1, os.availableParallelism() - 1), rounds = [];
+  const all = await load(['1m', '3m']), threads = Math.max(1, os.availableParallelism()), rounds = [];
   await Promise.all(Array.from({ length: threads }, (_, k) => new Promise((ok, no) => {
-    const w = new Worker(new URL(import.meta.url), { workerData: { parts, k, threads }, argv: [ROUNDS] });
+    const w = new Worker(new URL(import.meta.url), { workerData: { all, k, threads }, argv: process.argv.slice(2) });
     w.on('message', m => { rounds.push(m); if (process.stderr.isTTY) process.stderr.write(`\r${rounds.length}/${ROUNDS}`); }); w.on('error', no); w.on('exit', ok);
   })));
   const moved = rounds.filter(r => r.real), ci = list => { // khoảng tin cậy 95% theo Wilson
@@ -31,29 +26,27 @@ if (isMainThread) {
     return n ? `${f(p)}%  (khoảng tin cậy 95%: ${f(m - h)} đến ${f(m + h)}%, ${n} lượt)` : 'không có lượt nào';
   };
   const vote = r => r.after.filter(v => v > 0).length - r.after.filter(v => v < 0).length, say = (what, list, guess) => console.log(what.padEnd(40), ci(list.map(r => Math.sign(guess(r)) === Math.sign(r.real))));
-  console.log(`${moved.length} thời điểm bất kỳ từ ${new Date(Math.min(...moved.map(r => r.at))).getUTCFullYear()} đến ${new Date(Math.max(...moved.map(r => r.at))).getUTCFullYear()}, giá sau bằng số nến của mẫu:`);
+  console.log(`${moved.length} thời điểm bất kỳ từ ${new Date(Math.min(...moved.map(r => r.at))).getUTCFullYear()} đến ${new Date(Math.max(...moved.map(r => r.at))).getUTCFullYear()}, giá sau bằng số nến của mẫu, ${HINH ? 'chỉ so hình' : 'so cả tín hiệu bối cảnh'}:`);
   say('theo số đông của 20 đoạn', moved.filter(vote), vote);
   say('  khi từ 14/20 đoạn trở lên cùng hướng', moved.filter(r => Math.abs(vote(r)) >= 8), vote);
+  for (const n of SIZES) say(`  mẫu ${n} nến`, moved.filter(r => r.n === n && vote(r)), vote);
   say('theo đoạn giống nhất', moved.filter(r => r.after[0]), r => r.after[0]);
   say('luôn đoán tăng', moved, () => 1);
 } else {
-  const { parts, k, threads } = workerData, MIN = { '5m': 5, '15m': 15, '1h': 60, '4h': 240 };
-  const at = (asset, tf, i) => { const p = parts.find(p => p.asset === asset && p.tf === tf && i >= p.first && (p.last || i < p.first + man.block)); return [0, 1, 2, 3].map(j => p.px[4 * (i - p.first) + j]); };
+  const { all, k, threads } = workerData, wasm = await make(), stand = stands(all), end = Math.min(...all.filter(s => s.tf === '5m').map(s => timeOf(s, s.n))), FROM = Date.UTC(2021, 0, 1);
+  const todo = [];
   for (let id = k; id < ROUNDS; id += threads) {
-    let s = id * 7919 + 13; // mỗi lượt một hạt giống riêng, nên đổi số luồng vẫn ra cùng kết quả
-    const r = () => { s |= 0; s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }, pick = a => a[Math.floor(r() * a.length)];
-    const store = stores[pick(Object.keys(stores))], tf = pick(Object.keys(MIN)), n = pick([20, 40, 60]), from = Date.UTC(2021, 0, 1), end = store.slot(tf, from + r() * (man.built - 100 * MIN[tf] * 60000 - from));
-    const rows = Array.from({ length: 2 * n }, (_, j) => at(store.asset, tf, end - n + j)), T = store.timeOf(tf, end);
-    const best = new Best(n);
-    let q;
-    try { q = prepare(rows.slice(0, n).flat()); } catch { continue; } // mẫu phẳng
-    for (const p of parts) {
-      const home = stores[p.asset], stop = process.env.PEEK ? home.count(p.tf) - 2 * n + 1 : home.slot(p.tf, T) - 2 * n + 1, starts = Math.min(p.last ? Infinity : man.block, stop - p.first);
-      if (starts <= 0) continue;
-      const edges = [], hits = scan(q, p, starts, 40, best.floor, edges, 0, (p.first && LEFT) | (p.last ? 0 : RIGHT));
-      best.add([...hits, ...edges].map(h => ({ store: home, tf: p.tf, i: p.first + h.i, score: h.score })));
-    }
-    const move = (a, t, i) => Math.sign(at(a, t, i + 2 * n - 1)[3] - at(a, t, i + n - 1)[3]);
-    parentPort.postMessage({ at: T, real: Math.sign(rows[2 * n - 1][3] - rows[n - 1][3]), after: best.list().map(h => move(h.store.asset, h.tf, h.i)) });
+    const r = dice(id * 7919 + 13), s = pick(r, all.filter(x => ['5m', '15m', '1h', '4h'].includes(x.tf))), n = pick(r, SIZES), i = slot(s, FROM + r() * (end - 100 * s.step - FROM)) - n, px = cut(s, i, i + n), move = (a, j) => Math.sign(a.px[4 * (j + 2 * n - 1) + 3] - a.px[4 * (j + n - 1) + 3]);
+    if (i < LEAD) continue;
+    try { todo.push({ n, move, T: timeOf(s, i + n), real: move(s, i), best: new Best(n), q: prepare(px, contextMeta(px, cut(s, i - CTX_LEN, i), true), HINH ? null : read(s.px, i + n - 1, stand.get(s))) }); } catch { /* mẫu phẳng */ }
   }
+  // Mỗi dãy chỉ chép vào bộ nhớ của WebAssembly một lần, nên đi từng dãy chứ không đi từng lượt.
+  for (const s of all) {
+    const here = { ...wasm.hold(s), where: stand.get(s) };
+    for (const { n, T, q, best } of todo) {
+      const starts = PEEK ? s.n - 2 * n + 1 : Math.min(s.n, slot(s, T)) - 2 * n + 1;
+      if (starts > 0) best.add(scan(q, here, starts, 40, best.floor).map(h => ({ store: s.asset, tf: s.tf, s, ...h })));
+    }
+  }
+  for (const { n, move, T, real, best } of todo) parentPort.postMessage({ n, at: T, real, after: best.list().map(h => move(h.s, h.i)) });
 }

@@ -2,6 +2,7 @@
 import { cut, fetched } from '../io/blocks.js';
 import { join } from '../core/candles.js';
 import { unpack } from '../core/codec.js';
+import { differ, place } from '../core/context.js';
 import { fold, weave } from '../core/frame.js';
 import { kernel } from '../core/kernel.js';
 import { scan, rises, LEFT, RIGHT } from '../core/match.js';
@@ -14,25 +15,27 @@ const NEAR = 600; // đoạn giống kèm phần xem tiếp dài hơn số này 
 // raw: nến đã có sẵn, là đoạn vắt qua chỗ nối hai khối.
 // Chấm những đoạn bắt đầu trong [begin, scanStarts); starts: số đoạn thuộc về riêng khối này, để đếm mốc tăng giảm mà không đếm hai lần.
 // ahead: có thì mỗi đoạn giống kèm sẵn near, tức nến của nó và tối đa ahead nến đã đóng sau nó, để trang khỏi mở lại khối chỉ để vẽ.
-async function scanBlock({ url, hash, first, n, parts, raw, seam, grid, into = [], tail, sample, meta, begin = 0, starts, scanStarts, keep, floor, aheads, ahead }) {
+// facts, stand: tín hiệu bối cảnh của mẫu và chỗ đứng của khối này (service/around.js); có thì mỗi đoạn kèm miss, tên những tín hiệu bị lệch.
+async function scanBlock({ url, hash, first, n, parts, raw, seam, grid, into = [], tail, sample, meta, facts, stand, begin = 0, starts, scanStarts, keep, floor, aheads, ahead }) {
   const times = [performance.now()], lap = () => times.push(performance.now());
   const [fast, got] = await Promise.all([kernel(), url ? fetched({ url, hash, n }) : null]);
   lap();
   // Từ đây là một mạch, không chờ gì nữa: worker nhận sẵn hai việc, mà bộ nhớ của nhân chỉ giữ được một khối.
-  const q = prepare(sample, meta);
+  const q = prepare(sample, meta, facts);
   let block = raw ?? (parts ? weave(parts, first, n, seam) : fast ? fast.unpack(got.file) : unpack(got.file));
   lap();
   const folds = {};
   for (const c of into) folds[c.tf] = c.of in folds ? fold(folds[c.of], into.find(x => x.tf === c.of), c) : fold({ first, ...block }, grid, c);
   lap();
-  block = fast?.fits(q.n) ? fast.hold(block, tail) : tail ? join(block, tail) : block;
+  block = { ...fast?.fits(q.n) ? fast.hold(block, tail) : tail ? join(block, tail) : block, where: stand && place(stand) };
   const closed = { ...block, n: block.n - (tail?.form ? 1 : 0) }; // nến đang chạy chưa tính là diễn biến sau
   const open = raw ? LEFT | RIGHT : (first > 0 ? LEFT : 0) | (starts == null ? 0 : RIGHT); // khối cuối của dãy thì không có starts
   const edges = [], hits = scan(q, block, scanStarts ?? starts ?? block.n, keep, floor, edges, begin, open);
   const rise = aheads.map(k => rises(closed, starts ?? block.n, k));
   const near = h => ahead + q.n > NEAR || ahead == null ? h : { ...h, near: block.px.slice(4 * h.i, 4 * (h.i + q.n + Math.max(0, Math.min(ahead, closed.n - h.i - q.n)))) };
+  const told = h => q.aim ? { ...h, miss: differ(q.aim, block.px, h.i + q.n - 1, block.where) } : h;
   lap();
-  return { kept: got?.kept, folds, hits: [...hits, ...edges].map(near), rise, fast: !!fast?.fits(q.n), spent: times.slice(1).map((t, k) => t - times[k]) };
+  return { kept: got?.kept, folds, hits: [...hits, ...edges].map(h => told(near(h))), rise, fast: !!fast?.fits(q.n), spent: times.slice(1).map((t, k) => t - times[k]) };
 }
 
 async function look([part, spans]) { const fast = await kernel(); return cut(part, spans, fast ? file => fast.unpack(file) : undefined); }

@@ -25,6 +25,16 @@ async function market() {
   return x;
 }
 
+// Tín hiệu mà trang phải ghi cho mẫu trực tiếp lúc này, đọc từ chính nến của sàn giả và nến 8 giờ của kho. -> [[tên, giá trị], ...]
+async function told(site, asset, tf) {
+  const { LEAD, place, read } = await import('../web/js/core/context.js'), { signs } = await import('../web/js/ui/format.js'), { digits, tf: { [tf]: { start, step }, '8h': eight } } = MAN[asset];
+  const row = (k, i) => site.candle(asset, k, i).slice(1, 5), whole = a => a.map(v => Math.round(v * 10 ** digits)), end = site.slot(asset, tf, site.now()), first = end - LEAD - 1;
+  const now = site.slot(asset, '8h', start + (end - 1) * step), from = now - 6, filed = await cut(asset, '8h', new Date(eight.start + from * eight.step).toISOString(), Math.min(6, eight.count - from));
+  const sessions = whole([...filed.px, ...Array.from({ length: Math.max(0, now - eight.count) }, (_, k) => row('8h', eight.count + k)).flat()]); // những phiên đã đóng, phần kho chưa có thì của sàn
+  const facts = read(whole(Array.from({ length: LEAD + 1 }, (_, k) => row(tf, first + k)).flat()), LEAD, place({ tf, start, step, first, eight: { start: eight.start + from * eight.step, px: sessions } }));
+  return signs(facts, tf, 0).map(([name, text]) => [name, name.startsWith('Giờ') ? new Date(start + end * step + 7 * 60 * M).toISOString().slice(11, 16) : text]);
+}
+
 // first(p): việc cần làm trước khi trang mở, ví dụ chặn một tệp. host: máy chủ riêng, khi kịch bản cần đổi bản hay cắt mạng.
 async function open(br, name, opt, site, first, host = home, at = '') {
   if (ENGINE === 'firefox') { opt = { ...opt }; delete opt.isMobile; } // Firefox của Playwright không có kiểu điện thoại, chỉ có khổ màn hình và ngón tay
@@ -265,6 +275,14 @@ const tests = {
     assert.match(await text(p, '#tf-text'), /chưa chọn/); await p.click('#find'); assert.match(await text(p, '#error'), /ít nhất một đồng/);
     await p.done();
   },
+  async 'máy tính: chọn ảnh lúc phần đọc ảnh còn đang tải thì đọc đúng ảnh đó, ảnh mẫu không đè lên'(br) {
+    await Promise.all([[1200, 0], [0, 1200]].map(async ([code, demo]) => { // mã về trễ hơn ảnh mẫu, rồi ngược lại
+      const slow = (p, u, ms) => p.route(u, async r => { await new Promise(ok => { setTimeout(ok, ms); }); await r.continue().catch(() => {}); });
+      const p = await open(br, 'anhsom', { viewport: { width: 1360, height: 860 }, serviceWorkers: 'block' }, null, async p => { await slow(p, '**/js/ui/photo.js', code); await slow(p, '**/sample.webp', demo); });
+      await ready(p); await p.click('#src-photo'); await p.setInputFiles('#file', path.join(FX, '59.png')); if (code) assert.ok(await p.isVisible('#shot-wait'), 'mã đọc ảnh còn đang tải mà màn hình im lìm'); await says(p, '#read-count', /^\d+ nến$/); await p.waitForTimeout(1500);
+      assert.doesNotMatch(await text(p, '#read-note'), /Ảnh mẫu/); await openPop(p, '#scope-btn', '#scope-pop'); await p.click('#tf-sets button:nth-child(1)'); await p.click('#find'); await p.waitForSelector('#hits li'); assert.match(await text(p, '#hits li .where'), /03\/07\/2016/); await p.done();
+    }));
+  },
   async 'máy tính: đổi ảnh thì kết quả của ảnh cũ biến mất, kể cả khi đang tìm'(br) {
     const p = await open(br, 'doianh', { viewport: { width: 1360, height: 860 } });
     await upload(p, '44.png');
@@ -320,6 +338,13 @@ const tests = {
     await says(p, '#error', /mạng yếu/);
     await p.unroute('**/*.bin?*'); await p.click('#find'); await p.waitForSelector('#hits li'); assert.ok(await p.isHidden('#error'), 'tìm được rồi thì lỗi cũ phải biến mất');
     await p.done();
+    // Phần ảnh chỉ tải khi mở màn ảnh, nên lúc đó mới biết là thiếu: nói ra ngay, và nến trực tiếp vẫn dùng được.
+    const half = await open(br, 'thieuanh', { serviceWorkers: 'block' }, null, p => p.route('**/js/ui/photo.js', r => r.abort()));
+    await ready(half); await half.click('#src-photo'); await says(half, '#error', /^Chưa tải được phần đọc ảnh.*tải lại trang/); await half.click('#src-live'); assert.ok(await half.isHidden('#error')); assert.ok(await half.isEnabled('#find'));
+    assert.deepEqual(half.errors, []); await half.context().close();
+    const left = await open(br, 'thieuanhtre', { serviceWorkers: 'block' }, null, p => p.route('**/js/ui/photo.js', async r => { await new Promise(ok => { setTimeout(ok, 600); }); await r.abort(); }));
+    await ready(left); await left.click('#src-photo'); await left.click('#src-live'); await left.waitForTimeout(1000); assert.ok(await left.isHidden('#error'), 'đã quay lại nến trực tiếp thì lỗi của màn ảnh không được hiện ở đây');
+    await left.click('#src-photo'); await says(left, '#error', /^Chưa tải được phần đọc ảnh/); assert.ok(await left.isHidden('#shot-wait')); await left.context().close();
   },
   async 'máy tính: kho có bản mới trong lúc trang đang mở thì tự đọc lại, không ghi lệch ngày'(br) {
     // Danh mục của bản trước: mỗi dãy ngắn hơn 100 nến (dãy quá ngắn thì bớt ít hơn), tệp cuối có mã băm khác.
@@ -336,22 +361,29 @@ const tests = {
     await says(stuck, '#error', /đang được cập nhật/); await stuck.done();
   },
   async 'máy tính: mẫu nến trực tiếp tìm ra đoạn cũ giống hệt, nến đóng thì tự tìm lại'(br) {
-    // 41 nến ETH 5 phút gần nhất (kể cả nến đang chạy) có hình y hệt BTC 4 giờ từ 14/04/2021.
-    const site = await market(), old = await cut('BTC', '4h', '2021-04-14', 41), last = site.slot('ETH', '5m', site.now());
-    site.paint['ETH/5m'] = { from: last - 40, px: old.px.map(v => v / 40) };
-    const p = await open(br, 'tructiep', { viewport: { width: 1360, height: 860 } }, site), at = k => new Date(MAN.BTC.tf['4h'].start + (old.at + k) * 240 * M + 7 * 60 * M).toISOString();
-    const top = k => new RegExp(`BTC 4 giờ${at(k).slice(8, 10)}/${at(k).slice(5, 7)}/2021 ${at(k).slice(11, 16)}`), hit = () => p.textContent('#hits li:first-child .where');
+    // 151 nến ETH 5 phút gần nhất (kể cả nến đang chạy) có hình y hệt BTC 5 phút đúng giờ này ngày 14/04/2021: cùng khung, cùng giờ, cùng cả những nến đứng trước mẫu,
+    // nên mọi tín hiệu bối cảnh cũng khớp, trừ ba cái phụ thuộc mức giá: hôm trước, phiên trước và số tròn. Giá nhân đôi chứ không chia nhỏ: chia thì phải làm tròn,
+    // và ở 3 trong 288 lúc của một ngày, làm tròn đủ làm một tín hiệu khác lệch theo.
+    const site = await market(), last = site.slot('ETH', '5m', site.now()), old = await cut('BTC', '5m', new Date(Date.UTC(2021, 3, 14) + site.open('ETH', '5m', last) % (1440 * M) - 150 * 5 * M).toISOString(), 151);
+    site.paint['ETH/5m'] = { from: last - 150, px: old.px.map(v => v * 2) };
+    const p = await open(br, 'tructiep', { viewport: { width: 1360, height: 860 } }, site), at = k => new Date(MAN.BTC.tf['5m'].start + (old.at + 110 + k) * 5 * M + 7 * 60 * M).toISOString();
+    const top = k => new RegExp(`BTC 5 phút${at(k).slice(8, 10)}/${at(k).slice(5, 7)}/2021 ${at(k).slice(11, 16)}`), hit = () => p.textContent('#hits li:first-child .where');
+    const perfect = async () => { // hình trùng khít, nên điểm chỉ bị bớt đúng phần của những tín hiệu lệch
+      const [score, fits, miss] = await p.$eval('#hits li:first-child', li => [parseFloat(li.querySelector('.score').textContent.replace(',', '.')), li.querySelector('.fit').parentElement.textContent, li.querySelector('.miss')?.textContent ?? '']), ok = +fits.match(/tín hiệu (\d+)\/13/)[1];
+      assert.match(fits, /khớp dáng 40\/40/); assert.ok(miss.replace(/^lệch: /, '').split(', ').every(x => ['', 'hôm trước', 'phiên trước', 'số tròn'].includes(x)), miss); assert.ok(Math.abs(score - 100 * (1 - (13 - ok) / 26)) < 0.2, `${score}% khi khớp ${ok}/13`);
+    };
     await pickAsset(p, '#lv-asset-btn', '#lv-asset-pop', '#lv-assets', 'ETH');
     await p.waitForFunction(() => document.getElementById('lv-state').textContent === 'Trực tiếp' && /USDT/.test(document.getElementById('lv-price').textContent));
     assert.equal(await p.locator('#hits li').count(), 0); assert.match(await text(p, '#lv-left'), /^01:\d\d$/);
     await openPop(p, '#scope-btn', '#scope-pop'); assert.equal(await p.inputValue('#lv-len'), '40');
-    await p.click('#tf-sets button:nth-child(1)'); assert.match(await text(p, '#find'), /^Tìm \d+,\d MB$/); await p.click('#find'); await p.waitForSelector('#hits li');
+    await p.click('#tf-sets button:nth-child(1)'); await p.click('#tf-chips [data-tf="5m"]'); for (const a of ['ETH', 'BNB', 'SOL', 'LINK']) await p.click(`#as-chips [data-asset="${a}"]`);
+    assert.match(await text(p, '#find'), /^Tìm \d+,\d MB$/); await p.click('#find'); await p.waitForSelector('#hits li');
     await p.waitForSelector('#find', { state: 'visible' }); assert.equal(await text(p, '#find'), 'Tìm'); // đã có sẵn trên máy
-    assert.match(await hit(), top(0)); assert.match(await text(p, '#hits li:first-child .score'), /^(99,9|100,0)%$/);
+    assert.match(await hit(), top(0)); await perfect();
     const firstHit = await hit(), bins = p.bins.length; await p.snap('truoc');
     await site.forward(p, 102000);
     await p.waitForFunction(t => document.querySelector('#hits li:first-child .where')?.textContent !== t, firstHit);
-    assert.match(await hit(), top(1)); assert.match(await text(p, '#hits li:first-child .score'), /^(99,9|100,0)%$/);
+    assert.match(await hit(), top(1)); await perfect();
     assert.equal(p.bins.length, bins, 'tự tìm lại không được tải lại dữ liệu nến');
     await openPop(p, '#scope-btn', '#scope-pop'); await p.uncheck('#lv-auto'); const still = await hit(); await site.forward(p, 5 * M); await p.waitForTimeout(1500);
     assert.equal(await hit(), still, 'đã tắt tự tìm thì giữ nguyên kết quả');
@@ -560,7 +592,7 @@ const tests = {
     await offline(q); await q.goto(p.url()); await says(q, '#lv-price', /USDT/); await openScan(q); // tab q ở màn ảnh, không có nhịp hỏi sàn nào vẽ lại giúp nó
     for (const t of tabs) { t.on('request', r => { if (/\.bin\?/.test(r.url())) bins.push(r.url()); }); await openPop(t, '#scope-btn', '#scope-pop'); await t.click('#tf-sets button:nth-child(2)'); }
     await Promise.all(tabs.map(t => t.click('#find'))); await Promise.all(tabs.map(async t => { await t.waitForSelector('#hits li'); await idle(t); }));
-    assert.equal(new Set(bins).size, Object.values(MAN).reduce((s, a) => s + a.tf['15m'].blocks.length, 0)); assert.equal(bins.length, new Set(bins).size, 'không tệp nào bị tải hai lần');
+    assert.equal(new Set(bins).size, Object.values(MAN).reduce((s, a) => s + a.tf['15m'].blocks.length + a.tf['8h'].blocks.length, 0), 'nến 15 phút, và nến 8 giờ cho tín hiệu của mẫu trực tiếp'); assert.equal(bins.length, new Set(bins).size, 'không tệp nào bị tải hai lần');
     await openPop(q, '#scope-btn', '#scope-pop'); await q.click('#tf-sets button:nth-child(3)'); await says(q, '#find', /MB/);
     await openPop(p, '#scope-btn', '#scope-pop'); await p.click('#tf-sets button:nth-child(3)'); await p.click('#find'); await p.waitForFunction(() => document.getElementById('find').hidden); await idle(p);
     await says(q, '#tf-text', /có sẵn/); assert.equal(await text(q, '#find'), 'Tìm'); await p.done();
@@ -579,12 +611,31 @@ const tests = {
     await openPop(p, '#scope-btn', '#scope-pop'); await p.click('#tf-sets button:nth-child(1)'); await p.click('#find'); await p.waitForSelector('#hits li'); assert.equal(await asked(), 1);
     await p.click('#find'); await p.waitForSelector('#find', { state: 'visible' }); assert.equal(await asked(), 1, 'mỗi lần mở trang chỉ xin một lần'); await p.done();
   },
+  async 'điện thoại: đoạn giống khớp cả tín hiệu bối cảnh, ghi rõ khớp mấy và lệch cái nào, không lấy được nến 8 giờ thì nói ra'(br) {
+    const { defaultBrowserType, ...iphone } = devices['iPhone 13'], site = await market(), p = await open(br, 'tinhieu', iphone, site), idle = () => p.waitForSelector('#find', { state: 'visible', timeout: 20000 });
+    const list = () => p.$$eval('#signs li', all => all.map(li => [li.firstChild.textContent.trim(), li.lastChild.textContent])), hits = () => p.$$eval('#hits li', all => all.map(li => [li.querySelector('.score').textContent, li.querySelector('.where b').textContent, [...li.querySelectorAll('.fit')].at(-1).textContent, li.querySelector('.miss')?.textContent ?? '']));
+    await says(p, '#lv-state', /Trực tiếp/); await openPop(p, '#scope-btn', '#scope-pop'); await p.tap('#tf-sets button:nth-child(1)'); await p.fill('#lv-len', '1'); await p.keyboard.press('Enter'); await p.keyboard.press('Escape');
+    assert.ok(await p.isHidden('#signs')); await p.tap('#find'); await p.waitForSelector('#hits li'); await idle();
+    assert.equal(await text(p, '#signs summary'), '13 tín hiệu của mẫu'); assert.equal(await p.isVisible('#signs li'), false, 'bấm mới mở ra, để danh sách nằm ngay bên dưới'); await fair(p, 'dòng tín hiệu đang gập');
+    await p.tap('#signs summary'); await p.waitForSelector('#signs li', { state: 'visible' }); assert.deepEqual(await list(), await told(site, 'BTC', '5m')); await noSideScroll(p); await fair(p, 'dòng tín hiệu đang mở'); await p.snap('mo');
+    const all = (await hits()).map(([score, name, fit, miss]) => { const [, ok, of] = fit.match(/^tín hiệu (\d+)\/(\d+)$/), off = miss ? miss.match(/^lệch: (.+)$/)[1].split(', ') : []; return { score: parseFloat(score.replace(',', '.')), name, ok: +ok, of: +of, off }; });
+    assert.equal(all.length, 20); for (const { name, ok, of, off } of all) { assert.equal(of, 13); assert.equal(off.length, 13 - ok - (off.includes('nến khung lớn') ? 1 : 0), name); }
+    assert.ok(all.every((x, k) => !k || x.score <= all[k - 1].score));
+    // Nến mới đóng thì cả tín hiệu lẫn danh sách cùng đổi, chỗ đang mở vẫn mở và không đẩy danh sách đi.
+    const top = () => p.$eval('#hits', x => x.offsetTop), was = [await top(), JSON.stringify(await list())]; await site.forward(p, 102000); await p.waitForFunction(t => JSON.stringify([...document.querySelectorAll('#signs li')].map(li => [li.firstChild.textContent.trim(), li.lastChild.textContent])) !== t, was[1]); await idle();
+    assert.deepEqual(await list(), await told(site, 'BTC', '5m')); assert.equal(await top(), was[0], 'danh sách không được nhảy');
+    // Sàn không cho nến 8 giờ mà kho thì đã cũ: thôi xét hôm trước và phiên trước, và nói ra.
+    await p.route(/interval=8h/, r => r.abort()); await site.forward(p, 9 * 60 * M); await says(p, '#signs summary', /^11 tín hiệu của mẫu\. Chưa lấy được nến 8 giờ nên không so hôm trước và phiên trước\.$/); await idle();
+    assert.deepEqual((await list()).map(([k]) => k).filter(k => /trước/.test(k)), []); assert.match((await hits())[0][2], /^tín hiệu \d+\/11$/); await noSideScroll(p); await p.snap('thieu');
+    await openScan(p); assert.ok(await p.isHidden('#signs')); await p.tap('#find'); await p.waitForSelector('#hits li'); await idle(); assert.ok(await p.isHidden('#signs')); assert.doesNotMatch(await text(p, '#hits'), /tín hiệu|lệch/, 'ảnh không biết giờ và giá nên không có tín hiệu'); await p.done();
+  },
   async 'điện thoại: chọn nến trực tiếp, tìm, giao diện tối'(br) {
     const { defaultBrowserType, ...iphone } = devices['iPhone 13'], site = await market(), p = await open(br, 'dttructiep', { ...iphone, colorScheme: 'dark' }, site);
     await pickAsset(p, '#lv-asset-btn', '#lv-asset-pop', '#lv-assets', 'LINK'); await pickTf(p, '#lv-tf-btn', '#lv-tf-pop', '#lv-tf-grid', '15m');
     await openPop(p, '#scope-btn', '#scope-pop'); await p.fill('#lv-len', '60'); await p.locator('#lv-len').blur();
     await p.waitForFunction(() => document.getElementById('lv-state').textContent === 'Trực tiếp' && !document.getElementById('find').disabled);
     await p.tap('#tf-sets button:nth-child(1)'); await p.tap('#find'); await p.waitForSelector('#hits li'); assert.match(await text(p, '#scope-summary'), /^60 nến/);
+    const gaps = await p.$$eval('#hits li', all => all.map(li => { const [a, b] = [...li.querySelectorAll('.fit')].map(x => x.getBoundingClientRect()); return Math.abs(a.top - b.top) < 4 ? b.left - a.right : Infinity; })); assert.ok(Math.min(...gaps) >= 6, `"khớp dáng" và "tín hiệu" chỉ cách nhau ${Math.min(...gaps)} điểm`);
     await p.waitForTimeout(700); await p.snap('ketqua'); await noSideScroll(p); await p.evaluate(() => scrollTo(0, 0)); await p.waitForTimeout(200); await p.snap('chon');
     await pickTf(p, '#lv-tf-btn', '#lv-tf-pop', '#lv-tf-grid', '1w'); await p.reload(); await p.waitForFunction(() => /USDT/.test(document.getElementById('lv-price').textContent)); assert.ok(await inView(p, '#lv-tf-btn'), 'thấy được khung đã nhớ'); assert.match(await text(p, '#lv-tf-btn'), /1w/);
     await p.done();

@@ -43,13 +43,13 @@ export class Finder {
     const stop = this.#stop = new AbortController(), watch = stopwatch('Tìm'), n = sample.px.length / 4;
     this.#busy(true);
     try {
-      const { hits, total, spent, fast, stale } = await search(list, this.pool, sample.px, (done, all) => {
+      const { hits, facts, total, spent, fast, stale } = await search(list, this.pool, sample.px, (done, all) => {
         $('bar').value = done / all; put($('bar-text'), this.#tight ? `Đã so ${Math.floor(100 * done / all)}%` : `Đã so ${int(done)}/${int(all)} nến`);
-      }, stop.signal, { before: sample.before, meta: sample.meta, ahead: this.ahead() || n, watch });
-      if (round !== this.#round || !await this.results.show({ hits, sample: sample.px, n, realPrice: sample.realPrice }, this.ahead(), stop.signal)) return;
+      }, stop.signal, { before: sample.before, meta: sample.meta, around: sample.around, ahead: this.ahead() || n, watch });
+      if (round !== this.#round || !await this.results.show({ hits, facts, sample: sample.px, n, realPrice: sample.realPrice, around: sample.around }, this.ahead(), stop.signal)) return;
       watch.lap('vẽ');
       watch.done(`Tìm ${n} nến trong ${int(total)} nến`, { spent, fast, stale });
-      if (asked && matchMedia('(max-width:960px)').matches) $(hits.length ? 'hits' : 'empty-hits').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' });
+      if (asked && matchMedia('(max-width:960px)').matches) $('hits').parentElement.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' });
     } catch (e) { fail(e, TASK); } finally { this.#busy(false); this.onIdle(); }
   }
   // Mẫu đã đổi: bỏ kết quả của mẫu cũ và dừng lượt tìm đang chạy.
