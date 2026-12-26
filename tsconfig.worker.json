@@ -1,0 +1,19 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2024", "WebWorker"],
+    "types": []
+  },
+  "include": [
+    "types/domain.d.ts",
+    "types/worker.d.ts",
+    "web/js/worker.js",
+    "web/sw.js",
+    "web/js/core/**/*.js",
+    "web/js/service/jobs.js",
+    "web/js/service/shelf.js",
+    "web/js/io/blocks.js",
+    "web/js/io/net.js",
+    "web/js/io/space.js"
+  ]
+}

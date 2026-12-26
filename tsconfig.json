@@ -1,0 +1,16 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2024", "DOM", "DOM.Iterable"],
+    "types": []
+  },
+  "include": [
+    "types/domain.d.ts",
+    "types/browser.d.ts",
+    "web/js/**/*.js"
+  ],
+  "exclude": [
+    "web/js/worker.js",
+    "web/vendor/**"
+  ]
+}

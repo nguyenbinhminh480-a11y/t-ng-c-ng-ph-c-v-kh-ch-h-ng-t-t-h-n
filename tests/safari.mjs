@@ -51,13 +51,16 @@ try {
     await press('find'); await until('tìm theo ảnh, ra 20 đoạn', () => document.querySelectorAll('#hits li').length === 20 && document.querySelector('#hits .where b').textContent === 'BTC 4 giờ' && document.querySelector('#hits .score').textContent === '99,9%');
     return hits();
   };
+  // Trang nhận được những sự kiện nào trong một cú vuốt. Safari bị điều khiển báo khác ngón tay thật (cả cú vuốt có khi chỉ một lần dời), mà ở đây không ai xem tận mắt được, nên ghi hết ra.
+  const watch = () => run(() => { window.seen = []; for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) addEventListener(type, e => { window.seen.push(`${type.slice(7)} ${Math.round(e.clientX)},${Math.round(e.clientY)}`); }, true); });
   // Ngón tay của iPhone, hay chuột của máy Mac, đi từ một chỗ trên hình.
   const drag = async (sel, dx, dy) => {
     const [x, y] = await run(sel => { const b = document.querySelector(sel).getBoundingClientRect(); return [Math.round(b.x + b.width / 2), Math.round(b.y + b.height / 3)]; }, sel);
     await go('/actions', { actions: [{ type: 'pointer', id: 'tay', parameters: { pointerType: KIND === 'iphone' ? 'touch' : 'mouse' }, actions: [{ type: 'pointerMove', duration: 0, x, y }, { type: 'pointerDown', button: 0 }, { type: 'pointerMove', duration: 250, x: x + dx, y: y + dy }, { type: 'pointerUp', button: 0 }] }] });
+    log(`vuốt ${sel} từ ${x},${y} đi ${dx},${dy}. Trang nhận được: ${await run(() => window.seen.splice(0).join(' | '))}`);
   };
   const tap = async sel => { const [id] = Object.values(await go('/element', { using: 'css selector', value: sel })); await go(`/element/${id}/click`); }, scrolled = () => run(() => Math.round(scrollY));
-  await go('/url', { url: host.url }); log(await run(() => navigator.userAgent)); await ready();
+  await go('/url', { url: host.url }); log(await run(() => navigator.userAgent)); await watch(); await ready();
   await until('có nến trên chart', () => /\d/.test(document.getElementById('lv-num').textContent)); assert.equal(await run(() => document.getElementById('lv-now').hidden), true);
   await drag('#lv-chart', 120, 6); await until('vuốt ngang thì chart đi về quá khứ', () => !document.getElementById('lv-now').hidden, 10000); assert.equal(await scrolled(), 0, 'vuốt ngang mà trang cuộn');
   await tap('#lv-now'); await until('chạm nút thì về nến mới nhất', () => document.getElementById('lv-now').hidden, 10000);

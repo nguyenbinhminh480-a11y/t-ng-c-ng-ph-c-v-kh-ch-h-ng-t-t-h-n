@@ -130,3 +130,55 @@ test('máy chủ tĩnh chặn symlink trỏ ra ngoài thư mục gốc nhưng v�
     await rm(tmp, { recursive: true, force: true });
   }
 });
+
+test('máy chủ tĩnh đặt timeout, cache-control bất biến và tùy chọn CSP nhất quán với stamp.mjs', async () => {
+  const tmp = await mkdtemp(path.join(os.tmpdir(), 'soi-nen-hdr-'));
+  await writeFile(path.join(tmp, 'index.html'), '<!doctype html><title>ok</title>');
+  await writeFile(path.join(tmp, 'font.woff2'), Buffer.from('wOF2'));
+  await writeFile(path.join(tmp, 'block.bin'), Buffer.from([1, 2, 3, 4]));
+
+  const plain = createStaticServer(tmp);
+  const hardened = createStaticServer(tmp, { csp: true });
+  assert.equal(plain.headersTimeout, 15_000);
+  assert.equal(plain.requestTimeout, 30_000);
+  assert.equal(plain.keepAliveTimeout, 5_000);
+
+  await new Promise(ok => plain.listen(0, '127.0.0.1', ok));
+  await new Promise(ok => hardened.listen(0, '127.0.0.1', ok));
+
+  try {
+    const pPort = plain.address().port;
+    const hPort = hardened.address().port;
+
+    const html = await request(pPort, '/');
+    assert.equal(html.status, 200);
+    assert.equal(html.headers['cache-control'], 'no-cache');
+    assert.equal(html.headers['x-content-type-options'], 'nosniff');
+    assert.equal(html.headers['referrer-policy'], 'no-referrer');
+    assert.equal(html.headers['content-security-policy'], undefined, 'HTTP dev mặc định không ép CSP để tránh chặn môi trường xem trước');
+
+    const font = await request(pPort, '/font.woff2');
+    assert.equal(font.status, 200);
+    assert.equal(font.headers['cache-control'], 'public, max-age=31536000, immutable');
+
+    const hashedBin = await request(pPort, '/block.bin?h=abcdef01');
+    assert.equal(hashedBin.status, 200);
+    assert.equal(hashedBin.headers['cache-control'], 'public, max-age=31536000, immutable');
+
+    const plainBin = await request(pPort, '/block.bin');
+    assert.equal(plainBin.status, 200);
+    assert.equal(plainBin.headers['cache-control'], undefined, 'tệp .bin không có mã băm không được gắn immutable');
+
+    const withCsp = await request(hPort, '/');
+    assert.equal(withCsp.status, 200);
+    assert.equal(withCsp.headers['content-security-policy'], CSP);
+  } finally {
+    plain.closeAllConnections?.();
+    hardened.closeAllConnections?.();
+    await Promise.all([
+      new Promise(ok => plain.close(ok)),
+      new Promise(ok => hardened.close(ok)),
+    ]);
+    await rm(tmp, { recursive: true, force: true });
+  }
+});

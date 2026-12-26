@@ -440,7 +440,7 @@ const tests = {
     await openScan(p); assert.match(await text(p, '#read-count'), /^64 nến/); await ready(p); await p.tap('#find'); await p.waitForSelector('#hits li'); assert.equal(await p.locator('#hits li').count(), 20); assert.ok(await p.isHidden('#error')); await p.done();
   },
   async 'máy tính: có bản mới thì báo, bấm là mọi tab cùng đổi trọn gói, không còn tệp cũ'(br) {
-    const a = await publish(edit('sw.js', 'self.onfetch = e => {', "self.onfetch = e => { new BroadcastChannel('dem').postMessage(e.request.url);")), b = await publish(edit('js/ui/results.js', 'export', '/* bản sau */ export')), site = await new Host(a).open();
+    const a = await publish(edit('sw.js', 'sw.onfetch = e => {', "sw.onfetch = e => { new BroadcastChannel('dem').postMessage(e.request.url);")), b = await publish(edit('js/ui/results.js', 'export', '/* bản sau */ export')), site = await new Host(a).open();
     const p = await open(br, 'doiban', {}, BARE, p => p.addInitScript(() => { globalThis.woke = []; new BroadcastChannel('dem').onmessage = e => woke.push(e.data); }), site), one = await held(p); // woke: những lời gọi đã đánh thức service worker
     await p.reload(); await ready(p); assert.deepEqual(await shelf(p), listed(a)); assert.equal(await p.locator('#fresh .main').count(), 0);
     const q = await p.context().newPage(); await q.goto(site.url); await ready(q);
@@ -601,7 +601,7 @@ const tests = {
     assert.deepEqual(await shelf(p), listed(b)); assert.equal(await p.locator('#fresh .main').count(), 0); site.close(); await p.done();
   },
   async 'máy tính: bản mới hỏng ngay lúc mở thì tải lại là lấy thẳng từ máy chủ; kho đổi cách ghi thì tự sang bản đọc được'(br) {
-    const a = home.dir, dead = await publish(edit('js/main.js', 'window.started();', 'throw new Error("hỏng");')), site = await new Host(a).open(), p = await open(br, 'banhong', {}, BARE, null, site); await held(p);
+    const a = home.dir, dead = await publish(edit('js/main.js', 'window.started?.();', 'throw new Error("hỏng");')), site = await new Host(a).open(), p = await open(br, 'banhong', {}, BARE, null, site); await held(p);
     await p.addInitScript(() => { const { unregister } = ServiceWorkerRegistration.prototype; ServiceWorkerRegistration.prototype.unregister = async function () { await new Promise(ok => { setTimeout(ok, 500); }); return unregister.call(this); }; }); // máy bận thì bỏ một bản cũng mất thời gian
     site.dir = dead; await p.reload(); await p.click('#fresh .main'); await says(p, '#error', /Hãy tải lại trang/); p.errors.length = 0;
     site.dir = a; await p.click('#error button'); await ready(p); const one = await held(p); // nút trong trang phải bỏ xong bản hỏng rồi mới tải lại

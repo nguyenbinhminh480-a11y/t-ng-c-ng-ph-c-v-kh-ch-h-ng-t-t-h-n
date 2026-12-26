@@ -5,47 +5,68 @@ import { Photo } from './photo.js';
 import { bindPopover } from './popover.js';
 import { CTX_LEN, MIN_LEN, contextMeta } from '../core/score.js';
 
+/** @param {readonly ReadChartCandle[]} list */
 const pixels = list => list.flatMap(c => [c.o, c.h, c.l, c.c]);
 
 export class PhotoSample {
-  #note = null; #was = 0; // câu ghi kèm ảnh sắp đọc; số nến ở lần đổi trước
-  span = [0, -1]; err = null; // đoạn mẫu, tính cả hai đầu; lỗi của lần đọc gần nhất
-  // onChange(lỗi hoặc null, vừa đọc lại ảnh hay chỉ sửa nến); onSpan(): đoạn mẫu vừa đổi; onWait(): vừa bắt đầu hoặc vừa xong việc đọc.
+  /** @type {string | null} */ #note = null; // câu ghi kèm ảnh sắp đọc
+  #was = 0; // số nến ở lần đổi trước
+  #openSeq = 0; // thế hệ open để cô lập ghi chú
+  /** @type {[number, number]} */ span = [0, -1]; // đoạn mẫu, tính cả hai đầu
+  /** @type {unknown} */ err = null; // lỗi của lần đọc gần nhất
+  /** @type {(err: unknown, fresh: boolean) => void} */ onChange;
+  /** @type {() => void} */ onSpan;
+  /** @type {Photo} */ photo;
+
+  /** onChange(lỗi hoặc null, vừa đọc lại ảnh hay chỉ sửa nến); onSpan(): đoạn mẫu vừa đổi; onWait(): vừa bắt đầu hoặc vừa xong việc đọc.
+   * @param {WorkerPoolLike} pool @param {{ onChange: (err: unknown, fresh: boolean) => void, onSpan: () => void, onWait: () => void }} callbacks */
   constructor(pool, { onChange, onSpan, onWait }) {
-    Object.assign(this, { onChange, onSpan });
-    this.photo = new Photo(pool, (err, fresh) => this.#took(err, fresh), onWait, mode => { $('tune-btn').dataset.active = mode === 'pick'; });
+    this.onChange = onChange;
+    this.onSpan = onSpan;
+    this.photo = new Photo(pool, (err, fresh) => this.#took(err, fresh), onWait, mode => { $('tune-btn').dataset['active'] = String(mode === 'pick'); });
     bindPopover($('tune-btn'), $('tune-pop'), { align: 'end' });
-    $('from').oninput = () => { const a = $('from').value - 1; this.#cut(a, Math.max(this.span[1], a + MIN_LEN - 1)); };
-    $('to').oninput = () => { const b = $('to').value - 1; this.#cut(Math.min(this.span[0], b - MIN_LEN + 1), b); };
+    const fromEl = /** @type {HTMLInputElement} */ ($('from')), toEl = /** @type {HTMLInputElement} */ ($('to'));
+    fromEl.oninput = () => { const a = Number(fromEl.value) - 1; this.#cut(a, Math.max(this.span[1], a + MIN_LEN - 1)); };
+    toEl.oninput = () => { const b = Number(toEl.value) - 1; this.#cut(Math.min(this.span[0], b - MIN_LEN + 1), b); };
     $('unsure').onclick = () => this.#nextGuess();
-    onChip($('lasts'), 'last', k => this.#cut(this.count - k, this.count - 1));
+    onChip($('lasts'), 'last', k => this.#cut(this.count - Number(k), this.count - 1));
   }
   get count() { return this.photo.candles.length; }
   get filled() { return this.count > 0; }
   get ready() { return this.filled && !this.photo.reading; }
   get blank() { return !this.photo.image && !this.photo.reading; } // chưa có ảnh nào, cũng không có ảnh nào đang mở
-  get summary() { return summarizeSpan(...this.span, this.count); }
+  get summary() { return summarizeSpan(this.span[0], this.span[1], this.count); }
 
-  // note: câu ghi cạnh số nến, thay cho lời nhắc thường.
-  async open(blob, note = null) { this.#note = note; await this.photo.open(blob); }
+  /** note: câu ghi cạnh số nến, thay cho lời nhắc thường; cô lập theo thế hệ mở để không rò sang ảnh khác.
+   * @param {Blob} blob @param {string | null} [note] */
+  async open(blob, note = null) {
+    const seq = ++this.#openSeq;
+    this.#note = note;
+    try { await this.photo.open(blob); } finally { if (seq === this.#openSeq) this.#note = null; }
+  }
   show() { this.photo.draw(); }
   quit() { return this.photo.quit(); }
 
-  // Mẫu đem đi so. Toạ độ trong ảnh không phải giá thật, nên không tính biên độ phần trăm.
+  /** Mẫu đem đi so. Toạ độ trong ảnh không phải giá thật, nên không tính biên độ phần trăm.
+   * @returns {SampleTaken | null} */
   take() {
     if (!this.filled) return null;
     const { candles } = this.photo, [a, b] = this.span, px = pixels(candles.slice(a, b + 1));
     return { px, meta: contextMeta(px, pixels(candles.slice(Math.max(0, a - CTX_LEN), a)), false), realPrice: false };
   }
 
-  // Phần này luôn ghi lên trang, kể cả khi người dùng đã sang nến trực tiếp trong lúc ảnh đang đọc: lúc quay lại phải thấy đúng ảnh vừa đọc.
+  /** Phần này luôn ghi lên trang, kể cả khi người dùng đã sang nến trực tiếp trong lúc ảnh đang đọc: lúc quay lại phải thấy đúng ảnh vừa đọc.
+   * @param {unknown} err @param {boolean} fresh */
   #took(err, fresh) {
     const { candles, colors } = this.photo, n = candles.length, [a, b] = this.span, note = this.#note, guess = candles.filter(c => c.guess).length;
     this.err = err; this.#note = null;
     $('after-read').hidden = $('readout').hidden = !n && !colors;
     put($('read-count'), n ? `${n} nến` : 'Chưa đọc được nến');
-    put($('read-note'), !n ? '' : [note, guess && `${guess} nến cam là đoán`].filter(Boolean).join(' · ') || 'Chạm vào nến để sửa'); $('unsure').hidden = !guess;
-    if (colors) ['up', 'down'].forEach((way, i) => { $(`sw-${way}`).style.background = $(`sw-${way}-pop`).style.background = `rgb(${colors[i].map(Math.round)})`; });
+    put($('read-note'), !n ? '' : [note, guess ? `${guess} nến cam là đoán` : null].filter(Boolean).join(' · ') || 'Chạm vào nến để sửa'); $('unsure').hidden = !guess;
+    if (colors) (/** @type {const} */ (['up', 'down'])).forEach((way, i) => {
+      const c = colors[i];
+      if (c) $(`sw-${way}`).style.background = $(`sw-${way}-pop`).style.background = `rgb(${c.map(Math.round).join(',')})`;
+    });
     // Đoạn mẫu đang chạm nến cuối thì vẫn chạm nến cuối sau khi thêm hay xoá nến.
     if (n) this.#cut(fresh ? 0 : a, fresh || b >= n || b === this.#was - 1 ? n - 1 : b);
     this.#was = n;
@@ -55,17 +76,24 @@ export class PhotoSample {
   // Sang nến đoán kế tiếp, hết thì quay lại từ đầu: viền cam nhỏ trên ảnh thì không phải ai cũng thấy.
   #nextGuess() {
     const { candles, editor } = this.photo, n = candles.length;
-    for (let k = 1; k <= n; k++) { const i = (editor.sel + k) % n; if (candles[i].guess) { editor.select(i); break; } }
+    if (!n) return;
+    for (let k = 1; k <= n; k++) { const i = (editor.sel + k) % n; if (candles[i]?.guess) { editor.select(i); break; } }
     $('editor').scrollIntoView({ block: 'nearest' });
   }
 
+  /** @param {number} a @param {number} b */
   #cut(a, b) {
     const n = this.count;
     b = Math.min(n - 1, Math.max(b, MIN_LEN - 1)); a = Math.max(0, Math.min(a, b - MIN_LEN + 1));
     this.span = [a, b];
-    for (const [id, v] of [['from', a], ['to', b]]) { $(id).max = n; $(id).value = v + 1; }
+    for (const [id, v] of /** @type {const} */ ([['from', a], ['to', b]])) {
+      const input = /** @type {HTMLInputElement} */ ($(id));
+      input.max = String(n); input.value = String(v + 1);
+    }
     put($('span-text'), a === 0 && b === n - 1 ? `cả ${n} nến` : `${b - a + 1} nến, từ nến ${a + 1} đến ${b + 1}`);
-    chips($('lasts'), 'last', [[n, 'Cả ảnh'], ...[60, 40, 20, 10].filter(k => k < n).map(k => [k, `${k} cuối`])], k => b === n - 1 && b - a + 1 === +k);
+    /** @type {ChipItem[]} */
+    const items = [[n, 'Cả ảnh'], ...[60, 40, 20, 10].filter(k => k < n).map(k => /** @type {ChipItem} */ ([k, `${k} cuối`]))];
+    chips($('lasts'), 'last', items, k => b === n - 1 && b - a + 1 === Number(k));
     this.photo.setSpan(a, b);
     this.onSpan();
   }

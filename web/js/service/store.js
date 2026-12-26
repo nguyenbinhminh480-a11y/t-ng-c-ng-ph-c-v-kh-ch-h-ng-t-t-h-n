@@ -8,201 +8,250 @@ import { sane } from '../core/candles.js';
 import { nests, slot, timeOf, weave } from '../core/frame.js';
 import { Shelf } from './shelf.js';
 
-const EIGHT = '8h'; // khung mà ba nến là trọn một ngày: mỗi nến là một phiên
-const asks = new Map(); // khối sắp mở -> những đoạn cần lấy ra, chung cho mọi đồng
-// Danh mục mới nhất. opening: đang mở trang, nên không lấy được thì dùng danh mục của lần mở trước: nến cũ hơn nhưng vẫn đúng, và phần
-// mới hơn thì hỏi sàn. Còn khi tệp nến vừa không khớp danh mục đang giữ thì bản cũ không giúp gì, phải nói rõ là không lấy được.
-async function menu(base, tfs, opening) {
+const EIGHT = '8h';
+/** @type {Map<string, { spans: BlockCutSpan[], job: Promise<BlockCutResult> }>} */
+const asks = new Map();
+/** @param {unknown} e */
+const errCode = e => typeof e === 'object' && e !== null && 'code' in e ? /** @type {CodedError} */ (e).code : undefined;
+
+/** @param {string | URL} base @param {readonly string[]} tfs @param {boolean} [opening] */
+async function menu(base, tfs, opening = false) {
   const { href } = new URL('manifest.json', base), old = opening ? await recall(href) : null;
   try {
     const job = pull(href, { cache: 'no-cache' }, !old), text = new TextDecoder().decode(await (old ? late(job, 6000) : job)), man = catalog(text, tfs);
-    remember(href, text);
+    void remember(href, text);
     return man;
   } catch (e) {
-    if (!old || e.code === 'old') throw e;
+    if (!old || errCode(e) === 'old') throw e;
     return catalog(old, tfs);
   }
 }
 
 export class Store {
-  constructor(base, manifest, asset) {
-    Object.assign(this, { base, asset, tail: {} });
-    this.#adopt(manifest);
-  }
+  block = 0; overlap = 0; built = 0; digits = 0;
+  /** @type {Record<string, ManifestTf>} */ tf = {};
+  /** @type {Record<string, StoreTailState>} */ tail = {};
+  /** @type {Shelf | undefined} */ shelf;
+  /** @type {(part: BlockPart, spans: BlockCutSpan[]) => Promise<BlockCutResult>} */ open = cut;
+  /** @type {(seen: number) => Promise<boolean>} */ renew = async () => false;
 
-  // tfs: những khung mà đồng nào cũng phải có. open: ai mở khối nến (xem cut trong io/blocks.js). Trang giao cho worker, vì mỗi khối mất 12 mili giây,
-  // máy chậm thì gấp mấy lần, mà vẽ 20 đoạn giống có khi phải mở hai mươi khối. -> { BTC: Store, ETH: Store, ... }
+  /** @param {string | URL} base @param {Manifest} manifest @param {string} asset */
+  constructor(base, manifest, asset) { this.base = base; this.asset = asset; this.#adopt(manifest); }
+
+  /** @param {string | URL} base @param {readonly string[]} tfs @param {(part: BlockPart, spans: BlockCutSpan[]) => Promise<BlockCutResult>} [open] */
   static async open(base, tfs, open = cut) {
-    const man = await menu(base, tfs, true), shelf = new Shelf(base), all = Object.fromEntries(Object.keys(man.assets).map(a => [a, new Store(base, man, a)]));
+    const man = await menu(base, tfs, true), shelf = new Shelf(base);
+    /** @type {Record<string, Store>} */
+    const all = Object.fromEntries(Object.keys(man.assets).map(a => [a, new Store(base, man, a)]));
+    /** @type {Promise<boolean> | null} */
     let job = null;
-    // Tệp nến không khớp danh mục có số hiệu seen: lấy danh mục mới. -> false nếu danh mục vẫn thế, tức là máy chủ đang cập nhật dở.
-    for (const s of Object.values(all)) Object.assign(s, { shelf, open, renew: async seen => s.built !== seen || (job ??= Store.#renew(all, base, tfs).finally(() => { job = null; })) });
+    for (const s of Object.values(all)) {
+      s.shelf = shelf; s.open = open;
+      s.renew = async seen => s.built !== seen || (job ??= Store.#renew(all, base, tfs).finally(() => { job = null; }));
+    }
     await Store.#shelve(all);
     return all;
   }
+  /** @param {Record<string, Store>} all @param {string | URL} base @param {readonly string[]} tfs */
   static async #renew(all, base, tfs) {
     const man = await menu(base, tfs);
     if (Object.values(all).every(s => s.built === man.built)) return false;
-    for (const a in all) if (man.assets[a]) all[a].#adopt(man);
+    for (const [a, store] of Object.entries(all)) if (man.assets[a]) store.#adopt(man);
     await Store.#shelve(all);
     return true;
   }
+  /** @param {Record<string, Store>} all */
   static async #shelve(all) {
-    const every = Object.values(all);
-    await every[0].shelf.look(new Map(every.flatMap(s => Object.keys(s.tf).flatMap(tf => s.tf[tf].blocks.map((x, b) => [s.url(tf, b), x.bytes])))));
+    const every = Object.values(all), first = every[0];
+    if (first?.shelf) await first.shelf.look(new Map(every.flatMap(s => Object.entries(s.tf).flatMap(([tf, m]) => m.blocks.map((x, b) => /** @type {[string, number]} */ ([s.url(tf, b), x.bytes]))))));
   }
-  // tail: khung -> nến đã đóng mới hơn tệp tĩnh, và nến đang chạy.
+  /** @param {string} tf */
+  #meta(tf) { const m = this.tf[tf]; if (!m) throw new RangeError(`Không có khung ${tf}`); return m; }
+  /** @param {string} tf */
+  #tail(tf) { const t = this.tail[tf]; if (!t) throw new RangeError(`Không có phần nối khung ${tf}`); return t; }
+  /** @param {Manifest} man */
   #adopt(man) {
-    const was = this.tf ?? {};
-    Object.assign(this, { block: man.block, overlap: man.overlap, built: man.built, ...man.assets[this.asset] });
-    for (const tf in this.tf) {
-      const t = this.tail[tf] ??= { px: [], idle: [], form: null, job: null, past: null, kept: 0 }, more = this.tf[tf].count - (was[tf]?.count ?? 0);
-      const k = more < 0 ? Infinity : more; // kho dài ra: bỏ phần đã nằm trong tệp; kho bị lùi lại: bỏ hết vì không còn liền với tệp
+    const was = this.tf, asset = man.assets[this.asset];
+    if (!asset) throw new RangeError(`Không có đồng ${this.asset} trong danh mục`);
+    this.block = man.block; this.overlap = man.overlap; this.built = man.built; this.digits = asset.digits; this.tf = asset.tf;
+    for (const [tf, m] of Object.entries(this.tf)) {
+      const t = this.tail[tf] ??= { px: [], idle: [], form: null, job: null, past: null, kept: 0 }, more = m.count - (was[tf]?.count ?? 0);
+      const k = more < 0 ? Infinity : more;
       t.px.splice(0, 4 * k); t.idle.splice(0, k);
-      if (k) t.kept = 0; // mốc đầu của phần nối vừa đổi theo danh mục mới, cần ghi lại vào IndexedDB
-      if (t.form && this.slot(tf, t.form.t) !== this.count(tf)) t.form = null; // nến từng đang chạy nay đã nằm trong tệp
+      if (k) t.kept = 0;
+      if (t.form && this.slot(tf, t.form.t) !== this.count(tf)) t.form = null;
     }
   }
+  /** @template T @param {() => Promise<T>} work @param {AbortSignal | undefined} signal */
   async #retry(work, signal) {
     const { built } = this;
     signal?.throwIfAborted();
-    try { return await work(); } catch (e) { if (e?.code !== 'stale' || !await until(this.renew(built), signal)) throw e; }
+    try { return await work(); } catch (e) { if (errCode(e) !== 'stale' || !await until(this.renew(built), signal)) throw e; }
     return work();
   }
 
-  count(tf) { return this.tf[tf].count + this.tail[tf].idle.length; } // nến đã đóng
-  size(tf) { return this.count(tf) + (this.tail[tf].form ? 1 : 0); } // kể cả nến đang chạy
-  timeOf(tf, i) { return timeOf(this.tf[tf], i); }
-  slot(tf, ms) { return slot(this.tf[tf], ms); }
+  /** @param {string} tf */
+  count(tf) { return this.#meta(tf).count + this.#tail(tf).idle.length; }
+  /** @param {string} tf */
+  size(tf) { return this.count(tf) + (this.#tail(tf).form ? 1 : 0); }
+  /** @param {string} tf @param {number} i */
+  timeOf(tf, i) { return timeOf(this.#meta(tf), i); }
+  /** @param {string} tf @param {number} ms */
+  slot(tf, ms) { return slot(this.#meta(tf), ms); }
+  /** @param {string} tf @param {number} ms */
   indexOf(tf, ms) { return Math.max(0, Math.min(this.size(tf) - 1, this.slot(tf, ms))); }
-  source(tf, i) { return i >= this.tf[tf].binanceFrom ? `Binance ${this.asset}/USDT` : 'Bitstamp BTC/USD'; }
-  url(tf, b) { const f = this.tf[tf].blocks[b]; return new URL(`${f.file}?h=${f.hash}`, this.base).href; }
-  bytes(tf) { return this.tf[tf].blocks.reduce((s, b) => s + b.bytes, 0); }
-  // Những khung trong tfs gộp lại được thành khung tf, từ nhỏ tới lớn.
-  #finer(tf, tfs) { return Object.keys(this.tf).filter(f => tfs.includes(f) && nests(this.tf[f], this.tf[tf])); }
-  // Cùng tìm trong các khung tfs thì phải tải những khung nào, và còn bao nhiêu byte chưa có trên máy. Khung nào không kể ra thì gộp được từ khung nhỏ hơn.
+  /** @param {string} tf @param {number} i */
+  source(tf, i) { return i >= this.#meta(tf).binanceFrom ? `Binance ${this.asset}/USDT` : 'Bitstamp BTC/USD'; }
+  /** @param {string} tf @param {number} b */
+  url(tf, b) {
+    const f = this.#meta(tf).blocks[b];
+    if (!f) throw new RangeError(`Không có khối ${b} của khung ${tf}`);
+    return new URL(`${f.file}?h=${f.hash}`, this.base).href;
+  }
+  /** @param {string} tf */
+  bytes(tf) { return this.#meta(tf).blocks.reduce((s, b) => s + b.bytes, 0); }
+  /** @param {string} tf @param {readonly string[]} tfs */
+  #finer(tf, tfs) { const target = this.#meta(tf); return Object.keys(this.tf).filter(f => tfs.includes(f) && nests(this.#meta(f), target)); }
+  /** @param {string[]} tfs */
   needs(tfs) { return tfs.filter(tf => !this.#finer(tf, tfs).length); }
-  // wide: kể cả các phiên 8 giờ mà tín hiệu bối cảnh cần, xem sessions.
+  /** @param {string[]} tfs @param {boolean} [wide] */
   left(tfs, wide = false) {
     const all = this.needs(tfs);
-    if (wide && !all.includes(EIGHT) && this.#via(EIGHT, 0, this.tf[EIGHT].count) === EIGHT) all.push(EIGHT);
-    return all.flatMap(tf => this.tf[tf].blocks.map((b, k) => this.shelf?.has(this.url(tf, k)) ? 0 : b.bytes)).reduce((a, b) => a + b, 0);
+    if (wide && !all.includes(EIGHT) && this.tf[EIGHT] && this.#via(EIGHT, 0, this.tf[EIGHT].count) === EIGHT) all.push(EIGHT);
+    return all.flatMap(tf => this.#meta(tf).blocks.map((b, k) => this.shelf?.has(this.url(tf, k)) ? 0 : b.bytes)).reduce((a, b) => a + b, 0);
   }
-
-  // Những gì cần để tải và kiểm khối b.
-  #part(tf, b) { return { url: this.url(tf, b), hash: this.tf[tf].blocks[b].hash, n: Math.min(this.block + this.overlap, this.tf[tf].count - b * this.block) }; }
-  // Nến [a, z) của khối b; có into thì gộp luôn thành khung đó. Nhiều đoạn của một khối được xin cùng lúc thì chỉ mở khối một lần.
+  /** @param {string} tf @param {number} b */
+  #part(tf, b) {
+    const m = this.#meta(tf), blk = m.blocks[b];
+    if (!blk) throw new RangeError(`Không có khối ${b} của khung ${tf}`);
+    return { url: this.url(tf, b), hash: blk.hash, n: Math.min(this.block + this.overlap, m.count - b * this.block) };
+  }
+  /** @param {string} tf @param {number} b @param {number} [a] @param {number} [z] @param {string} [into] */
   async load(tf, b, a = 0, z = Infinity, into) {
-    const part = this.#part(tf, b), { url, n } = part, spans = asks.get(url)?.spans ?? [];
-    const k = spans.push({ a, z: Math.min(z, n), first: b * this.block + a, ...into && { grid: this.#grid(tf), into: this.#grid(into) } }) - 1;
-    if (!k) {
+    const part = this.#part(tf, b), { url, n } = part;
+    let entry = asks.get(url);
+    if (!entry) {
+      /** @type {BlockCutSpan[]} */
+      const spans = [];
       const job = Promise.resolve().then(() => { asks.delete(url); return this.open(part, spans); });
-      asks.set(url, { spans, job }); job.then(x => this.shelf.note(url, x.kept === true), () => {});
+      entry = { spans, job }; asks.set(url, entry);
+      job.then(x => this.shelf?.note(url, x.kept === true), () => {});
     }
-    const run = (await asks.get(url).job).runs[k];
+    const k = entry.spans.push({ a, z: Math.min(z, n), first: b * this.block + a, ...(into ? { grid: this.#grid(tf), into: this.#grid(into) } : {}) }) - 1;
+    const run = (await entry.job).runs[k];
+    if (!run) throw new Error('Không đọc được đoạn nến từ khối dữ liệu');
     return { n: run.idle.length, ...run };
   }
-  #grid(tf) { const { start, step } = this.tf[tf]; return { start, step }; }
+  /** @param {string} tf */
+  #grid(tf) { const { start, step } = this.#meta(tf); return { start, step }; }
 
-  // Nến [i, i+n) của khung tf, tự cắt ở hai đầu kho; nến cuối cùng có thể là nến đang chạy. signal: báo thôi, không chờ nữa. -> { i, n, px, idle }
+  /** @param {string} tf @param {number} i @param {number} n @param {AbortSignal} [signal] */
   range(tf, i, n, signal) { return this.#retry(() => this.#range(tf, i, n, signal), signal); }
+  /** @param {string} tf @param {number} i @param {number} n @param {AbortSignal} [signal] */
   async #range(tf, i, n, signal) {
     const end = Math.min(this.size(tf), i + n), from = Math.max(0, i);
     n = Math.max(0, end - from);
-    const px = new Int32Array(n * 4), idle = new Uint8Array(n), fixed = this.tf[tf].count, t = this.tail[tf];
+    const px = new Int32Array(n * 4), idle = new Uint8Array(n), fixed = this.#meta(tf).count, t = this.#tail(tf);
     const live = Math.max(from, fixed), closed = Math.min(end, fixed + t.idle.length), filed = Math.min(end, fixed);
     if (end > live) {
       px.set(t.px.slice((live - fixed) * 4, (closed - fixed) * 4), (live - from) * 4);
       idle.set(t.idle.slice(live - fixed, closed - fixed), live - from);
-      if (end > closed) { px.set(t.form.px, (n - 1) * 4); idle[n - 1] = t.form.idle; }
+      if (end > closed && t.form) { px.set(t.form.px, (n - 1) * 4); idle[n - 1] = t.form.idle; }
     }
-    if (filed > from) { const old = await until(this.#filed(tf, from, filed), signal); px.set(old.px); idle.set(old.idle); } // khối đang tải thì cứ tải tiếp: chỗ khác có thể cũng đang chờ
+    if (filed > from) { const old = await until(this.#filed(tf, from, filed), signal); px.set(old.px); idle.set(old.idle); }
     return { i: from, n, px, idle };
   }
-  // Các phiên 8 giờ đã đóng, gồm mọi phiên đóng trước nến mở lúc ms, cho tín hiệu đỉnh đáy phiên trước và hôm trước (core/context.js).
-  // -> { start, px }, hoặc null khi không lấy được đủ: thà không xét còn hơn so với phiên cũ
+  /** @param {number} ms @param {AbortSignal} [signal] */
   async sessions(ms, signal) {
     const short = () => this.count(EIGHT) < this.slot(EIGHT, ms);
     try {
-      if (short()) await until(this.refresh(EIGHT, 9000).catch(() => {}), signal); // hỏi không được thì có thể vẫn đủ nhờ phần nối giữ trên máy
+      if (short()) await until(this.refresh(EIGHT, 9000).catch(() => {}), signal);
       return short() ? null : { start: this.timeOf(EIGHT, 0), px: (await this.range(EIGHT, 0, this.count(EIGHT), signal)).px };
-    } catch (e) { if (e.code === 'stale' || signal?.aborted) throw e; return null; }
+    } catch (e) { if (errCode(e) === 'stale' || signal?.aborted) throw e; return null; }
   }
-  // Mở khung nào để có nến [from, to) của khung tf: chưa có tệp của khung này mà máy đã có khung nhỏ hơn thì gộp từ đó, miễn là chỉ phải mở một hai khối.
+  /** @param {string} tf @param {number} from @param {number} to */
   #via(tf, from, to) {
+    /** @param {string} f */
     const ready = f => { const { list } = this.#under(f, tf, from, to); return (f === tf || list.length < 3) && list.every(b => this.shelf?.near(this.url(f, b))); };
     return [...this.#finer(tf, Object.keys(this.tf)), tf].findLast(ready) ?? tf;
   }
-  // Nến [from, to) nằm trong tệp.
+  /** @param {string} tf @param {number} from @param {number} to */
   async #filed(tf, from, to) {
     const via = this.#via(tf, from, to), { list, lo, hi } = this.#under(via, tf, from, to);
     const parts = await Promise.all(list.map(b => { const at = b * this.block; return this.load(via, b, Math.max(0, lo - at), Math.min(this.block, hi - at), via === tf ? undefined : tf); }));
-    return weave(parts, from, to - from, via === tf ? null : this.#seam(tf));
+    return weave(parts, from, to - from, via === tf ? null : this.#seam(tf) ?? null);
   }
-  // Những nến [lo, hi) của khung f nằm trong các nến [from, to) của khung tf, và chúng ở những khối nào.
+  /** @param {string} f @param {string} tf @param {number} from @param {number} to */
   #under(f, tf, from, to) {
     const lo = Math.max(0, this.slot(f, this.timeOf(tf, from))), hi = this.slot(f, this.timeOf(tf, to)), b = Math.floor(lo / this.block);
     return { lo, hi, list: Array.from({ length: Math.ceil(hi / this.block) - b }, (_, k) => b + k) };
   }
-  // Nến chứa lúc đổi sàn: lấy theo danh mục chứ không gộp.
-  #seam(tf) { const { seam, binanceFrom } = this.tf[tf]; return seam && { at: binanceFrom - 1, px: seam }; }
+  /** @param {string} tf */
+  #seam(tf) { const { seam, binanceFrom } = this.#meta(tf); return seam ? { at: binanceFrom - 1, px: seam } : undefined; }
 
-  // Nối các nến mới hơn kho tĩnh và nến đang chạy. Gọi bao nhiêu lần cũng được. wait: chờ tối đa bấy nhiêu mili giây.
+  /** @param {string} tf @param {number} [wait] */
   refresh(tf, wait) {
-    const t = this.tail[tf], job = t.job ??= this.#pull(tf).finally(() => { t.job = null; });
+    const t = this.#tail(tf), job = t.job ??= this.#pull(tf).finally(() => { t.job = null; });
     return wait ? late(job, wait) : job;
   }
-  // Câu trả lời thô của sàn, do tab này hay tab khác hỏi, thành các nến đã kiểm.
+  /** @param {string} tf @param {RawKlinesResponse} got */
   read(tf, { raw, asked }) { return parseKlines(raw, this.digits, asked, t => this.timeOf(tf, this.slot(tf, t)) === t); }
+  /** @param {string} tf */
   async #pull(tf) {
     await this.recall(tf);
-    const t = this.tail[tf];
+    const t = this.#tail(tf);
     for (;;) {
-      // Hỏi lại cả nến vừa đóng: ngay sau giờ đóng, số của sàn có thể chưa chốt.
-      const from = Math.max(this.tf[tf].count, this.count(tf) - 1);
+      const from = Math.max(this.#meta(tf).count, this.count(tf) - 1);
       const page = this.read(tf, await klines(this.asset, tf, `startTime=${this.timeOf(tf, from)}&limit=${PAGE}`));
-      if (this.count(tf) < from) continue; // danh mục vừa lùi bản trong lúc chờ sàn: lấy lại từ cuối kho mới thay vì điền nến phẳng giả
-      const fixed = this.tf[tf].count; // đọc sau khi chờ, vì danh mục có thể vừa đổi
+      if (this.count(tf) < from) continue;
+      const meta = this.#meta(tf), fixed = meta.count;
       t.form = null;
       for (const r of page) {
         const i = this.slot(tf, r.t);
         if (i < Math.max(from, fixed)) continue;
-        while (this.count(tf) < i) { const c = t.px.at(-1) ?? this.tf[tf].close; t.px.push(c, c, c, c); t.idle.push(1); } // sàn ngừng, không có nến
-        // Nến đang chạy chỉ có thể là nến kế tiếp. Nến vừa đóng được hỏi lại mà giờ sàn đo hơi chậm thì cũng mang dấu "chưa đóng": ghi vào chỗ cũ, không chép thành hai.
+        while (this.count(tf) < i) { const c = t.px.at(-1) ?? meta.close; t.px.push(c, c, c, c); t.idle.push(1); }
         if (!r.closed && i === this.count(tf)) { t.form = r; break; }
         const k = i - fixed;
-        for (let j = 0; j < 4; j++) t.px[4 * k + j] = r.px[j];
+        for (let j = 0; j < 4; j++) t.px[4 * k + j] = r.px[j] ?? 0;
         t.idle[k] = r.idle;
       }
-      if (t.form || page.length < PAGE || Math.max(this.tf[tf].count, this.count(tf) - 1) <= from) break; // tới nến đang chạy, hết nến, hoặc sàn trả mãi một trang cũ
+      if (t.form || page.length < PAGE || Math.max(this.#meta(tf).count, this.count(tf) - 1) <= from) break;
     }
     this.#remember(tf);
   }
-
-  // Phần nối được giữ trên máy cho lần mở trang sau: đỡ phải hỏi lại sàn từ đầu, và khi mất mạng vẫn có nến mới hơn tệp.
-  recall(tf) { return this.tail[tf].past ??= this.#recall(tf).catch(() => {}); }
+  /** @param {string} tf */
+  recall(tf) { return this.#tail(tf).past ??= this.#recall(tf).catch(() => {}); }
+  /** @param {string} tf */
   async #recall(tf) {
-    const r = await db.get('tail', `${this.asset}/${tf}`), t = this.tail[tf], skip = r && this.tf[tf].count - this.slot(tf, r.t);
-    if (!r || t.idle.length || r.digits !== this.digits || !(skip >= 0) || this.timeOf(tf, this.slot(tf, r.t)) !== r.t) return; // khác bước giá, hoặc không liền với tệp
+    const raw = await db.get('tail', `${this.asset}/${tf}`), t = this.#tail(tf);
+    if (typeof raw !== 'object' || raw === null || t.idle.length) return;
+    const r = /** @type {{ t?: unknown, digits?: unknown, px?: unknown, idle?: unknown }} */ (raw);
+    if (typeof r.t !== 'number' || typeof r.digits !== 'number' || !(r.px instanceof Int32Array) || !(r.idle instanceof Uint8Array)) return;
+    const skip = this.#meta(tf).count - this.slot(tf, r.t);
+    if (r.digits !== this.digits || !(skip >= 0) || this.timeOf(tf, this.slot(tf, r.t)) !== r.t) return;
     const { px, idle } = r, n = idle.length;
-    for (let i = 0; i < n; i++) if (!sane(px[4 * i], px[4 * i + 1], px[4 * i + 2], px[4 * i + 3])) return;
+    if (px.length < 4 * n) return;
+    for (let i = 0; i < n; i++) if (!sane(px[4 * i] ?? 0, px[4 * i + 1] ?? 0, px[4 * i + 2] ?? 0, px[4 * i + 3] ?? 0)) return;
     t.px = [...px.subarray(4 * skip)]; t.idle = [...idle.subarray(skip)]; t.kept = t.idle.length;
   }
+  /** @param {string} tf */
   #remember(tf) {
-    const t = this.tail[tf], n = t.idle.length;
+    const t = this.#tail(tf), n = t.idle.length;
     if (!n || n === t.kept) return;
     t.kept = n;
-    db.put('tail', { t: this.timeOf(tf, this.tf[tf].count), digits: this.digits, px: Int32Array.from(t.px), idle: Uint8Array.from(t.idle) }, `${this.asset}/${tf}`).catch(() => {}); // không giữ được thì lần sau hỏi lại sàn
+    db.put('tail', { t: this.timeOf(tf, this.#meta(tf).count), digits: this.digits, px: Int32Array.from(t.px), idle: Uint8Array.from(t.idle) }, `${this.asset}/${tf}`).catch(() => {});
   }
 
-  // Danh sách việc quét cho worker: mỗi khối một việc, khối cuối kèm nến mới và nến đang chạy. tfs: các khung cùng tìm.
-  // Khung phải tải: việc có url, và into: những khung lớn hơn cần gộp luôn từ khối đó, mỗi khung gộp từ khung of.
-  // Khung gộp: việc không có url mà có under: những khối của khung root phải quét xong trước.
+  /** @param {string} tf @param {string[]} [tfs] @returns {ScanJobSpec[]} */
   jobs(tf, tfs = [tf]) {
-    const meta = this.tf[tf], { px, idle, form } = this.tail[tf], last = meta.blocks.length - 1;
-    const via = f => this.#finer(f, tfs).at(-1), rootOf = f => via(f) ? rootOf(via(f)) : f, root = rootOf(tf);
-    const into = Object.keys(this.tf).filter(f => f !== tf && tfs.includes(f) && rootOf(f) === tf).map(f => ({ tf: f, of: via(f), ...this.#grid(f) }));
-    const short = meta.count - last * this.block <= this.overlap; // khối cuối nằm trọn trong phần chồng của khối áp chót
+    const meta = this.#meta(tf), { px, idle, form } = this.#tail(tf), last = meta.blocks.length - 1;
+    /** @param {string} f */
+    const via = f => this.#finer(f, tfs).at(-1);
+    /** @param {string} f @returns {string} */
+    const rootOf = f => { const v = via(f); return v ? rootOf(v) : f; };
+    const root = rootOf(tf);
+    const into = Object.keys(this.tf).filter(f => f !== tf && tfs.includes(f) && rootOf(f) === tf).map(f => ({ tf: f, of: /** @type {string} */ (via(f)), ...this.#grid(f) }));
+    const short = meta.count - last * this.block <= this.overlap;
     const tail = this.size(tf) > meta.count ? { px: Int32Array.from(form ? [...px, ...form.px] : px), idle: Uint8Array.from(form ? [...idle, form.idle] : idle), form: !!form } : undefined;
     return meta.blocks.map((_, b) => {
       const first = b * this.block, { url, hash, n } = this.#part(tf, b);

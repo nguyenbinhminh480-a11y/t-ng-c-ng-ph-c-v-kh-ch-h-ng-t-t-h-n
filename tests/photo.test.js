@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Photo } from '../web/js/ui/photo.js';
+import { PhotoSample } from '../web/js/ui/photo-sample.js';
 
 function makeHarness({ contextFail = false, drawFail = false } = {}) {
   const els = new Map();
@@ -635,5 +636,222 @@ test('chỉnh vạch bằng phím trên khung phóng to (#tune) khi #loupe 0x0: 
     }
   }
 });
+
+test('Photo.open() cắt ngang lượt đọc cũ: huỷ worker đang chạy, chặn ảnh cũ ghi đè lỗi/trạng thái ảnh mới và không kẹt spinner khi getImageData lỗi', async () => {
+  const h = makeHarness();
+  try {
+    const changes = [];
+    const stopped = [];
+    let getImageDataFail = false;
+
+    // Tạo lại Photo để theo dõi đầy đủ onChange và pool.stop('read')
+    const queue = [];
+    const pool = {
+      run(fn, args) {
+        return new Promise((resolve, reject) => queue.push({ fn, args, resolve, reject }));
+      },
+      stop(fn) {
+        stopped.push(fn);
+      },
+    };
+    const photo = new Photo(pool, (err, fresh) => changes.push({ err, fresh, candles: photo.candles.slice() }), () => {}, () => {});
+
+    // 1) Ảnh A đang đọc trong worker; mở ảnh B lỗi -> phải huỷ worker 'read', báo lỗi, hạ spinner; ảnh A trả về muộn không được ghi đè.
+    globalThis.createImageBitmap = async blob => (blob.bad ? null : fakeBitmap(200, 120));
+    const openA = photo.open({ name: 'a.png' });
+    while (queue.length < 1) await new Promise(setImmediate);
+    assert.equal(photo.reading, true);
+
+    await assert.rejects(() => photo.open({ name: 'bad.png', bad: true }), /Không mở được tệp này/);
+    assert.deepEqual(stopped, ['read'], 'khi mở ảnh mới lúc worker đang đọc ảnh cũ, phải gọi pool.stop("read") đúng 1 lần');
+    assert.equal(photo.reading, false, 'mở ảnh B lỗi phải hạ trạng thái đang đọc');
+    assert.equal(h.els.get('shot-wait').hidden, true);
+
+    queue[0].resolve({
+      candles: [{ x: 111, o: -10, h: -20, l: -5, c: -15 }],
+      pitch: 10, width: 6, colors: { up: [0, 192, 135], down: [246, 70, 93] }, warnings: [],
+    });
+    await openA;
+    assert.equal(changes.length, 0, 'lượt đọc cũ của ảnh A trả về muộn không được bắn onChange làm xoá thông báo lỗi ảnh B');
+    assert.equal(photo.candles.length, 0, 'lượt đọc cũ của ảnh A không được ghi đè danh sách nến');
+
+    // 2) Ảnh C đang đọc trong worker; mở ảnh D hợp lệ nhưng giải mã chậm -> ảnh C xong giữa lúc D giải mã không được hạ spinner sớm.
+    let releaseDecodeD = null;
+    globalThis.createImageBitmap = blob => {
+      if (blob.slow) return new Promise(r => { releaseDecodeD = () => r(fakeBitmap(220, 140)); });
+      return Promise.resolve(fakeBitmap(200, 120));
+    };
+    const openC = photo.open({ name: 'c.png' });
+    while (queue.length < 2) await new Promise(setImmediate);
+
+    const openD = photo.open({ name: 'd.png', slow: true });
+    while (!releaseDecodeD) await new Promise(setImmediate);
+    assert.deepEqual(stopped, ['read', 'read'], 'mở ảnh D trong lúc ảnh C đang chạy worker phải huỷ worker của ảnh C');
+
+    // Ảnh C trả kết quả muộn đúng lúc ảnh D vẫn đang chờ createImageBitmap
+    queue[1].resolve({
+      candles: [{ x: 222, o: -10, h: -20, l: -5, c: -15 }],
+      pitch: 10, width: 6, colors: { up: [0, 192, 135], down: [246, 70, 93] }, warnings: [],
+    });
+    await openC;
+    assert.equal(photo.reading, true, 'lượt đọc cũ của ảnh C hoàn tất trong lúc ảnh D đang giải mã không được tắt spinner sớm');
+    assert.equal(h.els.get('shot-wait').hidden, false);
+    assert.equal(changes.length, 0, 'ảnh C bị cắt ngang không được bắn onChange');
+
+    // Cho ảnh D giải mã xong và đọc xong
+    releaseDecodeD();
+    while (queue.length < 3) await new Promise(setImmediate);
+    queue[2].resolve({
+      candles: [{ x: 444, o: -10, h: -20, l: -5, c: -15 }],
+      pitch: 10, width: 6, colors: { up: [10, 180, 90], down: [220, 50, 70] }, warnings: [],
+    });
+    await openD;
+    assert.equal(photo.reading, false);
+    assert.equal(h.els.get('shot-wait').hidden, true);
+    assert.equal(changes.length, 1);
+    assert.equal(photo.candles[0].x, 444, 'kết quả cuối cùng phải là của ảnh D');
+
+    // 3) Mở nối tiếp bình thường khi không có worker chạy: không được gọi pool.stop('read') để giữ worker ấm.
+    const stopsBefore = stopped.length;
+    const openE = photo.open({ name: 'e.png' });
+    while (queue.length < 4) await new Promise(setImmediate);
+    assert.equal(stopped.length, stopsBefore, 'mở ảnh mới khi không có lượt đọc nào đang chạy không được dừng worker đang ấm');
+    queue[3].resolve({
+      candles: [{ x: 555, o: -10, h: -20, l: -5, c: -15 }],
+      pitch: 10, width: 6, colors: { up: [10, 180, 90], down: [220, 50, 70] }, warnings: [],
+    });
+    await openE;
+
+    // 4) getImageData ném lỗi trong read(): phải đi qua catch/finally, hạ spinner và báo lỗi qua onChange thay vì kẹt reading = true.
+    const origGetContext = photo.image.getContext.bind(photo.image);
+    photo.image.getContext = (...args) => {
+      const ctx = origGetContext(...args);
+      return {
+        ...ctx,
+        getImageData(...gArgs) {
+          if (getImageDataFail) throw new RangeError('Out of memory in getImageData');
+          return ctx.getImageData(...gArgs);
+        },
+      };
+    };
+    getImageDataFail = true;
+    await photo.read();
+    assert.equal(photo.reading, false, 'khi getImageData ném lỗi, photo.reading không được kẹt ở true');
+    assert.equal(h.els.get('shot-wait').hidden, true);
+    assert.ok(changes.at(-1).err instanceof RangeError, 'lỗi getImageData phải được chuyển tới onChange để hiện thông báo');
+  } finally {
+    h.restore();
+  }
+});
+
+test('PhotoSample.open() cô lập ghi chú #read-note khi mở ảnh lỗi hoặc ảnh mới cắt ngang ảnh đang đọc', async () => {
+  const els = new Map();
+  const makeEl = id => ({
+    id, hidden: false, disabled: false, checked: true, textContent: '', value: '1', max: 1, drawn: '',
+    style: {}, dataset: {}, clientWidth: 600, clientHeight: 300, width: 600, height: 300,
+    parentElement: { clientWidth: 600 },
+    classList: { toggle() {}, add() {}, remove() {} },
+    attrs: new Map(),
+    getAttribute(k) { return this.attrs.get(k) ?? null; },
+    setAttribute(k, v) { this.attrs.set(k, String(v)); },
+    addEventListener() {}, scrollIntoView() {}, focus() {}, matches() { return false; },
+    contains() { return false; },
+    replaceChildren() {},
+    querySelectorAll() { return []; },
+    append() {},
+    getBoundingClientRect() { return { left: 0, top: 0, right: 600, bottom: 300, width: 600, height: 300 }; },
+    getContext() {
+      return {
+        setTransform() {}, fillRect() {}, drawImage() {}, clearRect() {},
+        beginPath() {}, rect() {}, fill() {}, strokeRect() {}, moveTo() {},
+        lineTo() {}, stroke() {}, setLineDash() {}, measureText() { return { width: 20 }; },
+        fillText() {},
+      };
+    },
+  });
+  const prev = {
+    document: globalThis.document,
+    ResizeObserver: globalThis.ResizeObserver,
+    createImageBitmap: globalThis.createImageBitmap,
+    devicePixelRatio: globalThis.devicePixelRatio,
+    addEventListener: globalThis.addEventListener,
+  };
+  globalThis.devicePixelRatio = 1;
+  globalThis.addEventListener = () => {};
+  globalThis.ResizeObserver = class { observe() {} disconnect() {} };
+  globalThis.document = {
+    addEventListener() {},
+    getElementById(id) {
+      if (!els.has(id)) els.set(id, makeEl(id));
+      return els.get(id);
+    },
+    createElement(tag) {
+      if (tag !== 'canvas') return makeEl(tag);
+      return {
+        width: 0, height: 0,
+        getContext() {
+          return {
+            imageSmoothingQuality: 'low', fillStyle: '', fillRect() {}, drawImage() {},
+            getImageData(_x, _y, w, h) { return { data: new Uint8ClampedArray(w * h * 4) }; },
+          };
+        },
+      };
+    },
+  };
+
+  try {
+    const queue = [];
+    const pool = {
+      run(fn, args) { return new Promise((resolve, reject) => queue.push({ fn, args, resolve, reject })); },
+      stop() {},
+    };
+    const makeCandles = baseX => Array.from({ length: 10 }, (_, i) => ({ x: baseX + i * 10, o: -10, h: -20, l: -5, c: -15 }));
+    const sample = new PhotoSample(pool, { onChange() {}, onSpan() {}, onWait() {} });
+
+    // 1) Ảnh A mở xong không có ghi chú; sau đó mở ảnh B lỗi có ghi chú -> ghi chú B không được rò sang lần sửa kế tiếp của ảnh A.
+    globalThis.createImageBitmap = async blob => (blob.bad ? null : fakeBitmap(200, 120));
+    const openA = sample.open({ name: 'a.png' });
+    while (queue.length < 1) await new Promise(setImmediate);
+    queue[0].resolve({ candles: makeCandles(10), pitch: 10, width: 6, colors: { up: [0, 192, 135], down: [246, 70, 93] }, warnings: [] });
+    await openA;
+    assert.equal(els.get('read-note').textContent, 'Chạm vào nến để sửa');
+
+    await assert.rejects(() => sample.open({ name: 'bad.png', bad: true }, 'Ghi chú ảnh lỗi'), /Không mở được tệp này/);
+    // Sửa một nến trên ảnh A hiện có (editor báo onChange(null, false))
+    sample.photo.onChange(null, false);
+    assert.equal(els.get('read-note').textContent, 'Chạm vào nến để sửa', 'ghi chú của ảnh B mở lỗi không được rò sang lần sửa của ảnh A');
+
+    // 2) Ảnh C có 'Ghi chú C' đang đọc trong worker; ảnh D có 'Ghi chú D' giải mã chậm cắt ngang -> ảnh C xong muộn không được cướp 'Ghi chú D'.
+    let releaseDecodeD = null;
+    globalThis.createImageBitmap = blob => {
+      if (blob.slow) return new Promise(r => { releaseDecodeD = () => r(fakeBitmap(200, 120)); });
+      return Promise.resolve(fakeBitmap(200, 120));
+    };
+    const openC = sample.open({ name: 'c.png' }, 'Ghi chú C');
+    while (queue.length < 2) await new Promise(setImmediate);
+
+    const openD = sample.open({ name: 'd.png', slow: true }, 'Ghi chú D');
+    while (!releaseDecodeD) await new Promise(setImmediate);
+
+    // Ảnh C trả kết quả muộn lúc ảnh D đang giải mã
+    queue[1].resolve({ candles: makeCandles(100), pitch: 10, width: 6, colors: { up: [0, 192, 135], down: [246, 70, 93] }, warnings: [] });
+    await openC;
+    assert.notEqual(els.get('read-note').textContent, 'Ghi chú D', 'ảnh C bị cắt ngang không được cướp ghi chú của ảnh D');
+
+    // Ảnh D giải mã xong và đọc xong -> phải hiện đúng 'Ghi chú D'
+    releaseDecodeD();
+    while (queue.length < 3) await new Promise(setImmediate);
+    queue[2].resolve({ candles: makeCandles(200), pitch: 10, width: 6, colors: { up: [0, 192, 135], down: [246, 70, 93] }, warnings: [] });
+    await openD;
+    assert.equal(els.get('read-note').textContent, 'Ghi chú D', 'ảnh D hoàn tất phải giữ nguyên và hiển thị đúng Ghi chú D');
+    assert.equal(sample.photo.candles[0].x, 200);
+  } finally {
+    for (const [k, v] of Object.entries(prev)) {
+      if (v === undefined) delete globalThis[k];
+      else globalThis[k] = v;
+    }
+  }
+});
+
 
 
