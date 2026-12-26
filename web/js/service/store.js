@@ -228,10 +228,10 @@ export class Store {
     const r = /** @type {{ t?: unknown, digits?: unknown, px?: unknown, idle?: unknown }} */ (raw);
     if (typeof r.t !== 'number' || typeof r.digits !== 'number' || !(r.px instanceof Int32Array) || !(r.idle instanceof Uint8Array)) return;
     const skip = this.#meta(tf).count - this.slot(tf, r.t);
-    if (r.digits !== this.digits || !(skip >= 0) || this.timeOf(tf, this.slot(tf, r.t)) !== r.t) return;
+    if (!Number.isSafeInteger(r.t) || r.digits !== this.digits || !(skip >= 0) || this.timeOf(tf, this.slot(tf, r.t)) !== r.t) return;
     const { px, idle } = r, n = idle.length;
-    if (px.length < 4 * n) return;
-    for (let i = 0; i < n; i++) if (!sane(px[4 * i] ?? 0, px[4 * i + 1] ?? 0, px[4 * i + 2] ?? 0, px[4 * i + 3] ?? 0)) return;
+    if (px.length !== 4 * n) return;
+    for (let i = 0; i < n; i++) if (!sane(px[4 * i] ?? 0, px[4 * i + 1] ?? 0, px[4 * i + 2] ?? 0, px[4 * i + 3] ?? 0) || (idle[i] ?? 0) > 1) return;
     t.px = [...px.subarray(4 * skip)]; t.idle = [...idle.subarray(skip)]; t.kept = t.idle.length;
   }
   /** @param {string} tf */
