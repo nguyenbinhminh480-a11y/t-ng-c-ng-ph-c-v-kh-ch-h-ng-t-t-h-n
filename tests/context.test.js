@@ -159,3 +159,18 @@ test('không có tín hiệu nào thì chấm y như chỉ so hình', () => {
   const plain = scan(prepare(sample), series, series.n); assert.equal(plain[0].i, 500);
   for (const facts of [null, undefined, none]) assert.deepEqual(scan(prepare(sample, null, facts), { ...series, where }, series.n), plain);
 });
+
+test('eight.start lệch lưới 8 giờ thì session và day trả về null, không sinh tín hiệu giả', () => {
+  const px = Int32Array.of(100, 110, 95, 105, 105, 115, 100, 110, 110, 120, 105, 115);
+  const eight = { start: 3600000, px: Int32Array.of(90, 120, 80, 100, 100, 130, 90, 110, 110, 140, 100, 120, 120, 150, 110, 130) };
+  const got = read(px, 2, { step: 300000, eight, ups: [], time: i => 86400000 + i * 300000 });
+  assert.equal(got.session, null);
+  assert.equal(got.day, null);
+});
+
+test('hour() chuẩn hóa mốc giờ âm trước 1970 về [0, 1440) và trả null khi time không hữu hạn', () => {
+  const px = Int32Array.of(100, 110, 95, 105);
+  assert.equal(read(px, 0, { step: H, eight: null, ups: [], time: () => -5 * H }).hour, 1200);
+  assert.equal(read(px, 0, { step: H, eight: null, ups: [], time: () => NaN }).hour, null);
+  assert.equal(read(px, 0, { step: H, eight: null, ups: [], time: () => Infinity }).hour, null);
+});

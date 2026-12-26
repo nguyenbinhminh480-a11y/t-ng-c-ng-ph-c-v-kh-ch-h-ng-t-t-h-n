@@ -47,7 +47,9 @@ export function grids(m, parts) {
       }
       tried.push({ p: 1 / freq, echo: Math.sqrt(a * a + b * b) / sum });
     }
-    const top = Math.max(...tried.map(t => t.echo));
+    if (!tried.length) continue;
+    let top = -Infinity;
+    for (const t of tried) if (t.echo > top) top = t.echo;
     let j = tried.findLastIndex(t => t.echo > top * 0.9); // nhịp lớn nhất; ước số của nó cũng cộng hưởng
     if (j < 0) continue;
     while (j && /** @type {{ p: number, echo: number }} */ (tried[j - 1]).echo > /** @type {{ p: number, echo: number }} */ (tried[j]).echo) j--; // mới ở sườn thì leo lên tới đỉnh đã
@@ -116,7 +118,12 @@ function measure(m, band, cx, bw, at) {
   let body = runs.sort((a, b) => (b.y1 - b.y0) - (a.y1 - a.y0))[0]; const sure = !!body;
   if (body && body.y0 === body.y1 && runs.length > 1) // nhiều vạch một hàng: chọn vạch nằm trên râu dài nhất
     body = runs.map(r => ({ ...r, len: walk(r.y1, 1) - walk(r.y0, -1) })).sort((a, b) => b.len - a.len)[0];
-  if (!body) { const y = y0 + count.indexOf(Math.max(...count)); body = { y0: y, y1: y }; } // chỉ thấy râu: coi như thân phẳng ở hàng rộng nhất
+  if (!body) {
+    let bestIdx = 0, bestVal = count[0] ?? 0;
+    for (let i = 1; i < count.length; i++) { const v = count[i] ?? 0; if (v > bestVal) { bestVal = v; bestIdx = i; } }
+    const y = y0 + bestIdx;
+    body = { y0: y, y1: y };
+  } // chỉ thấy râu: coi như thân phẳng ở hàng rộng nhất
   return { k, x: (L + R + 1) / 2, L, R, top: body.y0, bottom: body.y1 + 1, high: walk(body.y0, -1), low: walk(body.y1, 1) + 1, sure };
 }
 

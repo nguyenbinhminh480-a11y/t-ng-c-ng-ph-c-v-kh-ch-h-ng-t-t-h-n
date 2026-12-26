@@ -83,6 +83,7 @@ export function readChart(img, crop, colors) {
   const firstPal = palette(v)[0];
   if (!firstPal) throw new ReadError('Ảnh này không giống ảnh chụp màn hình chart: không có nền một màu. Hãy khoanh sát phần nến, hoặc chọn ảnh khác.');
   const right = axis(v, firstPal.c);
+  if (right < 20) throw new ReadError('Vùng chọn quá nhỏ.');
   if (right < v.w) v = { ...v, w: right, d: cut(v.d, v.w, 0, 0, right, v.h) };
   const pal = palette(v), mainBg = pal[0];
   if (!mainBg || mainBg.n < 0.25 * v.w * v.h) throw new ReadError('Ảnh này không giống ảnh chụp màn hình chart: không có nền một màu. Hãy khoanh sát phần nến, hoặc chọn ảnh khác.'); // ảnh chart thật: nền chiếm ít nhất 77%

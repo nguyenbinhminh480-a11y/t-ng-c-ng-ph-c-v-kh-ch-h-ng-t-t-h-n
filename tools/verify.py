@@ -1,8 +1,10 @@
 """Đối chiếu kho nến đã nén với API của sàn.
 
-    python3 tools/verify.py              lấy mẫu ngẫu nhiên, khoảng nửa phút
-    python3 tools/verify.py 7 SOL LINK   đổi hạt giống, chỉ vài đồng
-    python3 tools/verify.py all          so mọi nến Binance trong kho, khoảng 20 phút (giữ dưới giới hạn của sàn)
+    python3 tools/verify.py                  lấy mẫu ngẫu nhiên + kiểm 1.800 nến cuối mỗi khung
+    python3 tools/verify.py 7 SOL LINK       đổi hạt giống, chỉ vài đồng
+    python3 tools/verify.py --since <ms>     so toàn bộ nến từ mốc giờ ms (UTC) tới cuối kho
+    python3 tools/verify.py --tail 2400      đổi độ dài đoạn cuối cần kiểm (mặc định 1.800)
+    python3 tools/verify.py all              so mọi nến Binance trong kho, khoảng 20 phút (giữ dưới giới hạn của sàn)
 """
 import collections
 import concurrent.futures as cf
@@ -16,23 +18,177 @@ import numpy as np
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import codec
-from build import API, BLOCK, GRID, OUT, slot, slot_time, units
+from build import API, BLOCK, GRID, MOST, OUT, OVERLAP, SWITCH, _check_seam, slot, slot_time, units
 from fetch import ASSETS, ask
 
 BITSTAMP = {"1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "12h", "1d"}
+DEFAULT_TAIL = 1800  # phủ trọn 1.440 nến 1m của lượt cập nhật hằng ngày cộng thêm 6 giờ dự phòng
+
+
+def _check_ohlc_and_idle(asset, tf, ohlc, idle):
+    """Kiểm mọi bất biến OHLC [1, MOST], bao trùm thân và độ phẳng của nến không giao dịch."""
+    if ohlc.ndim != 2 or ohlc.shape[1] != 4 or len(ohlc) == 0:
+        raise ValueError(f"{asset} {tf}: mảng OHLC rỗng hoặc sai hình dạng")
+    if len(idle) != len(ohlc):
+        raise ValueError(f"{asset} {tf}: độ dài cờ idle lệch với OHLC")
+    if not np.isfinite(ohlc).all():
+        raise ValueError(f"{asset} {tf}: giá OHLC không hữu hạn")
+    o, h, l, c = ohlc[:, 0], ohlc[:, 1], ohlc[:, 2], ohlc[:, 3]
+    if (ohlc < 1).any() or (ohlc > MOST).any():
+        raise ValueError(f"{asset} {tf}: giá nằm ngoài khoảng [1, {MOST}]")
+    if (h < np.maximum(o, c)).any() or (l > np.minimum(o, c)).any():
+        raise ValueError(f"{asset} {tf}: giá cao/thấp không bao trùm thân nến")
+    if idle.any():
+        prev_close = np.empty(len(ohlc), np.int64)
+        prev_close[0] = o[0]
+        prev_close[1:] = c[:-1]
+        idx = np.flatnonzero(idle)
+        flat = (o[idx] == prev_close[idx]) & (h[idx] == prev_close[idx]) & (l[idx] == prev_close[idx]) & (c[idx] == prev_close[idx])
+        if not flat.all():
+            bad = int(idx[int(np.flatnonzero(~flat)[0])])
+            raise ValueError(f"{asset} {tf}: nến không giao dịch #{bad} không phẳng ở giá đóng trước")
 
 
 def load(asset, tf, meta):
-    parts = [codec.decode((OUT / b["file"]).read_bytes()) for b in meta["blocks"]]
-    for (a, _), (b, _) in itertools.pairwise(parts):
+    blocks = meta.get("blocks")
+    if not blocks:
+        raise ValueError(f"{asset} {tf}: danh sách blocks rỗng")
+    parts = []
+    for b in blocks:
+        fname = b["file"]
+        if (
+            not isinstance(fname, str)
+            or not fname
+            or fname.startswith(("/", "\\"))
+            or "\\" in fname
+            or ":" in fname
+            or "\x00" in fname
+            or ".." in pathlib.PurePosixPath(fname).parts
+            or ".." in pathlib.PureWindowsPath(fname).parts
+        ):
+            raise ValueError(f"{asset} {tf}: tên tệp khối không an toàn: {fname!r}")
+        raw = (OUT / fname).read_bytes()
+        if len(raw) != b["bytes"]:
+            raise ValueError(f"{asset} {tf} {fname}: sai kích thước ({len(raw)} != {b['bytes']})")
+        got_hash = codec.stamp(raw)
+        if got_hash != b["hash"]:
+            raise ValueError(f"{asset} {tf} {fname}: sai mã băm ({got_hash} != {b['hash']})")
+        parts.append(codec.decode(raw))
+    for (a, ai), (b, bi) in itertools.pairwise(parts):
         k = min(len(a) - BLOCK, len(b))
-        assert k > 0 and (a[BLOCK : BLOCK + k] == b[:k]).all(), f"{asset} {tf}: phần chồng giữa hai khối lệch"
+        want_k = min(OVERLAP, len(b))
+        if k <= 0 or k != want_k:
+            raise ValueError(f"{asset} {tf}: độ dài phần chồng giữa hai khối không hợp lệ ({k} != {want_k})")
+        if not (a[BLOCK : BLOCK + k] == b[:k]).all():
+            raise ValueError(f"{asset} {tf}: phần chồng giá giữa hai khối lệch")
+        if not (ai[BLOCK : BLOCK + k] == bi[:k]).all():
+            raise ValueError(f"{asset} {tf}: phần chồng cờ idle giữa hai khối lệch")
     ohlc = np.concatenate([p[0][:BLOCK] for p in parts])
-    idle = np.concatenate([p[1][:BLOCK] for p in parts])
+    idle = np.concatenate([p[1][:BLOCK] for p in parts]).astype(bool, copy=False)
     at = meta["start"]
-    assert len(ohlc) == meta["count"] and ohlc[-1, 3] == meta["close"], (asset, tf)
-    assert slot_time(tf, slot(tf, at, at) + meta["count"], at) == meta["end"], (asset, tf)
+    count = meta["count"]
+    switch = meta["binanceFrom"]
+    idle_meta = meta["idle"]
+    for key, val in (("count", count), ("binanceFrom", switch), ("idle", idle_meta)):
+        if isinstance(val, bool) or not isinstance(val, int):
+            raise ValueError(f"{asset} {tf}: metadata {key} phải là số nguyên: {val!r}")
+    if not (0 <= switch <= count):
+        raise ValueError(f"{asset} {tf}: binanceFrom không hợp lệ ({switch}, count={count})")
+    if not (0 <= idle_meta <= count):
+        raise ValueError(f"{asset} {tf}: metadata idle không hợp lệ ({idle_meta}, count={count})")
+    if len(ohlc) != count or count == 0:
+        raise ValueError(f"{asset} {tf}: số nến không khớp ({len(ohlc)} != {count})")
+    if int(ohlc[-1, 3]) != meta["close"]:
+        raise ValueError(f"{asset} {tf}: giá đóng cuối không khớp ({int(ohlc[-1, 3])} != {meta['close']})")
+    idle_sum = int(idle.sum())
+    if idle_sum != idle_meta:
+        raise ValueError(f"{asset} {tf}: tổng cờ idle không khớp ({idle_sum} != {idle_meta})")
+    first = int(slot(tf, at, at))
+    if slot_time(tf, first + count, at) != meta["end"]:
+        raise ValueError(f"{asset} {tf}: mốc kết thúc end không khớp")
+    expect_seam = bool(switch and slot_time(tf, first + switch, at) != SWITCH)
+    if "seam" in meta:
+        if not expect_seam:
+            raise ValueError(f"{asset} {tf}: có metadata seam không mong đợi")
+        seam = _check_seam(meta["seam"], f"{asset} {tf}")
+        if seam != ohlc[switch - 1].tolist():
+            raise ValueError(f"{asset} {tf}: seam lệch với nến #{switch - 1}")
+    elif expect_seam:
+        raise ValueError(f"{asset} {tf}: thiếu metadata seam tại #{switch}")
+    _check_ohlc_and_idle(asset, tf, ohlc, idle)
     return ohlc, idle
+
+
+def headroom_warnings(data):
+    """Cảnh báo (không làm trượt kiểm tra) khi giá chạm sàn nguyên 1 hoặc >= 25% ngưỡng MOST."""
+    bounds = {}
+    for (asset, _), (ohlc, _) in data.items():
+        lo, hi = int(ohlc.min()), int(ohlc.max())
+        prev = bounds.get(asset)
+        bounds[asset] = (min(lo, prev[0]), max(hi, prev[1])) if prev else (lo, hi)
+    warnings = []
+    warn_high = MOST // 4
+    for asset, (lo, hi) in bounds.items():
+        if lo <= 1:
+            warnings.append(f"CẢNH BÁO {asset}: giá chạm đáy nguyên {lo} (hết dư địa chia bước giá)")
+        if hi >= warn_high:
+            warnings.append(f"CẢNH BÁO {asset}: giá đạt {hi:,} ({100 * hi / MOST:.1f}% ngưỡng MOST)")
+    return warnings
+
+
+def pick_starts(tf, meta, everything=False, since_ms=None, tail=DEFAULT_TAIL):
+    """Chọn các chỉ số bắt đầu (mỗi lượt hỏi 1.000 nến) cho phần Binance."""
+    s, n = meta["binanceFrom"], meta["count"]
+    if s >= n:
+        return set()
+    if everything:
+        return set(range(s, n, 1000))
+    if since_ms is not None:
+        at = meta["start"]
+        first = int(slot(tf, at, at))
+        lo = max(s, int(slot(tf, since_ms, at)) - first)
+        return set(range(lo, n, 1000)) if lo < n else set()
+    lo = max(s, n - max(1, tail))
+    starts = {s, *range(lo, n, 1000)}
+    starts |= {random.randrange(s, n) for _ in range(6 if n - s > 5000 else 1)}
+    return starts
+
+
+def parse_args(args):
+    everything = False
+    seed = 1
+    since_ms = None
+    tail = DEFAULT_TAIL
+    names = []
+    i = 0
+    while i < len(args):
+        tok = args[i]
+        if tok == "all":
+            everything = True
+        elif tok == "--since":
+            if i + 1 >= len(args):
+                raise ValueError("thiếu giá trị ms sau --since")
+            since_ms = int(args[i + 1])
+            if since_ms < 0:
+                raise ValueError("--since phải >= 0")
+            i += 1
+        elif tok == "--tail":
+            if i + 1 >= len(args):
+                raise ValueError("thiếu số nến sau --tail")
+            tail = int(args[i + 1])
+            if tail < 1:
+                raise ValueError("--tail phải >= 1")
+            i += 1
+        elif tok.isdigit():
+            seed = int(tok)
+        elif tok in ASSETS:
+            names.append(tok)
+        else:
+            raise ValueError(f"tham số không hiểu: {tok}")
+        i += 1
+    if everything and since_ms is not None:
+        raise ValueError("không thể dùng đồng thời 'all' và '--since'")
+    return everything, seed, since_ms, tail, names or list(ASSETS)
 
 
 def compare(asset, tf, meta, ohlc, idle, i, src):
@@ -65,22 +221,22 @@ def compare(asset, tf, meta, ohlc, idle, i, src):
 
 
 def main():
-    args = sys.argv[1:]
-    everything = "all" in args
-    random.seed(next((int(a) for a in args if a.isdigit()), 1))
-    names = [a for a in ASSETS if a in args] or list(ASSETS)
+    everything, seed, since_ms, tail, names = parse_args(sys.argv[1:])
+    random.seed(seed)
     man = {(a, tf): m for a, v in json.loads((OUT / "manifest.json").read_text())["assets"].items() if a in names for tf, m in v["tf"].items()}
     total, days = {}, collections.Counter()
     with cf.ThreadPoolExecutor(16) as ex:
         data = dict(zip(man, ex.map(lambda k: load(*k, man[k]), man), strict=True))
+        for msg in headroom_warnings(data):
+            print(msg, flush=True)
         jobs = []
         for (a, tf), m in man.items():
-            s, n = m["binanceFrom"], m["count"]
-            starts = range(s, n, 1000) if everything else {s, max(s, n - 900)} | {random.randrange(s, n) for _ in range(6 if n - s > 5000 else 1)}
+            s = m["binanceFrom"]
+            starts = pick_starts(tf, m, everything=everything, since_ms=since_ms, tail=tail)
             jobs += [ex.submit(compare, a, tf, m, *data[a, tf], i, "binance") for i in starts]
-            if s and tf in BITSTAMP and not everything:
-                starts = {0, max(0, s - 1000)} | {random.randrange(0, s) for _ in range(6 if s > 5000 else 1)}
-                jobs += [ex.submit(compare, a, tf, m, *data[a, tf], i, "bitstamp") for i in starts]
+            if s and tf in BITSTAMP and not everything and since_ms is None:
+                b_starts = {0, max(0, s - 1000)} | {random.randrange(0, s) for _ in range(6 if s > 5000 else 1)}
+                jobs += [ex.submit(compare, a, tf, m, *data[a, tf], i, "bitstamp") for i in b_starts]
         for done, j in enumerate(cf.as_completed(jobs), 1):
             a, src, tf, n, bad = j.result()
             x = total.setdefault((a, src), [0, []])

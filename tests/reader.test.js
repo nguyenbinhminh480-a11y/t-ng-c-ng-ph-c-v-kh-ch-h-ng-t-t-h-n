@@ -151,3 +151,14 @@ test('màu chỉ tay trùng nền, giống nhau hoặc sai định dạng bị t
   assert.equal(Number.isFinite(paint.ink(22 * img.width + 18, paint.body[1])), true);
   assert.equal(paint.ink(22 * img.width + 18, paint.body[1]), 0);
 });
+
+test('vùng ảnh bị axis() cắt hẹp hơn 20 điểm ảnh: báo ReadError "Vùng chọn quá nhỏ."', () => {
+  // Nền tối chiếm đa số, còn cột 10..59 có dãy vạch ngang đều đặn dừng đúng tại x = 10 -> axis() trả right = 10 < 20.
+  const w = 80, h = 60, data = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const line = x >= 10 && x < 70 && (y === 12 || y === 24 || y === 36 || y === 48);
+    const c = line ? [60, 65, 75, 255] : [18, 20, 26, 255];
+    data.set(c, (y * w + x) * 4);
+  }
+  assert.throws(() => readChart({ width: w, height: h, data }), err => err instanceof ReadError);
+});

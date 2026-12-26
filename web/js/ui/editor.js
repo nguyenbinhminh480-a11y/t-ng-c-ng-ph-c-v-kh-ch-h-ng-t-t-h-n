@@ -44,7 +44,7 @@ export class Editor {
       this.#save();
       [c.o, c.c] = [c.c, c.o]; c.guess = false; this.#changed();
     };
-    $('ed-del').onclick = () => { this.#save(); sheet.candles.splice(this.sel, 1); this.sel = Math.min(this.sel, sheet.candles.length - 1); this.#changed(); };
+    $('ed-del').onclick = () => { if (sheet.candles.length <= LEAST || this.sel < 0) return; this.#save(); sheet.candles.splice(this.sel, 1); this.sel = Math.min(this.sel, sheet.candles.length - 1); this.#changed(); };
     $('ed-add').onclick = () => {
       const a = this.candle;
       if (!a) return;

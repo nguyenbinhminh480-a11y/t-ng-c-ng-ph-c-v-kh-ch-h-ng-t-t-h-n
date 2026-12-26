@@ -61,9 +61,9 @@ const upper = n => ({
 /** @param {number} n @param {number} most @returns {ContextSignal<number>} */
 const last = (n, most) => ({
   at(px, e, { eight, step, time }) {
-    if (!eight || !step || step > most) return null;
+    if (!eight || !step || step > most || eight.start % H8 !== 0) return null;
     const j = (Math.floor(time(e) / (n * H8)) - 1) * n - eight.start / H8;
-    if (j < 0 || 4 * (j + n) > eight.px.length) return null;
+    if (!Number.isInteger(j) || j < 0 || 4 * (j + n) > eight.px.length) return null;
     let H = -Infinity, L = Infinity;
     for (let k = 4 * j; k < 4 * (j + n); k += 4) {
       const hi = eight.px[k + 1] ?? 0, lo = eight.px[k + 2] ?? 0;
@@ -79,7 +79,7 @@ const boxed = sig => /** @type {ContextSignal<SignalValue>} */ (/** @type {unkno
 
 /** @type {Record<string, ContextSignal<SignalValue>>} */
 const SIGNALS = {
-  hour: boxed({ at: (_px, e, { step, time }) => step && step <= 240 * MIN ? (time(e) + step) % DAY / MIN : null, same: (/** @type {number} */ a, /** @type {number} */ b) => { const d = Math.abs(a - b); return Math.min(d, 1440 - d) <= 120; } }),
+  hour: boxed({ at: (_px, e, { step, time }) => { if (!step || step > 240 * MIN) return null; const t = time(e); return Number.isFinite(t) ? (((t + step) % DAY) + DAY) % DAY / MIN : null; }, same: (/** @type {number} */ a, /** @type {number} */ b) => { const d = Math.abs(a - b); return Math.min(d, 1440 - d) <= 120; } }),
   streak: boxed({
     at(px, e) {
       /** @param {number} i */

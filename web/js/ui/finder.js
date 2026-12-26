@@ -91,7 +91,7 @@ export class Finder {
     try {
       const bar = /** @type {HTMLProgressElement} */ ($('bar'));
       const { hits, facts, total, spent, fast, stale } = await search(list, this.pool, sample.px, (done, all) => {
-        bar.value = all > 0 ? done / all : 0; put($('bar-text'), this.#tight ? `Đã so ${Math.floor(100 * done / all)}%` : `Đã so ${int(done)}/${int(all)} nến`);
+        bar.value = all > 0 ? done / all : 0; put($('bar-text'), this.#tight ? `Đã so ${all > 0 ? Math.floor(100 * done / all) : 0}%` : `Đã so ${int(done)}/${int(all)} nến`);
       }, stop.signal, { before: sample.before, meta: sample.meta, around: sample.around, ahead: this.ahead() || n, watch });
       if (round !== this.#round || !await this.results.show({ hits, facts, sample: sample.px, n, realPrice: sample.realPrice, around: sample.around }, this.ahead(), stop.signal)) return;
       this.#shown = sample.key ?? null;

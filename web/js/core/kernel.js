@@ -1,15 +1,31 @@
 // Nhân WebAssembly SIMD: giải mã khối và sàng các đoạn (mã nguồn ở tools/kernel/scan.c).
-import { ONE, PAIR, SIGN, header, place } from './codec.js';
+import { MOST as PRICE_TOP } from './candles.js';
+import { LEVELS, ONE, PAIR, SIGN, SLOTS, header, place, unpack } from './codec.js';
 import { SIZE, forward } from './fft.js';
 import { CODE } from './kernel-code.js';
 import { CTX_LEN } from './score.js';
 
 const TW = 0, KP = 1, KS = 2, MP = 3, MS = 4, EDGE = 5, AT = 6, MOST = 7, NEXT = 8, KIND = 9, AIM = 10;
-const FEW = 4, LONGEST = 512, WIDE = LONGEST + 4;
+const FEW = 4, LONGEST = 512, WIDE = LONGEST + 4, SAFE_SPAN = 0x1fffffff;
 const ORDER = Int32Array.from({ length: SIZE }, (_, k) => (k & ~15) | (k & 3) << 2 | (k >> 2 & 3));
 const LARGE = 300_000, SPARE = 55e5;
 /** @param {number} x */
 const even = x => (x + 15) & ~15;
+/** Giá trị lớn nhất có thể sinh từ các bảng ký hiệu của nhóm [g0, g1). Trong header(), T luôn xếp theo s tăng dần nên phần tử cuối là max.
+ * @param {I32} T @param {I32} map @param {number} g0 @param {number} g1 @param {I32} V @param {U8} L @param {number} shift @param {number} sign */
+const maxOf = (T, map, g0, g1, V, L, shift, sign) => {
+  let m = 0;
+  for (let i = g0 * LEVELS; i < g1 * LEVELS; i++) {
+    const off = map[i] ?? -1;
+    if (off < 0) continue;
+    const s = (T[off + SLOTS - 1] ?? 0) & 255;
+    if (s >= V.length || s >= L.length) return Infinity;
+    const l = L[s] ?? 0;
+    const v = ((V[s] ?? 0) >>> shift) + (l > sign ? (1 << (l - sign)) - 1 : 0);
+    if (v > m) m = v;
+  }
+  return m;
+};
 
 const code = () => Uint8Array.from(atob(CODE), c => c.charCodeAt(0));
 export const able = () => { try { return WebAssembly.validate(code()); } catch { return false; } };
@@ -66,7 +82,22 @@ class Kernel {
 
   /** @param {I32} words */
   unpack(words) {
-    const f = header(words), { n, live, S, R, W, T, map } = f, quiet = this.#px + 16 * (n + 4), run = this.#run;
+    const f = header(words), { n, live, S, R, W, T, map } = f;
+    let maxR = 0, maxG = 0, maxSpan = 0, checkSteps = false;
+    if (live > 0) {
+      maxR = maxOf(T, map, 0, 1, ONE[0], ONE[1], 0, 0);
+      const maxD1 = maxOf(T, map, 1, 2, SIGN[0], SIGN[1], 1, 1);
+      const maxD2 = maxOf(T, map, 2, 3, PAIR[0], PAIR[1], 1, 0);
+      maxG = maxOf(T, map, 3, 5, PAIR[0], PAIR[1], 1, 0);
+      if (maxR > SAFE_SPAN || maxD1 > SAFE_SPAN || maxD2 > SAFE_SPAN) return this.hold(unpack(words));
+      maxSpan = Math.max(maxR, 2 * maxD1) + maxD2;
+      for (const { unit } of f.steps) {
+        const lim = Math.floor(PRICE_TOP / unit), lim32 = Math.floor(0x7fffffff / unit);
+        if (maxG > lim32 - lim) return this.hold(unpack(words));
+        if (maxG + maxSpan > lim32 - lim) checkSteps = true;
+      }
+    }
+    const quiet = this.#px + 16 * (n + 4), run = this.#run;
     const file = even(quiet + n + 16), tables = even(file + words.byteLength + 8), maps = tables + T.byteLength, room = even(maps + map.byteLength), body = room + 4 * live, up = body + 4 * live;
     this.#room(up + 4 * live);
     const { buffer } = run.memory;
@@ -77,6 +108,19 @@ class Kernel {
     for (const [to, from] of copies) new Int32Array(buffer, to, from.length).set(from);
     run.begin(S[0] ?? 0, S[2] ?? 0, inside(W) + 2 * (S[1] ?? 0), inside(R), tables, maps);
     run.ranges(live, room); run.within(live, room, body, 1); run.within(live, room, up, 0);
+    if (checkSteps) {
+      const bArr = new Int32Array(buffer, body, live), uArr = new Int32Array(buffer, up, live), dArr = new Int32Array(buffer, room, live);
+      for (const { at, end, unit } of f.steps) {
+        const lim = Math.floor(PRICE_TOP / unit), lim32 = Math.floor(0x7fffffff / unit);
+        if (maxG + maxSpan <= lim32 - lim) continue;
+        const hiLim = lim32 - lim - maxG, loLim = lim32 - maxG;
+        for (let i = at; i < end; i++) {
+          const t = bArr[i] ?? 0, u = uArr[i] ?? 0, d = dArr[i] ?? 0;
+          const hi = (t > 0 ? t : 0) + u, lo = (t < 0 ? -t : 0) + d;
+          if (u < 0 || d < 0 || hi > hiLim || lo > loLim) return this.hold(unpack(words));
+        }
+      }
+    }
     for (const { at, end, close, unit } of f.steps) run.gaps(body, up, room, at, end, close, unit, this.#px);
     place(f, run.state(), new Int32Array(buffer, this.#px, 4 * n), new Uint8Array(buffer, quiet, n).fill(0));
     return this.#open(n, quiet);

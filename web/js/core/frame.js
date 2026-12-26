@@ -48,6 +48,24 @@ export function weave(parts, first, n, seam) {
     let i = Math.max(0, first - p.first), k = p.first + i - first, size = Math.min(p.idle.length - i, n - k);
     if (k > have) break;
     if (size <= 0) continue;
+    if (k < have - 1) {
+      // Nến trước biên cuối đã trọn vẹn: chỉ thay nếu trước đó là nến nghỉ mà đoạn sau có giao dịch.
+      const stop = Math.min(have - 1, k + size);
+      let upgraded = -1;
+      for (; k < stop; i++, k++, size--) {
+        if (idle[k] && !p.idle[i]) {
+          px.set(p.px.subarray(4 * i, 4 * i + 4), 4 * k);
+          idle[k] = 0;
+          upgraded = px[4 * k + 3] ?? 0;
+        } else if (upgraded >= 0 && idle[k]) {
+          px.fill(upgraded, 4 * k, 4 * k + 4);
+        } else {
+          upgraded = -1;
+        }
+      }
+      if (upgraded >= 0) for (let m = k; m < have && idle[m]; m++) px.fill(upgraded, 4 * m, 4 * m + 4);
+      if (size <= 0) continue;
+    }
     if (k < have && !idle[k]) {
       px[4 * k + 1] = Math.max(/** @type {number} */ (px[4 * k + 1]), /** @type {number} */ (p.px[4 * i + 1]));
       px[4 * k + 2] = Math.min(/** @type {number} */ (px[4 * k + 2]), /** @type {number} */ (p.px[4 * i + 2]));
