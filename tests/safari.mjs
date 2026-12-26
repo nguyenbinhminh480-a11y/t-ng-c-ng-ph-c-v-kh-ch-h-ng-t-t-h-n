@@ -57,9 +57,13 @@ try {
   const drag = async (sel, dx, dy) => {
     const [x, y] = await run(sel => { const b = document.querySelector(sel).getBoundingClientRect(); return [Math.round(b.x + b.width / 2), Math.round(b.y + b.height / 3)]; }, sel);
     await go('/actions', { actions: [{ type: 'pointer', id: 'tay', parameters: { pointerType: KIND === 'iphone' ? 'touch' : 'mouse' }, actions: [{ type: 'pointerMove', duration: 0, x, y }, { type: 'pointerDown', button: 0 }, { type: 'pointerMove', duration: 250, x: x + dx, y: y + dy }, { type: 'pointerUp', button: 0 }] }] });
+    for (let k = 0; k < 20 && !await run(() => /up|cancel/.test(window.seen.at(-1))); k++) await pause(100); // máy bận thì cú nhấc tay tới trễ
     log(`vuốt ${sel} từ ${x},${y} đi ${dx},${dy}. Trang nhận được: ${await run(() => window.seen.splice(0).join(' | '))}`);
   };
-  const tap = async sel => { const [id] = Object.values(await go('/element', { using: 'css selector', value: sel })); await go(`/element/${id}/click`); }, scrolled = () => run(() => Math.round(scrollY));
+  const tap = async sel => {
+    const [id] = Object.values(await go('/element', { using: 'css selector', value: sel })), over = await run(sel => { const b = document.querySelector(sel).getBoundingClientRect(), e = document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2); return e?.closest(sel) ? '' : e?.outerHTML.slice(0, 80) ?? 'ngoài màn hình'; }, sel);
+    assert.equal(over, '', `${sel} bị che, chạm không tới`); await go(`/element/${id}/click`);
+  }, scrolled = () => run(() => Math.round(scrollY));
   await go('/url', { url: host.url }); log(await run(() => navigator.userAgent)); await watch(); await ready();
   await until('có nến trên chart', () => /\d/.test(document.getElementById('lv-num').textContent)); assert.equal(await run(() => document.getElementById('lv-now').hidden), true);
   await drag('#lv-chart', 120, 6); await until('vuốt ngang thì chart đi về quá khứ', () => !document.getElementById('lv-now').hidden, 10000); assert.equal(await scrolled(), 0, 'vuốt ngang mà trang cuộn');
