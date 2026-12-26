@@ -92,7 +92,7 @@
 </div>
 </div>
 <div id="go">
-<button type="button" id="find" class="main big" aria-label="Tìm đoạn giống">Tìm</button>
+<button type="button" id="find" class="main big" aria-label="Tìm đoạn giống" disabled>Tìm</button>
 <div id="progress" hidden><progress id="bar" max="1" value="0" aria-label="Đang tìm"></progress><p><span id="bar-text"></span><button type="button" id="stop" class="quiet">Dừng</button></p></div>
 </div>
 </div>
@@ -102,8 +102,9 @@
 <p id="empty-hits" class="empty-hits" role="status" hidden></p>
 <ol id="hits" tabindex="0" aria-label="Các đoạn giống nhất"></ol>
 </section>
+<div id="fresh" role="status"></div>
 </main>
-<script src="js/guard.js"></script>
+<script src="js/guard.js" data-next="core/candles core/catalog core/codec core/fft core/frame core/match core/score core/shape io/binance io/blocks io/clock io/db io/edition io/net io/page io/prefs io/space io/tabs io/trust service/journal service/live service/pool service/search service/shelf service/store ui/dom ui/draw ui/editor ui/finder ui/format ui/fresh ui/intake ui/live-sample ui/match-screen ui/notice ui/photo ui/photo-sample ui/pickers ui/popover ui/results ui/scope"></script>
 <script type="module" src="js/main.js"></script>
 </body>
 </html>

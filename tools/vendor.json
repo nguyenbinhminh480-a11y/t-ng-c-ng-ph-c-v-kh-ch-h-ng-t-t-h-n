@@ -1,6 +1,6 @@
 [
   {
-    "tệp": "web/vendor/lightweight-charts-5.4.0.mjs",
+    "tệp": "tests/bench/vendor/lightweight-charts-5.4.0.mjs",
     "gói": "lightweight-charts@5.4.0",
     "mã npm": "sha512-DElrN5H4pUYve0///f+BlhfIZpR9jrBuFp/ti+sawcJZld/0Jy3ydlBg2iDExfYUKP7qyeAkrQtlDuhlMd8LKw==",
     "đường dẫn trong gói": "dist/lightweight-charts.standalone.production.mjs",
@@ -21,5 +21,14 @@
     "đường dẫn trong gói": "files/inter-vietnamese-wght-normal.woff2",
     "rút gọn": true,
     "sha256": "3837287b5054dd5f3d2f6f9ff82125b0cf3e11644d9d129b586b84efa79fc2fd"
+  },
+  {
+    "tệp": "web/vendor/fonts/inter-tight-digits.woff2",
+    "gói": "@fontsource/inter-tight@5.3.1",
+    "mã npm": "sha512-q809I3p/tzwdSKadHK0D9KL8euYuqtomY6pzW8i/0m34pLyvqY63VstSocaAiZHnHU4Zkr/sPPBpE8z2rkqSYQ==",
+    "đường dẫn trong gói": "files/inter-tight-latin-600-normal.woff2",
+    "rút gọn": true,
+    "chỉ giữ": "0123456789%+,-.−",
+    "sha256": "8c193eeda8d457703c4a9923e45789b0988424f5d4d71f2a71e9f16ce0471875"
   }
 ]

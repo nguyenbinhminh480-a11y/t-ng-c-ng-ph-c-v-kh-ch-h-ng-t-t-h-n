@@ -5,7 +5,6 @@ import { unpack } from '../core/codec.js';
 import { fold, weave } from '../core/frame.js';
 import { kernel } from '../core/kernel.js';
 import { scan, rises, LEFT, RIGHT } from '../core/match.js';
-import { readChart } from '../core/reader.js';
 import { prepare } from '../core/score.js';
 
 // Quét một khối của một khung. Khối tự chứa phần chồng nên không cần khối bên cạnh.
@@ -32,6 +31,8 @@ async function scanBlock({ url, hash, first, n, parts, raw, seam, grid, into = [
   return { kept: got?.kept, folds, hits: [...hits, ...edges], rise, fast: !!fast?.fits(q.n), spent: times.slice(1).map((t, k) => t - times[k]) };
 }
 
-export const run = ({ op, args }) => op === 'read' ? readChart(...args) : scanBlock(args[0]);
+// Bộ đọc ảnh chỉ tải khi có ảnh cần đọc: đa số lần mở trang chỉ xem nến trực tiếp.
+async function read(args) { const { readChart } = await import('../core/reader.js'); return readChart(...args); }
+export const run = ({ op, args }) => op === 'read' ? read(args) : scanBlock(args[0]);
 // Bộ nhớ trong kết quả mà bên nhận được lấy luôn, khỏi chép.
 export const gifts = ({ folds = {} }) => Object.values(folds).flatMap(p => [p.px.buffer, p.idle.buffer]);

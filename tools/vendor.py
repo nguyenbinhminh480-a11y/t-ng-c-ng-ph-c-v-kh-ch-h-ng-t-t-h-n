@@ -1,11 +1,12 @@
-"""Dựng lại mọi tệp lấy từ ngoài trong web/vendor từ gói đã đăng trên npm, rồi so từng byte với tệp trong repo.
+"""Dựng lại mọi tệp lấy từ ngoài (phông của trang, thư viện vẽ chart của bài đo) từ gói đã đăng trên npm, rồi so từng byte với tệp trong repo.
 
     pip install fonttools==4.60.1 brotli==1.1.0      chỉ cần cho việc này
     python3 tools/vendor.py                          kiểm. Lệch thì báo hỏng
     python3 tools/vendor.py ghi                      ghi đè tệp trong repo và mã băm trong tools/vendor.json
 
 Đổi phiên bản: sửa "gói", "mã npm" trong tools/vendor.json (npm view <gói> dist.integrity) rồi chạy với "ghi".
-Phông Inter được rút gọn: chỉ giữ độ đậm 400 đến 700 và những tính năng trang dùng, nên nhẹ hơn 33%.
+Phông Inter được rút gọn: chỉ giữ độ đậm 400 đến 700 và những tính năng trang dùng, nên nhẹ hơn 33%. Inter Tight chỉ để viết giá và
+điểm giống, nên chỉ giữ đúng những ký tự ở "chỉ giữ": 2 KB thay vì 28 KB.
 """
 import base64
 import hashlib
@@ -30,19 +31,21 @@ def package(name, integrity):
     return tarfile.open(fileobj=io.BytesIO(data))
 
 
-def shrink(data):
+def shrink(data, only=None):
     from fontTools import subset
     from fontTools.ttLib import TTFont
     from fontTools.varLib import instancer
 
-    font = instancer.instantiateVariableFont(TTFont(io.BytesIO(data), recalcTimestamp=False), {"wght": (400, 700)})
+    font = TTFont(io.BytesIO(data), recalcTimestamp=False)
+    if "fvar" in font:
+        font = instancer.instantiateVariableFont(font, {"wght": (400, 700)})
     whole = io.BytesIO()
     font.flavor = None
     font.save(whole)
     font = TTFont(io.BytesIO(whole.getvalue()), recalcTimestamp=False)
     options = subset.Options(layout_features=KEEP, name_IDs=["*"], notdef_outline=True)
     tool = subset.Subsetter(options)
-    tool.populate(unicodes=list(font.getBestCmap()))
+    tool.populate(unicodes=[ord(c) for c in only] if only else list(font.getBestCmap()))
     tool.subset(font)
     out = io.BytesIO()
     font.flavor = "woff2"
@@ -54,7 +57,7 @@ def main():
     write, book, wrong = sys.argv[1:] == ["ghi"], json.loads(BOOK.read_text()), []
     for item in book:
         data = package(item["gói"], item["mã npm"]).extractfile(f"package/{item['đường dẫn trong gói']}").read()
-        data = shrink(data) if item.get("rút gọn") else data
+        data = shrink(data, item.get("chỉ giữ")) if item.get("rút gọn") else data
         path = ROOT / item["tệp"]
         if write:
             path.write_bytes(data)

@@ -45,6 +45,10 @@ Mỗi dòng ghi tên bài kiểm sẽ đỏ nếu lỗi quay lại. `tests/rules
 - **Ảnh toàn nhiễu làm trang bận 10 đến 38 giây, có lúc hiện "Maximum call stack size exceeded".** `Math.min(...mảng)` tràn ngăn xếp khi mảng có cỡ trăm nghìn số, dùng `reduce`; ảnh không có nền một màu thì từ chối ngay từ đầu. Canh: `ảnh chụp cảnh, ảnh nhiều hạt thì từ chối nhanh`.
 - **Tệp ảnh 25 KB mở ra tốn 800 MB.** Cỡ tệp không nói gì về cỡ ảnh. Xem khổ ảnh từ phần đầu tệp bằng `<img>` rồi mới gọi `createImageBitmap`. Canh: `tệp sai, ảnh trống, dán ảnh`.
 - **Nến không thân thì kéo vạch xuống mãi không ăn, nhãn "Mở" đè lên "Đóng".** Hai vạch trùng nhau thì "vạch gần nhất" luôn là vạch trên. Chỗ nào chọn theo khoảng cách cũng phải nghĩ tới lúc bằng nhau. Canh: `nhãn của bốn vạch không đè lên nhau`.
+- **Bấm "dùng bản mới" mà vài phút không thấy gì,** chỉ lộ ra khi máy rất bận (2 trong 40 lần). Service worker mới chỉ được lên thay khi bản cũ rảnh, mà Chrome dựng bản cũ dậy mỗi khi trang xin một tệp, và trang hỏi sàn 2 giây một lần. Hai lần sửa đầu đều đoán sai, chỉ thấy khi cho cả trang lẫn service worker ghi nhật ký từng bước. Canh: `bản cũ còn dở việc nên trình duyệt chưa cho bản mới lên thay`, `có bản mới thì báo`.
+- **Trang hỏng, bấm "Tải lại trang" vẫn ra trang hỏng.** Trang nạp lại trước khi bỏ xong bản giữ trên máy. Canh: `bản mới hỏng ngay lúc mở`.
+- **Chính sách "chỉ nối tới sàn" không có tác dụng trong worker, nơi đọc ảnh.** Worker mở thẳng từ một tệp thì chỉ theo chính sách gửi kèm tệp đó, mà GitHub Pages không cho gửi kèm. Lần mở đầu thì mở qua địa chỉ `blob:`, từ lần sau thì `web/sw.js` gắn chính sách vào tệp lúc trả. Lúc thử tấn công cũng phải chạy như mã của trang: lệnh `evaluate` của Playwright được miễn lệnh cấm `eval` nên cho kết quả sai. Canh: `mã lạ trong trang hay trong worker`.
+- **Xin sớm danh mục bằng `<link rel="preload">` thì nhận bản cũ tới 10 phút.** Kiểu đó dùng cả bản trình duyệt đang nhớ tạm, dù mã đã xin bằng `no-cache`. Giờ `web/js/guard.js` tự xin đúng kiểu và `web/js/io/net.js` dùng câu trả lời đó. Canh: `kho đổi cách ghi thì tự sang bản đọc được`.
 
 ## Đã thử, không ăn thua
 
@@ -62,6 +66,9 @@ Ghi kèm số đo, để lần sau biết khi nào đáng thử lại.
 - **Nhận nhãn giá bằng cách xét từng hàng của mỗi cách đọc:** mỗi ảnh chậm thêm 100 ms mà chỉ cứu 1 trong 320 ảnh. Cắt trục giá một lần ngay từ đầu tốn 8 ms và sửa được cả 26 ảnh thừa nến.
 - **Quét hai lượt trong nhân WebAssembly (lượt đầu thô, lượt sau kỹ):** 3,7 đến 5,0 ms một khối, bằng đúng một lượt, vì phần đắt là FFT chứ không phải phần tính thẳng.
 - **Giải nén nhanh hẳn lên bằng WebAssembly:** chỉ từ 13,3 xuống 11,9 ms một khối. Mỗi ký hiệu phải đợi ký hiệu trước giải xong (khoảng 20 đến 40 nhịp máy) nên SIMD không giúp gì. Muốn nhanh gấp đôi thì phải đổi định dạng sang nhiều dòng nén chạy song song.
+- **Cấm mã lạ gửi ra ngoài bằng WebRTC hay bằng cách chuyển trang:** Chromium của Playwright 1.63 báo không hiểu lệnh `webrtc 'block'`, và máy lạ vẫn nhận đủ 4 gói tin; lệnh cấm chuyển trang thì đã bị bỏ khỏi chuẩn. Hàng rào thật là không cho mã lạ chạy.
+- **Cài lại service worker ngay sau khi bỏ, để khỏi phải nạp trang hai lần:** Chrome dựng lại đúng bản vừa bỏ, 10 giây sau vẫn là nó. Phải nạp trang cho thoát khỏi bản cũ rồi mới cài.
+- **Xin sớm mọi tệp mã ngay sau `style.css`:** đo với 4G chậm và máy chậm 4 lần, dùng được sớm hơn (1.800 → 1.355 ms) nhưng chữ đầu tiên hiện muộn hơn (492 → 1.004 ms), vì mã giành mạng với phông chữ. Để cuối trang hay hạ ưu tiên thì vẫn muộn 330 đến 520 ms. Cách đang dùng đợi `style.css` tới rồi mới xin: 1.495 ms, chữ đầu tiên giữ nguyên. Xin sớm thêm 11 tệp chỉ worker cần thì mất gần hết phần được.
 
 ## Bẫy khi chạy thử
 
@@ -70,4 +77,6 @@ Ghi kèm số đo, để lần sau biết khi nào đáng thử lại.
 - Mở mọi kịch bản trình duyệt cùng lúc thì 17 trong 18 kịch bản hết giờ dù trang không có lỗi. `tests/e2e.cjs` chạy mỗi nhân một kịch bản; đừng chạy thêm việc nặng bên cạnh.
 - Mốc là con số cố định thì đề bài cũng phải cố định. Bộ ảnh đo từng do trình duyệt vẽ lại mỗi lần, và chốt phông chữ vẫn chưa đủ: hai bản Chromium vẽ 240 ảnh mà không ảnh nào giống hệt nhau, nên cùng một bộ đọc được 239 và 137 ở máy này, 238 và 128 trên GitHub. Đưa cùng một ảnh cho cả hai bản thì kết quả đọc giống nhau tới từng chữ số. Giờ 240 ảnh đó cất trong `tests/bench/anh`; ảnh vẽ mới chỉ dùng để so hai bản mã trên cùng một bộ.
 - Bài kiểm mới phải đỏ trên mã cũ rồi mới đáng tin. Không có mã cũ thì gài lỗi vào mã rồi xem bài có đỏ không.
-- Trang riêng trên claude.ai không gọi được Binance, không có service worker, và chèn mã của nó vào trang. Vì vậy chính sách kết nối (`tools/csp.mjs`) chỉ được gắn lúc đăng lên GitHub Pages, không ghi vào `web/index.html`.
+- Trang riêng trên claude.ai không gọi được Binance, không có service worker, và chèn mã của nó vào trang. Vì vậy chính sách kết nối (`tools/stamp.mjs`) chỉ được gắn lúc đăng lên GitHub Pages, không ghi vào `web/index.html`.
+- Trỏ tên miền của sàn vào chỗ trống (`--host-resolver-rules`) không chặn được gì khi máy đi qua proxy, vì proxy tự tra tên miền: bài kiểm đã gọi sàn thật mà vẫn xanh. Giờ mọi phiên trình duyệt trong `tests/e2e.cjs` bị trỏ vào một proxy không ai nghe (`NOWHERE`).
+- `route()` của Playwright không thấy những tệp do service worker trả, và bật nó lên thì trình duyệt thôi nhớ tạm. Bài nào chặn một tệp của trang rồi tải lại thì phải mở với `serviceWorkers: 'block'`; bài nào thử việc nhớ tạm thì không được dùng `route()`.

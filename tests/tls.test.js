@@ -270,7 +270,8 @@ test('cảnh báo hạn chứng chỉ trước 30 ngày, xuất --json và ghi G
 test('workflow GitHub Pages cập nhật kho hằng ngày và kiểm định TLS an toàn qua biến môi trường', () => {
   const yml = readFileSync(path.resolve(import.meta.dirname, '../.github/workflows/pages.yml'), 'utf8');
   assert.match(yml, /cron:\s*'23 3 \* \* \*'/, 'lịch cập nhật kho phải chạy hằng ngày');
-  assert.match(yml, /TLS_TARGET:\s*\$\{\{\s*inputs\.tls_target \|\| vars\.PRODUCTION_URL \|\| steps\.d\.outputs\.page_url\s*\}\}/);
+  assert.match(yml, /TLS_TARGET:\s*\$\{\{\s*inputs\.tls_target \|\| vars\.PRODUCTION_URL \|\| needs\.deploy\.outputs\.url\s*\}\}/); // bước kiểm chạy sau bước đăng, ở một máy không có quyền đổi trang
+  assert.match(yml, /outputs: \{ url: '\$\{\{ steps\.d\.outputs\.page_url \}\}' \}/);
   assert.match(yml, /node tools\/tls\.mjs host "\$TLS_TARGET" --warn-days=30/);
   assert.doesNotMatch(yml, /node tools\/tls\.mjs host \$\{\{/, 'không được nội suy biểu thức GitHub trực tiếp vào lệnh shell');
 });
