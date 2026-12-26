@@ -13,7 +13,7 @@ globalThis.fetch = async u => {
   const name = u.pathname.replace('/data/', ''); asked.push(name);
   return files[name] ? new Response(files[name]) : new Response('', { status: 404 });
 };
-const { nests, fold, weave } = await import('../web/js/core/frame.js');
+const { nests, fold, weave, timeOf, slot } = await import('../web/js/core/frame.js');
 const { Store } = await import('../web/js/service/store.js');
 const { Pool } = await import('../web/js/service/pool.js');
 const { search } = await import('../web/js/service/search.js');
@@ -56,6 +56,19 @@ test('thiếu một phần thì báo lỗi, không bao giờ ra nến giá 0', (
   const rows = candles(96, 6e6), fine = { start: START, step: HOUR }, day = { start: START, step: DAY }, p = (a, b) => fold({ first: a, ...view(rows.slice(a, b)) }, fine, day);
   assert.equal(weave([p(0, 40), p(40, 96)], 0, 4).n, 4);
   for (const parts of [[], [p(0, 40)], [p(48, 96)], [p(0, 24), p(48, 96)]]) assert.throws(() => weave(parts, 0, 4), /thiếu nến/i);
+});
+
+test('weave() giữ nguyên phạm vi đã phủ khi gặp đoạn chồng nằm lọt bên trong và vẫn ghi đè nến nghỉ ở ranh giới', () => {
+  const full = { first: 0, px: new Float64Array(40).fill(10), idle: new Uint8Array(10) };
+  const inner = { first: 2, px: new Float64Array(12).fill(10), idle: new Uint8Array(3) };
+  const one = { first: 2, px: new Float64Array(4).fill(10), idle: new Uint8Array(1) };
+  assert.equal(weave([full, inner], 0, 10).n, 10);
+  assert.equal(weave([full, one], 0, 10).n, 10);
+  const idleTail = { first: 0, px: new Float64Array([10, 10, 10, 10, 10, 10, 10, 10]), idle: new Uint8Array([0, 1]) };
+  const activeHead = { first: 1, px: new Float64Array([10, 14, 9, 12, 12, 15, 11, 13]), idle: new Uint8Array([0, 0]) };
+  const merged = weave([idleTail, activeHead], 0, 3);
+  assert.equal(merged.idle[1], 0);
+  assert.deepEqual([...merged.px.subarray(4, 8)], [10, 14, 9, 12]);
 });
 
 test('chỉ gộp khi lưới khớp nhau và khung nhỏ phủ hết khung lớn', () => {
@@ -162,3 +175,25 @@ test('nến gộp không nằm chờ trong bộ nhớ của trang: đủ phần 
   await crew(3, async pool => { all = []; await search(TFS.map(tf => ({ store: s, tf })), pool, flat(rows.slice(900, 925)), () => {}); assert.equal(held(), 0); }, { seen: away => { peak = Math.max(peak, held() - away); } }); // việc đang ở chỗ worker thì trang còn giữ nến, để giao lại được nếu worker chết
   assert.ok(peak > 0 && peak < whole / 3, `có lúc giữ ${peak} nến, mọi khung gộp cộng lại là ${whole}`);
 });
+
+test('search() với danh sách rỗng trả kết quả rỗng đúng hợp đồng và ưu tiên AbortSignal đã hủy', async () => {
+  let touched = 0;
+  const spy = { run: async () => { touched++; }, stop() { touched++; } };
+  const empty = await search([], spy, [1, 2, 0, 1], () => { touched++; });
+  assert.deepEqual({ hits: empty.hits, stale: empty.stale, total: empty.total }, { hits: [], stale: 0, total: 0 });
+  assert.equal(empty.rise(null, '1h', 5), undefined);
+  assert.equal((await search(null, spy, [1, 2, 0, 1], () => { touched++; })).total, 0);
+  const pre = new AbortController(); pre.abort(new DOMException('stopped', 'AbortError'));
+  await assert.rejects(search([], spy, [1, 2, 0, 1], () => { touched++; }, pre.signal), { name: 'AbortError' });
+  assert.equal(touched, 0);
+});
+
+test('timeOf() khung tháng thỏa mãn nghịch đảo slot(timeOf(i)) === i ở cả trước và sau năm 1970', () => {
+  const g = { start: Date.UTC(2020, 0, 1), step: 0 };
+  for (const i of [-613, -612, -602, -601, -600, -13, -12, -1, 0, 1, 11, 12, 72]) {
+    const ms = timeOf(g, i);
+    assert.equal(ms, Date.UTC(1970, (2020 - 1970) * 12 + i, 1), `i=${i}`);
+    assert.equal(slot(g, ms), i, `round-trip i=${i}`);
+  }
+});
+

@@ -331,7 +331,10 @@ try {
   assets = Object.keys(stores).filter(a => assets?.includes(a));
   if (!assets.length) assets = Object.keys(stores); // chưa chọn bao giờ, hoặc bản lưu hỏng
   const feeds = new Feeds(stores);
-  sampler = new LiveSample(stores, (a, tf) => feeds.of(a, tf), pref('live', v => v && typeof v === 'object', {}), (pick, moved) => { keepPref('live', pick); clear(); forget(); gate(); drawScope(); if (moved) follow(); settle(); });
+  sampler = new LiveSample(stores, (a, tf) => feeds.of(a, tf), pref('live', v => v && typeof v === 'object', {}), (pick, moved) => { keepPref('live', pick); clear(); forget(); gate(); drawScope(); if (moved) follow(); settle(); }, {
+    canRefresh: () => live?.ok === true && !live.cooling,
+    onRateLimit: () => live?.pauseForRateLimit(),
+  });
   live = new Live(beat);
   drawStatus(); drawScope(); gate();
   if (pref('mode', v => v === 'photo' || v === 'live', 'live') === 'photo') setMode('photo');

@@ -110,9 +110,11 @@ function sift(q, block, first, last, quiet, cut, offer) {
 // edges: mảng nhận thêm những đoạn mà việc giữ hay bỏ còn tuỳ khối bên cạnh, chưa bỏ đoạn chồng nhau, xem Best.
 // open: phía nào có khối bên cạnh. Đoạn bắt đầu ở khối đó có thể loại đoạn của khối này, và đoạn bị loại lại nhường chỗ cho đoạn khác.
 export const LEFT = 1, RIGHT = 2;
+const most = k => k > 0 ? Math.floor(k) : 0; // số đoạn muốn giữ; số âm hay không phải số thì không giữ đoạn nào
 export function scan(q, block, starts, keep = 40, floor = 0, edges, begin = 0, open = LEFT | RIGHT) {
   const { px } = block, { n } = q, first = Math.max(0, begin | 0), last = Math.min(starts, block.n - n + 1), apart = Math.ceil(n / 2);
-  if (first >= last) return [];
+  keep = most(keep);
+  if (!keep || first >= last) return [];
   const top = []; // sắp giảm dần theo điểm; bằng điểm thì đoạn đứng trước xếp trên
   let cut = floor, near = []; // near: những đoạn sát nhau có thể lọt danh sách, most là chặn trên của điểm
   // Chỉ những đoạn trong khoảng này là khối bên cạnh không với tới được.
@@ -178,10 +180,10 @@ const order = (a, b) => b.score - a.score || text(asset(a), asset(b)) || text(a.
 // Gộp kết quả nhiều khối, nhiều khung, nhiều đồng: hits có {store, tf, i, score}. Bỏ đoạn chồng quá nửa trong cùng dãy nến.
 export function merge(hits, n, keep = 20) {
   const out = [];
+  keep = most(keep);
   for (const h of [...hits].sort(order)) {
-    if (out.some(o => o.store === h.store && o.tf === h.tf && Math.abs(o.i - h.i) < n / 2)) continue;
-    out.push(h);
     if (out.length === keep) break;
+    if (!out.some(o => o.store === h.store && o.tf === h.tf && Math.abs(o.i - h.i) < n / 2)) out.push(h);
   }
   return out;
 }
@@ -194,8 +196,9 @@ export function merge(hits, n, keep = 20) {
 // của số thực, để đoạn bằng điểm ở khối về sau vẫn được đem ra xếp thứ tự.
 const below = s => s > 0 ? Math.max(0, s - Number.EPSILON * Math.max(1, s)) : 0;
 export class Best {
-  constructor(n, keep = 20) { Object.assign(this, { n, keep, all: [], apart: [], floor: 0 }); }
+  constructor(n, keep = 20) { Object.assign(this, { n, keep: most(keep), all: [], apart: [], floor: 0 }); }
   add(hits) {
+    if (!this.keep) return;
     for (const h of hits) this.all.push(h);
     this.apart = merge([...this.apart, ...hits], this.n, 2 * this.keep);
     if (this.apart.length === 2 * this.keep) this.floor = below(this.apart.at(-1).score);
@@ -204,10 +207,11 @@ export class Best {
 }
 
 // Diễn biến sau đoạn khớp: after là các nến kế tiếp, close là giá đóng cuối đoạn.
+// Chưa có nến nào, hay có số vô lý thì là null: thà không ghi gì còn hơn ghi NaN hay vô cực.
 export function outcome(close, after) {
-  if (!after.length) return null;
+  if (!(Number.isFinite(close) && close > 0) || !after?.length || after.length % 4) return null;
   let hi = -Infinity, lo = Infinity;
   for (let j = 0; j < after.length; j += 4) { hi = Math.max(hi, after[j + 1]); lo = Math.min(lo, after[j + 2]); }
-  const pct = v => (v / close - 1) * 100;
-  return { bars: after.length / 4, change: pct(after[after.length - 1]), high: pct(hi), low: pct(lo) };
+  const [change, high, low] = [after.at(-1), hi, lo].map(v => (v / close - 1) * 100);
+  return [change, high, low].every(Number.isFinite) ? { bars: after.length / 4, change, high, low } : null;
 }

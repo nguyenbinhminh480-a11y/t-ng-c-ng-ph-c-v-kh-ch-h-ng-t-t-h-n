@@ -1,7 +1,7 @@
 // Cách nén nến: giải ra phải đúng từng số, và tệp hỏng dù chỉ một bit cũng phải bị phát hiện.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { decode } from '../web/js/core/codec.js';
+import { checksum, decode } from '../web/js/core/codec.js';
 import { encode } from '../tools/codec.mjs';
 
 let seed = 20261223;
@@ -67,6 +67,26 @@ test('tệp hỏng một bit, bị cụt, thừa đuôi hay là tệp của bả
 
 test('giá nào tệp chứa được cũng ra số nguyên đúng từng đơn vị, kể cả quá sức chứa của số thực 32 bit', () => {
   for (const p of [1, 2 ** 24, 2 ** 24 + 1, TOP]) { const { px } = same({ n: 2, px: [p, p, p, p, p, p, p, p], idle: Uint8Array.of(0, 1) }); assert.equal(px.constructor, Int32Array); assert.equal(px[7], p); }
+});
+
+test('tệp có checksum khớp nhưng header sai (n <= 0, bits vượt độ dài tệp/âm, state < LOW): báo "Tệp nến bị hỏng", không văng RangeError', () => {
+  const forged = (n, first, state, bits, extraWords = 0) => {
+    const buf = new ArrayBuffer(4 * (6 + extraWords));
+    const head = new Int32Array(buf);
+    head.set([n, first, state, bits], 2);
+    head.set(checksum(head));
+    return buf;
+  };
+  for (const buf of [
+    forged(1, 100, 32768, 10000, 0),
+    forged(1, 100, 32768, -32, 4),
+    forged(0, 100, 32768, 0, 4),
+    forged(-5, 100, 32768, 0, 4),
+    forged(1, 100, 100, 0, 4),
+    forged(1, 100, 32768, 0, 2), // R chiếm hết 2 từ u32, không còn từ SENTINEL nào cho W
+  ]) {
+    assert.throws(() => decode(buf), err => err instanceof Error && !(err instanceof RangeError) && /Tệp nến bị hỏng/.test(err.message));
+  }
 });
 
 test('giải được dù tệp nằm lệch trong bộ nhớ hay chung bộ nhớ với thứ khác', () => {

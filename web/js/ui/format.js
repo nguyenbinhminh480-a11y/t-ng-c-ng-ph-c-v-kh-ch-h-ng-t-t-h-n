@@ -18,8 +18,12 @@ const P2 = new Intl.NumberFormat('vi-VN', { minimumFractionDigits: 2, maximumFra
 const N0 = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 0 }), N1 = new Intl.NumberFormat('vi-VN', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const P4 = new Intl.NumberFormat('vi-VN', { minimumFractionDigits: 2, maximumFractionDigits: 4 });
 // v là số nguyên của 10^-digits USD
-export const price = (v, digits) => (digits > 2 ? P4 : P2).format(v / 10 ** digits);
-export const int = v => N0.format(v);
+export const price = (v, digits) => {
+  const scale = 10 ** digits;
+  if (!Number.isFinite(v) || !Number.isInteger(digits) || digits < 0 || !Number.isFinite(scale)) return '';
+  return (digits > 2 ? P4 : P2).format(v / scale);
+};
+export const int = v => Number.isFinite(v) ? N0.format(v) : '';
 // Chỉ ghi khi chữ thật sự đổi, để trình đọc màn hình không đọc đi đọc lại phần cập nhật liên tục.
 export const put = (el, text) => { if (el.textContent !== text) el.textContent = text; };
 // Nhóm nút bật tắt. list: [[giá trị, chữ trên nút, tên đầy đủ]]; on(giá trị): nút có đang bật không.
@@ -50,8 +54,8 @@ export const pct = v => {
 };
 export const pctClass = v => !Number.isFinite(v) || Math.abs(v) < PCT_ZERO ? '' : v > 0 ? 'up' : 'down';
 export const rangePct = v => Number.isFinite(v) ? `${formatPctAbs(Math.abs(v))}%` : '';
-export const score = v => `${N1.format(Math.min(100, Math.max(0, Math.floor(v * 1000) / 10)))}%`;
-export const mb = b => `${b < 1e6 ? P2.format(b / 1e6) : N1.format(b / 1e6)} MB`;
+export const score = v => Number.isFinite(v) ? `${N1.format(Math.min(100, Math.max(0, Math.floor(v * 1000) / 10)))}%` : '';
+export const mb = b => Number.isFinite(b) && b >= 0 ? `${b < 1e6 ? P2.format(b / 1e6) : N1.format(b / 1e6)} MB` : '';
 export const big = b => b >= 1e9 ? `${N1.format(b / 1e9)} GB` : mb(b);
 // Tên dáng của một nến, từ các cờ của core/shape.js. Chỉ tả hình: trang không nói dáng nào báo hiệu điều gì.
 export const shapeName = f => [f & ENGULF && `nhấn chìm ${f & UP ? 'tăng' : 'giảm'}`, f & INSIDE && 'nằm trong nến trước', f & TINY && 'doji',

@@ -2,12 +2,12 @@
 // developers.binance.com, Spot WebSocket Streams), tốn 2 trong 6000 điểm mỗi phút cho một lần hỏi. Cách này tự lành sau
 // mọi sự cố (mất mạng, máy ngủ, tab bị treo): lần hỏi kế tiếp luôn lấy lại từ nến đã đóng gần nhất, nên không có chỗ hổng
 // và không có kết nối chết ngầm.
-import { klines, now, sync, PAGE } from '../io/binance.js';
+import { klines, now, rest, resting, slowDown, slowed, sync, PAGE } from '../io/binance.js';
 import { hidden, onWake } from '../io/page.js';
 import { hear, say, alone } from '../io/tabs.js';
 import { oops } from './journal.js';
 
-const BASE_KEEP = 320, BEAT = 2000, REST = 60000, NEAR_SLOTS = 900;
+const BASE_KEEP = 320, BEAT = 2000, SLOWEST = 60000, NEAR_SLOTS = 900;
 export const STALE_GRACE_MS = 60_000; // quá 1 phút sau giờ đóng của nến mới nhất mà sàn chưa mở nến tiếp theo
 const after = (store, tf, r) => store.timeOf(tf, store.slot(tf, r.t) + 1); // giờ đóng của nến r, đúng cả khung tháng 1M có step = 0
 
@@ -101,18 +101,19 @@ export class Feed {
 
   // Bổ sung nến lịch sử phía trước khi người dùng chọn mẫu dài hơn số nến đang giữ trong bộ nhớ.
   // Lặp tuần tự nếu mục tiêu keep tăng trong lúc đang tải, và chỉ nối khi liền mạch từng nến với đầu dãy hiện tại.
-  async ensure(want) {
+  // refresh: được hỏi sàn để lấp quãng giữa kho và dãy đang có không; onRateLimit(): sàn vừa bảo hỏi chậm lại.
+  async ensure(want, { refresh = true, onRateLimit } = {}) {
     this.keep = Math.max(this.keep, Math.floor(want) || 0);
     if (!this.rows.length || this.rows.length >= this.keep) return false;
-    return this.fillJob ??= this.#fill().finally(() => { this.fillJob = null; });
+    return this.fillJob ??= this.#fill(refresh, onRateLimit).finally(() => { this.fillJob = null; });
   }
-  async #fill() {
+  async #fill(refresh, onRateLimit) {
     const { store, tf } = this;
     let grew = false;
     while (this.rows.length && this.rows.length < this.keep) {
       const head = store.slot(tf, this.rows[0].t), from = Math.max(0, head - (this.keep - this.rows.length));
       if (head <= 0) break;
-      if (head > store.count(tf)) await store.refresh(tf).catch(() => {});
+      if (head > store.count(tf) && refresh) await store.refresh(tf).catch(e => { if (slowed(e)) onRateLimit?.(); });
       if (head > store.count(tf)) break; // ngoại tuyến còn khoảng hổng giữa kho và nến trực tiếp: không nối gãy
       const old = rowsOf(store, tf, await store.range(tf, from, head - from)), first = this.rows[0]?.t, older = old.filter(r => r.t < first);
       if (!older.length || after(store, tf, older.at(-1)) !== first) break;
@@ -141,10 +142,12 @@ export class Feeds {
 // ok: nhịp vừa rồi có số mới không; không thì why: 'slow' (sàn bảo hỏi chậm lại), 'odd' (sàn trả về nến vô lý), null (mạng).
 export class Live {
   constructor(onBeat) {
-    Object.assign(this, { onBeat, focus: null, fails: 0, rest: -Infinity, ok: null, why: null, timer: 0, busy: false, soon: false });
+    Object.assign(this, { onBeat, focus: null, fails: 0, ok: null, why: null, timer: 0, busy: false, soon: false });
     onWake(() => this.wake());
-    hear('rest', ms => { this.rest = performance.now() + ms; });
+    hear('rest', rest); // tab khác vừa bị sàn bảo hỏi chậm lại
   }
+  get cooling() { return resting() > 0; } // đang phải nghỉ, chưa được hỏi sàn
+  pauseForRateLimit() { slowDown(); }
   set(focus) {
     if (focus === this.focus) return;
     this.focus = focus ?? null;
@@ -153,20 +156,20 @@ export class Live {
   wake() { this.soon = true; clearTimeout(this.timer); if (!this.busy) this.#beat(); }
 
   async #beat() {
-    const { focus } = this, rest = this.rest - performance.now();
+    const { focus } = this;
     if (hidden() || !focus) return; // nghỉ, wake() sẽ gọi dậy
-    if (rest > 0) { this.timer = setTimeout(() => this.#beat(), rest); return; }
+    if (this.cooling) { this.timer = setTimeout(() => this.#beat(), resting()); return; }
     this.busy = true; this.soon = false;
     let err = null;
     if (!(performance.now() - focus.shared < 0.75 * BEAT)) try { await focus.poll(); } catch (e) { err = e; } // tab khác vừa hỏi giúp thì khỏi hỏi
-    const slow = [418, 429].includes(err?.status);
+    const slow = slowed(err);
     this.ok = err ? false : focus.live || this.ok; // nhường cho tab khác hỏi mà chưa nhận được gì thì chưa biết là được hay không
     this.why = slow ? 'slow' : err?.code === 'odd' ? 'odd' : null;
     this.fails = err ? this.fails + 1 : 0;
-    if (slow) { this.rest = performance.now() + REST; say('rest', REST); } // sàn bảo hỏi chậm lại: tính theo địa chỉ mạng, nên mọi tab cùng nghỉ
+    if (slow) this.pauseForRateLimit();
     (async () => this.onBeat())().catch(e => oops(e, 'nhịp hỏi sàn')); // không chờ: phần vẽ có thể đang đợi tải một khối nến
     this.busy = false;
     clearTimeout(this.timer);
-    this.timer = setTimeout(() => this.#beat(), this.soon ? 0 : Math.min(REST, BEAT * 2 ** this.fails));
+    this.timer = setTimeout(() => this.#beat(), this.soon ? 0 : Math.min(SLOWEST, BEAT * 2 ** this.fails));
   }
 }

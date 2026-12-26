@@ -35,6 +35,9 @@ Mỗi dòng ghi tên bài kiểm sẽ đỏ nếu lỗi quay lại. `tests/rules
 - **Bấm Khoanh thì ảnh tụt xuống dưới con trỏ, và phím Esc chỉ thôi khoanh khi đang đứng ở ảnh.** Dòng hướng dẫn dài ra đẩy ảnh đi đúng lúc người dùng sắp kéo. Muốn làm nổi dòng hướng dẫn thì chỉ đổi thứ không chiếm chỗ; phím thoát phải nghe ở cả trang. Canh: `sửa nến, đổi màu, chọn đoạn mẫu`, `chỉ dùng bàn phím vẫn sửa nến`.
 - **Tên đọc lên của nút không chứa chữ đang hiện trên nút,** nên người điều khiển bằng giọng nói gọi không trúng; và danh sách kết quả cuộn được bằng chuột mà không cuộn được bằng bàn phím. Lỗi sau bị lỗi trước che mất, sửa xong mới thấy. Canh: `mọi màn đạt chuẩn tiếp cận`.
 - **Mẫu 9.999 nến tìm mất 7 đến 23 giây.** Khối nào cũng chấm lại mọi đoạn sát mép để so với khối bên cạnh, kể cả khi dãy nến chỉ có một khối. Giờ khối chỉ gửi những đoạn mà khối bên cạnh thật sự có thể làm thay đổi: 11,5 giây còn 1 giây trên một luồng. Canh: `quét từng khối rồi gom thì ra đúng danh sách của cả dãy`, `lấy cả trăm đoạn thì ranh giới khối nào cũng có mặt`.
+- **Sàn đã bảo hỏi chậm lại mà lượt tìm và việc so lại giờ vẫn hỏi tiếp,** vì chỉ nhịp trực tiếp biết là phải nghỉ. Luật nào áp cho mọi lời hỏi thì đặt ngay ở cửa ra (`web/js/io/binance.js`), đừng dặn từng nơi gọi. Canh: `sàn bảo hỏi chậm lại thì cả trang ngừng hỏi`.
+- **Mã kiểm của tệp nến khớp mà phần đầu vẫn vô lý thì trang vỡ giữa chừng.** Mã kiểm chỉ nói tệp không bị đổi trên đường đi, không nói tệp được viết ra đúng. Canh: `tệp có checksum khớp nhưng header sai`.
+- **Tên đồng, tên khung trong danh mục thành chữ trên trang, địa chỉ hỏi sàn và khoá tra cứu,** nên một tên như `constructor` hay một đoạn HTML phải bị từ chối ngay lúc đọc danh mục. Canh: `danh mục hỏng hay thiếu`.
 
 ## Đã thử, không ăn thua
 

@@ -12,8 +12,10 @@ import { CTX_LEN, prepare } from '../core/score.js';
 //      spent: mọi luồng cộng lại, mỗi việc mất bao nhiêu mili giây; fast: quét bằng WebAssembly hay JavaScript,
 //      rise(store, tf, ahead): [số lần tăng, số lần giảm] sau ahead nến, tính trên mọi đoạn đã quét của dãy đó }
 export async function search(...args) {
-  const [list, pool, , , signal] = args, { store } = list[0], { built } = store;
+  const [list, pool, , , signal] = args;
   signal?.throwIfAborted();
+  if (!list?.length) return { hits: [], stale: 0, total: 0, spent: {}, rise: () => undefined };
+  const { store } = list[0], { built } = store;
   let quit;
   const stopped = new Promise((_, no) => { quit = () => { pool.stop(); no(signal.reason); }; });
   stopped.catch(() => {});

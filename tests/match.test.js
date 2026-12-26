@@ -315,3 +315,37 @@ test('merge() và Best hoàn toàn tất định khi nhiều ứng viên bằng 
   }
 });
 
+test('scan(), merge() và Best không crash và không rò kết quả vô hạn khi keep <= 0 hoặc NaN', () => {
+  const b = walk(20, 11), q = prepare(cut(b, 0, 2));
+  const hits = [
+    { store: 'BTC', tf: '1m', i: 0, score: 0.9 },
+    { store: 'BTC', tf: '1m', i: 5, score: 0.8 },
+    { store: 'BTC', tf: '1m', i: 10, score: 0.7 },
+  ];
+  for (const badKeep of [0, -1, -100, 0.5, NaN, -Infinity, null]) {
+    const edges = [];
+    assert.deepEqual(scan(q, b, b.n, badKeep, -1, edges), [], `scan keep=${String(badKeep)}`);
+    assert.deepEqual(edges, [], `scan edges keep=${String(badKeep)}`);
+    assert.deepEqual(merge(hits, 2, badKeep), [], `merge keep=${String(badKeep)}`);
+    const box = new Best(2, badKeep);
+    box.add(hits);
+    assert.deepEqual(box.all, [], `Best.all keep=${String(badKeep)}`);
+    assert.deepEqual(box.list(), [], `Best.list keep=${String(badKeep)}`);
+  }
+  assert.equal(scan(q, b, b.n, 2.9, -1).length, 2, 'keep thập phân dương phải lấy phần nguyên sàn');
+  assert.equal(merge(hits, 2, 2.9).length, 2, 'merge keep thập phân dương phải lấy phần nguyên sàn');
+  assert.equal(merge(hits, 2, Infinity).length, 3, 'merge keep=Infinity giữ hết các đoạn không chồng');
+});
+
+test('outcome() trả về null thay vì Infinity/NaN/đảo dấu/TypeError khi đầu vào không hợp lệ', () => {
+  const valid = [1, 2, 0.5, 1.5];
+  for (const badClose of [0, -0, -10, NaN, Infinity, -Infinity, null, undefined, '10']) {
+    assert.equal(outcome(badClose, valid), null, `close=${String(badClose)}`);
+  }
+  for (const badAfter of [null, undefined, [], [1, 2, 0.5], [10, NaN, 9, 10], [10, 12, -Infinity, 10], [10, 12, 8, NaN]]) {
+    assert.equal(outcome(10, badAfter), null, `after=${String(badAfter)}`);
+  }
+  assert.equal(outcome(1e-308, [1, 1e308, 1, 1e308]), null, 'tràn số sang Infinity');
+  const typed = outcome(100, new Float64Array([100, 120, 90, 110]));
+  assert.deepEqual([typed.bars, +typed.change.toFixed(9), +typed.high.toFixed(9), +typed.low.toFixed(9)], [1, 10, 20, -10]);
+});

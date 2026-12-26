@@ -1,16 +1,29 @@
 // Nến từ API công khai của Binance: dùng chung cho kho nến và phần nến trực tiếp. Thứ gì sàn trả về cũng được kiểm trước khi dùng.
 import { Clock } from './clock.js';
+import { say } from './tabs.js';
 import { sane } from '../core/candles.js';
 
 export const API = 'https://data-api.binance.vision/api/v3/';
 export const PAGE = 1000; // số nến nhiều nhất mà sàn trả về trong một lần hỏi
 const SLOW = 8000; // mạng yếu có thể treo mãi
+const REST = 60000; // sàn bảo hỏi chậm lại thì nghỉ hẳn một phút
 const SETTLE = 1000; // số của sàn chỉ coi là chốt sau giờ đóng 1 giây
 const FIELDS = 7, DIGITS = 12;
 
+// Sàn đếm lượt hỏi theo địa chỉ mạng, và ai bị bảo hỏi chậm lại (429, 418) mà vẫn hỏi thì bị chặn lâu hơn.
+// Vì vậy chỗ nghỉ nằm ngay ở cửa ra này: nhịp trực tiếp, lượt tìm, việc so giờ, và mọi tab khác, đều nghỉ cùng nhau.
+let until = -Infinity;
+export const resting = () => Math.max(0, until - performance.now()); // còn phải nghỉ bao nhiêu mili giây
+export const slowed = e => [418, 429].includes(e?.status);
+export function rest(ms) { if (ms > 0) until = Math.max(until, performance.now() + Math.min(ms, REST)); }
+export function slowDown() { if (!resting()) { rest(REST); say('rest', REST); } }
+
+const refuse = status => Object.assign(new Error(`Binance trả lời ${status}`), { status });
 async function get(path) {
+  if (resting()) throw refuse(429);
   const res = await fetch(API + path, { signal: AbortSignal.timeout(SLOW) });
-  if (!res.ok) throw Object.assign(new Error(`Binance trả lời ${res.status}`), { status: res.status });
+  if (slowed(res)) slowDown();
+  if (!res.ok) throw refuse(res.status);
   try { return await res.json(); } catch (cause) { throw new Error('Phản hồi từ Binance không đọc được', { cause }); }
 }
 const wrong = what => Object.assign(new Error(`${what} không hợp lệ`), { code: 'odd' });

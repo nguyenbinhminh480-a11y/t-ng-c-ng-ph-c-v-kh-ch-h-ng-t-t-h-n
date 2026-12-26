@@ -47,9 +47,11 @@ export const ONE = symbols(0), PAIR = symbols(1), SIGN = [PAIR[0], PAIR[1].map((
 export function check(buf, hash) {
   const file = ArrayBuffer.isView(buf) && buf.byteOffset % 4 === 0 ? buf : new Uint8Array(buf), { buffer, byteOffset: from, byteLength: size } = file;
   if (size % 4 || size < 4 * HEAD || (hash && hash !== Array.from(new Uint8Array(buffer, from, 8), b => b.toString(16).padStart(2, '0')).join(''))) return null;
-  const words = new Int32Array(buffer, from, size / 4), [a, b] = checksum(words);
-  return a === words[0] && b === words[1] ? words : null;
+  const words = new Int32Array(buffer, from, size / 4), [a, b] = checksum(words), [, , n, , state, bits] = words;
+  // Mã kiểm khớp mà phần đầu vô lý thì vẫn là tệp hỏng. Sau các bit lẻ phải còn ít nhất một từ ký hiệu.
+  return a === words[0] && b === words[1] && n > 0 && state >= LOW && bits >= 0 && HEAD + loose(bits) < words.length ? words : null;
 }
+const loose = bits => (bits >> 5) + 2; // bit lẻ chiếm mấy từ 32 bit
 export const count = words => words[2]; // số nến ghi trong tệp đã kiểm
 
 // Tệp như check() nhận -> { n, px: Int32Array [o,h,l,c, o,h,l,c, ...], idle: Uint8Array }
@@ -58,7 +60,7 @@ export function decode(buf, hash) { const words = check(buf, hash); if (!words) 
 // Phần đầu của tệp đã kiểm. -> { n, first, R, W, T: các bảng, map: hoàn cảnh -> chỗ của bảng trong T, steps: các quãng bước giá, close là giá đóng trước quãng đó,
 //   runs: số nến có giao dịch và không, xen kẽ, live: số nến có giao dịch, S: đọc tới đâu rồi }. Tiếp theo là bốn cột, theo thứ tự như trong unpack.
 export function header(words) {
-  const [, , n, first, state, bits] = words, { buffer, byteLength: size } = words, at = words.byteOffset + 4 * HEAD, R = new Uint32Array(buffer, at, (bits >> 5) + 2), W = new Uint16Array(buffer, at + 4 * R.length, size / 2 - 2 * (HEAD + R.length));
+  const [, , n, first, state, bits] = words, { buffer, byteLength: size } = words, at = words.byteOffset + 4 * HEAD, R = new Uint32Array(buffer, at, loose(bits)), W = new Uint16Array(buffer, at + 4 * R.length, size / 2 - 2 * (HEAD + R.length));
   const S = Int32Array.of(state, 0, 0); // trạng thái rANS, đã đọc tới từ nào của W, tới bit nào của R
 
   const symbol = f => { let s = 0, x = S[0], b = x & SLOTS - 1; while (b >= f[s]) b -= f[s++]; x = Math.imul(f[s], x >>> 10) + b; S[0] = x < LOW ? x << 16 | W[S[1]++] : x; return s; };

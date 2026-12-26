@@ -4,6 +4,7 @@ import { MOST, sane } from './candles.js';
 const FORMAT = 1; // cách ghi tệp nến mà trang này đọc được. Đổi core/codec.js thì tăng cả ở đây lẫn trong tools/build.py
 const whole = (v, from = 0, to = Number.MAX_SAFE_INTEGER) => Number.isSafeInteger(v) && v >= from && v <= to;
 const FILE = /^[a-z0-9]+\/[a-z0-9]+-\d+\.bin$/, HASH = /^[0-9a-f]{16}$/;
+const ASSET = /^[A-Z0-9]{1,16}$/, TF = /^\d+[mhdwM]$/; // tên đồng và tên khung thành chữ trên trang, thành địa chỉ hỏi sàn và thành khoá tra cứu
 
 // Chữ trong tệp -> danh mục. tfs: những khung mà đồng nào cũng phải có.
 export function catalog(text, tfs = []) {
@@ -16,11 +17,11 @@ export function catalog(text, tfs = []) {
   need(whole(man.block, 1) && whole(man.overlap) && whole(man.built, 1), 'thiếu cỡ khối hoặc ngày dựng');
   need(man.assets && Object.keys(man.assets).length, 'không có đồng nào');
   for (const [name, a] of Object.entries(man.assets)) {
-    need(whole(a?.digits, 0, 8) && a.tf && Object.keys(a.tf).length, name);
+    need(ASSET.test(name) && whole(a?.digits, 0, 8) && a.tf && Object.keys(a.tf).length, name);
     for (const tf of tfs) need(Object.hasOwn(a.tf, tf), `${name} thiếu khung ${tf}`);
     for (const [tf, t] of Object.entries(a.tf)) {
       const at = `${name} ${tf}`;
-      need(whole(t?.count, 1) && whole(t.start) && whole(t.step) && t.step % 60000 === 0 && whole(t.binanceFrom, 0, t.count) && whole(t.close, 1, MOST), at);
+      need(TF.test(tf) && whole(t?.count, 1) && whole(t.start) && whole(t.step) && t.step % 60000 === 0 && whole(t.binanceFrom, 0, t.count) && whole(t.close, 1, MOST), at);
       need(whole(t.end, t.start + 1) && (t.seam === undefined || (Array.isArray(t.seam) && t.seam.length === 4 && t.seam.every(v => whole(v, 1)) && sane(...t.seam) && t.binanceFrom > 0)), `${at}, chỗ đổi sàn`);
       need(Array.isArray(t.blocks) && t.blocks.length === Math.ceil(t.count / man.block), `${at}, số khối`);
       need(t.blocks.every(b => FILE.test(b?.file) && HASH.test(b.hash) && whole(b.bytes, 1)), `${at}, tên tệp`);

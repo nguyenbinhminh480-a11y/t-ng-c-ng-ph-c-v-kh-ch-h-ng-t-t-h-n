@@ -3,7 +3,7 @@
 import { createServer as createHttpServer } from 'node:http';
 import { createServer as createHttpsServer } from 'node:https';
 import { createReadStream } from 'node:fs';
-import { readFile, stat } from 'node:fs/promises';
+import { readFile, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { buildTlsOptions, PQC_ONLY_GROUP, TLS_MIN_VERSION } from './tls.mjs';
 
@@ -25,6 +25,11 @@ const MIME = {
   '.woff2': 'font/woff2',
   '.bin': 'application/octet-stream',
 };
+
+function isInsideRoot(target, base) {
+  const prefix = base.endsWith(path.sep) ? base : `${base}${path.sep}`;
+  return target === base || target.startsWith(prefix);
+}
 
 function securityHeaders(req) {
   const headers = {
@@ -50,7 +55,6 @@ function sendError(req, res, code, message, headOnly) {
 
 export function createStaticServer(rootDir = DEFAULT_ROOT, { tls } = {}) {
   const root = path.resolve(rootDir);
-  const rootPrefix = root.endsWith(path.sep) ? root : `${root}${path.sep}`;
 
   const handler = async (req, res) => {
     const method = req.method || 'GET';
@@ -74,23 +78,32 @@ export function createStaticServer(rootDir = DEFAULT_ROOT, { tls } = {}) {
     }
 
     const relative = pathname.replace(/^\/+/, '');
-    let filePath = path.resolve(root, relative || 'index.html');
-    if (filePath !== root && !filePath.startsWith(rootPrefix)) {
+    const lexicalPath = path.resolve(root, relative || 'index.html');
+    if (!isInsideRoot(lexicalPath, root)) {
       return sendError(req, res, 403, 'Forbidden', headOnly);
     }
 
+    let filePath;
     let info;
     try {
+      const realRoot = await realpath(root);
+      filePath = await realpath(lexicalPath);
+      if (!isInsideRoot(filePath, realRoot)) {
+        return sendError(req, res, 403, 'Forbidden', headOnly);
+      }
       info = await stat(filePath);
       if (info.isDirectory()) {
-        filePath = path.join(filePath, 'index.html');
+        filePath = await realpath(path.join(filePath, 'index.html'));
+        if (!isInsideRoot(filePath, realRoot)) {
+          return sendError(req, res, 403, 'Forbidden', headOnly);
+        }
         info = await stat(filePath);
       }
       if (!info.isFile()) {
         return sendError(req, res, 404, 'Not Found', headOnly);
       }
-    } catch {
-      return sendError(req, res, 404, 'Not Found', headOnly);
+    } catch (err) {
+      return sendError(req, res, err?.code === 'ELOOP' ? 403 : 404, err?.code === 'ELOOP' ? 'Forbidden' : 'Not Found', headOnly);
     }
 
     const ext = path.extname(filePath).toLowerCase();
