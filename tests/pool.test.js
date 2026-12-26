@@ -291,3 +291,82 @@ test('worker đã bị stop() chấm dứt mà bắn onerror hay onmessageerror 
 test('số worker xin là 0, âm hay không phải số thì vẫn có một worker', () => {
   for (const [size, want] of [[0, 1], [-3, 1], [NaN, 1], [undefined, 1], [2.9, 2], [6, 6]]) assert.equal(pool(size).size, want);
 });
+
+test('stop() khi Pool đang chạy dự phòng trên luồng chính (#alone) phải từ chối ngay việc đang chạy bằng AbortError và giữ nguyên việc khác loại', async () => {
+  const prev = globalThis.Worker;
+  globalThis.Worker = class BrokenWorker { constructor() { throw new Error('không tạo được worker'); } };
+  try {
+    // 1) #alone() đang chạy 'scan', stop('scan') phải từ chối ngay cả việc đang chạy lẫn việc chờ cùng loại, giữ lại 'cut'.
+    let releaseScan;
+    const ran = [];
+    const p1 = new Pool(1, {
+      url: 'x',
+      rescue: true,
+      here: async () => async ({ op, args }) => {
+        ran.push(`${op}:${args}`);
+        if (args === 'a') return new Promise(r => { releaseScan = () => r('stale-scan'); });
+        return `ok:${args}`;
+      },
+    });
+    const scan1 = p1.run('scan', 'a');
+    const scan2 = p1.run('scan', 'b');
+    const cut1 = p1.run('cut', 'c');
+    while (!releaseScan) await rest();
+
+    p1.stop('scan');
+    await raceTimeout(
+      Promise.all([
+        assert.rejects(scan1, { name: 'AbortError' }),
+        assert.rejects(scan2, { name: 'AbortError' }),
+      ]),
+      100,
+      'stop() không từ chối ngay việc đang chạy trong #alone()',
+    );
+
+    releaseScan();
+    assert.equal(await cut1, 'ok:c', 'việc khác loại (cut) phải chạy bình thường sau khi việc scan nhường');
+    assert.deepEqual(ran, ['scan:a', 'cut:c']);
+    assert.equal(p1.busy, false);
+    assert.equal(p1.broken, false);
+
+    // 2) #alone() đang chạy 'cut', stop('scan') chỉ bỏ 'scan' đang chờ, không huỷ hay chạy lặp 'cut'.
+    let releaseCut;
+    const ran2 = [];
+    const p2 = new Pool(1, {
+      url: 'x',
+      rescue: true,
+      here: async () => async ({ op, args }) => {
+        ran2.push(`${op}:${args}`);
+        if (args === 'c1') return new Promise(r => { releaseCut = () => r('done-cut'); });
+        return `ok:${args}`;
+      },
+    });
+    const activeCut = p2.run('cut', 'c1');
+    const queuedScan = p2.run('scan', 's1');
+    while (!releaseCut) await rest();
+
+    p2.stop('scan');
+    await assert.rejects(queuedScan, { name: 'AbortError' });
+    releaseCut();
+    assert.equal(await activeCut, 'done-cut', 'việc khác loại đang chạy trong #alone() phải hoàn tất nguyên vẹn');
+    assert.deepEqual(ran2, ['cut:c1'], 'việc khác loại đang chạy không được đưa lại vào hàng đợi và chạy hai lần');
+
+    // 3) stop() khi #alone() còn đang đợi here() nạp mã: bỏ luôn bước chạy, không gọi inputs() hay run().
+    let releaseHere, calledRun = false, calledArgs = false;
+    const p3 = new Pool(1, {
+      url: 'x',
+      here: () => new Promise(r => { releaseHere = () => r(async () => { calledRun = true; return 'never'; }); }),
+    });
+    const loading = p3.run('scan', () => { calledArgs = true; return 'x'; });
+    while (!releaseHere) await rest();
+    p3.stop('scan');
+    await assert.rejects(loading, { name: 'AbortError' });
+    releaseHere();
+    while (p3.busy) await rest();
+    assert.equal(calledArgs, false, 'không được tính đầu vào cho việc đã bị stop() trong lúc nạp here()');
+    assert.equal(calledRun, false, 'không được thực thi việc đã bị stop() trong lúc nạp here()');
+  } finally {
+    globalThis.Worker = prev;
+  }
+});
+
