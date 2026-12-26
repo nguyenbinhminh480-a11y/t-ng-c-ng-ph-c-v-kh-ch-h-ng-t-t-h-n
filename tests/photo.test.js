@@ -458,3 +458,79 @@ test('kéo vạch trên khung phóng to (#grab): không bắn onChange sau reset
     }
   }
 });
+
+test('nút công cụ ảnh (#swap, #whole, #crop, #pick) khi chưa có ảnh hoặc đang đọc ảnh mới không ném lỗi và không bật chế độ giữa chừng', async () => {
+  const h = makeHarness();
+  try {
+    // 1) Chưa mở ảnh nào: bấm #whole và #swap không được ném TypeError.
+    assert.doesNotThrow(() => h.els.get('whole').onclick(), 'chưa có ảnh: #whole không được ném lỗi');
+    assert.doesNotThrow(() => h.els.get('swap').onclick(), 'chưa có ảnh: #swap không được ném lỗi');
+    assert.equal(h.reads.length, 0);
+
+    // 2) Mở xong ảnh 1, rồi mở ảnh 2 nhưng giữ worker đang đọc dở (photo.reading = true, photo.colors = null).
+    const queue = [fakeBitmap(400, 200), fakeBitmap(500, 250)];
+    globalThis.createImageBitmap = async () => queue.shift();
+    await h.photo.open({ name: 'first.png' });
+    h.photo.crop = { x: 10, y: 10, w: 100, h: 100 };
+
+    let releaseSecondRead;
+    const origRun = h.photo.pool.run.bind(h.photo.pool);
+    h.photo.pool = {
+      run(fn, args) {
+        if (h.reads.length === 1) {
+          h.reads.push({ fn, args });
+          return new Promise(resolve => {
+            releaseSecondRead = () => resolve({
+              candles: [{ x: 10, o: -10, h: -20, l: -5, c: -15 }],
+              pitch: 10, width: 6,
+              colors: { up: [10, 180, 90], down: [220, 50, 70] },
+              warnings: [],
+            });
+          });
+        }
+        return origRun(fn, args);
+      },
+    };
+
+    const opening = h.photo.open({ name: 'second.png' });
+    // Đợi open() chạy tới await this.pool.run('read', ...)
+    while (!releaseSecondRead) await new Promise(setImmediate);
+
+    assert.equal(h.photo.reading, true);
+    assert.equal(h.photo.colors, null);
+    assert.equal(h.reads.length, 2);
+
+    // Giữa lúc ảnh 2 đang đọc: mọi nút công cụ đều phải bỏ qua an toàn.
+    assert.doesNotThrow(() => h.els.get('swap').onclick(), 'bấm #swap lúc đang đọc ảnh mới (colors = null) không được ném TypeError');
+    assert.doesNotThrow(() => h.els.get('whole').onclick(), 'bấm #whole lúc đang đọc ảnh mới không được chạy chồng read()');
+    h.els.get('crop').onclick({ detail: 1 });
+    assert.equal(h.photo.mode, null, 'không được bật chế độ khoanh vùng trong lúc đang đọc ảnh');
+    h.els.get('pick').onclick({ detail: 1 });
+    assert.equal(h.photo.mode, null, 'không được bật chế độ chỉ màu trong lúc đang đọc ảnh');
+    assert.equal(h.reads.length, 2, 'không được tạo thêm lượt đọc chồng lên lượt đang chạy');
+
+    // Cho lượt đọc ảnh 2 hoàn tất và xác nhận các nút hoạt động bình thường trở lại.
+    releaseSecondRead();
+    await opening;
+    assert.equal(h.photo.reading, false);
+    assert.equal(h.photo.mode, null);
+    assert.deepEqual(h.photo.colors, [[10, 180, 90], [220, 50, 70]]);
+
+    h.els.get('swap').onclick();
+    await new Promise(setImmediate);
+    assert.equal(h.photo.fixed, true);
+    assert.equal(h.reads.length, 3);
+    assert.deepEqual(h.reads[2].args[2], [[220, 50, 70], [10, 180, 90]], 'sau khi đọc xong, #swap phải đảo đúng màu tăng/giảm');
+
+    h.els.get('crop').onclick({ detail: 1 });
+    assert.equal(h.photo.mode, 'crop', 'sau khi đọc xong, #crop phải bật bình thường');
+    h.photo.crop = { x: 0, y: 0, w: 80, h: 80 };
+    h.els.get('whole').onclick();
+    await new Promise(setImmediate);
+    assert.equal(h.photo.crop, null);
+    assert.equal(h.reads.length, 4, 'sau khi đọc xong, #whole phải xoá vùng khoanh và đọc lại');
+  } finally {
+    h.restore();
+  }
+});
+
