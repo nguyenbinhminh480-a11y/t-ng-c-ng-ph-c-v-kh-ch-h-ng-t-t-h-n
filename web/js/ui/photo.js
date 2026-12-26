@@ -3,15 +3,25 @@
 import { $, track, WAY } from './dom.js';
 import { fit, outline, MARKS } from './draw.js';
 import { Editor } from './editor.js';
+import { int } from './format.js';
 import { closePopovers } from './popover.js';
 
-const clip = (v, hi) => Math.max(0, Math.min(hi, v)), MAX_SIDE = 2400, PICK_RADIUS_PX = 4;
+const clip = (v, hi) => Math.max(0, Math.min(hi, v)), MAX_SIDE = 2400, PICK_RADIUS_PX = 4, MOST = 60e6; // MOST điểm ảnh: ảnh chụp 50 triệu điểm của điện thoại vẫn mở được
 const HINT = {
   null: ['Dán (Ctrl+V) hoặc thả ảnh · xử lý tại máy'],
   crop: ['Kéo trên ảnh hoặc chạm hai góc đối diện để khoanh vùng có nến.', 'Chạm vào góc đối diện.'],
   pick: ['Chạm vào thân nến TĂNG, rồi chạm vào thân nến GIẢM.', 'Đã nhận màu tăng · chạm vào thân nến GIẢM.'],
 };
 const KEYS = ' Phím mũi tên dời dấu cộng, giữ Shift đi nhanh, Enter chọn, Esc huỷ.';
+
+// Khổ ảnh, xem từ phần đầu tệp chứ chưa mở hẳn: một tệp 25 KB có thể mở ra 200 triệu điểm, tốn 800 MB và làm chết trang trên điện thoại.
+async function extent(blob) {
+  try {
+    const img = new Image(), url = URL.createObjectURL(blob);
+    await new Promise(ok => { img.onload = img.onerror = ok; img.src = url; }); URL.revokeObjectURL(url);
+    return [img.naturalWidth, img.naturalHeight];
+  } catch { return [0, 0]; } // không xem được thì để bước mở hẳn quyết định
+}
 
 export class Photo {
   // onChange(lỗi hoặc null, vừa đọc lại ảnh hay chỉ sửa nến); onWait(): vừa bắt đầu hoặc vừa xong việc đọc; onMode(m): đang 'crop', 'pick' hay null.
@@ -44,8 +54,10 @@ export class Photo {
     let bmp = null, c = null;
     this.#wait(true);
     try {
-      try { bmp = await createImageBitmap(blob); } catch { bmp = null; }
+      const [w, h] = await extent(blob), tooBig = w * h > MOST;
+      if (!tooBig) try { bmp = await createImageBitmap(blob); } catch { bmp = null; }
       if (turn !== this.turn) return; // người dùng đã chọn ảnh khác
+      if (tooBig) throw new Error(`Ảnh này quá lớn, ${int(w)}×${int(h)} điểm. Hãy chụp màn hình phần chart rồi dùng ảnh đó.`);
       if (!bmp || !bmp.width || !bmp.height) throw new Error('Không mở được tệp này. Hãy chọn ảnh PNG, JPEG hoặc WebP.');
       const k = Math.min(1, MAX_SIDE / Math.max(bmp.width, bmp.height));
       c = document.createElement('canvas');

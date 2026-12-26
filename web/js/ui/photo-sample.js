@@ -17,6 +17,7 @@ export class PhotoSample {
     bindPopover($('tune-btn'), $('tune-pop'), { align: 'end' });
     $('from').oninput = () => { const a = $('from').value - 1; this.#cut(a, Math.max(this.span[1], a + MIN_LEN - 1)); };
     $('to').oninput = () => { const b = $('to').value - 1; this.#cut(Math.min(this.span[0], b - MIN_LEN + 1), b); };
+    $('unsure').onclick = () => this.#nextGuess();
     onChip($('lasts'), 'last', k => this.#cut(this.count - k, this.count - 1));
   }
   get count() { return this.photo.candles.length; }
@@ -43,12 +44,19 @@ export class PhotoSample {
     this.err = err; this.#note = null;
     $('after-read').hidden = $('readout').hidden = !n && !colors;
     put($('read-count'), n ? `${n} nến` : 'Chưa đọc được nến');
-    put($('read-note'), !n ? '' : note ?? (guess ? `${guess} nến cam là đoán · chạm để sửa` : 'Chạm vào nến để sửa'));
+    put($('read-note'), !n ? '' : [note, guess && `${guess} nến cam là đoán`].filter(Boolean).join(' · ') || 'Chạm vào nến để sửa'); $('unsure').hidden = !guess;
     if (colors) ['up', 'down'].forEach((way, i) => { $(`sw-${way}`).style.background = $(`sw-${way}-pop`).style.background = `rgb(${colors[i].map(Math.round)})`; });
     // Đoạn mẫu đang chạm nến cuối thì vẫn chạm nến cuối sau khi thêm hay xoá nến.
     if (n) this.#cut(fresh ? 0 : a, fresh || b >= n || b === this.#was - 1 ? n - 1 : b);
     this.#was = n;
     this.onChange(err, fresh);
+  }
+
+  // Sang nến đoán kế tiếp, hết thì quay lại từ đầu: viền cam nhỏ trên ảnh thì không phải ai cũng thấy.
+  #nextGuess() {
+    const { candles, editor } = this.photo, n = candles.length;
+    for (let k = 1; k <= n; k++) { const i = (editor.sel + k) % n; if (candles[i].guess) { editor.select(i); break; } }
+    $('editor').scrollIntoView({ block: 'nearest' });
   }
 
   #cut(a, b) {
