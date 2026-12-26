@@ -9,6 +9,12 @@ const BAD_MENU = 'Danh mục dữ liệu nến không hợp lệ hoặc đang b�
 const KLINE_LIMIT = 1000;
 const isObj = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 const isInt = (v, min = 0) => Number.isSafeInteger(v) && v >= min;
+const ASSET_RE = /^[A-Za-z0-9]{1,16}$/;
+const TF_RE = /^\d+[mhdwM]$/;
+const FILE_RE = /^[a-z0-9][a-z0-9._/-]*$/i;
+const HASH_RE = /^[0-9a-f]{16}$/i;
+const safeKey = (k, re) => re.test(k) && !(k in Object.prototype);
+const isSeam = v => v === undefined || (Array.isArray(v) && v.length === 4 && v.every(Number.isFinite));
 
 export function parseManifest(bytes) {
   let man;
@@ -20,19 +26,19 @@ export function parseManifest(bytes) {
   if (!isObj(man) || !isInt(man.block, 1) || !isInt(man.overlap, 0) || !Number.isFinite(man.built) || !isObj(man.assets)) {
     throw new Error(BAD_MENU);
   }
-  const assets = Object.values(man.assets);
+  const assets = Object.entries(man.assets);
   if (!assets.length) throw new Error(BAD_MENU);
-  for (const a of assets) {
-    if (!isObj(a) || !isInt(a.digits, 0) || !isObj(a.tf)) throw new Error(BAD_MENU);
-    const tfs = Object.values(a.tf);
+  for (const [asset, a] of assets) {
+    if (!safeKey(asset, ASSET_RE) || !isObj(a) || !isInt(a.digits, 0) || !isObj(a.tf)) throw new Error(BAD_MENU);
+    const tfs = Object.entries(a.tf);
     if (!tfs.length) throw new Error(BAD_MENU);
-    for (const m of tfs) {
-      if (!isObj(m) || !Number.isFinite(m.start) || !Number.isFinite(m.step) || m.step < 0 || !Number.isSafeInteger(m.count) || !Array.isArray(m.blocks)) {
+    for (const [tf, m] of tfs) {
+      if (!safeKey(tf, TF_RE) || !isObj(m) || !Number.isFinite(m.start) || !Number.isFinite(m.step) || m.step < 0 || !isInt(m.count, 0) || !isSeam(m.seam) || !Array.isArray(m.blocks)) {
         throw new Error(BAD_MENU);
       }
-      if (m.blocks.length < Math.ceil(Math.max(0, m.count) / man.block)) throw new Error(BAD_MENU);
+      if (m.blocks.length < Math.ceil(m.count / man.block)) throw new Error(BAD_MENU);
       for (const b of m.blocks) {
-        if (!isObj(b) || typeof b.file !== 'string' || !b.file || typeof b.hash !== 'string' || !b.hash || !Number.isFinite(b.bytes) || b.bytes < 0) {
+        if (!isObj(b) || typeof b.file !== 'string' || !FILE_RE.test(b.file) || b.file.split('/').includes('..') || typeof b.hash !== 'string' || !HASH_RE.test(b.hash) || !Number.isFinite(b.bytes) || b.bytes < 0) {
           throw new Error(BAD_MENU);
         }
       }
