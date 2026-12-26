@@ -160,3 +160,16 @@ test('nến gộp không nằm chờ trong bộ nhớ của trang: đủ phần 
   await crew(3, async pool => { all = []; await search(TFS.map(tf => ({ store: s, tf })), pool, flat(rows.slice(900, 925)), () => {}); assert.equal(held(), 0); }, { seen: () => { peak = Math.max(peak, held()); } });
   assert.ok(peak > 0 && peak < whole / 3, `có lúc giữ ${peak} nến, mọi khung gộp cộng lại là ${whole}`);
 });
+
+test('search() với danh sách rỗng trả kết quả rỗng đúng hợp đồng và ưu tiên AbortSignal đã hủy', async () => {
+  let touched = 0;
+  const spy = { run: async () => { touched++; }, stop() { touched++; } };
+  const empty = await search([], spy, [1, 2, 0, 1], () => { touched++; });
+  assert.deepEqual({ hits: empty.hits, stale: empty.stale, total: empty.total }, { hits: [], stale: 0, total: 0 });
+  assert.equal(empty.rise(null, '1h', 5), undefined);
+  assert.equal((await search(null, spy, [1, 2, 0, 1], () => { touched++; })).total, 0);
+  const pre = new AbortController(); pre.abort(new DOMException('stopped', 'AbortError'));
+  await assert.rejects(search([], spy, [1, 2, 0, 1], () => { touched++; }, pre.signal), { name: 'AbortError' });
+  assert.equal(touched, 0);
+});
+

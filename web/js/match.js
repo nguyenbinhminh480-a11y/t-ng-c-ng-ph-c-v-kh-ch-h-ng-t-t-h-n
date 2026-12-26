@@ -196,24 +196,25 @@ function convolve([aur, aui, avr, avi, bur, bui, bvr, bvi, tr, ti], fft, W) {
 
 const SLACK = 1e-6; // cộng thêm vào điểm ước lượng để thành chặn trên, lớn hơn sai số của phép biến đổi hàng trăm lần
 const FEW = 32; // ít đoạn thì tính thẳng nhanh hơn
+const maxKeep = k => k === Infinity ? Infinity : Number.isFinite(k) && k > 0 ? Math.floor(k) : 0;
 
 // Quét mọi đoạn bắt đầu trong [begin, starts). Trả về tối đa keep đoạn tốt nhất có điểm trên floor, không đoạn nào chồng quá nửa đoạn khác.
 // edges: mảng nhận thêm những đoạn sát hai đầu vùng quét, chưa bỏ đoạn chồng nhau. Giữ đoạn nào trong số đó còn tuỳ khối bên cạnh, xem Best.
 export function scan(q, block, starts, keep = 40, floor = 0, edges, begin = 0) {
-  const { px, n: total } = block, { n } = q, m = 4 * n, last = Math.min(starts, total - n + 1), first = Math.max(0, begin | 0);
-  if (first >= last) return [];
+  const { px, n: total } = block, { n } = q, m = 4 * n, last = Math.min(starts, total - n + 1), first = Math.max(0, begin | 0), cap = maxKeep(keep);
+  if (!cap || first >= last) return [];
   const fft = plan(sizeFor(n)), W = work(fft.size), { SUM, SQ, EN, QUIET, Zr, Zi } = W;
   const maxIdle = Math.floor(n * MAX_IDLE), apart = Math.ceil(n / 2), step = fft.size - n + 1;
   const top = []; // sắp giảm dần theo điểm
   let cut = floor, near = [], rim = []; // near: những đoạn sát nhau có thể lọt danh sách, most là chặn trên của điểm
 
   const push = hit => {
-    if (top.length === keep && (hit.score < top[keep - 1].score || (hit.score === top[keep - 1].score && hit.i >= top[keep - 1].i))) return;
+    if (top.length === cap && (hit.score < top[cap - 1].score || (hit.score === top[cap - 1].score && hit.i >= top[cap - 1].i))) return;
     let at = top.length;
     while (at && (top[at - 1].score < hit.score || (top[at - 1].score === hit.score && top[at - 1].i > hit.i))) at--;
     top.splice(at, 0, hit);
-    if (top.length > keep) top.pop();
-    if (top.length === keep) cut = Math.max(floor, top[keep - 1].score);
+    if (top.length > cap) top.pop();
+    if (top.length === cap) cut = Math.max(floor, top[cap - 1].score);
   };
   // Lấy dần từ cao xuống, mỗi lần bỏ những đoạn cách đoạn vừa lấy chưa tới nửa mẫu.
   // Chỉ phải tính đúng điểm của những đoạn có chặn trên không thua đoạn cao nhất đã biết.
@@ -276,11 +277,13 @@ const below = s => s > 0 ? Math.max(0, s - Number.EPSILON * Math.max(1, Math.abs
 
 // Gộp kết quả nhiều khối, nhiều khung, nhiều đồng: hits có {store, tf, i, score}. Bỏ đoạn chồng quá nửa trong cùng dãy nến.
 export function merge(hits, n, keep = 20) {
+  const cap = maxKeep(keep);
+  if (!cap || !hits.length) return [];
   const out = [];
   for (const h of [...hits].sort(cmpHit)) {
     if (out.some(o => o.store === h.store && o.tf === h.tf && Math.abs(o.i - h.i) < n / 2)) continue;
     out.push(h);
-    if (out.length === keep) break;
+    if (out.length === cap) break;
   }
   return out;
 }
@@ -291,8 +294,9 @@ export function merge(hits, n, keep = 20) {
 // floor: đoạn dưới mức này chắc chắn không lọt danh sách. Đã có 2·keep đoạn rời nhau đạt mức đó, mà mỗi đoạn được chọn
 // chỉ loại nổi hai đoạn trong số ấy, nên danh sách cuối cùng có ít nhất keep đoạn từ mức đó trở lên.
 export class Best {
-  constructor(n, keep = 20) { Object.assign(this, { n, keep, all: [], apart: [], floor: 0 }); }
+  constructor(n, keep = 20) { Object.assign(this, { n, keep: maxKeep(keep), all: [], apart: [], floor: 0 }); }
   add(hits) {
+    if (!this.keep) return;
     for (const h of hits) this.all.push(h);
     this.apart = merge([...this.apart, ...hits], this.n, 2 * this.keep);
     if (this.apart.length === 2 * this.keep) this.floor = below(this.apart.at(-1).score);
