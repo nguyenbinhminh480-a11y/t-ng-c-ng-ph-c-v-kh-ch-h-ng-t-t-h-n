@@ -19,7 +19,7 @@ export function place({ tf, start, step, first = 0, eight = null }) {
 /** @param {EightSessions} sessions @param {number} from @param {number} to */
 export function nearby({ start, px }, from, to) {
   const a = Math.max(0, Math.floor((from - start) / H8) - 5);
-  return { start: start + a * H8, px: px.slice(4 * a, 4 * Math.ceil((to - start) / H8)) };
+  return { start: start + a * H8, px: px.slice(4 * a, 4 * Math.max(a, Math.ceil((to - start) / H8))) };
 }
 
 /** @param {number} a @param {number} b @param {number} d */
