@@ -6,6 +6,7 @@ import { pull, late, until } from '../io/net.js';
 import { catalog } from '../core/catalog.js';
 import { sane } from '../core/candles.js';
 import { nests, slot, timeOf, weave } from '../core/frame.js';
+import { LEFT, RIGHT } from '../core/match.js';
 import { Shelf } from './shelf.js';
 
 const EIGHT = '8h';
@@ -258,6 +259,7 @@ export class Store {
       return {
         store: this, tf, first, n,
         starts: b === last ? undefined : this.block,
+        open: (b > 0 ? LEFT : 0) | (b < last ? RIGHT : 0),
         tail: b === last || (short && b === last - 1) ? tail : undefined,
         ...(root === tf ? { url, hash, grid: this.#grid(tf), into } : { root, under: this.#under(root, tf, first, first + n).list, seam: this.#seam(tf) }),
       };
