@@ -62,6 +62,19 @@ test('thiếu một phần thì báo lỗi, không bao giờ ra nến giá 0', (
   for (const parts of [[], [p(0, 40)], [p(48, 96)], [p(0, 24), p(48, 96)]]) assert.throws(() => weave(parts, 0, 4), /thiếu nến/i);
 });
 
+test('weave() giữ nguyên phạm vi đã phủ khi gặp đoạn chồng nằm lọt bên trong và vẫn ghi đè nến nghỉ ở ranh giới', () => {
+  const full = { first: 0, px: new Float64Array(40).fill(10), idle: new Uint8Array(10) };
+  const inner = { first: 2, px: new Float64Array(12).fill(10), idle: new Uint8Array(3) };
+  const one = { first: 2, px: new Float64Array(4).fill(10), idle: new Uint8Array(1) };
+  assert.equal(weave([full, inner], 0, 10).n, 10);
+  assert.equal(weave([full, one], 0, 10).n, 10);
+  const idleTail = { first: 0, px: new Float64Array([10, 10, 10, 10, 10, 10, 10, 10]), idle: new Uint8Array([0, 1]) };
+  const activeHead = { first: 1, px: new Float64Array([10, 14, 9, 12, 12, 15, 11, 13]), idle: new Uint8Array([0, 0]) };
+  const merged = weave([idleTail, activeHead], 0, 3);
+  assert.equal(merged.idle[1], 0);
+  assert.deepEqual([...merged.px.subarray(4, 8)], [10, 14, 9, 12]);
+});
+
 test('chỉ gộp khi lưới khớp nhau và khung nhỏ phủ hết khung lớn', () => {
   const f = { start: START + 5 * HOUR, step: HOUR, end: START + 1000 * HOUR }, c = (start, step, end) => ({ start, step, end });
   assert.ok(nests(f, c(START, DAY, START + 960 * HOUR)));
