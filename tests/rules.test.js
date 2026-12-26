@@ -112,7 +112,7 @@ test('quy trình trên GitHub: mã ngoài ghim đúng bản, quyền ghi chỉ c
   const { packages: { '': root, ...locked } } = JSON.parse(text('package-lock.json')), wanted = [root, ...Object.values(locked)].flatMap(p => Object.keys({ ...p.dependencies, ...p.devDependencies, ...p.optionalDependencies }));
   assert.deepEqual(root.devDependencies, JSON.parse(text('package.json')).devDependencies, 'package-lock.json đi sau package.json');
   assert.deepEqual(wanted.filter(n => !locked[`node_modules/${n}`]), [], 'package-lock.json thiếu gói. Dựng lại: xoá tệp đó và node_modules, rồi npm install --ignore-scripts');
-  assert.deepEqual(Object.keys(locked).filter(n => !/^sha512-/.test(locked[n].integrity) || !locked[n].resolved?.startsWith('https://registry.npmjs.org/')), [], 'gói không kèm mã băm thì tệp lạ cũng cài vào được');
+  assert.deepEqual(Object.keys(locked).filter(n => !locked[n].integrity?.startsWith('sha512-') || !locked[n].resolved?.startsWith('https://registry.npmjs.org/')), [], 'gói không kèm mã băm thì tệp lạ cũng cài vào được');
 });
 
 test('số hiệu cách ghi tệp nến ở trang và ở công cụ dựng kho là một', () => {
