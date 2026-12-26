@@ -17,14 +17,18 @@ python3 -m http.server 8000 -d web     # mở trang
 
 | Việc | Tệp |
 |---|---|
-| So và chấm điểm | `web/js/match.js`, `web/js/fft.js`; lời giải vét cạn để đối chiếu là `tests/oracle.js` |
-| Đọc nến từ ảnh | `web/js/reader.js` |
-| Kho nến: tải, nối nến mới, tự lành khi lệch bản | `web/js/store.js`, `web/js/net.js`, `web/js/binance.js` |
-| Nén nến (đọc và mô tả định dạng; nén); gộp khung nhỏ thành khung lớn | `web/js/codec.js`, `tools/codec.mjs`; `web/js/frame.js` |
-| Một lượt tìm | `web/js/search.js` → `web/js/pool.js` → `web/js/worker.js` |
-| Nến đang chạy | `web/js/live.js`, `web/js/live-sample.js` |
-| Giao diện trực tiếp, quét ảnh và sửa nến | `web/js/app.js`, `web/js/photo.js` |
+| Thế nào là giống: cách chấm điểm; dáng từng cây nến | `web/js/core/score.js`; `web/js/core/shape.js`. Lời giải vét cạn để đối chiếu là `tests/oracle.js` |
+| Quét nhanh mà vẫn đúng như vét cạn | `web/js/core/match.js`, `web/js/core/fft.js`; WebAssembly: `tools/kernel/scan.c` → `web/js/core/kernel.js` |
+| Đọc nến từ ảnh | `web/js/core/reader.js` ghép các bước trong `web/js/core/reader/` |
+| Nén nến (đọc và mô tả định dạng; nén); gộp khung nhỏ thành khung lớn | `web/js/core/codec.js`, `tools/codec.mjs`; `web/js/core/frame.js` |
+| Mạng, sàn, nơi lưu trên máy | `web/js/io/`, mỗi tệp một thứ |
+| Kho nến: nối nến mới, tự lành khi lệch bản | `web/js/service/store.js` |
+| Một lượt tìm | `web/js/service/search.js` → `web/js/service/pool.js` → `web/js/worker.js` → `web/js/service/jobs.js` |
+| Nến đang chạy | `web/js/service/live.js` |
+| Giao diện: `web/js/main.js` nối các tầng, `web/js/ui/match-screen.js` nối các phần của màn hình | hai nguồn mẫu `web/js/ui/live-sample.js`, `web/js/ui/photo-sample.js`; phạm vi `web/js/ui/scope.js`; lượt tìm `web/js/ui/finder.js`; kết quả `web/js/ui/results.js`; dùng chung `web/js/ui/dom.js` |
 | Dựng và kiểm dữ liệu | `tools/fetch.py` → `tools/build.py` → `tools/verify.py` |
+
+Mã trang chia bốn tầng, tầng trên gọi tầng dưới, không gọi ngược: `ui` → `service` → `io` → `core`. `tests/rules.test.js` canh luật này.
 
 ## Luật không được phá
 

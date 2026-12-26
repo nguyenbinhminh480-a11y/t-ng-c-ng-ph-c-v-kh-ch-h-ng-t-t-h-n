@@ -1,14 +1,10 @@
 // Khung lớn gộp từ khung nhỏ phải y hệt khung lớn có sẵn, và đã có khung nhỏ thì không tải khung lớn nữa.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { shelf } from './fake-browser.js';
 import { FakeBinance } from './fake-binance.js';
 import { candles, edition, gather, halt, START, HOUR } from './fake-store.js';
 
-const shelf = new Map();
-globalThis.caches = { open: async () => ({
-  match: async u => shelf.has(u) ? new Response(shelf.get(u)) : undefined, delete: async u => shelf.delete(u.url ?? u),
-  put: async (u, res) => { shelf.set(u, Buffer.from(await res.arrayBuffer())); }, keys: async () => [...shelf.keys()].map(url => ({ url })),
-}) };
 let menu, files, sea = null, asked = [];
 globalThis.fetch = async u => {
   u = new URL(u);
@@ -17,12 +13,12 @@ globalThis.fetch = async u => {
   const name = u.pathname.replace('/data/', ''); asked.push(name);
   return files[name] ? new Response(files[name]) : new Response('', { status: 404 });
 };
-const { nests, fold, weave, timeOf, slot } = await import('../web/js/frame.js');
-const { Store } = await import('../web/js/store.js');
-const { Pool } = await import('../web/js/pool.js');
-const { search } = await import('../web/js/search.js');
-const { merge } = await import('../web/js/match.js');
-const { run } = await import('../web/js/worker.js');
+const { nests, fold, weave, timeOf, slot } = await import('../web/js/core/frame.js');
+const { Store } = await import('../web/js/service/store.js');
+const { Pool } = await import('../web/js/service/pool.js');
+const { search } = await import('../web/js/service/search.js');
+const { merge } = await import('../web/js/core/match.js');
+const { run } = await import('../web/js/service/jobs.js');
 const page = { run: async (op, args) => run({ op, args: args() }), stop() {} };
 
 const DAY = 24 * HOUR, every = (step, phase = 0) => t => t - (((t - phase) % step) + step) % step + step, month = t => { const d = new Date(t); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1); };
@@ -37,7 +33,7 @@ function coarser(rows, start = START, names = Object.keys(GRIDS)) {
 }
 let name = 0;
 async function visit(e) { menu = e.manifest; files = e.files; shelf.clear(); asked = []; sea = null; return (await Store.open(new URL(`http://khung${name++}.test/data/`))).BTC; }
-const flat = rows => rows.flatMap(r => r.slice(0, 4)), view = rows => ({ px: Float64Array.from(flat(rows)), idle: Uint8Array.from(rows, r => r[4] ?? 0) });
+const flat = rows => rows.flatMap(r => r.slice(0, 4)), view = rows => ({ px: Int32Array.from(flat(rows)), idle: Uint8Array.from(rows, r => r[4] ?? 0) });
 const same = (got, rows, why) => { const want = view(rows); assert.equal(got.n, rows.length, why); assert.deepEqual([...got.px], [...want.px], why); assert.deepEqual([...got.idle], [...want.idle], why); };
 
 test('gộp nến đúng như định nghĩa, dù cắt khối ở đâu, gộp thẳng hay gộp nhiều bậc', () => {
@@ -153,24 +149,30 @@ test('nối nến mới của sàn vào khung gộp, và bỏ những đoạn tr
 });
 
 // Worker giả. Như trong trình duyệt: gửi đi là một bản sao, bộ nhớ đã chuyển thì bên gửi không còn. dies(k): worker thứ k chết ngay ở việc đầu tiên.
+// seen(số nến gộp đang ở chỗ các worker): mỗi khi giao một việc. -> số worker đã chết
 async function crew(size, work, { dies = () => false, seen = () => {} } = {}) {
-  const detach = (v, move) => structuredClone(v, { transfer: move ?? [] }); let made = 0;
+  const detach = (v, move) => structuredClone(v, { transfer: move ?? [] }), weigh = ({ parts = [] }) => parts.reduce((k, p) => k + p.idle.length, 0); let made = 0, dead = 0, away = 0;
   globalThis.Worker = class {
     constructor() { this.bad = dies(++made); } terminate() {}
-    postMessage(msg, move) { seen(); const { id, op, args } = detach(msg, move); if (this.bad) return void setImmediate(() => this.onerror({})); run({ op, args }).then(ok => this.onmessage({ data: detach({ id, ok }) }), e => this.onmessage({ data: { id, error: e.message, code: e.code } })); }
+    postMessage(msg, move) { if (msg.call) return void setImmediate(() => this.onmessage({ data: { call: true } }));
+      const { id, op, args } = detach(msg, move), load = weigh(args[0]), back = data => { away -= load; this.onmessage({ data }); };
+      away += load; seen(away);
+      if (this.bad) return void setImmediate(() => { away -= load; dead++; this.onerror?.({}); });
+      run({ op, args }).then(ok => back(detach({ id, ok })), e => back({ id, error: e.message, code: e.code }));
+    }
   };
-  try { for (let k = 0; k < 4; k++) { const pool = new Pool(size); await work(pool); pool.stop(); } return made; } finally { delete globalThis.Worker; }
+  try { for (let k = 0; k < 4; k++) { const pool = new Pool(size, { here: async () => run }); await work(pool); pool.stop(); } return dead; } finally { delete globalThis.Worker; }
 }
 test('worker chết giữa chừng: việc của khung gộp được giao lại cho worker khác với đủ nến', async () => {
   const rows = wave(5000, 5), s = await visit(edition(rows, { block: 300, overlap: 60, more: coarser(rows) })), list = TFS.map(tf => ({ store: s, tf })), sample = flat(rows.slice(900, 925)), want = brief((await search(list, page, sample, () => {})).hits);
-  const made = await crew(3, async pool => assert.deepEqual(brief((await search(list, pool, sample, () => {})).hits), want), { dies: k => k % 3 === 1 });
-  assert.ok(made > 12);
+  const dead = await crew(3, async pool => assert.deepEqual(brief((await search(list, pool, sample, () => {})).hits), want), { dies: k => k % 3 === 1 });
+  assert.ok(dead >= 4, `mỗi lượt đều phải gặp worker chết, mới thấy ${dead}`);
 });
 
 test('nến gộp không nằm chờ trong bộ nhớ của trang: đủ phần là quét, quét xong là bỏ', async () => {
-  const rows = wave(6000, 9), s = await visit(edition(rows, { block: 100, overlap: 30, more: coarser(rows) })), whole = TFS.slice(1).reduce((t, tf) => t + s.count(tf), 0); let all = [], peak = 0;
+  const rows = wave(12000, 13), s = await visit(edition(rows, { block: 100, overlap: 30, more: coarser(rows) })), whole = TFS.slice(1).reduce((t, tf) => t + s.count(tf), 0); let all = [], peak = 0;
   const jobs = s.jobs.bind(s), held = () => all.reduce((t, j) => t + Object.values(j.parts ?? {}).reduce((k, p) => k + p.idle.length, 0), 0); s.jobs = (...a) => { const l = jobs(...a); all.push(...l); return l; };
-  await crew(3, async pool => { all = []; await search(TFS.map(tf => ({ store: s, tf })), pool, flat(rows.slice(900, 925)), () => {}); assert.equal(held(), 0); }, { seen: () => { peak = Math.max(peak, held()); } });
+  await crew(3, async pool => { all = []; await search(TFS.map(tf => ({ store: s, tf })), pool, flat(rows.slice(900, 925)), () => {}); assert.equal(held(), 0); }, { seen: away => { peak = Math.max(peak, held() - away); } }); // việc đang ở chỗ worker thì trang còn giữ nến, để giao lại được nếu worker chết
   assert.ok(peak > 0 && peak < whole / 3, `có lúc giữ ${peak} nến, mọi khung gộp cộng lại là ${whole}`);
 });
 

@@ -1,12 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { prepare, scan, merge, Best, outcome, contextMeta } from '../web/js/match.js';
-import { sizeFor } from '../web/js/fft.js';
+import { scan, merge, Best, outcome, LEFT, RIGHT } from '../web/js/core/match.js';
+import { contextMeta, prepare } from '../web/js/core/score.js';
+import { make } from '../web/js/core/kernel.js';
+import { sizeFor } from '../web/js/core/fft.js';
 import { allScores, best } from './oracle.js';
 
 function walk(n, seed = 7) {
   let s = seed; const r = () => (s = (s * 16807) % 2147483647) / 2147483647;
-  const px = new Float32Array(n * 4), idle = new Uint8Array(n);
+  const px = new Int32Array(n * 4), idle = new Uint8Array(n);
   let p = 5_000_000;
   for (let i = 0; i < n; i++) {
     const o = p, c = Math.round(o + (r() - 0.5) * 40000);
@@ -17,41 +19,56 @@ function walk(n, seed = 7) {
 }
 const cut = (b, i, n) => Array.from(b.px.subarray(4 * i, 4 * (i + n)));
 
-test('đoạn cắt từ lịch sử trả về chính nó, 100%', () => {
+// Bài nào về quét cũng chạy cả hai đường: JavaScript, và nhân WebAssembly. put đưa khối vào chỗ mà đường đó cần.
+const wasm = await make(), WAYS = { JavaScript: b => b, WebAssembly: b => wasm.hold(b) };
+const both = (name, body) => { for (const way in WAYS) test(`${name} (${way})`, () => body(WAYS[way], way)); };
+// Quét bằng cả hai đường rồi so từng đoạn, từng điểm với lời giải vét cạn. scores: điểm của mọi đoạn, -Infinity là không được lấy.
+// Mẫu 1, 2 nến thì hai đoạn khác nhau có thể bằng điểm tới từng phần tỷ, lúc đó đoạn nào đứng trước cũng đúng.
+function matches(what, q, b, scores, starts, keep, floor, begin = 0) {
+  const want = best(scores.slice(0, starts), q.n, keep, floor);
+  for (const way in WAYS) {
+    const got = scan(q, WAYS[way](b), starts, keep, floor, undefined, begin);
+    const same = (i, k) => q.n < 3 && Math.abs(scores[i] - want[k]?.score) < 1e-9 ? want[k].i : i;
+    assert.deepEqual(got.map((h, k) => same(h.i, k)), want.map(h => h.i), `${what}: ${way}, ${q.n} nến, giữ ${keep}, ngưỡng ${floor}`);
+    got.forEach((h, k) => assert.ok(Math.abs(h.score - want[k].score) < 1e-9, `${what}: ${way}, ${q.n} nến hạng ${k}: ${h.score} thay vì ${want[k].score}`));
+  }
+}
+
+both('đoạn cắt từ lịch sử trả về chính nó, 100%', put => {
   const b = walk(20000);
   for (const [i, n] of [[0, 1], [12, 2], [0, 5], [777, 30], [19700, 300], [12000, 1200]]) {
-    const [hit] = scan(prepare(cut(b, i, n)), b, b.n);
+    const [hit] = scan(prepare(cut(b, i, n)), put(b), b.n);
     assert.equal(hit.i, i);
     assert.ok(hit.score > 0.999999, String(hit.score));
   }
 });
 
-test('không phụ thuộc mức giá và biên độ (đơn vị pixel)', () => {
+both('không phụ thuộc mức giá và biên độ (đơn vị pixel)', put => {
   const b = walk(20000), px = cut(b, 5000, 40).map(v => 300 + (v - 5e6) * 0.0031);
-  const [hit] = scan(prepare(px), b, b.n);
+  const [hit] = scan(prepare(px), put(b), b.n);
   assert.equal(hit.i, 5000);
   assert.ok(hit.score > 0.99999);
 });
 
-test('hình soi gương không bị coi là giống', () => {
+both('hình soi gương không bị coi là giống', put => {
   const b = walk(3000), q = prepare(cut(b, 100, 30).map((v, j, a) => { const k = 4 * (j >> 2); return -[a[k], a[k + 2], a[k + 1], a[k + 3]][j & 3]; }));
-  const all = scan(q, b, b.n, 500, -1);
+  const all = scan(q, put(b), b.n, 500, -1);
   assert.ok(!all.some(h => h.i === 100 && h.score > 0));
 });
 
-test('kết quả không chồng nhau, sắp giảm dần, tôn trọng starts', () => {
-  const b = walk(20000), hits = scan(prepare(cut(b, 9000, 20)), b, 8000, 40);
+both('kết quả không chồng nhau, sắp giảm dần, tôn trọng starts', put => {
+  const b = walk(20000), hits = scan(prepare(cut(b, 9000, 20)), put(b), 8000, 40);
   assert.equal(hits.length, 40);
   hits.forEach((h, k) => { assert.ok(h.i < 8000); if (k) assert.ok(h.score <= hits[k - 1].score); });
   const at = hits.map(h => h.i).sort((x, y) => x - y);
   at.forEach((x, k) => { if (k) assert.ok(x - at[k - 1] >= 5); });
 });
 
-test('bỏ qua đoạn nhiều nến không giao dịch', () => {
+both('bỏ qua đoạn nhiều nến không giao dịch', put => {
   const b = walk(1000);
   const q = prepare(cut(b, 500, 20));
   b.idle.fill(1, 505, 512);
-  assert.notEqual(scan(q, b, b.n)[0].i, 500);
+  assert.notEqual(scan(q, put(b), b.n)[0].i, 500);
 });
 
 test('mẫu không hợp lệ bị từ chối rõ ràng', () => {
@@ -61,16 +78,11 @@ test('mẫu không hợp lệ bị từ chối rõ ràng', () => {
   assert.throws(() => prepare(new Array(40).fill(3)), /phẳng/);
 });
 
-test('mẫu 1–4 nến và mẫu dài vượt khung FFT 1024 (650, 1200 nến) khớp tuyệt đối với lời giải vét cạn', () => {
+test('mẫu 1–4 nến và mẫu dài (300 tới 1200 nến, vượt khung 1024 của phép biến đổi) khớp tuyệt đối với lời giải vét cạn', () => {
   const b = walk(2600, 31);
-  for (const n of [1, 2, 3, 4, 650, 1200]) {
+  for (const n of [1, 2, 3, 4, 301, 512, 513, 650, 1200]) {
     const sample = cut(b, 500, n).map((v, k) => v + (k % 5) * 13);
-    const got = scan(prepare(sample), b, b.n, 20, 0), want = best(allScores(sample, b), n, 20, 0);
-    assert.equal(got.length, want.length, `${n} nến`);
-    got.forEach((h, k) => {
-      assert.ok(Math.abs(h.score - want[k].score) < 1e-9, `${n} nến hạng ${k}: ${h.score} vs ${want[k].score}`);
-      if (n > 1) assert.equal(h.i, want[k].i, `${n} nến hạng ${k}`);
-    });
+    matches('mẫu ngắn và mẫu dài', prepare(sample), b, allScores(sample, b), b.n, 20, 0);
   }
 });
 
@@ -89,16 +101,36 @@ test('gom kết quả các khối: khối nào về trước cũng ra đúng dan
   }
 });
 
+// Cắt một dãy thành nhiều khối như kho nến, quét từng khối theo thứ tự bất kỳ rồi gom.
+both('quét từng khối rồi gom thì ra đúng danh sách của cả dãy, dù các đoạn sát nhau nối dài qua nhiều khối', put => {
+  const r = dice(21);
+  let sent = 0, near = 0;
+  // Mỗi khối quên một phía thì chừng 5% số lượt sai, nên cần vài trăm lượt; mẫu dài thì ít lượt hơn vì vét cạn chậm.
+  for (let round = 0; round < 400; round++) {
+    const n = round % 25 ? [8, 5, 21, 40][round % 4] : 340, size = Math.round(n * (0.4 + 3 * r())) + 1, count = (2 + round % 3) * size + n - 1, keep = [20, 5, 2][round % 3], got = new Best(n, keep);
+    const whole = round % 5 ? walk(count, 100 + round) : block(count, wave(5e6, 2e5), round), sample = cut(whole, Math.floor(r() * (count - n)), n).map(v => v + (r() - 0.5) * 3000), q = prepare(sample);
+    const order = Array.from({ length: Math.ceil((count - n + 1) / size) }, (_, k) => [r(), k * size]).sort(([x], [y]) => x - y);
+    for (const [, first] of order) {
+      const end = first + size + n - 1, open = (first ? LEFT : 0) | (first + size < count - n + 1 ? RIGHT : 0), edges = [];
+      const hits = scan(q, put({ n: Math.min(end, count) - first, px: whole.px.slice(4 * first, 4 * end), idle: whole.idle.slice(first, end) }), size, 2 * keep, got.floor, edges, 0, open);
+      got.add([...hits, ...edges].map(h => ({ store: 'x', tf: '1h', i: first + h.i, score: h.score })));
+      sent += edges.length; near += Math.min(size, count - n + 1 - first);
+    }
+    assert.deepEqual(got.list().map(h => h.i), best(allScores(sample, whole), n, keep).map(h => h.i), `lượt ${round}: mẫu ${n} nến, khối ${size} nến, giữ ${keep}`);
+  }
+  assert.ok(sent < near / 3, `gửi đi ${sent} trên ${near} đoạn: phải bỏ được những đoạn mà khối bên cạnh không làm thay đổi nổi`);
+});
+
 test('diễn biến sau: chưa có nến thì trả về null', () => {
   assert.equal(outcome(100, []), null);
   const r = outcome(100, [100, 120, 90, 110, 110, 111, 80, 95]);
   assert.deepEqual([r.bars, ...[r.change, r.high, r.low].map(v => +v.toFixed(9))], [2, -5, 20, -20]);
 });
 
-test('đoạn toàn nến phẳng nhưng giá có nhảy: điểm vẫn là số, không chen lên hạng 1', () => {
+both('đoạn toàn nến phẳng nhưng giá có nhảy: điểm vẫn là số, không chen lên hạng 1', put => {
   const b = walk(400), q = prepare(cut(b, 300, 20));
   for (let i = 40; i < 120; i++) b.px.fill(5e6 + (i % 7) * 100, 4 * i, 4 * i + 4);
-  const hits = scan(q, b, b.n, 40, -1);
+  const hits = scan(q, put(b), b.n, 40, -1);
   assert.ok(hits.every(h => Number.isFinite(h.score)));
   assert.equal(hits[0].i, 300);
 });
@@ -106,8 +138,8 @@ test('đoạn toàn nến phẳng nhưng giá có nhảy: điểm vẫn là số
 /* ---------- so với lời giải vét cạn ---------- */
 const dice = seed => () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 // step(k, r) -> [mở, cao, thấp, đóng] của nến thứ k
-function block(n, step, seed = 1, kind = Float32Array) {
-  const r = dice(seed), px = new kind(4 * n), idle = new Uint8Array(n);
+function block(n, step, seed = 1) {
+  const r = dice(seed), px = new Int32Array(4 * n), idle = new Uint8Array(n);
   for (let k = 0; k < n; k++) px.set(step(k, r).map(Math.round), 4 * k);
   return { n, px, idle };
 }
@@ -118,37 +150,51 @@ const HARD = {
   'sập một nghìn lần rồi đi rất nhẹ': () => block(2500, (k, r) => { const p = k < 1200 ? 1.2e7 : 12000, o = p + r() * p / 50, c = p + r() * p / 50; return [o, Math.max(o, c) + r() * p / 90, Math.min(o, c) - r() * p / 90, c]; }),
   'gần như đứng yên, thỉnh thoảng một nến khổng lồ': () => block(2600, (k, r) => { const o = 6e6 + r() * 3, c = 6e6 + r() * 3, big = k % 700 === 350 ? 4e6 : 0; return [o, Math.max(o, c) + r() * 2 + big, Math.min(o, c) - r() * 2, c]; }),
   'nhiều nến không giao dịch': () => { const b = walk(2600), r = dice(4); for (let k = 0; k < b.n; k++) if (r() < 0.2 || (k > 900 && k < 2000)) { const c = k ? b.px[4 * k - 1] : b.px[0]; b.px.fill(c, 4 * k, 4 * k + 4); b.idle[k] = 1; } return b; },
-  'giá vượt sức chứa của Float32': () => { const b = walk(1500); return { ...b, px: Float64Array.from(b.px, v => v + 9e8 + 1) }; },
+  'nến phẳng mà giá vẫn nhảy': () => { const b = walk(1600); for (let i = 40; i < 900; i++) if (i % 90 < 50) b.px.fill(5e6 + (i * i % 7) * 100, 4 * i, 4 * i + 4); return b; },
+  'giá vượt sức chứa của Float32': () => { const b = walk(1500); return { ...b, px: b.px.map(v => v + 9e8 + 1) }; },
+  'giá sát trần 32 bit': () => { const b = walk(1500); return { ...b, px: b.px.map(v => v + 2.13e9) }; },
+  'tổng bình phương vượt 2^53, rồi có chỗ gần như đứng yên': () => block(2400, (k, r) => { const calm = k > 700 && k < 1400, p = calm ? 1.5e9 : 1.5e9 * (0.02 + r()), o = p + r() * 9, c = calm ? p + r() * 9 : 1.5e9 * (0.02 + r()); return [o, Math.max(o, c) + r() * 9, Math.min(o, c) - r() * 9, c]; }),
 };
-for (const [name, make] of Object.entries(HARD)) test(`tìm đúng như vét cạn: ${name}`, () => {
-  const b = make(), r = dice(9);
-  for (const n of [5, 6, 13, 40, 300]) {
+// Mẫu 1 đến 4 nến còn được chấm kích thước, theo mọi cách biết và không biết: có giá thật, chỉ có ảnh, và không biết gì.
+const METAS = (sample, before) => [null, contextMeta(sample, before, true), contextMeta(sample, before, false), contextMeta(sample, null, true)];
+for (const [name, build] of Object.entries(HARD)) test(`tìm đúng như vét cạn: ${name}`, () => {
+  const b = build(), r = dice(9);
+  for (const n of [1, 2, 3, 4, 5, 6, 13, 40, 300]) for (let turn = n < 5 ? 4 : 1; turn; turn--) {
     const i = Math.floor(r() * (b.n - n)), sample = cut(b, i, n).map(v => v + (r() - 0.5) * 40), starts = n === 13 ? b.n - 700 : b.n;
-    let q; try { q = prepare(sample); } catch { continue; }
-    for (const [keep, floor] of [[40, 0], [3, 0.3], [40, -1]]) {
-      const got = scan(q, b, starts, keep, floor), want = best(allScores(sample, b).slice(0, starts), n, keep, floor);
-      assert.deepEqual(got.map(h => h.i), want.map(h => h.i), `${n} nến, giữ ${keep}, ngưỡng ${floor}`);
-      got.forEach((h, k) => assert.ok(Math.abs(h.score - want[k].score) < 1e-9));
-    }
+    const meta = METAS(sample, cut(b, Math.max(0, i - 14), Math.min(14, i)))[turn % 4];
+    let q; try { q = prepare(sample, meta); } catch { continue; }
+    const scores = allScores(sample, b, meta); // tính một lần, đối chiếu cả hai đường
+    for (const [keep, floor] of [[40, 0], [3, 0.3], [40, -1]]) matches(name, q, b, scores, starts, keep, floor);
   }
 });
 
-test('dãy ngắn hơn, vừa bằng hoặc dài hơn mẫu một nến', () => {
-  const b = walk(41), q = prepare(cut(b, 0, 40)), of = n => ({ n, px: b.px.subarray(0, 4 * n), idle: b.idle.subarray(0, n) });
+both('đoạn giống hệt mẫu nằm ngay ngoài vùng quét thì không được lấy, nằm vừa trong thì có', put => {
+  const b = walk(3000), i = 1501;
+  for (const n of [1, 2, 3, 4, 5, 20, 300]) for (let off = 0; off < 5; off++) {
+    const q = prepare(cut(b, i, n)), has = (starts, begin) => scan(q, put(b), starts, 5, 0.5, undefined, begin).some(h => h.i === i);
+    assert.deepEqual([has(i - off, 0), has(i + 1 + off, 0), has(b.n, i + 1 + off), has(b.n, i - off)], [false, true, false, true], `${n} nến, cách ${off}`);
+  }
+});
+
+both('dãy ngắn hơn, vừa bằng hoặc dài hơn mẫu một nến', put => {
+  const b = walk(41), q = prepare(cut(b, 0, 40)), of = n => put({ n, px: b.px.subarray(0, 4 * n), idle: b.idle.subarray(0, n) });
   assert.deepEqual(scan(q, of(39), 39), []);
   assert.deepEqual(scan(q, of(40), 40).map(h => h.i), [0]);
   assert.deepEqual(scan(q, of(41), 41, 5, -1).map(h => h.i), [0]);
-  assert.deepEqual(scan(q, b, 0), []);
+  assert.deepEqual(scan(q, put(b), 0), []);
+  const one = prepare(cut(b, 7, 1), { amp: 0.01, rel: 1 });
+  for (let n = 1; n < 20; n++) assert.deepEqual(scan(one, of(n), n, 40, -2).map(h => h.i).sort((x, y) => x - y), [...Array(n).keys()], `dãy ${n} nến, mẫu 1 nến`);
 });
 
-test('mẫu dài không được chậm hơn mẫu ngắn nhiều lần', () => {
-  const b = walk(80000), time = n => { const q = prepare(cut(b, 40000, n)); return Math.min(...[1, 2, 3].map(() => { const t = performance.now(); scan(q, b, b.n); return performance.now() - t; })); };
-  time(20); // làm nóng
-  const short = time(20), long = time(300);
-  assert.ok(long < 5 * short, `20 nến ${short.toFixed(1)} ms, 300 nến ${long.toFixed(1)} ms`);
+test('mẫu dài không được chậm hơn mẫu ngắn nhiều lần, và nhân WebAssembly phải nhanh hơn hẳn', () => {
+  const b = walk(80000), held = wasm.hold(b), time = (n, on) => { const q = prepare(cut(b, 40000, n), contextMeta(cut(b, 40000, n), cut(b, 39986, 14), true)); return Math.min(...[1, 2, 3].map(() => { const t = performance.now(); scan(q, on, b.n); return performance.now() - t; })); };
+  for (const on of [b, held]) for (const n of [1, 20]) time(n, on); // làm nóng
+  const all = [1, 5, 20, 300].map(n => ({ n, slow: time(n, b), fast: time(n, held) })), say = all.map(x => `${x.n} nến ${x.slow.toFixed(1)} ms, nhân ${x.fast.toFixed(1)} ms`).join('; ');
+  assert.ok(all[3].slow < 5 * all[2].slow, say);
+  for (const x of all) assert.ok(2 * x.fast < x.slow, say);
 });
 
-test('mẫu 1 nến phân biệt rõ tỷ lệ thân/râu, biên độ % thật và kích thước tương đối so với bối cảnh (không còn ép 99,9%)', () => {
+both('mẫu 1 nến phân biệt rõ tỷ lệ thân/râu, biên độ % thật và kích thước tương đối so với bối cảnh (không còn ép 99,9%)', put => {
   // Nến mẫu BTC 5m: biên độ 0,16% trên nền giá ~48.000, kích thước 0,8x ATR cục bộ.
   const q = [4800000, 4801380, 4793680, 4795700]; // r = 7700 (0,1605%), body = -4300, up = 1380, down = 2020
   const ctx = Array.from({ length: 14 }, () => [4800000, 4804800, 4795200, 4800000]).flat(); // ATR = 9600 -> rel = 0,802x
@@ -175,7 +221,7 @@ test('mẫu 1 nến phân biệt rõ tỷ lệ thân/râu, biên độ % thật 
     return { n: 15, px, idle };
   };
   const pq = prepare(q, meta);
-  const scoreOf = (cand, atrRange) => scan(pq, makeBlock(cand, atrRange), 15, 5, -2).find(h => h.i === 14)?.score ?? -Infinity;
+  const scoreOf = (cand, atrRange) => scan(pq, put(makeBlock(cand, atrRange)), 15, 5, -2).find(h => h.i === 14)?.score ?? -Infinity;
 
   const sTwin = scoreOf(twin, 10000);
   const sBig1h = scoreOf(big1h, 73860);
@@ -204,20 +250,12 @@ test('contextMeta ảnh chụp (pixel âm) bất biến khi co giãn tuyến tí
   assert.ok(Math.abs(m1.rel - m2.rel) < 1e-12, `rel phải bất biến tuyến tính: ${m1.rel} vs ${m2.rel}`);
 });
 
-test('mẫu ngắn 1–4 nến kèm siêu dữ liệu kích thước khớp tuyệt đối với lời giải vét cạn (cả nhánh trực tiếp lẫn nhánh FFT)', () => {
+test('mẫu ngắn 1–4 nến kèm siêu dữ liệu kích thước khớp tuyệt đối với lời giải vét cạn (mọi nhánh)', () => {
   const b = walk(2400, 73);
   for (const n of [1, 2, 3, 4]) {
     const idx = 800, sample = cut(b, idx, n).map((v, k) => v + (k % 3) * 19);
     const before = cut(b, idx - 14, 14);
-    for (const meta of [contextMeta(sample, before, true), contextMeta(sample, before, false), { amp: 0.008, rel: 0 }]) {
-      const got = scan(prepare(sample, meta), b, b.n, 20, 0);
-      const want = best(allScores(sample, b, meta), n, 20, 0);
-      assert.equal(got.length, want.length, `${n} nến`);
-      got.forEach((h, k) => {
-        assert.equal(h.i, want[k].i, `${n} nến hạng ${k}: ${h.i} vs ${want[k].i}`);
-        assert.ok(Math.abs(h.score - want[k].score) < 1e-9, `${n} nến hạng ${k}: ${h.score} vs ${want[k].score}`);
-      });
-    }
+    for (const meta of [contextMeta(sample, before, true), contextMeta(sample, before, false), { amp: 0.008, rel: 0 }]) matches('kích thước', prepare(sample, meta), b, allScores(sample, b, meta), b.n, 20, 0);
   }
 });
 
@@ -232,13 +270,10 @@ test('bảo vệ biên đầu vào hỏng (null, NaN, phẳng) cho contextMeta/p
   assert.throws(() => prepare([100, NaN, 90, 95]), /phẳng/);
 
   // Tham số begin trong scan() bỏ đúng tiền tố [0, begin) nhưng vẫn dùng nó làm bối cảnh ATR cho [begin, starts).
-  const b = walk(500, 19), sample = cut(b, 200, 1), meta = contextMeta(sample, cut(b, 186, 14), true);
-  const got = scan(prepare(sample, meta), b, 400, 20, 0, undefined, 14);
-  const scores = allScores(sample, b, meta);
-  for (let i = 0; i < 14; i++) scores[i] = -Infinity;
-  const want = best(scores.slice(0, 400), 1, 20, 0);
-  assert.deepEqual(got.map(h => h.i), want.map(h => h.i));
-  got.forEach((h, k) => assert.ok(Math.abs(h.score - want[k].score) < 1e-9));
+  for (const [n, begin] of [[1, 14], [1, 5], [3, 14], [5, 14], [40, 33], [600, 1]]) {
+    const b = walk(n + 480, 19), i = 200, sample = cut(b, i, n), meta = contextMeta(sample, cut(b, i - 14, 14), true), scores = allScores(sample, b, meta).fill(-Infinity, 0, begin);
+    matches(`bỏ ${begin} đoạn đầu`, prepare(sample, meta), b, scores, 400, 20, 0, begin);
+  }
 });
 
 test('merge() và Best hoàn toàn tất định khi nhiều ứng viên bằng điểm (bất biến theo thứ tự worker trả kết quả)', () => {

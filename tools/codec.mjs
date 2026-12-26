@@ -1,10 +1,10 @@
-// Nén nến. Phần đọc, kèm mô tả định dạng, ở web/js/codec.js: cùng một mã cho trang và cho công cụ nên không thể lệch nhau.
+// Nén nến. Phần đọc, kèm mô tả định dạng, ở web/js/core/codec.js: cùng một mã cho trang và cho công cụ nên không thể lệch nhau.
 //     node tools/codec.mjs pack   < nến thô > tệp nến        tools/codec.py gọi hai lệnh này
 //     node tools/codec.mjs unpack < tệp nến > nến thô
 // Nến thô: u32 số nến | mở, cao, thấp, đóng (i32) của từng nến | cờ không giao dịch (u8) của từng nến.
 import { readFileSync, writeSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
-import { decode, checksum, level, spare, base, spread, HEAD, SLOTS, LOW, LEVELS, GROUPS, CAP, GRADES, FLAG, STEP } from '../web/js/codec.js';
+import { decode, checksum, level, spare, base, spread, HEAD, SLOTS, LOW, LEVELS, GROUPS, CAP, GRADES, FLAG, STEP } from '../web/js/core/codec.js';
 
 const TOP = 2 ** 30, UNITS = [1, 10, 100, 1000, 10000], SWAP = 120; // SWAP: số bit coi như phải trả cho mỗi lần đổi bước giá
 const low = v => base(level(v)); // bộ đọc chỉ nhớ số nhỏ nhất của mức, bỏ bit lẻ
