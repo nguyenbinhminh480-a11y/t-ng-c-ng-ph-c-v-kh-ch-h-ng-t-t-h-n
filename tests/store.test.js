@@ -97,6 +97,65 @@ test('kho bị lùi về bản ngắn hơn: phần nến đã nối được l�
   assert.deepEqual([...(await s.range('1h', 990, 610)).px], flat(rows, 990, 1600));
 });
 
+test('kho lùi bản đúng lúc đang nối nến từ sàn không điền nến phẳng giả, và sau khi kho dài ra vẫn lưu phần nối mới vào IndexedDB', async () => {
+  // Trường hợp 1: danh mục lùi từ 1500 về 1000 trong lúc lệnh /klines từ mốc 1500 đang đi đường.
+  const rows = candles(1600, 6e6), s = await visit(rows, 1500), prevFetch = globalThis.fetch;
+  let release, entered, paused = false;
+  const gate = new Promise(ok => { release = ok; }), inFlight = new Promise(ok => { entered = ok; });
+  globalThis.fetch = async (u, init) => {
+    const url = new URL(u);
+    if (!paused && url.hostname === 'data-api.binance.vision' && url.pathname.endsWith('/klines')) {
+      paused = true;
+      entered();
+      await gate;
+    }
+    return prevFetch(u, init);
+  };
+  try {
+    const pulling = s.refresh('1h');
+    await inFlight;
+    serve(edition(rows.slice(0, 1000)));
+    await s.range('1h', 1000, 10).catch(() => {});
+    assert.equal(s.tf['1h'].count, 1000, 'danh mục phải đã lùi về 1000 trong lúc chờ sàn');
+    release();
+    await pulling;
+  } finally {
+    globalThis.fetch = prevFetch;
+  }
+  assert.equal(s.count('1h'), 1600);
+  const got = await s.range('1h', 1000, 600);
+  assert.deepEqual([...got.px], flat(rows, 1000, 1600), 'không được bịa 500 nến phẳng giả cho đoạn 1000..1499');
+  assert.ok(got.idle.every(v => v === 0), 'nến thật từ sàn không được đánh dấu ngừng giao dịch');
+  await new Promise(ok => setTimeout(ok, 20));
+  const saved = boxes.tail.get('BTC/1h');
+  assert.equal(saved?.t, s.timeOf('1h', 1000), 'IndexedDB phải lưu từ mốc 1000 mới');
+  assert.deepEqual([...saved.px], flat(rows, 1000, 1600), 'IndexedDB không được lưu nến phẳng giả');
+
+  // Trường hợp 2: danh mục dài từ 1000 lên 1100 khi đang giữ 200 nến nối (1000..1199), sau đó sàn thêm 100 nến (1200..1299) làm độ dài phần nối trở lại đúng 200.
+  const rows2 = candles(1400, 6e6), s2 = await visit(rows2, 1000);
+  sea.now = () => START + 1200 * HOUR + 5000;
+  await s2.refresh('1h');
+  assert.equal(s2.count('1h'), 1200);
+  await new Promise(ok => setTimeout(ok, 20));
+  serve(edition(rows2.slice(0, 1100)));
+  await s2.range('1h', 990, 20);
+  assert.equal(s2.tf['1h'].count, 1100, 'danh mục phải đã dài lên 1100');
+  sea.now = () => START + 1300 * HOUR + 5000;
+  visits++; // sang mốc giờ mới để đo lại giờ sàn
+  await s2.refresh('1h');
+  assert.equal(s2.count('1h'), 1300);
+  await new Promise(ok => setTimeout(ok, 20));
+  const saved2 = boxes.tail.get('BTC/1h');
+  assert.equal(saved2?.t, s2.timeOf('1h', 1100), 'IndexedDB phải cập nhật mốc đầu sang 1100 dù độ dài phần nối vẫn là 200');
+  assert.deepEqual([...saved2.px], flat(rows2, 1100, 1300), 'IndexedDB phải chứa đủ 100 nến mới 1200..1299');
+  // Mở lại khi mất mạng: 100 nến mới 1200..1299 phải còn nguyên.
+  sea.status = 500;
+  const off = (await Store.open(new URL(s2.base))).BTC;
+  await off.refresh('1h').catch(() => {});
+  assert.equal(off.count('1h'), 1300);
+  assert.deepEqual([...(await off.range('1h', 1200, 100)).px], flat(rows2, 1200, 1300));
+});
+
 test('danh mục mới nhưng máy chủ còn trả tệp cũ: báo đang cập nhật, không bao giờ hiện nến giá 0', async () => {
   const rows = candles(1600, 6e6), s = await visit(rows, 1500);
   serve(edition(rows.slice(0, 1500)), edition(rows.slice(0, 1000)));

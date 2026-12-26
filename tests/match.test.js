@@ -360,3 +360,35 @@ test('sizeFor() từ chối kích thước không hợp lệ hoặc tràn 32-bit
     assert.throws(() => sizeFor(bad), RangeError, `sizeFor(${String(bad)})`);
   }
 });
+
+test('mẫu 1–4 nến kèm kích thước ở 14 nến đầu khối không bị nhân WebAssembly loại nhầm khi ngưỡng cao', () => {
+  // Quét một khối biên độ khổng lồ trước để vùng đệm BAR của nhân giữ sẵn giá trị cũ ở 14 ô đầu.
+  const giant = block(80, (k, r) => {
+    const o = 5e7 + r() * 2e6, c = o + (r() - 0.5) * 4e6;
+    return [o, Math.max(o, c) + 2e6, Math.min(o, c) - 2e6, c];
+  }, 5);
+  const b = walk(120, 42);
+  b.idle[3] = 1; // kiểm luôn điều kiện nến không giao dịch trong 14 nến đầu
+  const warm = prepare(cut(giant, 0, 1), { amp: 0.05, rel: 1 });
+  for (const n of [1, 2, 3, 4]) {
+    for (const i of [0, 1, 6, 13]) {
+      const sample = cut(b, i, n), before = i ? cut(b, 0, i) : cut(b, 20, 14);
+      for (const meta of [contextMeta(sample, before, true), contextMeta(sample, before, false)]) {
+        const q = prepare(sample, meta), scores = allScores(sample, b, meta);
+        scan(warm, wasm.hold(giant), giant.n, 5, 0);
+        matches(`đầu khối i=${i}`, q, b, scores, b.n, 20, 0.9);
+        scan(warm, wasm.hold(giant), giant.n, 5, 0);
+        matches(`đầu khối ngưỡng rất cao i=${i}`, q, b, scores, b.n, 1, 0.99);
+      }
+    }
+  }
+  // Ranh giới begin/starts cắt ngang hoặc nằm gọn trong 14 nến đầu, kể cả khối chỉ dài 1..20 nến.
+  const q1 = prepare(cut(b, 5, 2), contextMeta(cut(b, 5, 2), cut(b, 0, 5), true));
+  for (const [len, begin, starts] of [[6, 0, 6], [14, 0, 14], [15, 0, 15], [20, 2, 18], [20, 13, 20], [20, 14, 20]]) {
+    const sub = { n: len, px: b.px.subarray(0, 4 * len), idle: b.idle.subarray(0, len) };
+    const scores = allScores(cut(b, 5, 2), sub, contextMeta(cut(b, 5, 2), cut(b, 0, 5), true)).fill(-Infinity, 0, begin);
+    scan(warm, wasm.hold(giant), giant.n, 5, 0);
+    matches(`khối ngắn ${len} từ ${begin}`, q1, sub, scores, starts, 10, 0.85, begin);
+  }
+});
+

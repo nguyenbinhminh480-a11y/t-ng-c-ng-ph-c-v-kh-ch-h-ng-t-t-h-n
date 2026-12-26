@@ -58,6 +58,7 @@ export class Store {
       const t = this.tail[tf] ??= { px: [], idle: [], form: null, job: null, past: null, kept: 0 }, more = this.tf[tf].count - (was[tf]?.count ?? 0);
       const k = more < 0 ? Infinity : more; // kho dài ra: bỏ phần đã nằm trong tệp; kho bị lùi lại: bỏ hết vì không còn liền với tệp
       t.px.splice(0, 4 * k); t.idle.splice(0, k);
+      if (k) t.kept = 0; // mốc đầu của phần nối vừa đổi theo danh mục mới, cần ghi lại vào IndexedDB
       if (t.form && this.slot(tf, t.form.t) !== this.count(tf)) t.form = null; // nến từng đang chạy nay đã nằm trong tệp
     }
   }
@@ -141,6 +142,7 @@ export class Store {
       // Hỏi lại cả nến vừa đóng: ngay sau giờ đóng, số của sàn có thể chưa chốt.
       const from = Math.max(this.tf[tf].count, this.count(tf) - 1);
       const page = this.read(tf, await klines(this.asset, tf, `startTime=${this.timeOf(tf, from)}&limit=${PAGE}`));
+      if (this.count(tf) < from) continue; // danh mục vừa lùi bản trong lúc chờ sàn: lấy lại từ cuối kho mới thay vì điền nến phẳng giả
       const fixed = this.tf[tf].count; // đọc sau khi chờ, vì danh mục có thể vừa đổi
       t.form = null;
       for (const r of page) {

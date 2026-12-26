@@ -61,6 +61,9 @@ Mỗi dòng ghi tên bài kiểm sẽ đỏ nếu lỗi quay lại. `tests/rules
 - **Đang chỉnh vạch bằng phím mà chạm vào Hoàn tác thì trượt.** Dòng chữ phía trên ẩn đi khi rời ô phóng to, hàng nút dịch lên đúng lúc ngón tay chạm xuống. Canh: `hàng nút không nhảy đi giữa chừng`.
 - **Thông báo có bản mới che mất đoạn cuối cùng và một mép nút Tìm.** Thứ nổi trên trang thì phải chừa chỗ cho nó ở cuối danh sách. Canh: `thông báo có bản mới không che nút nào`.
 - **Mạng chậm thì nút Tìm sáng lên trước khi mã kịp chạy, bấm vào không thấy gì.** Nút nào cần mã thì để tắt sẵn trong `web/index.html`. Canh: `thiếu một tệp mã hay không tải được nến`.
+- **Mẫu 1–4 nến kèm kích thước bị nhân WebAssembly loại nhầm ở 14 nến đầu khối khi ngưỡng cao.** Trong `scan.c`, `brief()` lọc chặn trên theo 14 ô `BAR` (chưa ghi đè, còn giá khối trước và chia cho 14 thay vì `i`) trước khi gán `Infinity`, làm sót cả hạng 1 trên dữ liệu thật (65/311 trường hợp đầu khối). `Kernel.sift()` phải tính thẳng đoạn `[first, 14)` trước khi giao phần còn lại cho nhân. Canh: `mẫu 1–4 nến kèm kích thước ở 14 nến đầu khối không bị nhân WebAssembly loại nhầm khi ngưỡng cao`.
+- **Danh mục đổi bản làm hỏng hoặc bỏ lưu phần nến nối từ sàn.** Khi danh mục lùi bản đúng lúc `#pull()` đang chờ `/klines`, vòng lặp tưởng thiếu nến nên tự điền hàng trăm nến phẳng giả rồi ghi luôn vào IndexedDB; còn khi danh mục dài ra rồi nối thêm đúng bằng số nến cũ, `t.kept` không được đặt lại về 0 nên `#remember()` bỏ qua việc lưu, khiến nến mới mất sạch lúc mở lại khi mất mạng. Canh: `kho lùi bản đúng lúc đang nối nến từ sàn không điền nến phẳng giả, và sau khi kho dài ra vẫn lưu phần nối mới vào IndexedDB`.
+
 
 ## Đã thử, không ăn thua
 
