@@ -211,6 +211,77 @@ test('MatchScreen: tải phần đọc ảnh thất bại tạm thời không kh
   }
 });
 
+test('MatchScreen: lỗi mạng khi tải ảnh mẫu tuỳ chọn không báo lỗi ngoài dự kiến và không che lỗi tải phần đọc ảnh', async t => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const seen = [];
+  t.mock.method(console, 'error', e => seen.push(e));
+  const stubEl = () => ({
+    hidden: true, disabled: false, value: '', textContent: '', style: {},
+    classList: { toggle() {}, add() {}, remove() {} },
+    addEventListener() {}, removeEventListener() {},
+    setAttribute() {}, getAttribute: () => null, removeAttribute() {},
+    replaceChildren() {}, querySelector: () => null, querySelectorAll: () => [],
+  });
+  const els = new Proxy({}, { get: (o, id) => o[id] ??= stubEl() });
+  const prevDoc = globalThis.document;
+  const prevRO = globalThis.ResizeObserver;
+  const prevAdd = globalThis.addEventListener;
+  globalThis.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
+  globalThis.addEventListener = () => {};
+  globalThis.document = {
+    activeElement: null, hidden: false,
+    getElementById: id => els[id],
+    addEventListener() {}, removeEventListener() {},
+  };
+  try {
+    const { MatchScreen } = await import('../web/js/ui/match-screen.js');
+    let constructed = 0;
+    const opened = [];
+    class FakePhotoSample {
+      blank = true; filled = false; ready = false; err = null; summary = '';
+      constructor() { constructed++; }
+      show() {}
+      quit() { return false; }
+      take() { return null; }
+      async open(blob, note) { this.blank = false; this.filled = true; this.ready = true; opened.push([blob, note]); }
+    }
+
+    // Ca 1: sample.webp rớt mạng nhưng phần đọc ảnh tải bình thường -> không báo lỗi, sẵn sàng nhận ảnh từ máy.
+    const okScreen = new MatchScreen({
+      pool: {}, reader: {}, free: () => 0, onFollow() {},
+      prefs: { get: (_, __, d) => d, set() {} },
+      demo: () => Promise.reject(new TypeError('Failed to fetch')),
+      loadPhoto: async () => ({ PhotoSample: FakePhotoSample }),
+    });
+    els['src-photo'].onclick();
+    await new Promise(ok => setImmediate(ok));
+    assert.equal(constructed, 1, 'phần đọc ảnh vẫn phải dựng xong');
+    assert.equal(els.error.hidden, true, 'không có ảnh mẫu thì để trống màn ảnh chứ không hiện lỗi ngoài dự kiến');
+    assert.equal(seen.length, 0, 'không được đổ console.error như lỗi lập trình');
+    await okScreen.show(new Blob(['local']));
+    assert.equal(opened.length, 1);
+
+    // Ca 2: sample.webp lỗi trước còn phần đọc ảnh lỗi sau -> vẫn hiện đúng thông báo tiếng Việt của phần đọc ảnh.
+    const failScreen = new MatchScreen({
+      pool: {}, reader: {}, free: () => 0, onFollow() {},
+      prefs: { get: (_, __, d) => d, set() {} },
+      demo: () => Promise.reject(new TypeError('Failed to fetch')),
+      loadPhoto: async () => { await new Promise(ok => setImmediate(ok)); throw new TypeError('Failed to fetch module'); },
+    });
+    els['src-photo'].onclick();
+    await new Promise(ok => setImmediate(ok));
+    await new Promise(ok => setImmediate(ok));
+    assert.equal(failScreen.mode, 'photo');
+    assert.equal(els.error.hidden, false);
+    assert.match(els.error.textContent, /^Chưa tải được phần đọc ảnh.*tải lại trang/);
+    assert.equal(seen.length, 0, 'lỗi tải phần đọc ảnh là lỗi tiếng Việt có chủ đích, không bị demo() che mất');
+  } finally {
+    globalThis.document = prevDoc;
+    if (prevRO === undefined) delete globalThis.ResizeObserver; else globalThis.ResizeObserver = prevRO;
+    if (prevAdd === undefined) delete globalThis.addEventListener; else globalThis.addEventListener = prevAdd;
+  }
+});
+
 test('edition.keep: tháo listener statechange sau khi worker cài xong và bỏ qua reg.update() khi tab đang ẩn', async t => {
   t.mock.timers.enable({ apis: ['setInterval', 'Date'], now: 10_000_000 });
   const prevDoc = globalThis.document;
