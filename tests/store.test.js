@@ -368,6 +368,38 @@ test('manifest.json bị hỏng (HTML captive portal, JSON cụt, HTTP 204 hoặ
       block: 500, overlap: 40, built: 1,
       assets: { BTC: { digits: 2, tf: { '1h': { start: START, step: HOUR, count: 600, blocks: [] } } } },
     }), { status: 200 }),
+    () => new Response(JSON.stringify({
+      block: 500, overlap: 40, built: 1,
+      assets: { BTC: { digits: 2, tf: { '1h': { start: START, step: HOUR, count: -5, blocks: [] } } } },
+    }), { status: 200 }),
+    () => new Response(JSON.stringify({
+      block: 500, overlap: 40, built: 1,
+      assets: { BTC: { digits: 2, tf: { '1h': { start: START, step: HOUR, count: 10, blocks: [{ file: '../secret.bin', hash: '0123456789abcdef', bytes: 1 }] } } } },
+    }), { status: 200 }),
+    () => new Response(JSON.stringify({
+      block: 500, overlap: 40, built: 1,
+      assets: { BTC: { digits: 2, tf: { '1h': { start: START, step: HOUR, count: 10, blocks: [{ file: 'https://evil.test/x.bin', hash: '0123456789abcdef', bytes: 1 }] } } } },
+    }), { status: 200 }),
+    () => new Response(JSON.stringify({
+      block: 500, overlap: 40, built: 1,
+      assets: { BTC: { digits: 2, tf: { '1h': { start: START, step: HOUR, count: 10, blocks: [{ file: 'btc/1h-00.bin', hash: 'abc&x=1', bytes: 1 }] } } } },
+    }), { status: 200 }),
+    () => new Response(JSON.stringify({
+      block: 500, overlap: 40, built: 1,
+      assets: { '<img src=x onerror=alert(1)>': { digits: 2, tf: { '1h': { start: START, step: HOUR, count: 10, blocks: [{ file: 'btc/1h-00.bin', hash: '0123456789abcdef', bytes: 1 }] } } } },
+    }), { status: 200 }),
+    () => new Response(JSON.stringify({
+      block: 500, overlap: 40, built: 1,
+      assets: { constructor: { digits: 2, tf: { '1h': { start: START, step: HOUR, count: 10, blocks: [{ file: 'btc/1h-00.bin', hash: '0123456789abcdef', bytes: 1 }] } } } },
+    }), { status: 200 }),
+    () => new Response(JSON.stringify({
+      block: 500, overlap: 40, built: 1,
+      assets: { BTC: { digits: 2, tf: { '1h': { start: START, step: HOUR, count: 10, seam: [1, 2, NaN, 4], blocks: [{ file: 'btc/1h-00.bin', hash: '0123456789abcdef', bytes: 1 }] } } } },
+    }), { status: 200 }),
+    () => new Response(JSON.stringify({
+      block: 500, overlap: 40, built: 1,
+      assets: { BTC: { digits: 2, tf: { '1h<script>': { start: START, step: HOUR, count: 10, blocks: [{ file: 'btc/1h-00.bin', hash: '0123456789abcdef', bytes: 1 }] } } } },
+    }), { status: 200 }),
   ];
 
   for (const makeRes of badBodies) {
