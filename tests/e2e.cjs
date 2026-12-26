@@ -71,6 +71,34 @@ const LEAKS = {
 };
 // Chạy như mã của chính trang chứ không phải lệnh từ bộ thử: lệnh từ bộ thử được miễn vài điều cấm.
 const act = (where, f, arg) => where.evaluate(`new Promise(ok => setTimeout(() => { let r; try { r = (${f})(${JSON.stringify(arg)}); } catch (e) { ok('chặn: ' + e.name); return; } Promise.resolve(r).then(() => ok('được'), e => ok('chặn: ' + e.name)); setTimeout(ok, 1500, 'được'); }))`);
+// Đi hết màn hình bằng phím Tab. -> những chỗ mà cái đang được chọn bị che, dù chỉ một góc (WCAG 2.4.11 và 2.4.12; axe không kiểm được)
+const covered = async p => {
+  const bad = [], seen = new Set(); await p.evaluate(() => { const a = Object.assign(document.createElement('b'), { tabIndex: -1 }); document.body.prepend(a); a.focus(); a.remove(); scrollTo(0, 0); }); // bắt đầu từ đầu trang
+  for (let k = 0; k < 160; k++) {
+    await p.keyboard.press('Tab');
+    const v = await p.evaluate(async () => {
+      await new Promise(ok => { requestAnimationFrame(ok); }); let e = document.activeElement; if (e === document.body) return null;
+      const name = e.id || `${e.closest('[id]').id} ${e.textContent.slice(0, 16)}`; if (e.matches('#file')) e = e.nextElementSibling;
+      const r = e.getBoundingClientRect(), y = Math.min(r.height, 60); // khối cao hơn cả màn hình thì chỉ cần thấy phần đầu
+      return { name, ok: [[0.1, 0.15], [0.9, 0.15], [0.5, 0.5], [0.1, 0.85], [0.9, 0.85]].every(([a, b]) => { const t = document.elementFromPoint(r.left + a * r.width, r.top + b * y); return t && (e.contains(t) || t.contains(e)); }) };
+    });
+    if (!v) break; if (!v.ok && !seen.has(v.name)) bad.push(v.name); seen.add(v.name);
+  }
+  assert.ok(seen.size > 4, 'phím Tab không đi được đâu cả'); return bad;
+};
+// Chữ trong một nút có nhìn ra được trên ảnh chụp không. Nền là màu chiếm nhiều chỗ nhất; đi ngang một hàng điểm ảnh, chữ thật thì đổi qua đổi lại
+// giữa nền và màu tương phản với nền nhiều lần, chữ bị khối trơn che thì chỉ hai lần. -> { ok, base: độ sáng của nền }
+const legible = async (p, sel) => p.locator(sel).first().evaluate(async (el, url) => {
+  const b = Object.assign(new Image(), { src: url }); await b.decode(); const w = b.width - 8, h = b.height - 8, g = new OffscreenCanvas(w, h).getContext('2d'); g.drawImage(b, -4, -4); const d = g.getImageData(0, 0, w, h).data, n = new Map();
+  const light = [], one = v => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4);
+  for (let i = 0; i < d.length; i += 4) { const x = 0.2126 * one(d[i]) + 0.7152 * one(d[i + 1]) + 0.0722 * one(d[i + 2]) + 0.05; light.push(x); n.set(x, (n.get(x) ?? 0) + 1); }
+  const [[base]] = [...n].sort((a, b) => b[1] - a[1]), marked = x => Math.max(x, base) / Math.min(x, base) >= 4.5;
+  let most = 0; for (let y = 0; y < h; y++) { let k = 0; for (let x = 1; x < w; x++) k += marked(light[y * w + x]) !== marked(light[y * w + x - 1]); most = Math.max(most, k); }
+  return { ok: most >= el.innerText.trim().length, base };
+}, `data:image/png;base64,${(await p.locator(sel).first().screenshot()).toString('base64')}`);
+// Những màu chiếm hơn least điểm ảnh của một hình, và màu của vài tên trong bảng giá trị chung như người xem thấy. -> ['r,g,b']
+const paints = (p, sel, least = 40) => p.$eval(sel, (c, least) => { const g = new OffscreenCanvas(c.width, c.height).getContext('2d'); g.drawImage(c, 0, 0); const d = g.getImageData(0, 0, c.width, c.height).data, n = new Map(); for (let i = 0; i < d.length; i += 4) { const k = `${d[i]},${d[i + 1]},${d[i + 2]}`; if (d[i + 3] > 250) n.set(k, (n.get(k) ?? 0) + 1); } return [...n].filter(([, v]) => v > least).map(([k]) => k); }, least);
+const inks = (p, ...names) => p.evaluate(names => { const i = document.body.appendChild(document.createElement('i')); i.style.forcedColorAdjust = 'none'; const out = names.map(n => { i.style.color = `var(--${n})`; return getComputedStyle(i).color.match(/\d+/g).join(); }); i.remove(); return out; }, names);
 // Mọi thứ đang hiện trên màn hình đạt WCAG 2.2 mức AA theo axe-core.
 const AXE = fs.readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8');
 const fair = async (p, where) => {
@@ -285,7 +313,7 @@ const tests = {
   },
   async 'máy tính: thiếu một tệp mã hay không tải được nến thì nói rõ ở màn đang xem'(br) {
     const lost = await open(br, 'thieuma', {}, null, p => p.route('**/js/ui/popover.js', r => r.abort()));
-    await says(lost, '#error', /tải lại trang/); await lost.context().close();
+    await says(lost, '#error', /tải lại trang/); assert.ok(await lost.isDisabled('#find'), 'mã chưa chạy thì nút Tìm không được trông như bấm được'); await lost.context().close();
     const p = await open(br, 'thieunen', { viewport: { width: 1200, height: 800 } });
     await p.route('**/*.bin?*', r => r.abort());
     await openPop(p, '#scope-btn', '#scope-pop'); await p.click('#tf-sets button:nth-child(1)'); await p.click('#find');
@@ -382,6 +410,115 @@ const tests = {
     if (ENGINE === 'chromium') assert.deepEqual(woke.filter(u => /\/data\/|binance\.vision/.test(u)), [], 'kho nến và sàn phải đi thẳng, không đánh thức service worker'); // Firefox và Safari chưa biết đi thẳng
     await p.click('#fresh .main'); for (const t of [p, q]) { await t.waitForFunction(v => document.documentElement.dataset.version !== v, one); await ready(t); }
     assert.equal(await version(p), await version(q)); assert.deepEqual(await shelf(p), listed(b)); assert.equal(await p.locator('#fresh .main').count(), 0); site.close(); await p.done();
+  },
+  async 'máy tính: mỗi đoạn ghi rõ khớp dáng mấy nến, vạch dưới đáy hình đúng bằng số nến khác dáng'(br) {
+    const p = await open(br, 'dang', { viewport: { width: 1360, height: 860 }, deviceScaleFactor: 2 }); await openScan(p); await p.click('#find'); await p.waitForFunction(() => document.querySelectorAll('#hits li').length === 20);
+    // Đếm vạch ở hàng điểm ảnh sát đáy, trong phần của đoạn giống.
+    const cards = await p.$$eval('#hits li', all => all.map(li => {
+      const c = li.querySelector('canvas'), row = c.getContext('2d').getImageData(0, c.height - 3, c.width, 1).data, on = Array.from({ length: Math.floor(c.width / 2) - 4 }, (_, x) => row[4 * x + 3] > 128);
+      return { fit: li.querySelector('.fit').textContent.match(/khớp dáng (\d+)\/(\d+)/).slice(1).map(Number), ticks: on.filter((v, x) => v && !on[x - 1]).length, say: c.getAttribute('aria-label') };
+    }));
+    for (const { fit: [ok, n], ticks, say } of cards) { assert.equal(n, 64); assert.equal(ticks, n - ok); assert.ok(say.includes(`khớp dáng ${ok}/64 nến`) && /khác dáng ở nến \d/.test(say) === ok < n, say); }
+    assert.equal(cards[0].ticks, 0, 'ảnh mẫu cắt từ kho nên đoạn đầu phải khớp hết'); assert.ok(cards.some(c => c.ticks), 'phải có đoạn để thử vạch'); await p.snap('ketqua');
+    await p.click('#src-live'); await openPop(p, '#scope-btn', '#scope-pop'); await p.fill('#lv-len', '1'); await p.keyboard.press('Enter'); await p.keyboard.press('Escape'); await p.click('#find'); await p.waitForFunction(() => document.querySelectorAll('#hits li').length === 20); assert.doesNotMatch(await p.textContent('#hits'), /khớp dáng/, 'một nến thì điểm số đã nói đủ'); await p.done();
+  },
+  async 'máy bảng có bàn phím: đang chỉnh vạch bằng phím mà chạm vào nút thì trúng nút, hàng nút không nhảy đi giữa chừng'(br) {
+    const p = await open(br, 'maybang', { viewport: { width: 600, height: 900 }, isMobile: true, hasTouch: true }); await openScan(p); await p.focus('#shot'); await p.keyboard.press('ArrowRight'); await p.waitForSelector('#editor', { state: 'visible' });
+    const say = () => p.locator('#say').isVisible(); await p.evaluate(() => { document.activeElement.blur(); }); assert.equal(await say(), false, 'chạm bằng tay thì không cần lời dẫn về phím');
+    await p.focus('#loupe'); await p.keyboard.press('ArrowUp'); assert.equal(await say(), true); assert.equal(await p.locator('#ed-undo').isEnabled(), true);
+    await p.locator('#ed-undo').scrollIntoViewIfNeeded(); const b = await p.locator('#ed-undo').boundingBox(); await p.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2); await p.waitForFunction(() => document.getElementById('ed-undo').disabled, null, { timeout: 2000 });
+    assert.deepEqual(await p.locator('#ed-undo').boundingBox(), b, 'hàng nút không được nhảy'); await p.done();
+  },
+  async 'điện thoại: tìm, đổi số nến xem tiếp, mẫu dài: luồng chính không tự mở tệp nến nào, và mỗi hình kết quả chỉ vẽ một lần'(br) {
+    const { defaultBrowserType, ...phone } = devices['Pixel 7'], p = await open(br, 'luongchinh', phone, await market(), p => p.addInitScript(() => {
+      window.opened = window.paints = 0;
+      window.Int32Array = new Proxy(Int32Array, { construct(t, a) { if (a[0] > 1e5) window.opened++; return Reflect.construct(t, a); } }); // mở một khối là phải xin chỗ cho cả triệu số
+      const old = CanvasRenderingContext2D.prototype.setTransform; CanvasRenderingContext2D.prototype.setTransform = function (...a) { if (this.canvas.closest('#hits')) window.paints++; return old.apply(this, a); };
+    }));
+    await ready(p); const then = () => p.textContent('#hits .then'), after = (k, was) => p.waitForFunction(([k, was]) => document.querySelectorAll('#hits li').length === 20 && !document.getElementById('find').hidden && document.querySelector('#hits .then').textContent !== was && document.querySelector('#hits .then').textContent.includes(`sau ${k} nến`), [k, was], { timeout: 60000 });
+    const took = async () => { await p.waitForTimeout(300); return p.evaluate(() => { const v = [window.opened, window.paints]; window.opened = window.paints = 0; return v; }); };
+    await took(); await p.tap('#find'); await after(40, ''); assert.deepEqual(await took(), [0, 20], 'tìm 40 nến');
+    // Để yên thì mỗi nhịp hỏi sàn chỉ được đổi giá, hình nến đang chạy và đồng hồ. Ghi lại một thuộc tính y như cũ cũng làm trình duyệt tính lại cả trang.
+    const again = await p.evaluate(ms => new Promise(ok => {
+      const same = new Set(), eye = new MutationObserver(l => { for (const { target: x, attributeName: a, oldValue: was } of l) if (x.getAttribute(a) === was) same.add(`${x.id || x.className}[${a}]`); });
+      eye.observe(document, { subtree: true, attributes: true, attributeOldValue: true }); setTimeout(() => { eye.disconnect(); ok([...same]); }, ms);
+    }), 4300); assert.deepEqual(again, [], 'ghi lại thứ không đổi'); assert.deepEqual(await took(), [0, 0], 'để yên thì không vẽ lại kết quả');
+    await openPop(p, '#scope-btn', '#scope-pop'); let was = await then(); await p.fill('#ahead', '7'); await after(7, was); assert.deepEqual(await took(), [0, 20], 'xem tiếp ít hơn'); was = await then(); await p.fill('#ahead', '90'); await after(90, was); assert.deepEqual((await took())[0], 0, 'xem tiếp nhiều hơn');
+    await p.setViewportSize({ width: phone.viewport.height, height: phone.viewport.width }); await p.waitForFunction(() => [...document.querySelectorAll('#hits canvas')].every(c => Math.abs(c.width - c.clientWidth * devicePixelRatio) < 1)); assert.deepEqual(await took(), [0, 20], 'xoay ngang máy'); await p.setViewportSize(phone.viewport); await took();
+    await p.fill('#lv-len', '700'); await p.keyboard.press('Enter'); await p.keyboard.press('Escape'); await p.waitForFunction(() => document.getElementById('scope-summary').textContent.startsWith('700→90 nến') && !document.getElementById('find').disabled); await took();
+    await p.tap('#find'); await after(90, ''); assert.equal((await took())[0], 0, 'mẫu 700 nến, dài hơn phần chồng của hai khối'); await p.done();
+  },
+  async 'màn hình hẹp nhất: giá không còn mới thì nói rõ là giá của lúc nào: sàn nghỉ, mất mạng, hay chỉ có nến trong kho'(br) {
+    const site = await market(), p = await open(br, 'giacu', { viewport: { width: 320, height: 640 }, isMobile: true, hasTouch: true }, site), vn = ms => new Date(ms + 7 * 60 * M).toISOString(), at = (ms, today) => `${vn(ms).slice(0, 10) === vn(today).slice(0, 10) ? '' : `${vn(ms).slice(8, 10)}/${vn(ms).slice(5, 7)} `}${vn(ms).slice(11, 16)}`;
+    const left = re => p.waitForFunction(r => new RegExp(r).test(document.getElementById('lv-left').textContent), re), whole = async () => { assert.ok(await p.$eval('.lv-quote', b => [...b.children].every(x => x.scrollWidth <= x.clientWidth)), 'chữ bị cắt'); assert.equal(await text(p, '#lv-move'), '', 'mức đổi của một giá cũ'); };
+    await left('^0\\d:\\d\\d$'); assert.match(await text(p, '#lv-move'), /%$/); const stop = site.now(), closed = site.open('BTC', '5m', site.slot('BTC', '5m', stop) + 1);
+    site.halt = stop; await site.forward(p, 45 * M); await left(`^sàn nghỉ từ ${at(closed, site.now())}$`); await whole(); await p.snap('nghi'); site.halt = Infinity; await site.forward(p, 61000); await left('^0\\d:\\d\\d$'); assert.match(await text(p, '#lv-move'), /%$/);
+    site.down = true; const lost = site.now(); await site.forward(p, 3 * M); await p.waitForFunction(() => document.getElementById('lv-left').textContent.startsWith('giá lúc')); await whole(); const said = await text(p, '#lv-left'); assert.ok([0, 1].some(k => said === `giá lúc ${at(lost - k * 5000, site.now())}`), said);
+    await p.reload(); const { start, step, count } = MAN.BTC.tf['5m'], end = start + count * step; await left(`^giá lúc ${at(end, site.now())}$`); await whole(); await p.snap('kho'); await p.done();
+  },
+  async 'điện thoại: tự tìm lại không bao giờ tự tải một kho nến lớn mà chưa hỏi, bật tiết kiệm dữ liệu thì không tự tải gì'(br) {
+    const { defaultBrowserType, ...phone } = devices['Pixel 7'], site = await market(), p = await open(br, 'tietkiem', phone, site, p => p.addInitScript(() => { window.thrift = false; Object.defineProperty(NetworkInformation.prototype, 'saveData', { get: () => window.thrift }); }));
+    await ready(p); await openPop(p, '#scope-btn', '#scope-pop'); await p.tap('#tf-sets button:nth-child(1)'); await p.tap('#find'); await p.waitForFunction(() => document.querySelectorAll('#hits li').length === 20); await p.waitForSelector('#find', { state: 'visible' });
+    const passes = async () => { const was = p.bins.length; await site.forward(p, 5 * M); await p.waitForTimeout(2500); await p.waitForSelector('#find', { state: 'visible' }); return p.bins.length - was; }, size = async () => parseFloat((await p.textContent('#find')).replace(/[^\d,]/g, '').replace(',', '.')) || 0;
+    await openPop(p, '#scope-btn', '#scope-pop'); await p.tap('#tf-sets button:nth-child(4)'); assert.ok(await size() > 20); assert.equal(await passes(), 0, 'nút còn ghi mấy chục MB mà trang đã tự tải'); assert.ok(await p.isHidden('#lv-auto-badge'));
+    await p.tap('#tf-sets button:nth-child(1)'); await p.tap('#tf-chips [data-tf="30m"]'); const few = await size(); assert.ok(few > 0 && few < 5, `${few} MB`);
+    await p.evaluate(() => { window.thrift = true; }); assert.equal(await passes(), 0, 'đang tiết kiệm dữ liệu'); await p.evaluate(() => { window.thrift = false; }); assert.ok(await passes() > 0); assert.equal(await size(), 0); assert.ok(await p.isVisible('#lv-auto-badge')); await p.done();
+  },
+  async 'hai khổ màn hình: đi bằng phím Tab thì chỗ đang đứng không bao giờ bị che, kể cả khi đang hiện thông báo có bản mới'(br) {
+    await Promise.all([{ viewport: { width: 1280, height: 720 } }, { viewport: { width: 320, height: 640 }, isMobile: true, hasTouch: true }].map(async opt => {
+      const p = await open(br, `tab${opt.viewport.width}`, opt, await market()), at = async where => assert.deepEqual(await covered(p), [], `${opt.viewport.width}: ${where}`);
+      await ready(p); await p.click('#find'); await p.waitForFunction(() => document.querySelectorAll('#hits li').length === 20); await at('nến trực tiếp và kết quả');
+      await p.evaluate(async () => { const { offer } = await import('./js/ui/fresh.js'); offer(async () => {}); }); await at('đang báo có bản mới'); await p.click('#fresh .quiet');
+      await openScan(p); await at('ảnh'); await p.focus('#shot'); await p.keyboard.press('ArrowRight'); await p.waitForSelector('#editor', { state: 'visible' }); await at('sửa nến');
+      await p.done();
+    }));
+  },
+  async 'máy tính: chế độ tương phản cao của Windows: hình vẫn ra hình, nhìn ra nút đang chọn và chấm báo tình trạng'(br) {
+    for (const colorScheme of ['light', 'dark']) {
+      const p = await open(br, `tuongphan-${colorScheme}`, { viewport: { width: 1280, height: 860 }, forcedColors: 'active', colorScheme }, await market()); await ready(p); await p.click('#find'); await p.waitForFunction(() => document.querySelectorAll('#hits li').length === 20);
+      const candles = await inks(p, 'up', 'down'), hues = async (sel, where) => { const all = await paints(p, sel); assert.ok(candles.every(c => all.includes(c)), `${where}: tìm ${candles.join(' và ')}, chỉ thấy ${all.slice(0, 5).join(' | ')}`); };
+      const base = async sel => (await legible(p, sel)).base, differ = async (a, b) => { const [x, y] = [await base(a), await base(b)]; assert.ok(Math.max(x, y) / Math.min(x, y) >= 3, `nền của ${a} trông như ${b}`); };
+      // Đường của mẫu là nét trắng trong hình trong suốt: nền phía sau mà cũng trắng thì đường biến mất.
+      const back = await p.$eval('#hits canvas', c => getComputedStyle(c).backgroundColor.match(/[\d.]+/g).map(Number)); assert.ok(back.length < 4 || back[3] > 0, 'hình kết quả không có nền riêng'); assert.ok(Math.max(...back.slice(0, 3)) < 60, `nền hình là ${back}`);
+      const dot = await p.$eval('#lv-state', d => getComputedStyle(d).backgroundColor); assert.equal(dot.match(/\d+/g).slice(0, 3).join(), (await inks(p, 'up'))[0], 'chấm báo đang trực tiếp phải còn màu');
+      await hues('#hits canvas', 'kết quả'); await hues('#lv-chart', 'nến trực tiếp'); await p.click('#scope-btn'); await p.waitForSelector('#scope-pop.is-open'); await differ('#tf-chips [aria-pressed=true]', '#tf-chips [aria-pressed=false]'); await differ('#tf-sets [aria-pressed=true]', '#tf-sets [aria-pressed=false]');
+      for (const b of ['#tf-chips [aria-pressed=true]', '#tf-chips [aria-pressed=false]', '#tf-sets [aria-pressed=true]', '#find', '#lv-asset-btn', '#scope-btn']) assert.ok((await legible(p, b)).ok, `không đọc được chữ ở ${b}`);
+      await p.snap('phamvi'); await p.keyboard.press('Escape'); await openScan(p); const swatch = await p.$$eval('#sw-up, #sw-down', l => l.map(e => getComputedStyle(e).backgroundColor)); assert.equal(new Set(swatch).size, 2, `hai ô màu nến đọc được trông như nhau: ${swatch}`);
+      await p.click('#crop'); await differ('#crop', 'label[for=file]'); await p.snap('anh'); await p.done();
+    }
+  },
+  // CLS của Core Web Vitals. Tệp nào cũng tới chậm để thấy đủ các bước nửa chừng, thứ mà ở máy chủ ngay cạnh thì gộp lại trong một khung hình.
+  async 'hai khổ màn hình: mạng chậm, mở trang, tìm, sang màn ảnh rồi quay lại mà trang không nhảy; danh mục kho chỉ xin một lần'(br) {
+    const { defaultBrowserType, ...phone } = devices['Pixel 7'];
+    const early = fs.readFileSync(path.join(home.dir, 'index.html'), 'utf8').match(/data-next="([^"]*)"/)[1].split(' ').map(f => `js/${f}.js`);
+    await Promise.all([['điện thoại', phone], ['máy tính', { viewport: { width: 1360, height: 860 } }]].map(async ([who, opt]) => {
+      const asked = []; let late;
+      const site = await market(), p = await open(br, 'nhay', { ...opt, serviceWorkers: 'block' }, site, async p => {
+        p.on('request', q => asked.push(q.url().slice(home.url.length))); p.on('requestfinished', q => { if (q.url().endsWith('js/main.js')) late ??= early.filter(f => !asked.includes(f)); }); // main.js về tới nơi thì mọi tệp nó cần phải được xin cả rồi
+        await p.route(u => u.origin === new URL(home.url).origin, async r => { await new Promise(ok => { setTimeout(ok, /sample|manifest|js.ui/.test(r.request().url()) ? 250 : 60); }); await r.continue().catch(() => {}); });
+        await p.addInitScript(() => { window.jumps = []; new PerformanceObserver(l => { for (const e of l.getEntries()) if (!e.hadRecentInput) window.jumps.push([+e.value.toFixed(4), e.sources.map(s => s.node?.id || s.node?.className || s.node?.nodeName).join(' ')]); }).observe({ type: 'layout-shift', buffered: true }); });
+      });
+      const still = async where => { await p.waitForTimeout(400); const all = await p.evaluate(() => window.jumps.splice(0)), sum = all.reduce((s, x) => s + x[0], 0); assert.ok(sum <= 0.01, `${who}, ${where}: trang nhảy ${sum.toFixed(3)}, ở ${JSON.stringify(all)}`); };
+      await ready(p); await p.waitForFunction(() => document.getElementById('lv-state').dataset.state === 'live'); assert.deepEqual(late, [], `${who}: mã phải được xin một lượt, không chờ từng bậc import`); await still('mở trang');
+      await p.click('#find'); await p.waitForFunction(() => document.querySelectorAll('#hits li').length === 20, null, { timeout: 60000 }); await p.waitForSelector('#progress', { state: 'hidden' }); await still('tìm xong');
+      const was = await p.textContent('#hits'); await p.evaluate(() => { document.documentElement.style.overflowAnchor = 'none'; document.getElementById('hits').scrollIntoView(); }); // Safari không tự giữ chỗ đang đọc như Chrome
+      await p.waitForTimeout(600); await p.evaluate(() => window.jumps.splice(0)); await site.forward(p, 5 * M); await p.waitForFunction(was => document.getElementById('hits').textContent !== was, was, { timeout: 60000 }); await p.waitForSelector('#progress', { state: 'hidden' }); await still('có nến mới, trang tự tìm lại trong lúc đang đọc kết quả');
+      await openScan(p); await still('màn ảnh'); await p.click('#src-live'); await still('quay lại nến trực tiếp');
+      assert.equal(asked.filter(u => u.endsWith('manifest.json')).length, 1, 'danh mục kho xin hai lần'); await p.done();
+    }));
+  },
+  async 'mọi cỡ màn: thông báo có bản mới không che nút nào, và cuộn tới cuối thì đoạn cuối cùng vẫn đọc được trọn'(br) {
+    const site = await new Host(home.dir).open(), p = await open(br, 'cobanmoi', {}, BARE, null, site); await held(p); await ready(p); await p.click('#find'); await p.waitForFunction(() => document.querySelectorAll('#hits li').length === 20); await p.waitForSelector('#progress', { state: 'hidden' });
+    await p.evaluate(async () => { const { offer } = await import('./js/ui/fresh.js'); offer(async () => {}); }); await p.waitForSelector('#fresh .main');
+    for (const [width, height] of [[1920, 1000], [1280, 800], [961, 700], [960, 700], [393, 660], [320, 568], [800, 380]]) {
+      await p.setViewportSize({ width, height }); await p.evaluate(() => new Promise(ok => { scrollTo(0, 0); requestAnimationFrame(() => requestAnimationFrame(ok)); }));
+      const wide = width > 960, hit = await p.evaluate(wide => { // hai khung có đè lên nhau không
+        const box = s => document.querySelector(s).getBoundingClientRect(), f = box('#fresh'), over = r => r.left < f.right && r.right > f.left && r.top < f.bottom && r.bottom > f.top, bad = wide ? ['#find', '#scope-btn', '#src-photo'].filter(s => over(box(s))) : [];
+        document.getElementById('hits').scrollTop = 1e6; scrollTo(0, 1e6); if (over(box('#hits li:last-child .then'))) bad.push('đoạn cuối cùng'); if (f.left < 0 || f.right > innerWidth) bad.push('tràn ngang'); return bad;
+      }, wide);
+      assert.deepEqual(hit, [], `màn ${width}×${height}`);
+    }
+    await p.click('#fresh .quiet'); assert.equal(await p.locator('#fresh > *').count(), 0); site.close(); await p.done();
   },
   async 'máy tính: bản cũ còn dở việc nên trình duyệt chưa cho bản mới lên thay: vẫn đổi được sau vài giây, ở mọi tab'(br) {
     const a = home.dir, b = await publish(edit('js/ui/results.js', 'export', '/* bản sau */ export')), site = await new Host(a).open(), p = await open(br, 'conban', {}, BARE, null, site), one = await held(p);

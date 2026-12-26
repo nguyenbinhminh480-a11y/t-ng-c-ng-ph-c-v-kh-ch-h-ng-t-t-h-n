@@ -2,6 +2,7 @@
 import { pull, stale } from './net.js';
 import { after } from './tabs.js';
 import { check, count, unpack } from '../core/codec.js';
+import { fold } from '../core/frame.js';
 
 const box = (async () => { try { return await caches.open('nen'); } catch { return null; } })();
 // Đúng tệp trong danh mục và đủ nến thì trả lại, không thì null.
@@ -24,7 +25,15 @@ export async function fetched(part) {
   const c = await box;
   return await kept(c, part) ?? after(part.url, 30000, async () => await kept(c, part) ?? fresh(c, part)); // tab khác đang tải đúng khối này thì chờ dùng chung
 }
-export async function block(part) { const { file, kept: saved } = await fetched(part); return { ...unpack(file), kept: saved }; }
+// Mở một khối rồi chỉ lấy ra vài đoạn, để bên nhận khỏi ôm cả khối 4,5 MB. open: hàm giải nén; worker dùng nhân WebAssembly.
+// spans: [{ a, z: nến [a, z) tính trong khối, first: thứ tự của nến a trong cả dãy, grid, into: có thì gộp luôn từ khung grid thành khung into }]
+export async function cut(part, spans, open = unpack) {
+  const { file, kept: saved } = await fetched(part), { px, idle } = open(file);
+  return { kept: saved, runs: spans.map(({ a, z, first, grid, into }) => {
+    const run = { first, px: px.subarray(4 * a, 4 * z), idle: idle.subarray(a, z) };
+    return into ? fold(run, grid, into) : { first, px: run.px.slice(), idle: run.idle.slice() };
+  }) };
+}
 async function fresh(c, part) {
   for (const cache of ['default', 'reload']) { // reload: phòng khi trình duyệt hay trạm trung chuyển còn giữ bản cũ
     const buf = await pull(part.url, { cache }), file = sound(buf, part);

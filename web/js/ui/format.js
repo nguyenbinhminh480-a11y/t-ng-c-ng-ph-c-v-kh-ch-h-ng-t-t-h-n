@@ -15,6 +15,7 @@ const LT = new Intl.DateTimeFormat('vi-VN', { hour: '2-digit', minute: '2-digit'
 export const when = (tf, ms) => tf === '1M' ? M.format(ms) : daily(tf) ? D.format(ms) : `${LD.format(ms)} ${LT.format(ms)}`;
 export const day = ms => LD.format(ms);
 export const clock = ms => LT.format(ms);
+export const since = (ms, today = Date.now()) => `${day(ms) === day(today) ? '' : `${day(ms).slice(0, 5)} `}${clock(ms)}`; // khác hôm nay thì ghi thêm ngày
 const P2 = new Intl.NumberFormat('vi-VN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const N0 = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 0 }), N1 = new Intl.NumberFormat('vi-VN', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const P4 = new Intl.NumberFormat('vi-VN', { minimumFractionDigits: 2, maximumFractionDigits: 4 });

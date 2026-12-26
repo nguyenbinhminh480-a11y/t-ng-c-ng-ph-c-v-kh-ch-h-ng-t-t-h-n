@@ -1,6 +1,6 @@
 // Màn hình của trang: lấy mẫu (nến trực tiếp hoặc ảnh), chọn phạm vi, tìm, xem kết quả. Tệp này nối các phần đó lại;
 // từng phần tự lo việc của mình và không biết tới nhau.
-import { $, attr, h, numberBox, put } from './dom.js';
+import { $, attr, h, hide, numberBox, put } from './dom.js';
 import { Finder } from './finder.js';
 import { findLabel, summarizeConfig } from './format.js';
 import { intake } from './intake.js';
@@ -17,14 +17,14 @@ export class MatchScreen {
   #prefs; #ahead; #calm = 0;
   mode = 'live'; // hoặc 'photo'
   live = null; // có sau khi mở được kho nến
-  // pool, reader: nhóm worker để tìm và để đọc ảnh; demo(): ảnh mẫu, hoặc null; onFollow(): dãy nến cần theo dõi (focus) vừa đổi.
-  constructor({ pool, reader, prefs, demo, onFollow }) {
+  // pool, reader: nhóm worker để tìm và để đọc ảnh; demo(): ảnh mẫu, hoặc null; free(): số byte được tự tải khi tự tìm lại; onFollow(): dãy nến cần theo dõi (focus) vừa đổi.
+  constructor({ pool, reader, prefs, demo, free, onFollow }) {
     Object.assign(this, { demo, onFollow, ahead: prefs.get('ahead', v => Number.isSafeInteger(v) && v >= 0, 0) }); // ahead: xem tiếp bao nhiêu nến, 0 là bằng mẫu
     this.#prefs = prefs;
     this.results = new Results();
     this.scope = new Scope(prefs, () => this.draw());
     this.photo = new PhotoSample(reader, { onChange: (err, fresh) => this.#photoTook(err, fresh), onSpan: () => this.draw(), onWait: () => this.#gate() });
-    this.finder = new Finder({ pool, prefs, scope: this.scope, results: this.results, source: () => this.source, ahead: () => this.ahead, onIdle: () => this.draw() });
+    this.finder = new Finder({ pool, prefs, scope: this.scope, results: this.results, source: () => this.source, ahead: () => this.ahead, free, onIdle: () => this.draw() });
     this.#ahead = numberBox($('ahead'), { min: 0, none: 0, now: () => this.ahead, set: v => { this.ahead = v; prefs.set('ahead', v); this.draw(); this.results.again(v).catch(fail); } });
     bindPopover($('scope-btn'), $('scope-pop'));
     $('src-photo').onclick = () => { this.use('photo'); this.#greet().catch(e => fail(e, PHOTO)); };
@@ -96,10 +96,7 @@ export class MatchScreen {
   // Ghi lại mọi chữ và nút theo trạng thái hiện tại. Gọi bao nhiêu lần cũng được: chỉ chỗ nào đổi mới ghi.
   draw() {
     const { mode, scope, photo, source, ahead } = this, still = mode === 'live', none = !still && !photo.filled;
-    $('by-live').hidden = !still; $('by-photo').hidden = still;
-    $('scope').hidden = $('go').hidden = none;
-    $('cfg-live').hidden = $('cfg-auto').hidden = !still; $('cfg-photo').hidden = still || none;
-    $('lv-auto-badge').hidden = !still || !this.finder?.wanted;
+    for (const [ids, off] of [[['by-live', 'cfg-live', 'cfg-auto'], !still], [['by-photo'], still], [['cfg-photo'], still || none], [['scope', 'go'], none], [['lv-auto-badge'], !still || !this.finder?.eager]]) for (const id of ids) hide($(id), off);
     this.#gate(); this.#ahead?.();
     if (!scope.stores) return;
     scope.draw();
