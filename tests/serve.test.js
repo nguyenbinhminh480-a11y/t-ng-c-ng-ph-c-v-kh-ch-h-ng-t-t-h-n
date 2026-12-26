@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import { mkdtemp, mkdir, rm, symlink, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import { createStaticServer } from '../tools/serve.mjs';
 import { CSP } from '../tools/csp.mjs';
 
@@ -74,5 +77,56 @@ test('máy chủ tĩnh phục vụ đúng tệp web/ và chặn truy cập trái
     assert.equal(post.status, 405);
   } finally {
     await new Promise(ok => server.close(ok));
+  }
+});
+
+test('máy chủ tĩnh chặn symlink trỏ ra ngoài thư mục gốc nhưng vẫn cho phép symlink nội bộ', async () => {
+  const tmp = await mkdtemp(path.join(os.tmpdir(), 'soi-nen-serve-'));
+  const root = path.join(tmp, 'web');
+  const sibling = path.join(tmp, 'web-secret');
+  await mkdir(path.join(root, 'sub'), { recursive: true });
+  await mkdir(sibling, { recursive: true });
+  const secretFile = path.join(sibling, 'secret.txt');
+  const insideFile = path.join(root, 'ok.html');
+  await writeFile(secretFile, 'TOP_SECRET');
+  await writeFile(insideFile, '<h1>ok</h1>');
+  await symlink(secretFile, path.join(root, 'leak-file.txt'));
+  await symlink(sibling, path.join(root, 'leak-dir'));
+  await symlink(secretFile, path.join(root, 'sub', 'index.html'));
+  await symlink(insideFile, path.join(root, 'alias.html'));
+  await symlink(path.join(sibling, 'missing.txt'), path.join(root, 'dangling.txt'));
+  await symlink(path.join(root, 'loop-b.txt'), path.join(root, 'loop-a.txt'));
+  await symlink(path.join(root, 'loop-a.txt'), path.join(root, 'loop-b.txt'));
+
+  const server = createStaticServer(root);
+  await new Promise(ok => server.listen(0, '127.0.0.1', ok));
+  const { port } = server.address();
+
+  try {
+    const fileEscape = await request(port, '/leak-file.txt');
+    assert.equal(fileEscape.status, 403, 'symlink tệp ra thư mục anh em phải bị chặn 403');
+    assert.equal(fileEscape.body.toString('utf8').includes('TOP_SECRET'), false);
+
+    const dirEscape = await request(port, '/leak-dir/secret.txt');
+    assert.equal(dirEscape.status, 403, 'symlink thư mục ra ngoài phải bị chặn 403');
+    assert.equal(dirEscape.body.toString('utf8').includes('TOP_SECRET'), false);
+
+    const indexEscape = await request(port, '/sub/');
+    assert.equal(indexEscape.status, 403, 'symlink index.html ra ngoài phải bị chặn 403');
+    assert.equal(indexEscape.body.toString('utf8').includes('TOP_SECRET'), false);
+
+    const loop = await request(port, '/loop-a.txt');
+    assert.equal(loop.status, 403, 'vòng lặp symlink phải bị chặn 403');
+
+    const dangling = await request(port, '/dangling.txt');
+    assert.equal(dangling.status, 404, 'symlink hỏng phải trả 404');
+
+    const internal = await request(port, '/alias.html');
+    assert.equal(internal.status, 200, 'symlink nội bộ nằm trong thư mục gốc vẫn phải hoạt động');
+    assert.equal(internal.body.toString('utf8'), '<h1>ok</h1>');
+  } finally {
+    server.closeAllConnections?.();
+    await new Promise(ok => server.close(ok));
+    await rm(tmp, { recursive: true, force: true });
   }
 });
