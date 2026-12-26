@@ -56,17 +56,21 @@ try {
   const heard = () => run(() => window.seen.splice(0).join(' | ') || 'không gì cả');
   // Đợi tối đa hai giây cho trang nhận được một trong những sự kiện này, vì máy bận thì nó tới trễ. -> có tới không
   const comes = async (...types) => { for (let k = 0; k < 20; k++) { if (await run(types => window.seen.some(s => types.includes(s.split(' ')[0])), types)) return true; await pause(100); } return false; };
-  // Ngón tay của iPhone, hay chuột của máy Mac, đi từ một chỗ trên hình.
+  // Ngón tay của iPhone, hay chuột của máy Mac, đặt xuống ở điểm đầu, đi qua những điểm sau rồi nhấc lên.
+  // Nhịp cuối dời tay mà không nhấn gì: iPhone giả lập chỉ nhấc tay khi thấy một nhịp như thế, còn lệnh nhấc của trình điều khiển thì nó không hiểu, và cú chạm sau thành ngón thứ hai, không bấm được nút nào.
+  const hand = async (...at) => {
+    const [from, ...on] = at.map(([x, y], k) => ({ type: 'pointerMove', duration: k ? 250 : 0, x, y })), press = [{ type: 'pointerDown', button: 0 }, ...on, { type: 'pointerUp', button: 0 }];
+    await go('/actions', { actions: [{ type: 'pointer', id: 'tay', parameters: { pointerType: KIND === 'iphone' ? 'touch' : 'mouse' }, actions: [from, ...press, { ...(on.at(-1) ?? from), duration: 0 }] }] });
+    if (!await comes('up', 'cancel')) { await call('DELETE', `/session/${id}/actions`); log(`trình điều khiển chưa nhấc tay, bảo nó nhấc: ${await comes('up', 'cancel') ? 'được' : 'vẫn chưa'}`); }
+  };
   const drag = async (sel, dx, dy) => {
     const [x, y] = await run(sel => { const b = document.querySelector(sel).getBoundingClientRect(); return [Math.round(b.x + b.width / 2), Math.round(b.y + b.height / 3)]; }, sel);
-    await go('/actions', { actions: [{ type: 'pointer', id: 'tay', parameters: { pointerType: KIND === 'iphone' ? 'touch' : 'mouse' }, actions: [{ type: 'pointerMove', duration: 0, x, y }, { type: 'pointerDown', button: 0 }, { type: 'pointerMove', duration: 250, x: x + dx, y: y + dy }, { type: 'pointerUp', button: 0 }] }] });
-    // Ngón tay còn đặt trên màn thì cú chạm sau thành ngón thứ hai, không bấm được nút nào. Vì vậy trình điều khiển quên nhấc thì bảo nó nhấc.
-    if (!await comes('up', 'cancel')) { await call('DELETE', `/session/${id}/actions`); log(`trình điều khiển chưa nhấc tay, bảo nó nhấc: ${await comes('up', 'cancel') ? 'được' : 'vẫn chưa'}`); }
+    await hand([x, y], [x + dx, y + dy]);
     log(`vuốt ${sel} từ ${x},${y} đi ${dx},${dy}. Trang nhận được: ${await heard()}`);
   };
   const tap = async sel => {
-    const [id] = Object.values(await go('/element', { using: 'css selector', value: sel })), over = await run(sel => { const b = document.querySelector(sel).getBoundingClientRect(), e = document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2); return e?.closest(sel) ? '' : e?.outerHTML.slice(0, 80) ?? 'ngoài màn hình'; }, sel);
-    assert.equal(over, '', `${sel} bị che, chạm không tới`); await go(`/element/${id}/click`); await comes('click'); log(`chạm ${sel}. Trang nhận được: ${await heard()}`);
+    const [x, y, over] = await run(sel => { const b = document.querySelector(sel).getBoundingClientRect(), x = Math.round(b.x + b.width / 2), y = Math.round(b.y + b.height / 2), e = document.elementFromPoint(x, y); return [x, y, e?.closest(sel) ? '' : e?.outerHTML.slice(0, 80) ?? 'ngoài màn hình']; }, sel);
+    assert.equal(over, '', `${sel} bị che, chạm không tới`); await hand([x, y]); await comes('click'); log(`chạm ${sel}. Trang nhận được: ${await heard()}`);
   }, scrolled = () => run(() => Math.round(scrollY));
   await go('/url', { url: host.url }); log(await run(() => navigator.userAgent)); await watch(); await ready();
   await until('có nến trên chart', () => /\d/.test(document.getElementById('lv-num').textContent)); assert.equal(await run(() => document.getElementById('lv-now').hidden), true);

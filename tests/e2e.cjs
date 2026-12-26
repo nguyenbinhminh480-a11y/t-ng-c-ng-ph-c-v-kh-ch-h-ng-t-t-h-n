@@ -49,15 +49,16 @@ async function open(br, name, opt, site, first, host = home, at = '') {
   await (site ? site.attach(p) : offline(p));
   await first?.(p);
   await p.goto(host.url + at);
-  if (!first) await p.waitForFunction(() => document.getElementById('scope-summary')?.textContent.trim().length > 0);
+  if (!first) await opened(p);
   p.snap = s => OUT && p.screenshot({ path: `${OUT}/${name}-${s}.png` });
   p.done = async () => { assert.deepEqual(p.errors, []); await ctx.close(); };
   p.name = name;
   return p;
 }
 const upload = async (p, f) => { await p.setInputFiles('#file', path.join(FX, f)); await p.waitForSelector('#by-photo', { state: 'visible' }); await p.waitForFunction(() => document.getElementById('shot-wait').hidden); };
+const opened = p => p.waitForFunction(() => document.getElementById('scope-summary')?.textContent.trim().length > 0);
 const openScan = async p => {
-  if (await p.locator('#by-photo').isHidden()) await p.click('#src-photo');
+  await opened(p); if (await p.locator('#by-photo').isHidden()) await p.click('#src-photo'); // trang tự quay lại màn của lần trước, nên phải đợi nó dựng xong mới biết đang ở màn nào
   await p.waitForSelector('#by-photo', { state: 'visible' });
   await p.waitForFunction(() => document.getElementById('shot-wait').hidden && /nến/.test(document.getElementById('read-count').textContent));
 };
@@ -738,7 +739,7 @@ for (const prefs of [{ tfs: '1h' }, { tfs: { a: 1 }, assets: 'BTC' }, { tfs: ['c
   await Promise.all(Array.from({ length: Math.max(2, os.availableParallelism()) }, async () => {
     for (let next; (next = queue.shift());) {
       const [name, f] = next, t = Date.now(), took = () => `${((Date.now() - t) / 1000).toFixed(1)} s`;
-      try { await f(br); console.log(`ok ${took()} ${name}`); } catch (e) { bad++; console.log(`HỎNG ${took()} ${name}\n${e.stack.split('\n').slice(0, 6).join('\n')}`); }
+      try { await f(br); console.log(`ok ${took()} ${name}`); } catch (e) { bad++; console.log(`HỎNG ${took()} ${name}\n${e.stack.split('\n').filter(l => !/^\s+at .*(?:node_modules|node:)/.test(l)).slice(0, 24).join('\n')}`); }
     }
   }));
   await br.close(); close(); process.exitCode = bad || !total ? 1 : 0;
