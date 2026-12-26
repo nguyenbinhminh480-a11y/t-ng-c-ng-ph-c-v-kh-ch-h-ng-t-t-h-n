@@ -534,3 +534,106 @@ test('nút công cụ ảnh (#swap, #whole, #crop, #pick) khi chưa có ảnh ho
   }
 });
 
+test('chỉnh vạch bằng phím trên khung phóng to (#tune) khi #loupe 0x0: không ghi Infinity vào nến và không vẽ NaN', async () => {
+  const els = new Map();
+  const listeners = new Map();
+  const drawCalls = [];
+  const makeEl = id => ({
+    id, hidden: false, disabled: false, checked: true, textContent: '',
+    style: {}, dataset: {}, clientWidth: 200, clientHeight: 200, width: 200, height: 200,
+    parentElement: { clientWidth: 200 },
+    classList: { toggle() {}, add() {}, remove() {} },
+    setAttribute() {}, setPointerCapture() {}, scrollIntoView() {}, focus() {}, matches() { return false; },
+    getBoundingClientRect() { return { left: 0, top: 0, width: 200, height: 200 }; },
+    addEventListener(type, fn) {
+      const k = `${id}:${type}`;
+      listeners.set(k, [...(listeners.get(k) ?? []), fn]);
+    },
+    getContext() {
+      return {
+        setTransform() {}, fillRect() {}, clearRect() {},
+        drawImage(_img, x, y, w, h) { if (id === 'loupe') drawCalls.push([x, y, w, h]); },
+        beginPath() {}, rect() {}, fill() {}, strokeRect() {}, moveTo() {},
+        lineTo() {}, stroke() {}, setLineDash() {}, measureText() { return { width: 10 }; },
+        fillText() {},
+      };
+    },
+  });
+  const emit = (id, type, evt) => {
+    for (const fn of listeners.get(`${id}:${type}`) ?? []) fn(evt);
+  };
+  const prev = {
+    document: globalThis.document,
+    ResizeObserver: globalThis.ResizeObserver,
+    createImageBitmap: globalThis.createImageBitmap,
+    devicePixelRatio: globalThis.devicePixelRatio,
+  };
+  globalThis.devicePixelRatio = 1;
+  globalThis.ResizeObserver = class { observe() {} disconnect() {} };
+  globalThis.document = {
+    getElementById(id) {
+      if (!els.has(id)) els.set(id, makeEl(id));
+      return els.get(id);
+    },
+    createElement() {
+      return {
+        width: 0, height: 0,
+        getContext() {
+          return {
+            imageSmoothingQuality: 'low', fillStyle: '', fillRect() {}, drawImage() {},
+            getImageData(_x, _y, w, h) { return { data: new Uint8ClampedArray(w * h * 4) }; },
+          };
+        },
+      };
+    },
+  };
+  try {
+    globalThis.createImageBitmap = async () => fakeBitmap(100, 100);
+    let changes = 0;
+    const pool = {
+      async run() {
+        return {
+          candles: [{ x: 10, o: -20, h: -10, l: -30, c: -15, guess: true }],
+          pitch: 10, width: 6, colors: { up: [0, 200, 0], down: [200, 0, 0] }, warnings: [],
+        };
+      },
+    };
+    const photo = new Photo(pool, () => { changes++; }, () => {}, () => {});
+    await photo.open({ name: 'k.png' });
+    photo.editor.select(0);
+    changes = 0;
+    drawCalls.length = 0;
+    const before = { ...photo.candles[0] };
+
+    // 1) Khung phóng to 0x0: bấm ArrowUp / ArrowDown / Shift+ArrowUp không được ghi Infinity vào nến.
+    els.get('loupe').clientWidth = 0;
+    els.get('loupe').clientHeight = 0;
+    for (const key of ['ArrowUp', 'ArrowDown']) {
+      emit('loupe', 'keydown', { key, shiftKey: false, ctrlKey: false, metaKey: false, altKey: false, preventDefault() {} });
+    }
+    emit('loupe', 'keydown', { key: 'ArrowUp', shiftKey: true, ctrlKey: false, metaKey: false, altKey: false, preventDefault() {} });
+    assert.deepEqual(photo.candles[0], before, 'phím mũi tên khi #loupe 0x0 không được ghi Infinity vào nến');
+    assert.equal(photo.editor.undo.length, 0, 'không được tạo mục hoàn tác khi #loupe 0x0');
+    assert.equal(photo.editor.nudge, null, 'không được khởi tạo trạng thái nudge khi #loupe 0x0');
+    assert.equal(changes, 0, 'không được bắn onChange khi #loupe 0x0');
+
+    // 2) Vẽ khi #loupe 0x0: không gọi drawImage với toạ độ NaN.
+    photo.editor.draw();
+    assert.equal(drawCalls.length, 0, 'không được gọi drawImage với toạ độ NaN khi #loupe 0x0');
+
+    // 3) Khôi phục kích thước thật: chỉnh bằng phím mũi tên vẫn hoạt động chính xác.
+    els.get('loupe').clientWidth = 200;
+    els.get('loupe').clientHeight = 200;
+    emit('loupe', 'keydown', { key: 'ArrowUp', shiftKey: false, ctrlKey: false, metaKey: false, altKey: false, preventDefault() {} });
+    assert.ok(Number.isFinite(photo.candles[0].h) && photo.candles[0].h > before.h, 'khi #loupe có kích thước thật, ArrowUp phải tăng vạch Cao hữu hạn');
+    assert.equal(photo.editor.undo.length, 1);
+    assert.equal(changes, 1);
+  } finally {
+    for (const [k, v] of Object.entries(prev)) {
+      if (v === undefined) delete globalThis[k];
+      else globalThis[k] = v;
+    }
+  }
+});
+
+
