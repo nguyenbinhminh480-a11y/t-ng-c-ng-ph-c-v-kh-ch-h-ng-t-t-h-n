@@ -52,5 +52,14 @@ test('ảnh không phải chart thì báo lỗi, không bịa nến', () => {
   let s = 1; const r = () => (s = s * 16807 % 2147483647) / 2147483647;
   const cases = { trắng: () => [255, 255, 255], nhiễu: () => [r() * 255, r() * 255, r() * 255], 'chuyển màu': (x, y) => [x / 3, y / 3, 120], sọc: x => x % 20 < 10 ? [240, 50, 60] : [20, 160, 130] };
   for (const [name, f] of Object.entries(cases)) assert.throws(() => readChart(flat(600, 400, f)), ReadError, name);
-  assert.throws(() => readChart(flat(600, 400, () => [0, 0, 0]), { x: 5, y: 5, w: 8, h: 8 }), /quá nhỏ/);
+  for (const crop of [
+    { x: 5, y: 5, w: 8, h: 8 },
+    { x: NaN, y: 0, w: 25, h: 25 },
+    { x: 0, y: NaN, w: 25, h: 25 },
+    { x: 0, y: 0, w: NaN, h: 25 },
+    { x: 0, y: 0, w: 25, h: NaN },
+    { x: Infinity, y: 0, w: 25, h: 25 },
+  ]) {
+    assert.throws(() => readChart(flat(600, 400, () => [0, 0, 0]), crop), err => err instanceof ReadError && /quá nhỏ/.test(err.message));
+  }
 });
