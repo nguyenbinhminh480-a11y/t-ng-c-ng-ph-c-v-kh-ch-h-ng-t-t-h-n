@@ -70,3 +70,33 @@ test('trình duyệt không có WebAssembly thì kernel() trả về null để 
   const kept = globalThis.WebAssembly;
   try { delete globalThis.WebAssembly; assert.equal(await (await import('../web/js/core/kernel.js?khong-co')).kernel(), null); } finally { globalThis.WebAssembly = kept; }
 });
+
+test('lỗi thiếu bộ nhớ tạm thời lúc dựng WebAssembly không khoá vĩnh viễn đường nhanh; lỗi CompileError thì thôi thử lại', async t => {
+  const realInstantiate = WebAssembly.instantiate;
+  let calls = 0;
+
+  // 1) Lỗi RangeError (hết bộ nhớ tạm thời) ở lần 1 -> trả null cho lượt đó, lần 2 hồi phục dựng lại được nhân thật và giữ nguyên cho lần 3.
+  const transientMod = await import('../web/js/core/kernel.js?oom-retry');
+  t.mock.method(WebAssembly, 'instantiate', (...args) => {
+    calls++;
+    if (calls === 1) return Promise.reject(new RangeError('WebAssembly.Memory(): could not allocate memory'));
+    return Reflect.apply(realInstantiate, WebAssembly, args);
+  });
+  assert.equal(await transientMod.kernel(), null, 'lần lỗi tạm thời phải hạ về null cho JS chạy thay');
+  const recovered = await transientMod.kernel();
+  assert.ok(recovered !== null && typeof recovered.unpack === 'function', 'lần sau bộ nhớ ổn phải dựng lại được nhân Wasm');
+  assert.equal(await transientMod.kernel(), recovered, 'dựng thành công rồi thì tái sử dụng, không dựng lại');
+  assert.equal(calls, 2, 'chỉ gọi instantiate đúng 2 lần (1 lỗi tạm + 1 thành công)');
+
+  // 2) Lỗi CompileError (vĩnh viễn, như CSP chặn wasm-unsafe-eval) -> giữ null luôn, không thử lại mãi.
+  t.mock.restoreAll();
+  let compileCalls = 0;
+  const blockedMod = await import('../web/js/core/kernel.js?compile-blocked');
+  t.mock.method(WebAssembly, 'instantiate', () => {
+    compileCalls++;
+    return Promise.reject(new WebAssembly.CompileError('Wasm code generation disallowed by embedder'));
+  });
+  assert.equal(await blockedMod.kernel(), null);
+  assert.equal(await blockedMod.kernel(), null);
+  assert.equal(compileCalls, 1, 'CompileError vĩnh viễn phải được ghi nhớ, không gọi lại ở mỗi khối');
+});
