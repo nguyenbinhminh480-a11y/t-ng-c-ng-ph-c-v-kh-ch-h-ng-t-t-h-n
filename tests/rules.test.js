@@ -3,6 +3,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
+import { gzipSync } from 'node:zlib';
+import { createHash } from 'node:crypto';
 import { Store } from '../web/js/service/store.js';
 import { ours } from '../web/js/ui/notice.js';
 
@@ -20,8 +22,8 @@ const LAYERS = {
   service: { may: ['core', 'io', 'service'], bans: `${PAGE}|${NET}|${KEEP}` },
   ui: { may: ['core', 'service', 'ui'], bans: `${NET}|${KEEP}` },
 };
-const ENTRIES = ['web/js/main.js', 'web/js/worker.js', 'web/js/guard.js'], OURS = WEB.filter(f => f.endsWith('.js')), layer = f => f.match(/^web\/js\/(\w+)\//)?.[1];
-const needs = f => [...text(f).matchAll(/^(?:import|export)[^'"]*?from ['"](\.[^'"]+)['"]|^import ['"](\.[^'"]+)['"]|\bimport\(['"](\.[^'"]+)['"]\)/gm)].map(m => path.posix.join(path.posix.dirname(f), m[1] ?? m[2] ?? m[3]));
+const ENTRIES = ['web/js/main.js', 'web/js/worker.js', 'web/js/guard.js', 'web/sw.js'], OURS = WEB.filter(f => f.endsWith('.js')), layer = f => f.match(/^web\/js\/(\w+)\//)?.[1];
+const needs = (f, lazy = true) => [...text(f).matchAll(/^(?:import|export)[^'"]*?from ['"](\.[^'"]+)['"]|^import ['"](\.[^'"]+)['"]|\bimport\(['"](\.[^'"]+)['"]\)/gm)].filter(m => lazy || !m[3]).map(m => path.posix.join(path.posix.dirname(f), m[1] ?? m[2] ?? m[3])); // lazy: kể cả mã chỉ tải khi cần
 const plain = f => text(f).replace(/\/\*[^]*?\*\/|(?<![:'"])\/\/.*$/gm, ''); // bỏ lời chú
 
 test('mỗi tệp mã thuộc một tầng, và tầng chỉ gọi những tầng bên dưới', () => {
@@ -47,10 +49,10 @@ test('mã không nạp vòng tròn, và phần chạy trong worker không đụn
   for (const f of inWorker) assert.doesNotMatch(plain(f), /\b(document|window|localStorage)\b/, `${f} chạy trong worker, ở đó không có trang`);
 });
 
-test('trang chỉ biết một địa chỉ bên ngoài: Binance, và chỉ ra mạng bằng fetch ở hai chỗ', () => {
+test('trang chỉ biết một địa chỉ bên ngoài: Binance, và chỉ ra mạng bằng fetch ở năm chỗ', () => {
   const hosts = new Set(CODE.flatMap(f => [...text(f).matchAll(/https?:\/\/([\w.-]+)/g)].map(m => m[1])));
   assert.deepEqual([...hosts].sort(), ['data-api.binance.vision', 'www.w3.org']); // w3.org là tên không gian của SVG, không phải lời gọi
-  assert.deepEqual(OURS.filter(f => /\bfetch\(/.test(plain(f))).sort(), ['web/js/io/binance.js', 'web/js/io/net.js', 'web/js/main.js']);
+  assert.deepEqual(OURS.filter(f => /\bfetch\(/.test(plain(f))).sort(), ['web/js/guard.js', 'web/js/io/binance.js', 'web/js/io/net.js', 'web/js/main.js', 'web/sw.js']);
   for (const f of OURS) assert.doesNotMatch(plain(f), /\b(?:XMLHttpRequest|WebSocket|EventSource|sendBeacon|WebTransport|RTCPeerConnection|importScripts)\b/, f);
 });
 
@@ -58,6 +60,50 @@ test('mọi câu báo lỗi trong mã đều viết cho người dùng đọc, n
   const texts = OURS.flatMap(f => [...plain(f).matchAll(/new \w*(?:Error|Exception)\((['"`])(.+?)\1/g)].map(m => [f, m[2]]));
   assert.ok(texts.length > 25, `chỉ thấy ${texts.length} câu`);
   assert.deepEqual(texts.filter(([, message]) => !ours({ message })), []);
+});
+
+test('tệp nào trang, kiểu chữ hay bản khai báo cài đặt nhắc tới cũng có thật', () => {
+  const app = JSON.parse(text('web/manifest.webmanifest')), named = [...app.icons.map(i => i.src), app.start_url, ...[...text('web/index.html').matchAll(/(?:src|href)="(?!data:|#|https:)([^"]+)"/g), ...text('web/style.css').matchAll(/url\(([^)]+)\)/g)].map(m => m[1])];
+  assert.ok(named.length > 10);
+  for (const f of named) assert.ok(!f.startsWith('/') && existsSync(at(`web/${f.split('#')[0]}`)), `${f} không có, hoặc không tính từ thư mục của trang`);
+});
+
+test('trang xin sớm đúng những tệp mà lần mở đầu cần, và gói tải lần đầu dưới trần', () => {
+  const reach = (...from) => { for (const f of from) for (const g of needs(f, false)) if (!from.includes(g)) from.push(g); return from; };
+  const early = text('web/index.html').match(/<script src="js\/guard\.js" data-next="([^"]*)">/)?.[1] ?? assert.fail('không còn danh sách xin sớm'), want = reach('web/js/main.js').slice(1).map(f => f.slice(7, -3)).sort().join(' ');
+  assert.equal(early, want, `danh sách đúng là:\n${want}`); assert.match(text('web/js/guard.js'), /dataset\.next/);
+  // Từ lúc mở tới lúc tìm được trên nến trực tiếp, máy chủ nén gzip. Bộ đọc ảnh và ảnh mẫu chỉ tải khi mở màn ảnh, không được lẫn vào đây.
+  const all = new Set(['web/index.html', 'web/style.css', 'web/js/guard.js', 'web/data/manifest.json', ...reach('web/js/main.js'), ...reach('web/js/worker.js'), ...WEB.filter(f => f.endsWith('.woff2'))]);
+  for (const f of all) assert.doesNotMatch(f, /core\/reader/);
+  const kb = [...all].reduce((s, f) => s + (f.endsWith('.woff2') ? statSync(at(f)).size : gzipSync(readFileSync(at(f)), { level: 6 }).length), 0) / 1000, max = MOC['trang']['trần tải lần mở đầu, đã nén (KB)'];
+  assert.ok(kb <= max, `lần mở đầu phải tải ${kb.toFixed(1)} KB, trần là ${max} KB`);
+});
+
+test('tệp lấy từ ngoài đúng từng byte với bản đã ghi nguồn gốc, và không tệp nào thiếu nguồn', () => {
+  const book = JSON.parse(text('tools/vendor.json')), OUTSIDE = [...WEB.filter(f => f.startsWith('web/vendor/')), ...files('tests/bench/vendor')];
+  assert.deepEqual(book.map(x => x['tệp']).sort(), OUTSIDE.filter(f => !f.endsWith('LICENSE')).sort());
+  for (const x of book) assert.equal(createHash('sha256').update(readFileSync(at(x['tệp']))).digest('hex'), x.sha256, `${x['tệp']} khác với bản dựng từ ${x['gói']}`);
+});
+
+test('quy trình trên GitHub: mã ngoài ghim đúng bản, quyền ghi chỉ có ở bước đăng, và bước đó không chạy lệnh nào', () => {
+  const flows = files('.github/workflows'), jobs = f => text(f).split(/^jobs:\n/m)[1].split(/^(?= {2}\w+:)/m);
+  assert.ok(flows.length >= 2);
+  for (const f of flows) {
+    const doc = text(f);
+    assert.match(doc, /^permissions: \{ contents: read \}$/m, `${f}: mặc định chỉ được đọc`);
+    assert.doesNotMatch(doc, /pull_request_target|workflow_run|secrets\.|\$\{\{[^}]*(?:head_ref|\.title|\.body|\.message)/, `${f}: người ngoài mở PR là chen được lệnh vào`);
+    assert.deepEqual(doc.split('\n').filter(l => /^\s+(?:- )?run:.*\$\{\{ *(?:inputs|vars|github\.event)/.test(l)), [], `${f}: chữ do người gõ vào thì đi qua env, không ghép thẳng vào lệnh`);
+    for (const [, u] of doc.matchAll(/\buses: (.+)/g)) assert.match(u, /^(?:\.\/\.github\/workflows\/\w+\.yml|actions\/[\w-]+@[0-9a-f]{40} # v\d+)$/, `${f}: tên bản có thể bị trỏ sang mã khác, mã băm thì không`);
+    for (const [cmd] of doc.matchAll(/\b(?:npm (?:ci|i|install)|pip install)\b.*/g)) assert.match(cmd, /^npm ci --ignore-scripts$|^pip install -r tools\/requirements\.txt$|^pip install(?: [\w-]+==[\d.]+)+$/, f);
+    for (const job of jobs(f).filter(j => /: write\b/.test(j))) { assert.doesNotMatch(job, /\brun:/); assert.deepEqual([...job.matchAll(/uses: (.+?)@/g)].map(m => m[1]), ['actions/deploy-pages']); }
+  }
+  for (const [, spec] of text('tools/requirements.txt').matchAll(/^(\w[^\\]*)/gm)) assert.match(spec, /^[\w-]+==[\d.]+ $/); // và gói nào cũng kèm mã băm, nên pip tự từ chối tệp lạ
+  assert.equal((text('tools/requirements.txt').match(/^\w/gm)).length, (text('tools/requirements.txt').match(/^\w.*\\\n +--hash=sha256:/gm)).length);
+});
+
+test('số hiệu cách ghi tệp nến ở trang và ở công cụ dựng kho là một', () => {
+  const at = (f, re) => text(f).match(re)?.[1] ?? assert.fail(f);
+  assert.equal(at('web/js/core/catalog.js', /const FORMAT = (\d+);/), at('tools/build.py', /^FORMAT = (\d+) /m));
 });
 
 test('không tệp nào của trang bị bỏ quên, tổng dung lượng dưới trần', () => {

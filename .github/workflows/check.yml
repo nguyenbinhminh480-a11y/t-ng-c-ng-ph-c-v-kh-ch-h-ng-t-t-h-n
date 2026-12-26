@@ -1,4 +1,5 @@
-# Chạy đúng những bước của `npm run check`, chia ra ba máy cho nhanh. Bước nào làm gì: xem tools/check.mjs.
+# Chạy đúng những bước của `npm run check`, chia ra nhiều máy cho nhanh, và thêm Safari thật. Bước nào làm gì: xem tools/check.mjs.
+# Mã ngoài ghim bằng mã băm của đúng bản đã xem, vì tên bản có thể bị trỏ sang mã khác. Dependabot đổi giúp khi có bản mới.
 name: Kiểm tra
 on:
   pull_request:
@@ -15,15 +16,40 @@ jobs:
       fail-fast: false
       matrix: { steps: [ruff oxlint js py, web, anh] }
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with: { node-version: 24, cache: npm }
       - run: npm ci --ignore-scripts
       - if: contains(matrix.steps, 'py')
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with: { python-version: '3.13' }
       - if: contains(matrix.steps, 'py')
         run: pip install -r tools/requirements.txt
       - if: ${{ !contains(matrix.steps, 'py') }}
         run: npm run browser
       - run: node tools/check.mjs ${{ matrix.steps }}
+  safari:
+    name: Safari trên ${{ matrix.kind }}
+    runs-on: macos-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix: { kind: [mac, iphone] }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with: { node-version: 24 }
+      - run: sudo safaridriver --enable
+      - run: node tests/safari.mjs ${{ matrix.kind }}
+  nguon:
+    # Mã máy WebAssembly và phông chữ đã rút gọn là hai thứ mắt người không đọc được, nên dựng lại từ nguồn rồi so từng byte với tệp trong repo.
+    name: nguồn gốc
+    runs-on: ubuntu-24.04 # có sẵn clang 18 và lld 18, đúng bản đã dùng để dịch
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with: { python-version: '3.13' }
+      - run: pip install fonttools==4.60.1 brotli==1.1.0
+      - run: python3 tools/vendor.py
+      - run: node tools/kernel/build.mjs --check

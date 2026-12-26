@@ -5,7 +5,7 @@ import { mkdtemp, mkdir, rm, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { createStaticServer } from '../tools/serve.mjs';
-import { CSP } from '../tools/csp.mjs';
+import { CSP } from '../tools/stamp.mjs';
 
 function request(port, reqPath, method = 'GET') {
   return new Promise((resolve, reject) => {

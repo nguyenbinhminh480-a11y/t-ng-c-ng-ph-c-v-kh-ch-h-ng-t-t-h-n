@@ -1,14 +1,10 @@
-// Thử toàn bộ thao tác trong trình duyệt thật, khổ máy tính và điện thoại.   node tests/e2e.cjs [thư mục ảnh chụp] [lọc theo tên]
-const { chromium, devices } = require('playwright'), assert = require('assert/strict'), http = require('http'), fs = require('fs'), os = require('os'), path = require('path'), zlib = require('zlib');
-const WEB = path.resolve(__dirname, '../web'), FX = path.resolve(__dirname, 'fixtures'), OUT = process.argv[2];
-const mime = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.woff2': 'font/woff2' };
-let lock; // ghi chính sách kết nối vào trang như lúc đăng thật
-const srv = http.createServer((q, r) => {
-  const f = path.join(WEB, decodeURIComponent(q.url.split('?')[0]).replace(/\/$/, '/index.html'));
-  fs.readFile(f, (e, b) => { r.statusCode = e ? 404 : 200; r.setHeader('content-type', mime[path.extname(f)] || 'application/octet-stream'); r.end(f.endsWith('.html') ? lock(String(b)) : b); });
-});
+// Thử toàn bộ thao tác trong trình duyệt thật, khổ máy tính và điện thoại.   node tests/e2e.cjs [thư mục ảnh chụp] [lọc theo tên] [chromium | firefox | webkit]
+const { devices, ...engines } = require('playwright'), assert = require('assert/strict'), fs = require('fs'), os = require('os'), path = require('path'), zlib = require('zlib'), { WEB, Host, publish, close } = require('./site.cjs');
+const FX = path.resolve(__dirname, 'fixtures'), OUT = process.argv[2], ENGINE = process.argv[4] || 'chromium';
+let home; // máy chủ chung của các kịch bản: trang đã đóng dấu như lúc đăng thật
 const MAN = JSON.parse(fs.readFileSync(path.join(WEB, 'data/manifest.json'))).assets, API = 'https://data-api.binance.vision/**', M = 60000;
-// Không bài nào gọi Binance thật: hoặc chặn hẳn, hoặc trả lời bằng sàn giả.
+// Không bài nào gọi Binance thật: hoặc chặn hẳn, hoặc trả lời bằng sàn giả. Lời gọi nào lọt qua cũng chỉ tới một cổng không ai nghe.
+const NOWHERE = { server: 'http://127.0.0.1:9', bypass: '127.0.0.1' };
 const offline = p => p.route(API, r => r.abort());
 // n nến của kho, từ nến chứa thời điểm iso. -> { at, px }
 async function cut(asset, tf, iso, n) {
@@ -21,27 +17,28 @@ async function market() {
   const { FakeBinance } = await import('./fake-binance.js'), t0 = Date.now(), end = Math.ceil(Math.max(...Object.values(MAN).map(a => a.tf['1m'].end)) / (15 * M)) * 15 * M + 15 * M - 100000;
   const x = new FakeBinance({ assets: MAN }, () => end + x.skip + Date.now() - t0);
   Object.assign(x, { skip: 0, down: false, clock: end + 7 * M });
-  x.attach = async p => {
-    await p.clock.install({ time: x.clock });
+  x.attach = async p => { await p.clock.install({ time: x.clock }); await x.serve(p); };
+  x.serve = async p => {
     await p.route(API, r => { if (x.down) return r.abort(); const { status, body } = x.reply(new URL(r.request().url())); return r.fulfill({ status, json: body, headers: { 'access-control-allow-origin': '*' } }); });
   };
   x.forward = async (p, ms) => { x.skip += ms; await p.clock.fastForward(ms); }; // cả sàn lẫn máy người xem cùng nhảy tới
   return x;
 }
 
-// first(p): việc cần làm trước khi trang mở, ví dụ chặn một tệp.
-async function open(br, name, opt, site, first) {
-  const ctx = await br.newContext({ locale: 'vi-VN', timezoneId: 'Asia/Ho_Chi_Minh', ...opt }), p = await ctx.newPage();
+// first(p): việc cần làm trước khi trang mở, ví dụ chặn một tệp. host: máy chủ riêng, khi kịch bản cần đổi bản hay cắt mạng.
+async function open(br, name, opt, site, first, host = home, at = '') {
+  if (ENGINE === 'firefox') { opt = { ...opt }; delete opt.isMobile; } // Firefox của Playwright không có kiểu điện thoại, chỉ có khổ màn hình và ngón tay
+  const ctx = await br.newContext({ locale: 'vi-VN', timezoneId: 'Asia/Ho_Chi_Minh', proxy: NOWHERE, ...opt }), p = await ctx.newPage();
   p.setDefaultTimeout(12000);
   p.errors = [];
   p.on('pageerror', e => p.errors.push(e.message));
-  p.on('console', m => { if (/Content.Security.Policy/i.test(m.text())) p.errors.push(m.text()); });
+  p.on('console', m => { if (/Content.Security.Policy|Trusted ?(?:Type|Script|HTML)/i.test(m.text())) p.errors.push(m.text()); }); // trang bị chính luật của nó chặn
   // Lời hứa về riêng tư: trang, kể cả worker, chỉ đọc tệp của chính nó và hỏi giá ở Binance, không gửi gì đi.
-  ctx.on('request', q => { const u = new URL(q.url()); if (q.method() !== 'GET' || !(u.port === String(srv.address().port) || u.hostname === 'data-api.binance.vision' || /^(data|blob):$/.test(u.protocol))) p.errors.push(`gọi ra ngoài: ${q.method()} ${u.href.slice(0, 120)}`); });
+  ctx.on('request', q => { const u = new URL(q.url()); if (q.method() !== 'GET' || !(u.origin === new URL(host.url).origin || u.hostname === 'data-api.binance.vision' || /^(data|blob):$/.test(u.protocol))) p.errors.push(`gọi ra ngoài: ${q.method()} ${u.href.slice(0, 120)}`); });
   p.bins = []; p.on('request', q => { const [, f] = q.url().match(/data\/(.*\.bin)\?/) ?? []; if (f) p.bins.push(f); }); // những tệp nến đã hỏi tới
   await (site ? site.attach(p) : offline(p));
   await first?.(p);
-  await p.goto(`http://127.0.0.1:${srv.address().port}/`);
+  await p.goto(host.url + at);
   if (!first) await p.waitForFunction(() => document.getElementById('scope-summary')?.textContent.trim().length > 0);
   p.snap = s => OUT && p.screenshot({ path: `${OUT}/${name}-${s}.png` });
   p.done = async () => { assert.deepEqual(p.errors, []); await ctx.close(); };
@@ -54,12 +51,26 @@ const openScan = async p => {
   await p.waitForSelector('#by-photo', { state: 'visible' });
   await p.waitForFunction(() => document.getElementById('shot-wait').hidden && /nến/.test(document.getElementById('read-count').textContent));
 };
+const ready = p => p.waitForSelector('#find:enabled', { state: 'attached' }); // trang đã mở xong và tìm được
 const noSideScroll = async p => assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'trang bị tràn ngang');
 // Ảnh PNG một màu w×h: tệp bé tí mà mở ra thì khổng lồ.
 const plain = (w, h) => {
   const u32 = (...a) => { const b = Buffer.alloc(4 * a.length); a.forEach((v, i) => b.writeUInt32BE(v, 4 * i)); return b; }, chunk = (kind, data) => { const b = Buffer.concat([Buffer.from(kind), data]); return Buffer.concat([u32(data.length), b, u32(zlib.crc32(b))]); };
   return Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), chunk('IHDR', Buffer.concat([u32(w, h), Buffer.from([1, 0, 0, 0, 0])])), chunk('IDAT', zlib.deflateSync(Buffer.alloc((Math.ceil(w / 8) + 1) * h))), chunk('IEND', Buffer.alloc(0))]);
 };
+// Mọi cách mà mã lạ có thể dùng để gửi một thứ tới địa chỉ khác, trong trang và trong worker.
+const LEAKS = {
+  page: {
+    fetch: u => fetch(u), beacon: u => navigator.sendBeacon(u, 'x'), socket: u => new WebSocket(u.replace('http', 'ws')), stream: u => new EventSource(u), xhr: u => { const x = new XMLHttpRequest(); x.open('POST', u); x.send('x'); },
+    img: u => { new Image().src = u; }, css: u => { document.body.style.backgroundImage = `url(${u})`; }, module: u => import(u), script: u => { document.body.append(Object.assign(document.createElement('script'), { src: u })); },
+    frame: u => { document.body.append(Object.assign(document.createElement('iframe'), { src: u })); }, style: u => { document.head.append(Object.assign(document.createElement('link'), { rel: 'stylesheet', href: u })); },
+    form: u => { const f = Object.assign(document.createElement('form'), { action: u, method: 'post', target: 'ra' }); document.body.append(f); f.submit(); },
+    worker: u => { new Worker(URL.createObjectURL(new Blob([`fetch('${u}')`], { type: 'text/javascript' }))); },
+  },
+  worker: { fetch: u => fetch(u), socket: u => new WebSocket(u.replace('http', 'ws')), stream: u => new EventSource(u), xhr: u => { const x = new XMLHttpRequest(); x.open('POST', u); x.send('x'); } },
+};
+// Chạy như mã của chính trang chứ không phải lệnh từ bộ thử: lệnh từ bộ thử được miễn vài điều cấm.
+const act = (where, f, arg) => where.evaluate(`new Promise(ok => setTimeout(() => { let r; try { r = (${f})(${JSON.stringify(arg)}); } catch (e) { ok('chặn: ' + e.name); return; } Promise.resolve(r).then(() => ok('được'), e => ok('chặn: ' + e.name)); setTimeout(ok, 1500, 'được'); }))`);
 // Mọi thứ đang hiện trên màn hình đạt WCAG 2.2 mức AA theo axe-core.
 const AXE = fs.readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8');
 const fair = async (p, where) => {
@@ -72,6 +83,23 @@ const openPop = async (p, btn, panel) => { if (!await p.locator(panel).isVisible
 const pickAsset = async (p, btn, pop, list, asset) => { await openPop(p, btn, pop); await p.click(`${list} [data-asset="${asset}"]`); };
 const pickTf = async (p, btn, pop, grid, tf) => { await openPop(p, btn, pop); await p.click(`${grid} [data-tf="${tf}"]`); };
 const text = (p, s) => p.textContent(s), says = (p, sel, re) => p.waitForFunction(([s, r]) => { const b = document.querySelector(s); return b.checkVisibility() && new RegExp(r).test(b.textContent); }, [sel, re.source]);
+
+// Trang đã giữ trọn bản đang chạy trên máy. -> số hiệu bản
+const version = p => p.evaluate(() => document.documentElement.dataset.version), held = async p => { await p.evaluate(async () => { await navigator.serviceWorker.ready; }); return version(p); };
+// Lần thử nhận bản mới gần nhất ra sao: 'installed' là đã có đủ mọi tệp, 'redundant' là bỏ.
+const tried = p => p.evaluate(async () => {
+  const reg = await navigator.serviceWorker.getRegistration(), w = reg.waiting ?? reg.installing ?? await new Promise(ok => { reg.onupdatefound = () => ok(reg.installing); reg.update(); });
+  while (w.state === 'installing') await new Promise(ok => { w.addEventListener('statechange', ok, { once: true }); });
+  return w.state;
+});
+// Những tệp của trang đang giữ trên máy, theo đúng nội dung thật -> { tệp: mã băm }
+const shelf = p => p.evaluate(async () => {
+  const out = {}, c = await caches.open('trang');
+  for (const r of await c.keys()) { const sum = await crypto.subtle.digest('SHA-256', await (await c.match(r)).arrayBuffer()), f = new URL(r.url).pathname.replace('/soi-nen/', ''); if (out[f]) throw new Error(`giữ hai bản của ${f}`); out[f] = Array.from(new Uint8Array(sum, 0, 8), b => b.toString(16).padStart(2, '0')).join(''); }
+  return out;
+});
+const listed = dir => JSON.parse(fs.readFileSync(`${dir}/sw.js`, 'utf8').match(/const FILES = (\{.*?\}), CSP/)[1]), edit = (f, from, to) => dir => { const text = fs.readFileSync(`${dir}/${f}`, 'utf8'); assert.ok(text.includes(from), f); fs.writeFileSync(`${dir}/${f}`, text.replace(from, to)); };
+const BARE = { attach() {} }; // không chặn gì bằng route(): chặn kiểu đó làm trình duyệt thôi nhớ tạm, mà đây chính là thứ cần thử
 
 const only = process.argv[3];
 const tests = {
@@ -183,13 +211,13 @@ const tests = {
     await p.done();
   },
   async 'máy tính: worker không nạp được thì trang tự làm, vẫn bấm được, dừng được, và lần sau thử worker lại'(br) {
-    const p = await open(br, 'khongworker', {}, null, p => p.addInitScript(() => { const W = Worker; window.Worker = function (url, o) { return new W(window.alive ? url : '/khong-co.js', o); }; }));
+    const p = await open(br, 'khongworker', {}, null, p => p.route('**/js/worker.js', r => r.abort()));
     const list = () => p.$$eval('#hits .where', a => a.map(e => e.innerText).join('|')), find = async set => { await openPop(p, '#scope-btn', '#scope-pop'); await p.click(`#tf-sets [data-set="${set}"]`); await p.click('#find'); }, done = () => p.waitForSelector('#find', { state: 'visible', timeout: 60000 });
     await p.waitForFunction(() => document.getElementById('scope-summary')?.textContent.trim().length > 0);
-    await openScan(p); assert.equal(p.workers().length, 0); // đọc nến trong ảnh mẫu và tìm đều chạy ngay trên trang
+    await openScan(p); await p.waitForTimeout(100); assert.equal(p.workers().length, 0); // đọc nến trong ảnh mẫu và tìm đều chạy ngay trên trang
     await find(3); await says(p, '#bar-text', /Đã so [1-9]/); const t = Date.now(); await p.click('#stop'); await done(); assert.ok(Date.now() - t < 2000, `bấm Dừng mà ${Date.now() - t} ms sau mới dừng`);
     await find(0); await done(); const slow = await list(); assert.equal(slow.split('|').length, 20);
-    await p.evaluate(() => { window.alive = true; }); await find(0); await done(); assert.equal(await list(), slow); assert.ok(p.workers().length, 'mạng ổn lại thì phải dùng worker');
+    await p.unroute('**/js/worker.js'); await find(0); await done(); assert.equal(await list(), slow); assert.ok(p.workers().length, 'mạng ổn lại thì phải dùng worker');
     assert.ok(await p.isHidden('#error')); await p.done();
   },
   async 'máy tính: tệp sai, ảnh trống, dán ảnh'(br) {
@@ -202,7 +230,7 @@ const tests = {
     const blank = Buffer.from(await p.evaluate(async () => { const c = new OffscreenCanvas(400, 300), g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, 400, 300); return [...new Uint8Array(await (await c.convertToBlob()).arrayBuffer())]; }));
     await p.setInputFiles('#file', { name: 'b.png', mimeType: 'image/png', buffer: blank });
     await p.waitForFunction(() => /Không thấy hai màu/.test(document.getElementById('error').textContent)); assert.ok(await p.isDisabled('#find') || await p.isHidden('#find'));
-    await p.evaluate(async () => { const b = await (await fetch('sample.png')).blob(), d = new DataTransfer(); d.items.add(new File([b], 'x.png', { type: 'image/png' })); dispatchEvent(new ClipboardEvent('paste', { clipboardData: d })); });
+    await p.evaluate(async () => { const b = await (await fetch('sample.webp')).blob(), d = new DataTransfer(); d.items.add(new File([b], 'x.webp', { type: 'image/webp' })); dispatchEvent(new ClipboardEvent('paste', { clipboardData: d })); });
     await p.waitForFunction(() => /64 nến/.test(document.getElementById('read-count').textContent)); assert.ok(await p.isHidden('#error'));
     await openPop(p, '#scope-btn', '#scope-pop');
     for (const k of await p.$$eval('#as-chips [aria-pressed=true]', l => l.map(b => b.dataset.asset))) await p.click(`#as-chips [data-asset="${k}"]`);
@@ -313,6 +341,76 @@ const tests = {
     await openPop(p, '#scope-btn', '#scope-pop'); await p.click('#tf-sets button:nth-child(1)'); await p.click('#find'); await p.waitForSelector('#hits li', { timeout: 20000 });
     await p.snap('kho'); await p.done();
   },
+  async 'máy tính: mã lạ trong trang hay trong worker không gửi được gì ra ngoài, không chèn được HTML, không chạy được tệp khác'(br) {
+    const heard = [], spy = require('http').createServer((q, r) => { heard.push(q.url); r.setHeader('access-control-allow-origin', '*'); r.end(); }).on('upgrade', (q, s) => { heard.push(q.url); s.destroy(); }); Host.all.push({ close: () => { spy.close(); spy.closeAllConnections(); } });
+    await new Promise(ok => { spy.listen(0, '127.0.0.1', ok); }); const to = `http://127.0.0.1:${spy.address().port}/`;
+    const p = await open(br, 'tancong', {}); await openScan(p); const free = await p.context().newPage(); await free.goto(`${to}trang`); await free.evaluate(() => { new Worker(URL.createObjectURL(new Blob(['']))); }); await free.waitForTimeout(100);
+    const sealed = async (who, where) => { for (const [way, f] of Object.entries(LEAKS[who])) { heard.length = 0; await act(where, f, `${to}${way}`); await p.waitForTimeout(120); assert.deepEqual(heard, [], `${who} ${way}: gửi được ra ngoài`); } };
+    for (const who of ['page', 'worker']) for (const [way, f] of Object.entries(LEAKS[who])) { heard.length = 0; await act(who === 'page' ? free : free.workers()[0], f, `${to}${way}`); await free.waitForTimeout(120); assert.ok(heard.some(u => u.startsWith(`/${way}`)), `${who} ${way}: ở trang không có chính sách thì phải gửi được, không thì bài này không thử được gì`); }
+    await sealed('page', p); assert.match(p.workers()[0].url(), /^blob:/); await sealed('worker', p.workers()[0]);
+    await held(p); await p.reload(); await openScan(p); assert.match(p.workers()[0].url(), /js\/worker\.js$/, 'có bản giữ trên máy thì worker mở thẳng từ tệp'); await sealed('worker', p.workers()[0]);
+    const doors = [() => { document.createElement('div').innerHTML = '<b>x</b>'; }, () => { document.body.insertAdjacentHTML('beforeend', '<b>x</b>'); }, () => Reflect.get(window, 'eval')('1'), () => new Function('return 1')(), () => new Worker('js/guard.js'), () => navigator.serviceWorker.register('js/guard.js'), () => { document.createElement('script').src = 'js/guard.js'; }, () => trustedTypes.createPolicy('soi-nen', {}), () => trustedTypes.createPolicy('khác', {})];
+    for (const f of doors) assert.match(await act(p, f), /^chặn/, String(f));
+    p.errors.length = 0; await p.done();
+  },
+  async 'máy tính: worker chết giữa chừng thì trang giao lại việc, vẫn ra đủ kết quả'(br) {
+    const site = await market(), p = await open(br, 'worker', {}, site), gate = {}; gate.open = new Promise(ok => { gate.go = ok; });
+    await says(p, '#lv-price', /USDT/); await p.route('**/*.bin?*', async r => { await gate.open; await r.continue(); });
+    await openPop(p, '#scope-btn', '#scope-pop'); await p.click('#tf-sets button:nth-child(2)'); await p.click('#find'); await p.waitForSelector('#progress', { state: 'visible' }); await p.waitForTimeout(500); assert.ok(p.workers().length > 0);
+    for (const w of p.workers()) await w.evaluate(() => self.close()).catch(() => {}); // như khi điện thoại hết bộ nhớ: worker biến mất, không báo gì
+    gate.go();
+    for (let k = 0; k < 6; k++) { await p.clock.fastForward(5100); await p.waitForTimeout(50); }
+    await p.waitForSelector('#find', { state: 'visible', timeout: 20000 }); assert.equal(await p.locator('#hits li').count(), 20); assert.ok(await p.isHidden('#error')); await p.done();
+  },
+  async 'điện thoại: cài được ra màn hình chính; mất mạng vẫn mở được trang, đọc được ảnh và tìm được'(br) {
+    const { defaultBrowserType, ...phone } = devices['Pixel 7'], site = await new Host(home.dir).open(), p = await open(br, 'caidat', phone, BARE, null, site), hits = () => p.$$eval('#hits .where', l => l.map(e => e.innerText));
+    await ready(p); await p.tap('#find'); await p.waitForSelector('#hits li'); const before = await hits(); assert.equal(before.length, 20); await held(p);
+    const cdp = await p.context().newCDPSession(p), { installabilityErrors: bad } = await cdp.send('Page.getInstallabilityErrors'), { errors } = await cdp.send('Page.getAppManifest');
+    assert.deepEqual([...bad.map(b => b.errorId).filter(id => id !== 'in-incognito'), ...errors.map(e => e.message)], []);
+    site.close(); await p.reload(); await p.waitForSelector('#hits li'); assert.deepEqual(await hits(), before, 'mất mạng vẫn tự ra đúng những đoạn đó');
+    await p.waitForFunction(() => /chưa lấy được nến mới hơn/.test(document.getElementById('status').textContent)); assert.ok(await p.isHidden('#error')); await p.snap('matmang');
+    await openScan(p); assert.match(await text(p, '#read-count'), /^64 nến/); await ready(p); await p.tap('#find'); await p.waitForSelector('#hits li'); assert.equal(await p.locator('#hits li').count(), 20); assert.ok(await p.isHidden('#error')); await p.done();
+  },
+  async 'máy tính: có bản mới thì báo, bấm là mọi tab cùng đổi trọn gói, không còn tệp cũ'(br) {
+    const a = await publish(edit('sw.js', 'self.onfetch = e => {', "self.onfetch = e => { new BroadcastChannel('dem').postMessage(e.request.url);")), b = await publish(edit('js/ui/results.js', 'export', '/* bản sau */ export')), site = await new Host(a).open();
+    const p = await open(br, 'doiban', {}, BARE, p => p.addInitScript(() => { globalThis.woke = []; new BroadcastChannel('dem').onmessage = e => woke.push(e.data); }), site), one = await held(p); // woke: những lời gọi đã đánh thức service worker
+    await p.reload(); await ready(p); assert.deepEqual(await shelf(p), listed(a)); assert.equal(await p.locator('#fresh .main').count(), 0);
+    const q = await p.context().newPage(); await q.goto(site.url); await ready(q);
+    site.dir = b; await p.reload(); await p.waitForSelector('#fresh .main'); assert.equal(await version(p), one, 'chưa bấm thì vẫn là bản cũ'); assert.deepEqual(await p.evaluate(async () => (await (await fetch('js/ui/results.js')).text()).includes('bản sau')), false);
+    await p.waitForFunction(() => woke.some(u => u.includes('sample.webp')) || (fetch('sample.webp'), false)); const woke = await p.evaluate(() => woke);
+    assert.ok(woke.filter(u => u.includes('/js/')).length > 30, 'mã của trang phải lấy từ bản giữ trên máy');
+    if (ENGINE === 'chromium') assert.deepEqual(woke.filter(u => /\/data\/|binance\.vision/.test(u)), [], 'kho nến và sàn phải đi thẳng, không đánh thức service worker'); // Firefox và Safari chưa biết đi thẳng
+    await p.click('#fresh .main'); for (const t of [p, q]) { await t.waitForFunction(v => document.documentElement.dataset.version !== v, one); await ready(t); }
+    assert.equal(await version(p), await version(q)); assert.deepEqual(await shelf(p), listed(b)); assert.equal(await p.locator('#fresh .main').count(), 0); site.close(); await p.done();
+  },
+  async 'máy tính: bản cũ còn dở việc nên trình duyệt chưa cho bản mới lên thay: vẫn đổi được sau vài giây, ở mọi tab'(br) {
+    const a = home.dir, b = await publish(edit('js/ui/results.js', 'export', '/* bản sau */ export')), site = await new Host(a).open(), p = await open(br, 'conban', {}, BARE, null, site), one = await held(p);
+    await p.reload(); await ready(p); const q = await p.context().newPage(); await q.goto(site.url); await ready(q);
+    site.dir = b; await p.reload(); await p.waitForSelector('#fresh .main');
+    site.stuck = true; await p.evaluate(async () => { const c = await caches.open('trang'); for (const r of await c.keys()) if (r.url.includes('sample.webp')) await c.delete(r); fetch('sample.webp').catch(() => {}); }); while (site.stuck === true) await p.waitForTimeout(20); // bản cũ đang chờ một tệp mãi không về
+    await p.click('#fresh .main'); await says(p, '#fresh', /Đang đổi sang bản mới/);
+    for (const t of [p, q]) await t.waitForFunction(v => document.documentElement.dataset.version !== v, one);
+    site.stuck.destroy(); for (const t of [p, q]) { await t.waitForFunction(() => navigator.serviceWorker.controller); await ready(t); } // có service worker cầm lái: mọi tệp lấy từ một bản đã so mã băm
+    assert.equal(await version(p), await version(q)); assert.deepEqual(await shelf(p), listed(b)); site.close(); await p.done();
+  },
+  async 'máy tính: bản mới tải xong từ lần trước thì lần mở sau tự đổi; mới đăng được nửa chừng thì vẫn dùng bản cũ nguyên vẹn'(br) {
+    const a = home.dir, b = await publish(edit('js/ui/results.js', 'export', '/* bản sau */ export')), half = await publish(), site = await new Host(a).open(), p = await open(br, 'nuachung', {}, BARE, null, site), one = await held(p);
+    fs.copyFileSync(`${b}/sw.js`, `${half}/sw.js`); fs.copyFileSync(`${b}/index.html`, `${half}/index.html`); // results.js trên máy chủ vẫn là tệp cũ
+    site.dir = half; await p.reload(); await ready(p); assert.equal(await tried(p), 'redundant'); assert.equal(await version(p), one); assert.equal(await p.locator('#fresh .main').count(), 0);
+    site.dir = b; assert.equal(await tried(p), 'installed'); await p.reload(); await p.waitForFunction(v => document.documentElement.dataset.version !== v, one); await ready(p);
+    assert.deepEqual(await shelf(p), listed(b)); assert.equal(await p.locator('#fresh .main').count(), 0); site.close(); await p.done();
+  },
+  async 'máy tính: bản mới hỏng ngay lúc mở thì tải lại là lấy thẳng từ máy chủ; kho đổi cách ghi thì tự sang bản đọc được'(br) {
+    const a = home.dir, dead = await publish(edit('js/main.js', 'window.started();', 'throw new Error("hỏng");')), site = await new Host(a).open(), p = await open(br, 'banhong', {}, BARE, null, site); await held(p);
+    await p.addInitScript(() => { const { unregister } = ServiceWorkerRegistration.prototype; ServiceWorkerRegistration.prototype.unregister = async function () { await new Promise(ok => { setTimeout(ok, 500); }); return unregister.call(this); }; }); // máy bận thì bỏ một bản cũng mất thời gian
+    site.dir = dead; await p.reload(); await p.click('#fresh .main'); await says(p, '#error', /Hãy tải lại trang/); p.errors.length = 0;
+    site.dir = a; await p.click('#error button'); await ready(p); const one = await held(p); // nút trong trang phải bỏ xong bản hỏng rồi mới tải lại
+    const next = await publish(dir => {
+      edit('js/core/catalog.js', 'const FORMAT = 1;', 'const FORMAT = 2;')(dir); const f = `${dir}/data/manifest.json`, man = JSON.parse(fs.readFileSync(f)); fs.rmSync(f); fs.writeFileSync(f, JSON.stringify({ ...man, format: 2, built: man.built + 1 }));
+    });
+    await p.reload(); await ready(p); assert.equal(await version(p), one);
+    site.dir = next; await p.reload(); await p.waitForFunction(v => document.documentElement.dataset.version !== v, one); await ready(p); assert.ok(await p.isHidden('#error')); site.close(); await p.done();
+  },
   async 'máy tính: hai tab cùng xem nến trực tiếp chỉ hỏi sàn như một tab'(br) {
     const site = await market(), p = await open(br, 'haitab', {}, site), live = t => says(t, '#lv-state', /^Trực tiếp$/), polls = async page => { const from = site.calls.length; for (let k = 0; k < 20; k++) { await site.forward(page, 1000); await page.waitForTimeout(60); } return site.calls.length - from; };
     await live(p); await p.waitForTimeout(500); const alone = await polls(p), q = await p.context().newPage(); await site.attach(q); await q.goto(p.url()); await live(q); await q.waitForTimeout(500);
@@ -412,15 +510,15 @@ for (const prefs of [{ tfs: '1h' }, { tfs: { a: 1 }, assets: 'BTC' }, { tfs: ['c
   };
 
 // Mỗi nhân một kịch bản một lúc: mở hết cùng lúc thì trang nào cũng chậm và bài thử hỏng oan.
-srv.listen(0, async () => {
-  ({ lock } = await import('../tools/csp.mjs'));
-  const br = await chromium.launch(), queue = Object.entries(tests).filter(([n]) => !only || n.includes(only)), total = queue.length; let bad = 0;
+(async () => {
+  home = await new Host(await publish()).open();
+  const br = await engines[ENGINE].launch(), queue = Object.entries(tests).filter(([n]) => !only || n.includes(only)), total = queue.length; let bad = 0;
   await Promise.all(Array.from({ length: Math.max(2, os.availableParallelism()) }, async () => {
     for (let next; (next = queue.shift());) {
       const [name, f] = next, t = Date.now(), took = () => `${((Date.now() - t) / 1000).toFixed(1)} s`;
       try { await f(br); console.log(`ok ${took()} ${name}`); } catch (e) { bad++; console.log(`HỎNG ${took()} ${name}\n${e.stack.split('\n').slice(0, 6).join('\n')}`); }
     }
   }));
-  await br.close(); srv.close(); process.exitCode = bad || !total ? 1 : 0;
+  await br.close(); close(); process.exitCode = bad || !total ? 1 : 0;
   console.log(total ? `${total - bad} kịch bản đạt, ${bad} hỏng` : `không có kịch bản nào tên có "${only}"`);
-});
+})();
