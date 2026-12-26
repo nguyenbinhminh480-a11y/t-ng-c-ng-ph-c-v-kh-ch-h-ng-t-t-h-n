@@ -70,6 +70,27 @@ test('tệp hỏng một bit, bị cụt, thừa đuôi hay là tệp của bả
   assert.throws(() => decode(file, hash(encode(any(400)))), /hỏng/);
 });
 
+test('tệp có checksum khớp nhưng header sai (n <= 0, bits vượt độ dài tệp/âm, state < LOW): báo "Tệp nến bị hỏng", không văng RangeError', async () => {
+  const { checksum } = await import('../web/js/codec.js');
+  const forged = (n, first, state, bits, extraWords = 0) => {
+    const buf = new ArrayBuffer(4 * (6 + extraWords));
+    const head = new Int32Array(buf);
+    head.set([n, first, state, bits], 2);
+    head.set(checksum(head));
+    return buf;
+  };
+  for (const buf of [
+    forged(1, 100, 32768, 10000, 0),
+    forged(1, 100, 32768, -32, 4),
+    forged(0, 100, 32768, 0, 4),
+    forged(-5, 100, 32768, 0, 4),
+    forged(1, 100, 100, 0, 4),
+    forged(1, 100, 32768, 0, 2), // R chiếm hết 2 từ u32, không còn từ SENTINEL nào cho W
+  ]) {
+    assert.throws(() => decode(buf), err => err instanceof Error && !(err instanceof RangeError) && /Tệp nến bị hỏng/.test(err.message));
+  }
+});
+
 test('giải được dù tệp nằm lệch trong bộ nhớ hay chung bộ nhớ với thứ khác', () => {
   const src = any(300), file = encode(src), want = decode(file);
   for (const off of [0, 1, 2, 3, 8]) { const big = new Uint8Array(file.length + 63).fill(255); big.set(file, off); assert.deepEqual(decode(big.subarray(off, off + file.length)), want); }
