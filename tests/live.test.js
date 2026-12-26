@@ -451,4 +451,53 @@ test('Feed.stored(): lưu lỗi storedErr khi không tải được kho dự ph�
   }
 });
 
+test('Feed.ensure() không gọi store.refresh() khi refresh:false và báo 418/429 về Live.pauseForRateLimit()', async () => {
+  const f = new Feed(stores.BTC, '5m');
+  await f.poll();
+  // Nhảy qua 1200 nến để chắc chắn có khoảng hổng giữa kho tĩnh và f.rows[0].
+  mock.timers.tick(5 * 1200 * M);
+  await f.poll();
+  assert.ok(stores.BTC.slot('5m', f.rows[0].t) > stores.BTC.count('5m'));
 
+  const origRefresh = stores.BTC.refresh.bind(stores.BTC);
+  let refreshCalls = 0;
+  let rateLimits = 0;
+  try {
+    // 1. Khi refresh:false (đang ngoại tuyến hoặc bị 418/429): tuyệt đối không gọi store.refresh().
+    stores.BTC.refresh = async () => { refreshCalls++; return origRefresh('5m'); };
+    const skipped = await f.ensure(1500, { refresh: false, onRateLimit: () => rateLimits++ });
+    assert.equal(skipped, false);
+    assert.equal(refreshCalls, 0, 'refresh:false không được gọi store.refresh() vượt rào backoff');
+    assert.equal(rateLimits, 0);
+
+    // 2. Khi refresh:true gặp HTTP 429: phải báo onRateLimit để Live bật thời gian nghỉ 60 giây.
+    stores.BTC.refresh = async () => {
+      refreshCalls++;
+      throw Object.assign(new Error('Binance trả lời 429'), { status: 429 });
+    };
+    const failed = await f.ensure(1500, { refresh: true, onRateLimit: () => rateLimits++ });
+    assert.equal(failed, false);
+    assert.equal(refreshCalls, 1);
+    assert.equal(rateLimits, 1, 'HTTP 429 từ store.refresh() phải báo ngược về Live');
+
+    // 3. Live.pauseForRateLimit() / Live.cooling chặn poll trong đúng 60 giây.
+    const live = new Live(() => {});
+    assert.equal(live.cooling, false);
+    live.pauseForRateLimit();
+    assert.equal(live.cooling, true);
+    let polled = 0;
+    live.set({ poll: async () => { polled++; } });
+    await rest();
+    assert.equal(polled, 0, 'đang cooling thì không được hỏi Binance');
+    mock.timers.tick(59_000);
+    await rest();
+    assert.equal(polled, 0);
+    mock.timers.tick(2_000);
+    await rest();
+    assert.equal(polled, 1, 'hết 60 giây nghỉ thì tự hỏi lại');
+    assert.equal(live.cooling, false);
+    live.set(null);
+  } finally {
+    stores.BTC.refresh = origRefresh;
+  }
+});
