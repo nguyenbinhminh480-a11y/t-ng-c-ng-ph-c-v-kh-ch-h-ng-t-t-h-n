@@ -423,33 +423,33 @@ test('kéo vạch trên khung phóng to (#grab): không bắn onChange sau reset
 
     // 1) reset() giữa lúc đang kéo vạch: move/up sau đó không được gọi onChange hay giữ lens cũ.
     await photo.open({ name: 'a.png' });
-    photo.select(0);
+    photo.editor.select(0);
     changes = 0;
     emit('loupe', 'pointerdown', { isPrimary: true, button: 0, pointerId: 1, pointerType: 'mouse', clientX: 150, clientY: 50, preventDefault() {} });
     photo.reset();
-    assert.equal(photo.lens, null, 'reset() phải xoá lens cũ');
+    assert.equal(photo.editor.lens, null, 'reset() phải xoá lens cũ');
     emit('loupe', 'pointermove', { pointerId: 1, clientX: 150, clientY: 10 });
     emit('loupe', 'pointerup', { pointerId: 1 });
     assert.equal(changes, 0, 'không được bắn onChange sau khi đã reset() giữa lúc kéo');
 
     // 2) pointercancel sau khi đã di chuyển vạch: khôi phục nguyên trạng nến, bỏ snapshot hoàn tác và không bắn onChange.
     await photo.open({ name: 'b.png' });
-    photo.select(0);
+    photo.editor.select(0);
     changes = 0;
     const before = { ...photo.candles[0] };
     emit('loupe', 'pointerdown', { isPrimary: true, button: 0, pointerId: 2, pointerType: 'mouse', clientX: 150, clientY: 50, preventDefault() {} });
     emit('loupe', 'pointermove', { pointerId: 2, clientX: 150, clientY: 10 });
     emit('loupe', 'pointercancel', { pointerId: 2 });
     assert.deepEqual(photo.candles[0], before, 'pointercancel phải khôi phục lại giá trị nến trước khi kéo');
-    assert.equal(photo.undo.length, 0, 'pointercancel không được để lại mục hoàn tác rác');
+    assert.equal(photo.editor.undo.length, 0, 'pointercancel không được để lại mục hoàn tác rác');
     assert.equal(changes, 0, 'pointercancel không được bắn onChange');
 
     // 3) khung phóng to kích thước 0x0 (k = 0): bỏ qua pointerdown, tránh ghi NaN vào nến.
     els.get('loupe').clientWidth = 0;
     els.get('loupe').clientHeight = 0;
     emit('loupe', 'pointerdown', { isPrimary: true, button: 0, pointerId: 3, pointerType: 'mouse', clientX: 0, clientY: 0, preventDefault() {} });
-    assert.equal(photo.undo.length, 0, 'không được lưu hoàn tác khi loupe có kích thước 0');
-    assert.equal(photo.lens, null, 'không được tạo lens khi k <= 0');
+    assert.equal(photo.editor.undo.length, 0, 'không được lưu hoàn tác khi loupe có kích thước 0');
+    assert.equal(photo.editor.lens, null, 'không được tạo lens khi k <= 0');
     assert.deepEqual(photo.candles[0], before, 'nến không bị ghi NaN');
   } finally {
     for (const [k, v] of Object.entries(prev)) {

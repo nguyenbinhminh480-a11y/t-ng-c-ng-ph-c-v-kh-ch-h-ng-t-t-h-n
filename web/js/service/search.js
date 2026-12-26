@@ -1,5 +1,5 @@
 // Một lượt tìm: chia việc cho các worker, gom kết quả, làm lại từ đầu khi kho vừa có bản mới giữa chừng.
-import { Best } from '../core/match.js';
+import { Best, outcome } from '../core/match.js';
 import { CTX_LEN, prepare } from '../core/score.js';
 
 // Tìm trong các dãy nến đã chọn: list = [{ store, tf }]. onProgress(đã quét, tổng số nến).
@@ -92,3 +92,12 @@ async function once(stopped, list, pool, sample, onProgress, signal, { before, k
   return { hits: best.list(), stale, total, spent, fast, rise: (store, tf, ahead) => table.get(key(store, tf))?.[aheads.indexOf(ahead)] };
 }
 const weight = j => Math.min(j.store.block, j.store.count(j.tf) - j.first);
+
+// Diễn biến sau những đoạn vừa tìm được. n: số nến của mẫu; ahead: xem tiếp bao nhiêu nến, đoạn ở cuối kho thì được ít hơn.
+// -> mỗi đoạn kèm { n, ahead, px: nến của chính nó, after: nến đứng sau, then: tóm tắt phần đứng sau, null nếu chưa có nến nào }
+export function aftermath(hits, n, ahead, signal) {
+  return Promise.all(hits.map(async hit => {
+    const { store, tf, i } = hit, { px } = await store.range(tf, i, n + Math.max(0, Math.min(ahead, store.count(tf) - i - n)), signal), after = px.slice(4 * n); // chỉ lấy nến đã đóng
+    return { ...hit, n, ahead, px: px.slice(0, 4 * n), after, then: outcome(px[4 * n - 1], after) };
+  }));
+}

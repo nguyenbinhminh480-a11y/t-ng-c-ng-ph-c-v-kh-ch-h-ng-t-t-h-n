@@ -111,9 +111,9 @@ const tests = {
     await openPop(p, '#tune-btn', '#tune-pop');
     await p.click('#swap'); await p.waitForFunction(c => document.getElementById('sw-up').style.background !== c, c0);
     assert.ok(await p.isHidden('#editor'), 'đọc lại ảnh thì nến đang sửa không còn nữa, khung sửa phải đóng');
-    await openPop(p, '#scope-btn', '#scope-pop');
-    await p.click('#lasts button:last-child'); assert.match(await text(p, '#span-text'), /10 nến, từ nến/);
-    await p.fill('#from', '1'); assert.match(await text(p, '#span-text'), /cả/);
+    await openPop(p, '#scope-btn', '#scope-pop'); const pressed = () => p.$$eval('#lasts [aria-pressed=true]', l => l.map(b => b.textContent).join());
+    assert.equal(await pressed(), 'Cả ảnh'); await p.click('#lasts button:last-child'); assert.match(await text(p, '#span-text'), /10 nến, từ nến/); assert.equal(await pressed(), '10 cuối');
+    await p.fill('#from', '1'); assert.match(await text(p, '#span-text'), /cả/); assert.equal(await pressed(), 'Cả ảnh');
     await p.keyboard.press('Escape');
     await p.click('#crop'); await p.waitForTimeout(100); const s = await p.locator('#shot').boundingBox();
     await p.mouse.move(s.x + 4, s.y + 4); await p.mouse.down(); await p.mouse.move(s.x + s.width * 0.6, s.y + s.height * 0.8, { steps: 5 }); await p.mouse.up();
@@ -211,6 +211,32 @@ const tests = {
     assert.match(await text(p, '#hits li .where'), /03\/07\/2016/);
     await p.done();
   },
+  async 'máy tính: sang nến trực tiếp lúc ảnh đang đọc dở rồi quay lại thì vẫn đủ nến, đủ đoạn mẫu'(br) {
+    // Worker đọc ảnh trả lời chậm nửa giây, để chắc chắn đã rời màn ảnh trước khi đọc xong.
+    const p = await open(br, 'docdo', { viewport: { width: 1360, height: 860 } }, null, p => p.addInitScript(() => { const { postMessage } = Worker.prototype; Worker.prototype.postMessage = function (m, ...x) { if (m.op === 'read') setTimeout(() => postMessage.call(this, m, ...x), 500); else postMessage.call(this, m, ...x); }; }));
+    await p.waitForFunction(() => document.getElementById('scope-summary')?.textContent.trim().length > 0);
+    await p.setInputFiles('#file', path.join(FX, '59.png')); await p.waitForSelector('#shot-wait', { state: 'visible' });
+    await p.click('#src-live'); await p.waitForFunction(() => document.getElementById('shot-wait').hidden);
+    assert.ok(await p.isHidden('#error')); assert.match(await text(p, '#scope-summary'), /^40 nến/, 'đang ở nến trực tiếp thì ô cấu hình nói về nến trực tiếp');
+    await p.click('#src-photo'); await says(p, '#read-count', /^\d+ nến$/); const n = parseInt(await text(p, '#read-count'), 10);
+    assert.ok(await p.isVisible('#tune-btn')); assert.match(await text(p, '#scope-summary'), new RegExp(`^${n} nến`)); assert.ok(await p.isEnabled('#find')); await p.done();
+  },
+  async 'máy tính: đổi số nến xem tiếp đúng lúc kết quả mới đang tải thì vẫn ra kết quả mới'(br) {
+    // Trang đọc lại nến của 20 đoạn từ bộ nhớ trên máy: cho việc đó chậm lại để kịp đổi số giữa chừng. Worker có bộ nhớ riêng nên không bị chậm.
+    const p = await open(br, 'doixem', { viewport: { width: 1360, height: 860 } }, null, p => p.addInitScript(() => { const { match } = Cache.prototype; Cache.prototype.match = async function (...x) { await new Promise(ok => setTimeout(ok, window.lag ?? 0)); return match.apply(this, x); }; }));
+    await openScan(p); await openPop(p, '#scope-btn', '#scope-pop'); const where = () => p.$$eval('#hits .where b', l => l.map(b => b.textContent));
+    const only = async tf => { await p.click('#tf-sets button:nth-child(1)'); for (const t of await p.$$eval('#tf-chips [aria-pressed=true]', l => l.map(b => b.dataset.tf))) if (t !== tf) await p.click(`#tf-chips [data-tf="${t}"]`); await p.click('#find'); };
+    await only('1d'); await p.waitForSelector('#hits li'); assert.ok((await where()).every(t => /1 ngày/.test(t)));
+    await p.evaluate(() => { window.lag = 1500; }); await openPop(p, '#scope-btn', '#scope-pop'); await only('12h');
+    await p.waitForFunction(() => { const [, a, b] = document.getElementById('bar-text').textContent.match(/^Đã so (\S+)\/(\S+) nến$/) ?? []; return a && a === b; }); // quét xong, đang tải nến của các đoạn
+    await openPop(p, '#scope-btn', '#scope-pop'); await p.fill('#ahead', '20'); await p.waitForFunction(() => /sau 20 nến/.test(document.querySelector('#hits li .then')?.textContent ?? ''));
+    assert.ok((await where()).every(t => /12 giờ/.test(t)), 'không được quay về kết quả của lượt tìm trước'); assert.ok(await p.isHidden('#error')); await p.done();
+  },
+  async 'máy tính: chưa mở được kho nến thì không cho bấm Tìm, và nói đúng lý do'(br) {
+    let gate; const wait = new Promise(ok => { gate = ok; }), p = await open(br, 'chuamo', {}, null, p => p.route('**/manifest.json*', async r => { await wait; await r.abort(); }));
+    assert.ok(await p.isDisabled('#find'), 'danh mục còn đang tải'); gate(); await says(p, '#error', /mạng yếu/); assert.ok(await p.isDisabled('#find')); assert.match(await text(p, '#status'), /Không mở được/);
+    await upload(p, '59.png'); await says(p, '#read-count', /^\d+ nến$/); assert.ok(await p.isDisabled('#find'), 'đọc được ảnh nhưng chưa có gì để so'); await p.done();
+  },
   async 'máy tính: bấm Dừng khi Binance không trả lời thì dừng ngay'(br) {
     const p = await open(br, 'dung', { viewport: { width: 1360, height: 860 } });
     await openScan(p);
@@ -276,6 +302,37 @@ const tests = {
     site.down = true; await p.reload(); await state('Không gọi được Binance');
     await openPop(p, '#scope-btn', '#scope-pop'); await p.click('#tf-sets button:nth-child(1)'); await p.click('#find'); await p.waitForSelector('#hits li', { timeout: 20000 });
     await p.snap('kho'); await p.done();
+  },
+  async 'máy tính: hai tab cùng xem nến trực tiếp chỉ hỏi sàn như một tab'(br) {
+    const site = await market(), p = await open(br, 'haitab', {}, site), live = t => says(t, '#lv-state', /^Trực tiếp$/), polls = async page => { const from = site.calls.length; for (let k = 0; k < 20; k++) { await site.forward(page, 1000); await page.waitForTimeout(60); } return site.calls.length - from; };
+    await live(p); await p.waitForTimeout(500); const alone = await polls(p), q = await p.context().newPage(); await site.attach(q); await q.goto(p.url()); await live(q); await q.waitForTimeout(500);
+    const price = await text(q, '#lv-price'), both = await polls(p); console.log(`   hỏi sàn trong 20 giây: một tab ${alone} lần, hai tab ${both} lần`);
+    assert.ok(alone >= 9 && both <= 1.25 * alone, `một tab ${alone} lần, hai tab ${both} lần`); await q.waitForFunction(t => document.getElementById('lv-price').textContent !== t, price); // tab nào cũng thấy giá chạy
+    await p.close(); await live(q); assert.ok(await polls(q) >= 0.7 * alone, 'tab kia đóng thì tab này tự hỏi'); await q.context().close();
+  },
+  async 'máy tính: hai tab cùng tìm thì mỗi tệp nến chỉ tải một lần, tab kia tải hay xoá gì tab này cũng biết'(br) {
+    const p = await open(br, 'haitabtim', {}), q = await p.context().newPage(), bins = [], tabs = [p, q], idle = t => t.waitForSelector('#find', { state: 'visible', timeout: 20000 });
+    await offline(q); await q.goto(p.url()); await says(q, '#lv-price', /USDT/); await openScan(q); // tab q ở màn ảnh, không có nhịp hỏi sàn nào vẽ lại giúp nó
+    for (const t of tabs) { t.on('request', r => { if (/\.bin\?/.test(r.url())) bins.push(r.url()); }); await openPop(t, '#scope-btn', '#scope-pop'); await t.click('#tf-sets button:nth-child(2)'); }
+    await Promise.all(tabs.map(t => t.click('#find'))); await Promise.all(tabs.map(async t => { await t.waitForSelector('#hits li'); await idle(t); }));
+    assert.equal(new Set(bins).size, Object.values(MAN).reduce((s, a) => s + a.tf['15m'].blocks.length, 0)); assert.equal(bins.length, new Set(bins).size, 'không tệp nào bị tải hai lần');
+    await openPop(q, '#scope-btn', '#scope-pop'); await q.click('#tf-sets button:nth-child(3)'); await says(q, '#find', /MB/);
+    await openPop(p, '#scope-btn', '#scope-pop'); await p.click('#tf-sets button:nth-child(3)'); await p.click('#find'); await p.waitForFunction(() => document.getElementById('find').hidden); await idle(p);
+    await says(q, '#tf-text', /có sẵn/); assert.equal(await text(q, '#find'), 'Tìm'); await p.done();
+  },
+  async 'máy tính: máy hết chỗ thì nói rõ là lần nào cũng phải tải, tìm vẫn đúng'(br) {
+    const full = () => { Cache.prototype.put = () => Promise.reject(new DOMException('đầy', 'QuotaExceededError')); };
+    const p = await open(br, 'hetcho', {}, null, async p => { // worker có Cache riêng nên phải chặn cả ở đó
+      await p.addInitScript(full); await p.route('**/js/worker.js', async r => { const res = await r.fetch(); await r.fulfill({ response: res, body: `(${full})();\n${await res.text()}` }); });
+    });
+    await openScan(p); await openPop(p, '#scope-btn', '#scope-pop'); await p.click('#tf-sets button:nth-child(1)'); await p.click('#find'); await p.waitForSelector('#hits li'); assert.equal(await p.locator('#hits li').count(), 20);
+    await openPop(p, '#scope-btn', '#scope-pop'); await says(p, '#tf-text', /tải \d+,\d MB mỗi lần vì máy hết chỗ/); await noSideScroll(p); await p.snap('hetcho'); assert.ok(await p.isHidden('#error')); await p.done();
+  },
+  async 'máy tính: chỉ xin trình duyệt giữ nến lâu dài khi chính người dùng bấm tải'(br) {
+    const p = await open(br, 'giulau', {}, await market(), p => p.addInitScript(() => { window.asked = 0; const { persist } = StorageManager.prototype; StorageManager.prototype.persist = function () { window.asked++; return persist.call(this); }; })), asked = () => p.evaluate(() => window.asked);
+    await says(p, '#lv-state', /Trực tiếp/); assert.equal(await asked(), 0, 'vừa mở trang mà đã xin thì người dùng chưa hiểu để làm gì');
+    await openPop(p, '#scope-btn', '#scope-pop'); await p.click('#tf-sets button:nth-child(1)'); await p.click('#find'); await p.waitForSelector('#hits li'); assert.equal(await asked(), 1);
+    await p.click('#find'); await p.waitForSelector('#find', { state: 'visible' }); assert.equal(await asked(), 1, 'mỗi lần mở trang chỉ xin một lần'); await p.done();
   },
   async 'điện thoại: chọn nến trực tiếp, tìm, giao diện tối'(br) {
     const { defaultBrowserType, ...iphone } = devices['iPhone 13'], site = await market(), p = await open(br, 'dttructiep', { ...iphone, colorScheme: 'dark' }, site);
