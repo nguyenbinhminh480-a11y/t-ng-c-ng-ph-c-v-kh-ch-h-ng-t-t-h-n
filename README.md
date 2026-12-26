@@ -5,21 +5,18 @@ Tập trung vào nhiệm vụ phục vụ khách hàng chủ động
 
 Trang web lưu hình dáng chính xác của mọi nến BTC, ETH, BNB, SOL và LINK ở 15 khung thời gian, từ ngày đầu có dữ liệu đến nay, và tìm những đoạn lịch sử giống với mẫu của bạn. Mẫu là ảnh chart, hoặc chính những nến đang chạy trên sàn. Dùng được trên cả máy tính lẫn điện thoại, không cần máy chủ: ảnh được xử lý ngay trên máy người xem và không gửi đi đâu.
 
-- **Đối chiếu ảnh**
-  - *Ảnh chart:* dán, chọn hoặc kéo thả ảnh. Trang đọc từng nến và vẽ đè lên ảnh để bạn kiểm tra, sửa.
-  - *Nến trực tiếp:* chọn đồng, khung (5 phút, 15 phút hay bất kỳ khung nào) và số nến. Mẫu là những nến vừa đóng trên Binance; mỗi khi có nến mới đóng, trang tự tìm lại.
-  - "Tìm đoạn giống" cho ra 20 đoạn giống nhất trong lịch sử của các đồng và khung đã chọn, kèm ngày giờ, độ giống và diễn biến sau đó.
-  - "Giống mẫu ngay lúc này" so mẫu với nến hiện tại của cả 5 đồng ở khung 5 phút, 15 phút, 1 giờ và 4 giờ, cập nhật liên tục.
-- **Kho nến:** xem lại mọi nến của mọi đồng, mọi khung: mở, cao, thấp, đóng, tỷ lệ thân và râu, nguồn dữ liệu. Nến cuối chạy theo sàn.
+- **Nến trực tiếp:** chọn đồng, khung (5 phút, 15 phút hay bất kỳ khung nào) và số nến, từ 1 nến. Mẫu là những nến vừa đóng trên Binance; mỗi khi có nến mới đóng, trang tự tìm lại.
+- **Ảnh chart:** dán, chọn hoặc kéo thả ảnh. Trang đọc từng nến và vẽ đè lên ảnh để bạn kiểm tra, sửa.
+- **Kết quả:** 20 đoạn giống nhất trong lịch sử của các đồng và khung đã chọn, kèm ngày giờ, độ giống và diễn biến sau đó.
 
 Mọi thao tác trên ảnh và biểu đồ làm được bằng chuột, bằng ngón tay, hoặc chỉ bằng bàn phím: mũi tên trái, phải để chọn nến, Enter để sửa, mũi tên lên, xuống để dời từng mức giá, Esc để thôi. Trang nhắc phím ngay tại chỗ cần dùng.
 
-Số liệu "sau đó tăng/giảm" là thống kê quá khứ, không phải dự báo.
+Phần nến vẽ tiếp sau mỗi đoạn là chuyện đã xảy ra, không phải dự báo.
 
 ### Chạy thử
 
 ```sh
-python3 -m http.server 8000 -d web      # rồi mở http://localhost:8000
+npm run dev                             # rồi mở http://localhost:3000
 ```
 
 ### Nến trực tiếp
@@ -28,7 +25,7 @@ python3 -m http.server 8000 -d web      # rồi mở http://localhost:8000
 - Chỉ chạy khi trang đang hiện trên màn hình. Chuyển sang tab khác thì trang nghỉ, quay lại thì lấy bù ngay những nến đã lỡ. Trang không gửi được thông báo khi đã đóng.
 - Mất mạng thì trang tự thử lại. Nếu không gọi được Binance ngay từ đầu, mẫu lấy từ nến mới nhất trong kho và trang ghi rõ điều đó.
 - Mẫu chỉ gồm nến đã đóng, và không bao giờ được so với chính nó.
-- Ô đậm trong bảng là mức giống hiếm khi trùng hợp: từ 0,56 + 0,72/√n với mẫu n nến, tức 68% với mẫu 40 nến. Đo trên các đoạn ngẫu nhiên của BTC 5 phút và 4 giờ, cả bảng 20 ô chỉ khoảng 5% khả năng tình cờ có một ô chạm mức này. Năm đồng hay chạy cùng nhau, nên các ô cùng khung với mẫu thường đậm cùng lúc.
+- Mở nhiều tab cùng lúc thì chỉ một tab hỏi sàn, các tab kia nghe theo.
 
 ### Dữ liệu
 
@@ -57,7 +54,7 @@ Những điều cần biết về độ chính xác:
 
 ### Nến được nén thế nào
 
-Mỗi nến tốn 22 bit, chưa tới 3 byte cho cả bốn mức giá, và giải ra đúng từng số. Cách nén viết riêng cho nến: mỗi số chỉ ghi phần chưa đoán được từ những nến trước, tuỳ theo thị trường lúc đó đang lặng hay đang dữ dội. Mô tả đầy đủ ở đầu `web/js/codec.js`.
+Mỗi nến tốn 22 bit, chưa tới 3 byte cho cả bốn mức giá, và giải ra đúng từng số. Cách nén viết riêng cho nến: mỗi số chỉ ghi phần chưa đoán được từ những nến trước, tuỳ theo thị trường lúc đó đang lặng hay đang dữ dội. Mô tả đầy đủ ở đầu `web/js/core/codec.js`.
 
 | Cách nén | Cả kho |
 |---|---|
@@ -76,24 +73,25 @@ Mỗi nến tốn 22 bit, chưa tới 3 byte cho cả bốn mức giá, và gi�
 
 ### Độ giống được tính thế nào
 
-Một nửa điểm là tương quan của đường giá mở, cao, thấp, đóng sau khi bỏ mức giá và biên độ. Nửa còn lại là độ khớp của thân, râu trên và râu dưới từng nến. Nhờ vậy nến của đồng này so được với đồng khác. Mẫu dài từ 5 đến 300 nến.
+Một nửa điểm là tương quan của đường giá mở, cao, thấp, đóng sau khi bỏ mức giá và biên độ. Nửa còn lại là độ khớp của thân, râu trên và râu dưới từng nến. Nhờ vậy nến của đồng này so được với đồng khác. Mẫu dài bao nhiêu cũng được, từ 1 nến.
 
-Mẫu được so với mọi đoạn trong những đồng và khung bạn chọn. Danh sách 20 đoạn đúng như khi so lần lượt từng đoạn một: bài kiểm thử đối chiếu hai cách trên cả nến thật. Các đoạn cách nhau chưa tới nửa mẫu chỉ giữ lại đoạn giống nhất. Tìm trong cả 42 triệu nến mất khoảng 3 giây trên máy 4 nhân, dù mẫu 20 hay 300 nến; điện thoại lâu hơn.
+- Hai nửa đó là trung bình của cả đoạn, nên một cây sai hẳn dáng dễ bị những cây khác che đi. Vì vậy cây nào có dáng nói ngược với mẫu (chỗ nhấn chìm lại là nến nằm trong, chỗ doji lại là nến thân lớn, búa với sao băng, thân lớn trái màu) thì bị trừ điểm riêng. Với mẫu 20 nến, trong danh sách 20 đoạn giống nhất, số đoạn không có cây nào sai dáng tăng từ 52% lên gần 100%. Mẫu dài hơn 300 nến thì không trừ nữa.
+- Mẫu 1 đến 4 nến còn được so kích thước: biên độ tính theo phần trăm giá, và to hay nhỏ so với 14 nến đứng trước.
+
+Mẫu được so với mọi đoạn trong những đồng và khung bạn chọn. Danh sách 20 đoạn đúng như khi so lần lượt từng đoạn một: bài kiểm thử đối chiếu hai cách trên cả nến thật. Các đoạn cách nhau chưa tới nửa mẫu chỉ giữ lại đoạn giống nhất. Tìm trong cả 42 triệu nến mất khoảng 1,5 giây trên máy 4 nhân, dù mẫu 1 hay 300 nến, nhờ phần tính nặng chạy bằng WebAssembly; trình duyệt không chạy được WebAssembly thì trang dùng JavaScript, lâu gấp đôi mà kết quả y hệt. Mẫu 2.000 nến mất khoảng 8 giây. Điện thoại lâu hơn.
 
 ### Đoạn giống có báo trước được giá không
 
 Không, theo phép đo của chính dự án. Thử ở 1.494 thời điểm bất kỳ từ 2021 đến 2026, đi theo số đông của 20 đoạn đúng 51% số lần (khoảng tin cậy 95%: 48 đến 54%), ngang tung đồng xu. Những lần có từ 14 đoạn trở lên cùng chiều cũng chỉ đúng 52%. Mỗi lần thử chỉ dùng những nến đã có trước thời điểm đó.
 
-Vì vậy cạnh số đoạn tăng, giảm, trang luôn ghi mốc để so: chọn bừa 20 đoạn cùng đồng, cùng khung thì thường có bao nhiêu đoạn tăng, và kết quả đang thấy có nằm ngoài mức thường đó không.
+Vì vậy trang chỉ cho xem từng đoạn đã diễn ra thế nào, không đếm bao nhiêu đoạn tăng hay giảm và không gợi ý mua bán.
 
 ### Bộ đọc ảnh chính xác đến đâu
 
 Đo trên 240 ảnh chart vẽ từ nến thật, theo kiểu TradingView và Binance: nền sáng và tối, có đường trung bình, khối lượng, ảnh nén mờ.
 
-- 239/240 ảnh tìm lại đúng đoạn gốc ở hạng 1, xét trong khối dữ liệu chứa đoạn đó (tối đa 262.144 nến). Vì 240 ảnh này đã được xem đi xem lại khi chỉnh bộ đọc, con số đáng tin hơn là trên 400 ảnh chưa từng xem: 394 ảnh tìm lại đúng.
-- 137/240 ảnh có ít nhất 95% số nến được đọc đúng (400 ảnh kia: 227). Nến lệch thường chỉ sai vài điểm ảnh.
-- Khó nhất là nến rỗng (chỉ có viền): 87 ảnh thì 77 ảnh tìm lại đúng. Với loại này, hãy khoanh sát vùng nến hoặc dùng "Tự chỉ màu nến".
-- Nét vẽ đổi rất ít cũng làm vài ảnh sát ngưỡng đổi kết quả: vẽ lại đúng 240 đoạn đó bằng một bản trình duyệt khác thì hai con số đầu là 238 và 128.
+- 239/240 ảnh tìm lại đúng đoạn gốc ở hạng 1, xét trong khối dữ liệu chứa đoạn đó (tối đa 262.144 nến). Vì 240 ảnh này đã được xem đi xem lại khi chỉnh bộ đọc, con số đáng tin hơn là trên 320 ảnh chưa từng xem: 319 ảnh tìm lại đúng.
+- 220/240 ảnh có ít nhất 95% số nến được đọc đúng (320 ảnh kia: 280). Nến lệch thường chỉ sai vài điểm ảnh ở đầu râu.
 
 Chưa đo trên ảnh chụp màn hình thật của người dùng; kết quả ở đó có thể kém hơn.
 
@@ -114,7 +112,7 @@ python3 tools/verify.py                           # so mẫu ngẫu nhiên với
 python3 tools/verify.py all                       # so mọi nến Binance với API của sàn, khoảng 20 phút
 ```
 
-`npm run check` đạt thì mới coi là xong. Thiếu công cụ (thường là Playwright) thì nó báo hỏng và in sẵn lệnh cài, chứ không bỏ qua. `.github/workflows/check.yml` chạy đúng những bước đó cho mỗi pull request.
+`npm run check` đạt thì mới coi là xong. Thiếu công cụ (thường là Playwright) thì nó báo hỏng và in sẵn lệnh cài, chứ không bỏ qua. `.github/workflows/check.yml` chạy đúng những bước đó cho mỗi pull request và trước mỗi lần đăng trang. `.github/workflows/safari.yml` mở trang trên Safari thật của Apple, trên máy Mac và trên iPhone giả lập; nó đứng riêng vì có hôm GitHub không cấp được máy Mac, mà việc đăng nến mới thì không nên chờ chuyện đó.
 
 `CLAUDE.md` là cách làm việc trong repo này, `docs/bai-hoc.md` ghi những lỗi đã gặp và những hướng đã thử mà không ăn thua. Cả hai viết cho người lẫn AI. Mốc đo nằm trong `tests/moc.json` và chỉ được tốt lên.
 
@@ -125,6 +123,6 @@ Muốn thêm một đồng có cặp USDT trên Binance:
 3. Thêm một dòng vào bảng ở mục Dữ liệu; `npm test` in sẵn các dòng đúng.
 4. Chạy `npm run check`. Trang tự nhận ra đồng mới.
 
-`.github/workflows/pages.yml` đăng `web/` lên GitHub Pages mỗi khi nhánh `main` đổi và mỗi thứ Hai. Trước khi đăng, nó chạy mọi bài kiểm, nối nến mới và so nến mới với sàn; nến mới có gì lệch thì đăng kho đang có. Nó bỏ qua việc đăng cho đến khi bạn bật Pages (Settings → Pages → Source: GitHub Actions). GitHub tự tắt lịch chạy của repo công khai sau 60 ngày không có hoạt động; khi đó trang vẫn chạy và tự lấy nến mới lúc mở, chỉ chậm dần, cho đến khi bạn bật lại lịch trong tab Actions.
+`.github/workflows/pages.yml` đăng `web/` lên GitHub Pages mỗi khi nhánh `main` đổi và mỗi ngày một lần. Trước khi đăng, nó chạy mọi bài kiểm, nối nến mới và so nến mới với sàn; nến mới có gì lệch thì đăng kho đang có. Nó bỏ qua việc đăng cho đến khi bạn bật Pages (Settings → Pages → Source: GitHub Actions). GitHub tự tắt lịch chạy của repo công khai sau 60 ngày không có hoạt động; khi đó trang vẫn chạy và tự lấy nến mới lúc mở, chỉ chậm dần, cho đến khi bạn bật lại lịch trong tab Actions.
 
-Biểu đồ dùng [Lightweight Charts](https://github.com/tradingview/lightweight-charts) của TradingView, giấy phép Apache-2.0.
+Trang tự vẽ nến bằng Canvas, không dùng thư viện nào. [Lightweight Charts](https://github.com/tradingview/lightweight-charts) của TradingView (giấy phép Apache-2.0) và KLineChart chỉ dùng trong bài kiểm, để vẽ ra ảnh chart thử bộ đọc.

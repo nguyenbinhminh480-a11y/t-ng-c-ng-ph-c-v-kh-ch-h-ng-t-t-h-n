@@ -5,7 +5,7 @@ import { mkdtemp, mkdir, rm, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { createStaticServer } from '../tools/serve.mjs';
-import { CSP } from '../tools/csp.mjs';
+import { CSP } from '../tools/stamp.mjs';
 
 function request(port, reqPath, method = 'GET') {
   return new Promise((resolve, reject) => {
@@ -42,7 +42,7 @@ test('máy chủ tĩnh phục vụ đúng tệp web/ và chặn truy cập trái
     assert.equal(head.body.length, 0);
     assert.equal(Number(head.headers['content-length']), home.body.length);
 
-    const js = await request(port, '/js/app.js');
+    const js = await request(port, '/js/main.js');
     assert.equal(js.status, 200);
     assert.match(js.headers['content-type'], /^text\/javascript/);
 

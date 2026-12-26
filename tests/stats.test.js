@@ -1,7 +1,7 @@
 // Mốc thống kê trên dãy nến: đếm tỉ lệ tăng/giảm thẳng trên các khối mà không tính hai lần phần chồng.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { rises } from '../web/js/match.js';
+import { rises } from '../web/js/core/match.js';
 
 test('tỉ lệ tăng của đoạn bất kỳ đúng như đếm thẳng trên cả dãy, không tính hai lần phần chồng giữa các khối', () => {
   let s = 9, p = 5000; const r = () => (s = s * 16807 % 2147483647) / 2147483647, close = Array.from({ length: 2300 }, () => p += Math.round((r() - 0.48) * 8));

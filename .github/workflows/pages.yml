@@ -23,34 +23,54 @@ jobs:
     needs: live
     if: needs.live.outputs.yes || github.event_name != 'schedule'
     uses: ./.github/workflows/check.yml
-  deploy:
+  build: # chạy mã và tải gói từ ngoài, nên không có quyền ghi gì
     needs: [live, check]
     if: needs.live.outputs.yes
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    permissions: { contents: read, pages: write, id-token: write }
-    environment: { name: github-pages, url: '${{ steps.d.outputs.page_url }}' }
+    outputs: { version: '${{ steps.s.outputs.version }}' }
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with: { node-version: 24 }
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with: { python-version: '3.13' }
       - name: Nối nến mới rồi so với sàn (hỏng thì đăng bản đang có, trang tự lấy nến mới khi mở)
         continue-on-error: true
         run: |
           pip install -r tools/requirements.txt
           python3 tools/build.py update && node --test tests/data.test.js && python3 tools/verify.py || { git checkout -- web/data; git clean -fdq web/data; exit 1; }
-      - run: node tools/csp.mjs web/index.html
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v4
+      - id: s
+        name: Đóng dấu bản (chính sách kết nối, số hiệu, danh sách tệp kèm mã băm)
+        run: echo "version=$(node tools/stamp.mjs web | grep -o '[0-9a-f]\{8\}$')" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5
         with: { path: web }
+  deploy: # chỉ bước này được đổi trang, và nó không chạy lệnh nào của repo
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions: { pages: write, id-token: write }
+    environment: { name: github-pages, url: '${{ steps.d.outputs.page_url }}' }
+    outputs: { url: '${{ steps.d.outputs.page_url }}' }
+    steps:
       - id: d
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5
+  after: # xem trang vừa đăng từ ngoài, như trình duyệt của người dùng
+    name: kiểm trang đã đăng
+    needs: [build, deploy]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with: { node-version: 24 }
+      - name: Đúng bản vừa dựng, đủ mọi tệp, còn chính sách kết nối, kho nến đọc được
+        env: { URL: '${{ needs.deploy.outputs.url }}', VERSION: '${{ needs.build.outputs.version }}' }
+        run: node tools/after.mjs "$URL" "$VERSION"
       - name: Kiểm định TLS 1.3, X25519MLKEM768 và chuỗi CA sau triển khai
         continue-on-error: ${{ vars.TLS_STRICT_DEPLOY != 'true' }}
         env:
-          TLS_TARGET: ${{ inputs.tls_target || vars.PRODUCTION_URL || steps.d.outputs.page_url }}
+          TLS_TARGET: ${{ inputs.tls_target || vars.PRODUCTION_URL || needs.deploy.outputs.url }}
         run: |
           if [ -n "$TLS_TARGET" ]; then
             node tools/tls.mjs host "$TLS_TARGET" --warn-days=30

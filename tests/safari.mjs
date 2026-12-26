@@ -22,22 +22,42 @@ function phone() {
   return best.udid;
 }
 
-const host = await new site.Host(await site.publish()).open(), udid = KIND === 'iphone' ? phone() : null, driver = spawn('safaridriver', ['-p', String(PORT)], { stdio: 'inherit' });
+let driver, dead = 'chưa bật'; // vì sao trình điều khiển đang không chạy, null là đang chạy
+function start() {
+  const d = driver = spawn('safaridriver', ['-p', String(PORT), '--diagnose'], { stdio: 'inherit' }); dead = null;
+  d.on('error', e => { dead = e.message; }); d.on('exit', (code, signal) => { dead = `trình điều khiển tự tắt, mã ${code ?? signal}`; });
+}
+// Làm f tới khi được, tối đa ms mili giây; trình điều khiển tắt giữa chừng thì bật lại. Không ai ngồi trước máy đó mà xem, nên lý do hỏng nào cũng ghi ra.
+async function insist(what, f, ms) {
+  for (let t = Date.now(), last; ; await pause(500)) try { if (dead) start(); const v = await f(); log(what); return v; } catch (e) {
+    const why = [e.message, e.cause?.code ?? e.cause?.message, dead].filter(Boolean).join(', '); if (why !== last) log(`${what}: chưa được, ${last = why}`);
+    if (Date.now() - t > ms) throw e;
+  }
+}
+
+const host = await new site.Host(await site.publish()).open();
 let id;
 try {
-  for (let i = 0; ; i++) try { await call('GET', '/status'); break; } catch (e) { if (i > 50) throw e; await pause(200); }
-  ({ sessionId: id } = await call('POST', '/session', { capabilities: { alwaysMatch: { browserName: 'Safari', ...(udid ? { platformName: 'iOS', 'safari:useSimulator': true, 'safari:deviceUDID': udid } : {}) } } }));
+  // Bật trình điều khiển trước, vì lúc iPhone giả lập vừa bật xong thì máy bận rất lâu.
+  await insist('trình điều khiển đã sẵn sàng', () => call('GET', '/status'), 120000); const udid = KIND === 'iphone' ? phone() : null;
+  ({ sessionId: id } = await insist('đã nối được với Safari', () => call('POST', '/session', { capabilities: { alwaysMatch: { browserName: 'Safari', ...(udid ? { platformName: 'iOS', 'safari:useSimulator': true, 'safari:deviceUDID': udid } : {}) } } }), 300000));
   const go = (path, body = {}) => call('POST', `/session/${id}${path}`, body), run = (f, ...args) => go('/execute/sync', { script: `return (${f}).apply(null, arguments)`, args });
   const until = async (what, f, ms = 90000) => { const t = Date.now(); for (;;) { const v = await run(f).catch(e => { if (Date.now() - t > ms) throw e; }); if (v) { log(`${what} (${((Date.now() - t) / 1000).toFixed(1)} giây)`); return v; } if (Date.now() - t > ms) throw new Error(`chờ mãi không thấy: ${what}. Trang đang ghi: ${await run(() => document.body.innerText.slice(0, 1500))}`); await pause(100); } };
-  const text = s => run(s => document.querySelector(s).innerText, s), found = () => document.querySelectorAll('#hits li').length === 20;
-  await go('/url', { url: host.url }); log(await run(() => navigator.userAgent));
-  await until('đọc xong ảnh mẫu', () => /^Đọc được \d+ nến/.test(document.getElementById('read-count').textContent)); assert.equal(await text('#read-count'), 'Đọc được 64 nến');
-  await until('ra 20 đoạn giống', found); const first = await text('#hits li:first-child'); assert.match(first, /99,9%[^]*BTC 4 giờ[^]*Khớp dáng 64\/64/); const all = await run(() => [...document.querySelectorAll('#hits li .where')].map(b => b.innerText.replace(/\n/g, ' ')));
-  assert.ok(await run(() => document.documentElement.scrollWidth <= innerWidth), 'trang bị tràn ngang'); assert.ok(await run(() => document.getElementById('error').hidden), await text('#error'));
+  const press = id => run(id => { document.getElementById(id).click(); }, id), ready = () => until('mở xong, bấm Tìm được', () => !document.getElementById('find').disabled);
+  const hits = () => run(() => [...document.querySelectorAll('#hits li')].map(li => [li.querySelector('.score'), ...li.querySelector('.where').children].map(b => b.textContent).join(' ')));
+  // Ảnh mẫu đi qua đúng đường của một ảnh thật: worker, bộ đọc, tìm trong cả kho. Đáp án biết trước: ảnh vẽ từ một đoạn BTC 4 giờ.
+  const photo = async () => {
+    await press('src-photo'); await until('đọc xong ảnh mẫu', () => document.getElementById('read-count').textContent === '64 nến');
+    await press('find'); await until('tìm theo ảnh, ra 20 đoạn', () => document.querySelectorAll('#hits li').length === 20 && document.querySelector('#hits .where b').textContent === 'BTC 4 giờ' && document.querySelector('#hits .score').textContent === '99,9%');
+    return hits();
+  };
+  await go('/url', { url: host.url }); log(await run(() => navigator.userAgent)); await ready();
+  await press('find'); await until('tìm theo nến trực tiếp, ra 20 đoạn', () => document.querySelectorAll('#hits li').length === 20); log((await hits())[0]);
+  const first = await photo(); assert.equal(new Set(first).size, 20, first.join('\n'));
+  assert.ok(await run(() => document.documentElement.scrollWidth <= innerWidth), 'trang bị tràn ngang'); assert.equal(await run(() => document.getElementById('error').hidden ? '' : document.getElementById('error').textContent), '');
   await until('service worker đã giữ trọn trang', () => navigator.serviceWorker.controller || (navigator.serviceWorker.getRegistration().then(r => { window.held = r?.active; }), window.held?.state === 'activated'));
-  await run(() => { location.hash = '#tren-may'; }); await until('màn Trên máy', () => document.querySelectorAll('#dv-facts dd').length > 4); log((await text('#view-device')).replace(/\n+/g, ' | '));
-  assert.match(await text('#dv-facts'), /mở được khi mất mạng[^]*WebAssembly/);
-  await run(() => { location.hash = '#kho-nen'; }); await until('màn Kho nến', () => document.querySelector('#candle h2')); log((await text('#candle')).replace(/\n+/g, ' '));
-  host.close(); await go('/url', { url: host.url }); await until('mất mạng vẫn mở được và vẫn ra 20 đoạn', found); assert.deepEqual(await run(() => [...document.querySelectorAll('#hits li .where')].map(b => b.innerText.replace(/\n/g, ' '))), all);
+  await run(() => { window.old = true; }); host.close(); await go('/url', { url: host.url }); log('mở lại khi mất mạng'); await ready();
+  assert.deepEqual(await run(() => [window.old ?? 'trang mới', !!navigator.serviceWorker.controller]), ['trang mới', true], 'chưa thật sự mở lại, hoặc mở lại mà không qua service worker');
+  assert.deepEqual(await photo(), first);
   log(`ĐẠT trên ${KIND}`);
-} catch (e) { console.log(`HỎNG trên ${KIND}: ${e.stack}`); process.exitCode = 1; } finally { if (id) await call('DELETE', `/session/${id}`).catch(() => {}); driver.kill(); site.close(); }
+} catch (e) { console.log(`HỎNG trên ${KIND}: ${e.stack}`); process.exitCode = 1; } finally { if (id) await call('DELETE', `/session/${id}`).catch(() => {}); driver?.kill(); site.close(); }

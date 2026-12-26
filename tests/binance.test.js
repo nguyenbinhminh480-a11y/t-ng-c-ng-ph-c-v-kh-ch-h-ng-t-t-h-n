@@ -1,6 +1,7 @@
 // Cửa ngõ dữ liệu Binance: kiểm chặt giá OHLC, khối lượng, mốc thời gian, phản hồi lỗi và đồng hồ sàn khi máy nhảy giờ.
 import test, { mock } from 'node:test';
 import assert from 'node:assert/strict';
+import './fake-browser.js';
 
 const BASE_TIME = 1_798_067_600_000;
 const STEP = 300_000; // 5m
@@ -8,7 +9,9 @@ const STEP = 300_000; // 5m
 let handler = null;
 globalThis.fetch = async url => handler(new URL(String(url)));
 
-const { klines, now, sync, parseKlines, parseServerTime } = await import('../web/js/binance.js');
+const { klines, now, sync, parseKlines, parseServerTime } = await import('../web/js/io/binance.js');
+// Hỏi sàn rồi kiểm ngay câu trả lời, như Store.read() làm.
+const ask = async (asset, digits, tf, query) => { const { raw, asked } = await klines(asset, tf, query); return parseKlines(raw, digits, asked); };
 
 const row = (t, [o, h, l, c] = ['100.00', '105.00', '98.00', '102.00'], vol = '12.5', close = t + STEP - 1) => [t, o, h, l, c, vol, close];
 
@@ -53,6 +56,8 @@ test('parseKlines chặn mọi bất thường OHLC, NaN/Inf, giá <= 0, tràn s
   for (const [label, payload] of badPayloads) {
     assert.throws(() => parseKlines(payload, 2, clock), /không hợp lệ/, label);
   }
+  // Giờ mở không nằm đúng vạch của khung thì cũng không nhận: ghi vào là lệch cả dãy phía sau.
+  assert.throws(() => parseKlines([row(BASE_TIME + 1000)], 2, clock, t => t % STEP === BASE_TIME % STEP), /Mốc thời gian nến từ Binance không hợp lệ/);
   assert.throws(() => parseKlines([], -1, clock), RangeError);
   assert.throws(() => parseKlines([], 2, NaN), RangeError);
 });
@@ -82,7 +87,7 @@ test('parseServerTime và sync() chặn giờ máy chủ hỏng và không đầ
     handler = u => u.pathname.endsWith('/time')
       ? Response.json({ serverTime: serverNow })
       : new Response('<html>502</html>', { status: 200, headers: { 'content-type': 'text/html' } });
-    await assert.rejects(klines('BTC', 2, '5m', 'limit=2'), /không đọc được/);
+    await assert.rejects(ask('BTC', 2, '5m', 'limit=2'), /không đọc được/);
   } finally {
     mock.timers.reset();
   }
@@ -104,7 +109,7 @@ test('đồng hồ máy nhảy đột ngột ±10 phút (< 1 giờ): tự so l�
       ]);
     };
 
-    const first = await klines('BTC', 2, '5m', 'limit=2');
+    const first = await ask('BTC', 2, '5m', 'limit=2');
     assert.equal(first[0].closed, true);
     assert.equal(first[1].closed, false, 'nến hiện tại đang chạy');
     const callsAfterFirst = timeCalls;
@@ -112,7 +117,7 @@ test('đồng hồ máy nhảy đột ngột ±10 phút (< 1 giờ): tự so l�
     // Giả lập hệ điều hành nhảy đồng hồ nhanh thêm 10 phút (< 1 giờ TTL) trong khi giờ thực của sàn chỉ nhích 1 giây.
     mock.timers.tick(10 * 60_000);
     realTime += 1000;
-    const afterForward = await klines('BTC', 2, '5m', 'limit=2');
+    const afterForward = await ask('BTC', 2, '5m', 'limit=2');
     assert.ok(timeCalls > callsAfterFirst, 'phải gọi lại /time ngay khi đồng hồ máy nhảy nhanh 10 phút');
     assert.equal(afterForward[1].closed, false, 'nến đang chạy tuyệt đối không được bị đánh dấu đã đóng');
 
@@ -120,7 +125,7 @@ test('đồng hồ máy nhảy đột ngột ±10 phút (< 1 giờ): tự so l�
     const callsAfterForward = timeCalls;
     mock.timers.setTime(Date.now() - 10 * 60_000);
     realTime = BASE_TIME + STEP + 5000; // nến BASE_TIME lúc này thực sự đã đóng
-    const afterBackward = await klines('BTC', 2, '5m', 'limit=2');
+    const afterBackward = await ask('BTC', 2, '5m', 'limit=2');
     assert.ok(timeCalls > callsAfterForward, 'phải gọi lại /time ngay khi đồng hồ máy lùi 10 phút');
     assert.equal(afterBackward[1].closed, true, 'nến đã đóng phải được nhận đúng sau khi đồng hồ máy lùi');
   } finally {
@@ -129,7 +134,7 @@ test('đồng hồ máy nhảy đột ngột ±10 phút (< 1 giờ): tự so l�
 });
 
 test('Feed.poll() từ chối nến hỏng từ sàn và giữ nguyên dãy nến sạch trước đó', async () => {
-  const { Feed } = await import('../web/js/live.js');
+  const { Feed } = await import('../web/js/service/live.js');
   mock.timers.enable({ apis: ['Date'], now: BASE_TIME + 120_000 });
   try {
     const stubStore = {
@@ -138,6 +143,7 @@ test('Feed.poll() từ chối nến hỏng từ sàn và giữ nguyên dãy nế
       tf: { '5m': { step: STEP } },
       slot: (_, ms) => Math.floor((ms - BASE_TIME) / STEP),
       timeOf: (_, i) => BASE_TIME + i * STEP,
+      read: (_, { raw, asked }) => parseKlines(raw, 2, asked),
     };
     const feed = new Feed(stubStore, '5m');
     mock.timers.tick(2 * 3_600_000);

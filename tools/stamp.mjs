@@ -1,7 +1,7 @@
 // Đóng dấu bản sắp đăng. Chạy một lần, ngay trước khi đăng, trên bản sao của web/:     node tools/stamp.mjs web
 //   1. Ghi chính sách kết nối vào index.html: trang chỉ được gọi chính nó và Binance. Nhờ vậy lời hứa "ảnh không gửi đi đâu" do trình
 //      duyệt giữ, không chỉ do mã tự giác. GitHub Pages không cho đặt header nên phải ghi vào trang.
-//   2. Ghi số hiệu bản vào index.html, và danh sách mọi tệp kèm mã băm vào sw.js. Có số hiệu thì trang mới bật service worker.
+//   2. Ghi số hiệu bản vào index.html; danh sách mọi tệp kèm mã băm, và chính sách ở trên, vào sw.js. Có số hiệu thì trang mới bật service worker.
 // Đừng ghi sẵn những thứ này vào web/ trong repo: claude.ai chèn thêm mã của nó vào trang và không có service worker, nên chính sách sẽ
 // chặn mất trang.
 import { createHash } from 'node:crypto';
@@ -30,7 +30,7 @@ export async function stamp(dir) {
   const version = hash(JSON.stringify([CSP, list, await readFile(at('sw.js'), 'utf8')])).slice(0, 8);
   const html = put(lock(await readFile(at('index.html'), 'utf8')), '<html lang="vi">', `<html lang="vi" data-version="${version}">`);
   await writeFile(at('index.html'), html); list['index.html'] = hash(html);
-  await writeFile(at('sw.js'), put(await readFile(at('sw.js'), 'utf8'), 'const FILES = {};', `const FILES = ${JSON.stringify(list)};`));
+  await writeFile(at('sw.js'), put(await readFile(at('sw.js'), 'utf8'), "const FILES = {}, CSP = '';", `const FILES = ${JSON.stringify(list)}, CSP = ${JSON.stringify(CSP)};`));
   return version;
 }
 

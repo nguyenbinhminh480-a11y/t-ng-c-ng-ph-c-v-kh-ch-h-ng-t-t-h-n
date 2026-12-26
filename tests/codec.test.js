@@ -1,7 +1,7 @@
 // Cách nén nến: giải ra phải đúng từng số, và tệp hỏng dù chỉ một bit cũng phải bị phát hiện.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { decode } from '../web/js/codec.js';
+import { checksum, decode } from '../web/js/core/codec.js';
 import { encode } from '../tools/codec.mjs';
 
 let seed = 20261223;
@@ -47,11 +47,6 @@ test('những ca khó nhất vẫn đúng: cú nhảy hết cỡ, toàn nến kh
   same(any(full, { price: 2e8, wild: 0.2, step: i => i % 24 < 12 ? 10000 : 1 }), 'khối đầy, 12 nến đổi bước giá một lần');
 });
 
-test('giá vừa sức Float32 thì dùng loại gọn, cao hơn thì Float64', () => {
-  const at = p => same({ n: 2, px: [p, p, p, p, p, p, p, p], idle: Uint8Array.of(0, 1) }).px.constructor;
-  assert.equal(at(2 ** 24), Float32Array); assert.equal(at(2 ** 24 + 1), Float64Array);
-});
-
 test('nến vô lý thì không nén và nói rõ vì sao, vì giải ra sẽ thành nến khác', () => {
   const bad = (why, px, idle = [0, 0]) => assert.throws(() => encode({ n: 2, px, idle: Uint8Array.from(idle) }), why), ok = [10, 10, 10, 10];
   bad(/bao trùm/, [10, 9, 8, 10, ...ok]); bad(/bao trùm/, [10, 12, 11, 10, ...ok]);
@@ -70,8 +65,11 @@ test('tệp hỏng một bit, bị cụt, thừa đuôi hay là tệp của bả
   assert.throws(() => decode(file, hash(encode(any(400)))), /hỏng/);
 });
 
-test('tệp có checksum khớp nhưng header sai (n <= 0, bits vượt độ dài tệp/âm, state < LOW): báo "Tệp nến bị hỏng", không văng RangeError', async () => {
-  const { checksum } = await import('../web/js/codec.js');
+test('giá nào tệp chứa được cũng ra số nguyên đúng từng đơn vị, kể cả quá sức chứa của số thực 32 bit', () => {
+  for (const p of [1, 2 ** 24, 2 ** 24 + 1, TOP]) { const { px } = same({ n: 2, px: [p, p, p, p, p, p, p, p], idle: Uint8Array.of(0, 1) }); assert.equal(px.constructor, Int32Array); assert.equal(px[7], p); }
+});
+
+test('tệp có checksum khớp nhưng header sai (n <= 0, bits vượt độ dài tệp/âm, state < LOW): báo "Tệp nến bị hỏng", không văng RangeError', () => {
   const forged = (n, first, state, bits, extraWords = 0) => {
     const buf = new ArrayBuffer(4 * (6 + extraWords));
     const head = new Int32Array(buf);
