@@ -64,7 +64,7 @@ export class MatchScreen {
       this.#prefs.set('live', pick);
       clear(); this.finder.forget(); this.draw();
       if (moved) this.onFollow();
-      clearTimeout(this.#calm); this.#calm = setTimeout(() => { if (this.source) this.finder.auto(); }, SETTLE);
+      clearTimeout(this.#calm); this.#calm = setTimeout(() => { this.#calm = undefined; if (this.source) this.finder.auto(); }, SETTLE);
     }, ask);
     this.draw(); this.paint(); this.onFollow();
   }
@@ -75,7 +75,7 @@ export class MatchScreen {
   /** @param {'live' | 'photo'} mode */
   use(mode) {
     if (mode === this.mode) return;
-    ++this.#beatSeq; closePopovers();
+    ++this.#beatSeq; clearTimeout(this.#calm); this.#calm = undefined; closePopovers();
     this.mode = mode; this.#prefs.set('mode', mode);
     clear(); this.finder.forget(); this.draw(); this.paint(); this.onFollow();
     if (mode === 'photo' && this.photo.err) fail(this.photo.err, PHOTO);
@@ -125,15 +125,18 @@ export class MatchScreen {
     if (!ok || feed.stale) try { await feed.stored(); } catch (e) { err = e; }
     if (turn !== this.#beatSeq || this.mode !== 'live' || live.feed !== feed) return;
     if (err && live.empty) fail(err, FEED); else clear(FEED);
-    live.paint(); live.state(ok); this.draw();
-    this.finder.armed ||= this.scope.list.length > 0 && !this.scope.bytes;
-    this.finder.auto();
+    live.paint(); live.state(ok);
+    this.finder.arm();
+    this.draw();
+    if (!this.#calm) this.finder.auto();
   }
   draw() {
     const { mode, scope, photo, source, ahead } = this, still = mode === 'live', none = !still && !photo.filled;
+    const note = still ? (this.finder?.note ?? '') : '';
     /** @type {Array<[string[], boolean]>} */
-    const toggles = [[['by-live', 'cfg-live', 'cfg-auto'], !still], [['by-photo'], still], [['cfg-photo'], still || none], [['scope', 'go'], none], [['lv-auto-badge'], !still || !this.finder?.eager]];
+    const toggles = [[['by-live', 'cfg-live', 'cfg-auto'], !still], [['by-photo'], still], [['cfg-photo'], still || none], [['scope', 'go'], none], [['lv-auto-badge'], !still || !this.finder?.active], [['lv-auto-note'], !note]];
     for (const [ids, off] of toggles) for (const id of ids) hide($(id), off);
+    put($('lv-auto-note'), note);
     this.#gate(); this.#ahead?.();
     if (!scope.stores) return;
     scope.draw();
