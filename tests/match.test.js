@@ -78,9 +78,9 @@ test('mẫu không hợp lệ bị từ chối rõ ràng', () => {
   assert.throws(() => prepare(new Array(40).fill(3)), /phẳng/);
 });
 
-test('mẫu 1–4 nến và mẫu dài (300 tới 1200 nến, vượt khung 1024 của phép biến đổi) khớp tuyệt đối với lời giải vét cạn', () => {
-  const b = walk(2600, 31);
-  for (const n of [1, 2, 3, 4, 301, 512, 513, 650, 1200]) {
+test('mẫu 1–4 nến và mẫu dài khớp tuyệt đối với lời giải vét cạn, kể cả ở chỗ đổi cỡ biến đổi và chỗ dài quá sức nhân WebAssembly', () => {
+  const short = walk(2600, 31), long = walk(4300, 32);
+  for (const [n, b] of [[1, short], [2, short], [3, short], [4, short], [200, short], [201, short], [650, short], [1200, short], [3500, long], [3501, long]]) {
     const sample = cut(b, 500, n).map((v, k) => v + (k % 5) * 13);
     matches('mẫu ngắn và mẫu dài', prepare(sample), b, allScores(sample, b), b.n, 20, 0);
   }
@@ -187,9 +187,10 @@ both('dãy ngắn hơn, vừa bằng hoặc dài hơn mẫu một nến', put =>
 });
 
 test('mẫu dài không được chậm hơn mẫu ngắn nhiều lần, và nhân WebAssembly phải nhanh hơn hẳn', () => {
-  const b = walk(80000), held = wasm.hold(b), time = (n, on) => { const q = prepare(cut(b, 40000, n), contextMeta(cut(b, 40000, n), cut(b, 39986, 14), true)); return Math.min(...[1, 2, 3].map(() => { const t = performance.now(); scan(q, on, b.n); return performance.now() - t; })); };
+  const b = walk(80000), held = wasm.hold(b), time = (n, on, floor = 0) => { const q = prepare(cut(b, 40000, n), contextMeta(cut(b, 40000, n), cut(b, 39986, 14), true)); return Math.min(...[1, 2, 3].map(() => { const t = performance.now(); scan(q, on, b.n, 40, floor); return performance.now() - t; })); };
   for (const on of [b, held]) for (const n of [1, 20]) time(n, on); // làm nóng
-  const all = [1, 5, 20, 300].map(n => ({ n, slow: time(n, b), fast: time(n, held) })), say = all.map(x => `${x.n} nến ${x.slow.toFixed(1)} ms, nhân ${x.fast.toFixed(1)} ms`).join('; ');
+  const all = [[1], [5], [20], [300], [2000, 0.9]].map(([n, floor]) => ({ n, slow: time(n, b, floor), fast: time(n, held, floor) })), // 2000 nến: từ khối thứ hai trở đi đã có ngưỡng của những khối trước
+    say = all.map(x => `${x.n} nến ${x.slow.toFixed(1)} ms, nhân ${x.fast.toFixed(1)} ms`).join('; ');
   assert.ok(all[3].slow < 5 * all[2].slow, say);
   for (const x of all) assert.ok(2 * x.fast < x.slow, say);
 });

@@ -1,15 +1,20 @@
 // Nhân WebAssembly SIMD: giải mã khối và sàng các đoạn (mã nguồn ở tools/kernel/scan.c).
 import { ONE, PAIR, SIGN, header, place } from './codec.js';
-import { SIZE, forward } from './fft.js';
+import { plan } from './fft.js';
 import { CODE } from './kernel-code.js';
 import { CTX_LEN } from './score.js';
 
 const TW = 0, KP = 1, KS = 2, MP = 3, MS = 4, EDGE = 5, AT = 6, MOST = 7, NEXT = 8, KIND = 9, AIM = 10;
-const FEW = 4, LONGEST = 512, WIDE = LONGEST + 4;
-const ORDER = Int32Array.from({ length: SIZE }, (_, k) => (k & ~15) | (k & 3) << 2 | (k >> 2 & 3));
+const FEW = 4, WIDE = 516, TOP = 4096; // cùng nghĩa với FEW, MARKED + 4 và TOP trong scan.c
+const LONGEST = 3500; // mẫu dài hơn thì mỗi lần biến đổi chỉ xét thêm được vài trăm đoạn, JavaScript với cỡ biến đổi lớn hơn lại nhanh hơn
+/** Cỡ biến đổi Fourier cho mẫu n nến: cỡ lớn thì ít phải tính lại phần chồng giữa hai khúc, cỡ nhỏ thì mỗi khúc rẻ hơn. Hoà nhau ở khoảng 200 nến.
+ * @param {number} n */
+const sizeOf = n => n <= 200 ? 1024 : TOP;
 const LARGE = 300_000, SPARE = 55e5;
 /** @param {number} x */
 const even = x => (x + 15) & ~15;
+/** Khung gộp ra nằm ngay sau khối n nến có dãy "nến im" bắt đầu ở quiet. @param {number} quiet @param {number} n */
+const folded = (quiet, n) => even(quiet + n + 16);
 
 const code = () => Uint8Array.from(atob(CODE), c => c.charCodeAt(0));
 export const able = () => { try { return WebAssembly.validate(code()); } catch { return false; } };
@@ -32,16 +37,12 @@ class Kernel {
   /** @type {number} */ #px;
   /** @type {PreparedQuery | undefined} */ #aim;
   /** @type {I32 | undefined} */ #now;
+  #turned = 4; // đã có hệ số xoay cho những cỡ tới chừng này
   /** @param {WasmExports} run */
   constructor(run) {
     this.#run = run;
     this.#px = even(run.heap()) + 16;
     this.#room(this.#px + 17 * LARGE + SPARE);
-    const tw = this.#floats(TW, 6 * 340);
-    for (let q = SIZE / 4, at = 0; q >= 4; q >>= 2) for (const m of [1, 2, 3]) {
-      for (let k = 0; k < q; k++) { const a = Math.PI * m * k / (2 * q); tw[at + k] = Math.cos(a); tw[at + q + k] = Math.sin(a); }
-      at += 2 * q;
-    }
     /** @type {readonly [I32, U8][]} */
     const kinds = [ONE, SIGN, PAIR];
     kinds.forEach(([least, bits], k) => {
@@ -55,13 +56,22 @@ class Kernel {
   #floats(slot, n) { return new Float32Array(this.#run.memory.buffer, this.#run.slot(slot), n); }
   /** @param {number} slot @param {number} n */
   #ints(slot, n) { return new Int32Array(this.#run.memory.buffer, this.#run.slot(slot), n); }
+  /** Hệ số xoay của mọi tầng cho tới cỡ size: cỡ lớn chỉ mẫu dài mới cần, tới lúc đó mới tính. @param {number} size */
+  #turns(size) {
+    const tw = this.#floats(TW, 2 * TOP);
+    for (; this.#turned < size; this.#turned *= 4) for (const m of [1, 2, 3]) {
+      const q = this.#turned, at = 2 * (TOP - 4 * q) + 2 * q * (m - 1);
+      for (let k = 0; k < q; k++) { const a = Math.PI * m * k / (2 * q); tw[at + k] = Math.cos(a); tw[at + q + k] = Math.sin(a); }
+    }
+  }
   /** @param {number} n @param {number} quiet @returns {CandleBlock} */
   #open(n, quiet) {
+    this.#room(folded(quiet, n) + 17 * (n / 2 + 2)); // chỗ để gộp, dành trước: nới bộ nhớ sau khi đã trao khối thì những dãy nến dưới đây mất hiệu lực
     const { buffer } = this.#run.memory, px = new Int32Array(buffer, this.#px, 4 * n);
     this.#run.block(this.#px, quiet, n); this.#now = px;
     return { n, px, idle: new Uint8Array(buffer, quiet, n), kernel: this };
   }
-  /** @param {CandleBlock} block */
+  /** @param {{ px: PriceSeries }} block */
   #mine({ px }) { if (px !== this.#now) throw new Error('Khối này không còn trong bộ nhớ của nhân'); }
 
   /** @param {I32} words */
@@ -81,6 +91,14 @@ class Kernel {
     place(f, run.state(), new Int32Array(buffer, this.#px, 4 * n), new Uint8Array(buffer, quiet, n).fill(0));
     return this.#open(n, quiet);
   }
+  /** Gộp khối đang giữ, xem fold() trong frame.js: count nến ra, nến đầu gộp tới nến head, mỗi nến sau thêm many nến.
+   * @param {PriceSeries} px @param {number} head @param {number} many @param {number} count */
+  fold(px, head, many, count) {
+    this.#mine({ px });
+    const n = px.length / 4, out = folded(this.#px + 16 * (n + 4), n), quiet = out + 16 * count, run = this.#run;
+    run.fold(head, many, count, out, quiet);
+    return { px: new Int32Array(run.memory.buffer, out, 4 * count).slice(), idle: new Uint8Array(run.memory.buffer, quiet, count).slice() };
+  }
   /** @param {CandleBlock} block @param {CandleTail | null} [tail] */
   hold(block, tail) {
     const { n, idle } = block, all = n + (tail?.idle.length ?? 0), quiet = this.#px + 16 * (all + 4), from = idle.byteOffset, here = block.px === this.#now;
@@ -94,8 +112,8 @@ class Kernel {
   /** @param {PreparedQuery} q @param {number} quiet */
   #load(q, quiet) {
     if (q === this.#aim) return;
-    const { n, path, shape, body, fine } = q;
-    this.#run.sample(n, quiet, fine);
+    const { n, path, shape, body, fine } = q, size = sizeOf(n);
+    this.#run.sample(n, quiet, fine, size);
     this.#aim = q;
     if (n <= FEW) {
       const { geo, weight, amp, rel } = q, aim = this.#floats(AIM, 36).fill(0);
@@ -103,17 +121,18 @@ class Kernel {
       aim.set([weight, amp / 2, rel * n / CTX_LEN, ...amp && rel ? [0.55, 0.45] : amp ? [1, 0] : [0, 1]], 31);
       return;
     }
-    const re = new Float64Array(SIZE), im = new Float64Array(SIZE);
+    this.#turns(size);
+    const { forward } = plan(size), re = new Float64Array(size), im = new Float64Array(size);
     /** @param {number} slot @param {number} tops @param {readonly ((k: number) => number)[]} cols */
     const spectrum = (slot, tops, cols) => cols.forEach((value, j) => {
       re.fill(0); im.fill(0);
       for (let k = 0; k < n; k++) re[k] = value(k);
       forward(re, im);
-      const a = this.#floats(slot, 2 * SIZE * (j + 1)).subarray(2 * SIZE * j);
+      const a = this.#floats(slot, 2 * size * (j + 1)).subarray(2 * size * j);
       let top = 0;
-      for (let f = 0; f < SIZE; f++) {
-        const rf = re[f] ?? 0, imf = im[f] ?? 0, ord = ORDER[f] ?? 0;
-        a[ord] = rf / SIZE; a[SIZE + ord] = -imf / SIZE; top = Math.max(top, rf * rf + imf * imf);
+      for (let f = 0; f < size; f++) {
+        const rf = re[f] ?? 0, imf = im[f] ?? 0, ord = (f & ~15) | (f & 3) << 2 | (f >> 2 & 3); // nhân chuyển vị từng nhóm 16
+        a[ord] = rf / size; a[size + ord] = -imf / size; top = Math.max(top, rf * rf + imf * imf);
       }
       this.#floats(tops, j + 1)[j] = Math.sqrt(top);
     });

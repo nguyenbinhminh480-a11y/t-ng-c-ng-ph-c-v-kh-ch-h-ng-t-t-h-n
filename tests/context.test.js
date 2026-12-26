@@ -154,6 +154,34 @@ test('có tín hiệu bối cảnh thì vẫn tìm đúng như vét cạn, cả 
   assert.ok(lost < 4, `${lost} mẫu phẳng, bài kiểm không thử được gì`);
 });
 
+test('mẫu dài có tín hiệu bối cảnh: xét tín hiệu trước, chỉ tính lại điểm hình cho vài đoạn còn có thể thắng', () => {
+  const n = 600, { series, where } = LANDS['5m'], sample = [...series.px.subarray(4 * 500, 4 * (500 + n))], q = prepare(sample, null, read(series.px, 500 + n - 1, where)), { path } = q;
+  for (const way in WAYS) {
+    let times = 0; const counted = Object.defineProperty({ ...q }, 'path', { get() { times++; return path; } }), hits = scan(counted, { ...WAYS[way](series), where }, series.n); // mỗi lần tính điểm hình là một lần đọc đường giá của mẫu
+    assert.equal(hits[0].i, 500); assert.ok(times < 60, `${way}: ${times} lần tính trên ${series.n - n + 1} đoạn`);
+  }
+});
+
+test('mẫu 1 nến ở máy không có WebAssembly: so hình trước, chỉ xét tín hiệu cho những nến có hình còn thắng được', () => {
+  const { series, where } = world('1h', 20000), at = 9000, sample = [...series.px.subarray(4 * at, 4 * at + 4)], q = prepare(sample, contextMeta(sample, [...series.px.subarray(4 * (at - 14), 4 * at)], true), read(series.px, at, where));
+  let asked = 0; const heard = { ...where, time: i => { asked++; return where.time(i); } };
+  assert.deepEqual(scan(q, { ...series, where: heard }, series.n, 20), scan(q, { ...wasm.hold(series), where }, series.n, 20));
+  assert.ok(asked < series.n / 4, `đã xét tín hiệu ${asked} lần cho ${series.n} nến`);
+});
+
+test('worker nhớ mẫu vừa chuẩn bị, nhưng chỉ cần khác một giá, khác kích thước hay khác một tín hiệu thì phải chuẩn bị lại', async () => {
+  const { run } = await import('../web/js/service/jobs.js'), { series, where } = world('1h', 3000), n = 3, at = 1500, sample = [...series.px.subarray(4 * at, 4 * (at + n))], stand = { tf: '1h', ...GRID('1h'), first: 700, eight: where.eight };
+  const facts = read(series.px, at + n - 1, where), meta = contextMeta(sample, [...series.px.subarray(4 * (at - 14), 4 * at)], true), other = [...sample]; other[1] += 40;
+  const asks = [[sample, null, null], [sample, meta, null], [sample, meta, facts], [sample, meta, { ...facts, streak: -facts.streak || 1 }], [sample, meta, { ...facts, hour: null }], [other, meta, facts], [sample, meta, facts], [sample.concat(sample), null, null], [sample, null, null]];
+  const seen = [];
+  for (const [px, m, f] of asks) {
+    const { hits } = await run({ op: 'scan', args: [{ raw: { ...series }, sample: px, meta: m, facts: f, stand, keep: 20, floor: 0, aheads: [] }] }), want = scan(prepare(px, m, f), { ...series, where }, series.n, 20);
+    assert.deepEqual(hits.slice(0, want.length).map(h => [h.i, h.score]), want.map(h => [h.i, h.score]));
+    seen.push(String(want.map(h => `${h.i} ${h.score}`)));
+  }
+  assert.equal(new Set(seen).size, asks.length - 2, 'mỗi cách hỏi phải ra một danh sách riêng, không thì bài này không canh được gì');
+});
+
 test('không có tín hiệu nào thì chấm y như chỉ so hình', () => {
   const { series, where } = world('5m', 1200), sample = [...series.px.subarray(4 * 500, 4 * 520)], none = Object.fromEntries(NAMES.map(k => [k, null]));
   const plain = scan(prepare(sample), series, series.n); assert.equal(plain[0].i, 500);

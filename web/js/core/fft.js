@@ -1,7 +1,7 @@
 // Biến đổi Fourier nhanh cơ số 4, hỗ trợ mọi kích thước luỹ thừa của 4 (mặc định 1024).
 // forward trả kết quả theo thứ tự đảo chữ số và inverse nhận đúng thứ tự đó, nên không tốn bước xếp lại.
 // inverse chưa chia cho size.
-export const SIZE = 1024;
+const SIZE = 1024;
 /** @typedef {{ size: number, mirror: Int32Array, forward: (re: Float64Array, im: Float64Array) => void, inverse: (re: Float64Array, im: Float64Array) => void }} FftPlan */
 /** @type {Map<number, FftPlan>} */
 const PLANS = new Map();
@@ -28,10 +28,12 @@ export function plan(size) {
   /** @param {number} k @returns {number} */
   const place = k => { let r = 0; for (let j = 1; j < size; j *= 4) { r = r * 4 + k % 4; k = k >> 2; } return r; };
   for (let k = 0; k < size; k++) mirror[place(k)] = place((size - k) % size);
+  // Những tầng cuối của phép biến đổi lớn là nhiều phép SIZE điểm trên từng mảnh liền nhau. Làm xong từng mảnh thì dữ liệu nằm trọn trong bộ nhớ đệm.
+  const part = size > SIZE ? plan(SIZE) : null, least = part ? SIZE : 1;
 
   /** @param {Float64Array} re @param {Float64Array} im */
   const forward = (re, im) => {
-    for (let len = size, step = 1; len > 1; len >>= 2, step <<= 2) {
+    for (let len = size, step = 1; len > least; len >>= 2, step <<= 2) {
       const q = len >> 2;
       for (let k = 0; k < q; k++) {
         const c1 = /** @type {number} */ (cos[k * step]), s1 = /** @type {number} */ (sin[k * step]);
@@ -51,11 +53,13 @@ export function plan(size) {
         }
       }
     }
+    if (part) for (let a = 0; a < size; a += SIZE) part.forward(re.subarray(a, a + SIZE), im.subarray(a, a + SIZE));
   };
 
   /** @param {Float64Array} re @param {Float64Array} im */
   const inverse = (re, im) => {
-    for (let len = 4, step = size >> 2; len <= size; len <<= 2, step >>= 2) {
+    if (part) for (let a = 0; a < size; a += SIZE) part.inverse(re.subarray(a, a + SIZE), im.subarray(a, a + SIZE));
+    for (let len = 4 * least, step = size / len; len <= size; len <<= 2, step >>= 2) {
       const q = len >> 2;
       for (let k = 0; k < q; k++) {
         const c1 = /** @type {number} */ (cos[k * step]), s1 = /** @type {number} */ (sin[k * step]);
@@ -80,7 +84,3 @@ export function plan(size) {
   PLANS.set(size, cached);
   return cached;
 }
-
-const BASE = plan(SIZE);
-export const forward = BASE.forward;
-export const inverse = BASE.inverse;

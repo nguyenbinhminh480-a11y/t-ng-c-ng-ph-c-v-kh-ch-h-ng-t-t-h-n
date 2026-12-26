@@ -19,20 +19,25 @@ export const slot = ({ start, step }, ms) => step ? Math.floor((ms - start) / st
 export const nests = (f, c) => f.step > 0 && f.step !== c.step && (c.step || DAY) % f.step === 0 && (timeOf(c, 1) - f.start) % f.step === 0 && slot(c, f.start) === 0 && f.end >= c.end;
 
 /** Gộp một dãy nến khung f thành nến khung c. Hai nến ở hai đầu có thể mới được một phần, weave sẽ ghép nốt với dãy bên cạnh.
- * @param {FoldRun} run @param {FrameGrid} f @param {FrameGrid} c @returns {FoldRun} */
-export function fold({ first, px, idle }, f, c) {
-  const n = idle.length, at = slot(c, timeOf(f, first)), m = slot(c, timeOf(f, first + n - 1)) - at + 1, out = new Int32Array(4 * m), quiet = new Uint8Array(m);
-  for (let k = 0, i = 0; k < m; k++) {
-    const end = Math.min(n, (timeOf(c, at + k + 1) - f.start) / f.step - first);
+ * kernel: có khi cả dãy là khối mà nhân WebAssembly đang giữ, khi đó nhân gộp nhanh gấp nhiều lần.
+ * @param {FoldRun & { kernel?: KernelLike | null | undefined }} run @param {FrameGrid} f @param {FrameGrid} c @returns {FoldRun} */
+export function fold({ first, px, idle, kernel }, f, c) {
+  const n = idle.length, at = slot(c, timeOf(f, first)), m = slot(c, timeOf(f, first + n - 1)) - at + 1, many = c.step / f.step;
+  /** @param {number} k */
+  const after = k => (timeOf(c, at + k + 1) - f.start) / f.step - first; // nến khung f đầu tiên không còn thuộc nến ra thứ k
+  if (kernel && many) return { first: at, ...kernel.fold(px, after(0), many, m) };
+  const out = new Int32Array(4 * m), quiet = new Uint8Array(m);
+  for (let k = 0, i = 0, next = 0; k < m; k++) {
+    next = k && many ? next + many : after(k);
+    const end = Math.min(n, next);
     while (i < end - 1 && idle[i]) i++; // giá mở là của giao dịch đầu tiên, nên bỏ những nến không giao dịch đứng trước nó
     let j = 4 * i, h = /** @type {number} */ (px[j + 1]), l = /** @type {number} */ (px[j + 2]);
     out[4 * k] = /** @type {number} */ (px[j]); quiet[k] = /** @type {number} */ (idle[i]);
-    for (i++; i < end; i++) {
+    for (i = end; j < 4 * end - 4;) { // sau đó thì nến không giao dịch không đổi gì
       j += 4;
-      const hi = /** @type {number} */ (px[j + 1]), lo = /** @type {number} */ (px[j + 2]);
-      if (hi > h) h = hi;
-      if (lo < l) l = lo;
-    } // sau đó thì nến không giao dịch không đổi gì
+      const up = /** @type {number} */ (px[j + 1]) - h, down = /** @type {number} */ (px[j + 2]) - l;
+      h += up & ~(up >> 31); l += down & down >> 31; // lấy số lớn, số nhỏ mà không rẽ nhánh: máy đoán sai nhánh thì tốn gấp ba
+    }
     out[4 * k + 1] = h; out[4 * k + 2] = l; out[4 * k + 3] = /** @type {number} */ (px[j + 3]);
   }
   return { first: at, px: out, idle: quiet };

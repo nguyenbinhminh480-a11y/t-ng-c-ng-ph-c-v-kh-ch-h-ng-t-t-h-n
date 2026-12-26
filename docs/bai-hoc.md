@@ -84,6 +84,9 @@ Mỗi dòng ghi tên bài kiểm sẽ đỏ nếu lỗi quay lại. `tests/rules
 - **Chart không lưới, không nhãn giá thì chữ số trên trục thành nến.** Lúc đó đường kẻ dọc duy nhất ở nửa phải là chỗ trục bắt đầu. Canh: `không có lưới lẫn nhãn giá`.
 - **Nến mờ hằn một sọc giữa thân.** Vẽ bằng màu trong suốt thì chỗ râu và thân chồng lên nhau đậm hơn. Vẽ nến đặc rồi phủ một lớp nền mỏng lên trên. Canh: `nến trước mẫu mờ đi bằng một lớp phủ`.
 - **Đọc ảnh đúng hơn mà chờ lâu gấp rưỡi** (trong trang: 525 ms lên 697, giờ còn 341). Ảnh có 129 nghìn điểm khác nền nhưng chỉ 9 nghìn màu, mà cả 14 cách đoán màu đều tính lại từng điểm: đánh số màu rồi mỗi màu tính một lần. Phần còn lại là lúc mã còn nguội, vì ảnh đầu tiên luôn gặp mã chưa được trình duyệt tối ưu: vòng nóng nằm trong hàm lớn thì phải đợi biên dịch cả hàm, tách nó ra hàm nhỏ thì bước dò nhịp từ 35 còn 13 ms. Đo tốc độ đọc ảnh thì đo lần đọc đầu trong worker mới, đừng đo lần thứ mười. Canh: `đánh số màu và gom mảnh theo vệt`.
+- **Mẫu dài thì tìm lâu gấp mấy lần, và một cài đặt lưu hỏng (mẫu 9.999 nến) làm kịch bản trên GitHub quá 12 giây.** Nhân WebAssembly chỉ nhận mẫu tới 512 nến; đoạn nào lọt sàng cũng bị tính lại điểm trên cả mẫu, vì xếp hàng mà chưa trừ phần tín hiệu đã lệch; và mỗi chỗ nối hai khối lại mở cả hai tệp lần nữa. Giờ mẫu 600 nến từ 4,1 còn 1,7 giây, 2.000 nến từ 7,2 còn 2,1. Canh: `mẫu dài có tín hiệu bối cảnh`, `mẫu dài không được chậm hơn`, `mẫu dài hơn phần chồng`.
+- **Gộp khung chiếm một phần năm thời gian tìm.** Lấy giá cao nhất, thấp nhất bằng `if` thì máy đoán sai nhánh nửa số lần. Nến của khối vốn đang nằm trong nhân nên để nhân gộp: 0,81 còn 0,24 giây CPU cho cả kho. Canh: `gộp khung lớn: nhân và JavaScript`.
+- **Máy không có WebAssembly thì mẫu 1 nến lâu gấp bảy, chứ không gấp đôi như README nói** (8,8 giây, giờ 2,6). Mẫu 1, 2 nến không sàng được nên phải chấm cả 42 triệu nến, mà nến nào cũng xét 13 tín hiệu trước. Canh: `mẫu 1 nến ở máy không có WebAssembly`.
 
 ## Đã thử, không ăn thua
 
@@ -93,7 +96,10 @@ Ghi kèm số đo, để lần sau biết khi nào đáng thử lại.
 - **Chỉ nhận những đoạn khớp đủ mọi tín hiệu:** trong cả 42 triệu nến, một mẫu 5 phút trung vị chỉ còn 2 đoạn, và 20 trong 24 mẫu không có nổi 20 đoạn, dù chưa xét tới hình. Vì vậy tín hiệu lệch thì bớt điểm chứ không loại.
 - **Bớt điểm nặng hơn khi lệch tín hiệu:** mẫu 1 nến, lệch hết thì mất 50%, 70%, 100% điểm cho ra 86%, 88%, 90% tín hiệu khớp, mà điểm hình giảm 5,0, 6,3 và 8,1. Quá 50% là mất nhiều hơn được.
 - **Choppiness Index thay cho Kaufman ER:** nói gần như cùng một điều về biên độ nến kế tiếp (57 so với 48 phần vạn bit ở khung 5 phút, 80 so với 62 ở khung 15 phút) mà không cho biết chiều.
-- **Chấm hình trước rồi mới xét tín hiệu:** mẫu 300 nến mất 3.635 ms một luồng trên 8,5 triệu nến. Xét tín hiệu trước thì còn 551 ms, vì mẫu dài tới đâu nó cũng chỉ tốn chừng đó mà loại được phần lớn các đoạn.
+- **Chấm hình trước rồi mới xét tín hiệu (mẫu dài):** mẫu 300 nến mất 3.635 ms một luồng trên 8,5 triệu nến. Xét tín hiệu trước thì còn 551 ms, vì mẫu dài tới đâu nó cũng chỉ tốn chừng đó mà loại được phần lớn các đoạn. Mẫu tới 8 nến thì ngược lại, xem `CHEAP` trong `web/js/core/score.js`.
+- **Xét luôn bốn tín hiệu rẻ nhất (giờ, chuỗi nến, vị trí đóng, FVG) trong nhân WebAssembly:** đoạn lọt sàng bớt được 37 đến 55% mà thời gian so không đổi: mẫu 40 nến 1.463 và 1.488 ms CPU, 300 nến 2.643 và 2.602. Chỉ mẫu 1.000 nến được 13%.
+- **Biến đổi Fourier 16.384 điểm trong nhân cho mẫu dài:** nhân tính bằng số thực 32 bit, giá trong một khúc dài trôi quá xa nên chặn sai số lỏng: 12 đến 37 nghìn đoạn lọt sàng thay vì vài trăm, mẫu 2.000 nến mất 450 đến 640 ms trên 0,92 triệu nến, còn 4.096 điểm mất 99 ms.
+- **Thêm worker, hay cho mỗi worker nhận trước nhiều việc hơn:** trên máy 4 nhân, 4 worker thay vì 3 chỉ nhanh hơn 3 đến 5% mà 1% khung hình chậm nhất từ 32 lên 40 ms; nhận trước 3, 4 hay 6 việc thay vì 2 cũng chỉ được 3 đến 5%. Máy 8 nhân thì chưa đo được.
 - **Tìm nhanh hơn bằng cách tỉa theo chặn Cauchy–Schwarz:** chỉ được 0,5 đến 2,8 lần, vì điểm thân và râu của mẫu dài gần như ngẫu nhiên nên chặn quá lỏng. Tích chập bằng FFT, cách đang dùng, nhanh tới 19 lần với mẫu 300 nến.
 - **Nén kho bằng một bộ nén có sẵn thay cho cách viết riêng:** cả kho ra 120,0 MB với brotli 11, 120,5 với OpenZL 0.3.0 (thử năm cách cho mỗi cột, chưa thử bộ tự huấn luyện vì gói Python không có), 121,1 với pcodec 1.1.0, 121,9 với xz 9e, 133,3 với zstd 22; cách đang dùng là 115,8. Chromium 153 và 159 cũng không nhận `DecompressionStream('brotli')` hay `'zstd'`, nên dùng chúng là phải kèm thư viện.
 - **Nén kho nhỏ hơn nữa:** thước đo giới hạn (trộn 14 cách đoán, kiểu PAQ) ra 18,43 bit mỗi nến trên tám khối nến 1 phút, cách đang dùng 18,91. Chỉ còn 2,5% mà phải giải chậm hơn khoảng 900 lần.
@@ -119,6 +125,7 @@ Ghi kèm số đo, để lần sau biết khi nào đáng thử lại.
 
 ## Bẫy khi chạy thử
 
+- Đo một lượt tìm trong Node mà giao mọi việc cùng lúc thì khối nào cũng bắt đầu từ ngưỡng 0: mẫu 2.000 nến có 7,5 triệu đoạn lọt sàng thay vì 0,9 triệu, và chỗ chậm hiện ra ở nơi không hề chậm. Phải xếp hàng như `web/js/service/pool.js`: đầu vào của một việc chỉ chốt lúc gửi đi, khi đã biết ngưỡng của những khối trước.
 - Lệnh cài chưa chạy trên máy trống thì chưa phải là lệnh cài. Lần đầu lên GitHub, npm bản mới hơn máy này báo "up to date" mà không cài Playwright, vì gói đó khai là tuỳ chọn trong `package.json`; `npx` rồi lẳng lặng tải bản mới nhất thay cho bản đã chốt. Lệnh cài trình duyệt giờ chỉ nằm ở `npm run browser`, GitHub chạy đúng lệnh đó mỗi lần kiểm, và không dùng `npx`.
 - Chặn sàn bằng mẫu `/binance\.vision/`, đừng dùng `/binance/`: mẫu sau chặn luôn `web/js/io/binance.js` và trang hỏng vì lý do khác.
 - Mở mọi kịch bản trình duyệt cùng lúc thì 17 trong 18 kịch bản hết giờ dù trang không có lỗi. `tests/e2e.cjs` chạy mỗi nhân một kịch bản; đừng chạy thêm việc nặng bên cạnh.

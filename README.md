@@ -104,7 +104,7 @@ Với mẫu ngắn thì chỉ so hình là không đủ: 20 đoạn đứng đ�
 
 #### Đủ và đúng 20 đoạn
 
-Mẫu được so với mọi đoạn trong những đồng và khung bạn chọn. Danh sách 20 đoạn đúng như khi so lần lượt từng đoạn một: bài kiểm thử đối chiếu hai cách trên cả nến thật. Các đoạn cách nhau chưa tới nửa mẫu chỉ giữ lại đoạn giống nhất. Tìm trong cả 42 triệu nến mất 1,4 đến 2 giây trên máy 4 nhân với mẫu 1 đến 300 nến, kể cả việc so tín hiệu, nhờ phần tính nặng chạy bằng WebAssembly; trình duyệt không chạy được WebAssembly thì trang dùng JavaScript, lâu gấp đôi mà kết quả y hệt. Mẫu 2.000 nến mất khoảng 7,5 giây. Điện thoại lâu hơn.
+Mẫu được so với mọi đoạn trong những đồng và khung bạn chọn. Danh sách 20 đoạn đúng như khi so lần lượt từng đoạn một: bài kiểm thử đối chiếu hai cách trên cả nến thật. Các đoạn cách nhau chưa tới nửa mẫu chỉ giữ lại đoạn giống nhất. Tìm trong cả 42 triệu nến mất 1,2 đến 1,7 giây trên máy 4 nhân với mẫu 1 đến 300 nến, kể cả việc so tín hiệu, nhờ phần tính nặng chạy bằng WebAssembly; trình duyệt không chạy được WebAssembly thì trang dùng JavaScript, lâu gấp đôi mà kết quả y hệt. Mẫu 2.000 nến mất khoảng 2,1 giây. Điện thoại lâu hơn.
 
 ### Đoạn giống có báo trước được giá không
 

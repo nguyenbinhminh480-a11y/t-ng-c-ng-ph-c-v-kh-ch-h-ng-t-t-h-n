@@ -1,4 +1,5 @@
 // Một lượt tìm: chia việc cho worker, gom kết quả, làm lại từ đầu khi kho vừa có bản mới giữa chừng.
+import { join } from '../core/candles.js';
 import { LEAD } from '../core/context.js';
 import { Best, outcome } from '../core/match.js';
 import { CTX_LEN, prepare } from '../core/score.js';
@@ -64,6 +65,27 @@ async function once(stopped, list, pool, sample, onProgress, signal, { before, k
       if (j) (j.next ??= []).push([d, k]);
     });
   }
+  // Những đoạn vắt qua chỗ nối hai khối mà không khối nào chứa trọn. Khối quét xong thì trả luôn phần nến ở đầu, ở cuối nó: có đủ hai bên là ghép
+  // lại rồi quét, khỏi mở khối lần nữa. Mẫu dài hơn cả một khối thì chia lại dãy nến cho vừa mẫu, và đọc từng khúc từ kho.
+  const lack = lead > 0 && !shift;
+  /** @type {SeamSpec[]} */
+  const seams = n > overlap + 1 || lack ? list.flatMap(({ store, tf }) => {
+    const most = Math.min(store.size(tf) - n + 1, stops({ store, tf })), step = Math.max(block, n);
+    /** @param {number} from @param {number} to @param {number} [at] @returns {SeamSpec} */
+    const span = (from, to, at) => ({ store, tf, from, starts: Math.min(to, most) - from, at, wait: 2, sides: [] });
+    if (n > block + overlap) return Array.from({ length: Math.ceil(Math.max(0, most) / step) }, (_, k) => span(k * step, (k + 1) * step));
+    return (store.tf[tf]?.blocks ?? []).slice(1).map((_, k) => { const at = (k + 1) * block; return span(Math.min(at, at + overlap - n + 1), at + (lack ? lead : 0), at); });
+  }).filter(x => x.starts > 0) : [];
+  const loose = seams.filter(s => {
+    const { store, tf, at = -1, from, starts } = s, start = from - Math.min(lead, from), end = from + starts + n - 1;
+    /** @param {number} first */
+    const of = first => jobs.find(j => j.store === store && j.tf === tf && j.first === first);
+    const a = of(at - block), b = of(at);
+    if (!a || !b || start < a.first || end > at + b.n + (b.tail?.idle.length ?? 0)) return true;
+    (a.cuts ??= []).push([start - a.first, block]); (a.sews ??= []).push([s, 0]);
+    (b.cuts ??= []).push([0, end - at]); (b.sews ??= []).push([s, 1]);
+    return false;
+  });
   if (shelf) await Promise.race([stopped, shelf.ready(urls)]);
   /** @type {Record<string, number>} */
   const spent = { 'tải': 0, 'mở nén': 0, 'gộp': 0, so: 0 };
@@ -84,13 +106,20 @@ async function once(stopped, list, pool, sample, onProgress, signal, { before, k
     const held = new Set(best.apart);
     for (const h of all) if (!held.has(h)) h.near = null;
   };
+  /** @param {SeamSpec} s */
+  const sew = async ({ store, tf, from, starts, sides: [a, b] }) => {
+    const begin = Math.min(lead, from), i = from - begin;
+    const { n: size, px, idle } = a && b ? join({ n: a.idle.length, ...a }, b) : await store.range(tf, i, begin + starts + n - 1, signal ?? undefined);
+    const found = await ask({ raw: { n: size, px, idle }, begin, starts: Math.min(begin + starts, size - n + 1), aheads: [], stand: stand?.(store, tf, i, size) }, true);
+    gather(store, tf, i, found.hits);
+  };
   let done = 0;
   /** @type {boolean | undefined} */
   let fast;
   onProgress(0, total);
   /** @param {ScanJobSpec} j @returns {Promise<void>} */
   const run = async j => {
-    const { store: _, wait: _w, next = [], under: _u, root: _r, tf: _t, ...task } = j;
+    const { store: _, wait: _w, next = [], sews = [], under: _u, root: _r, tf: _t, ...task } = j;
     const found = await ask({ ...task, aheads }, !j.url);
     ({ fast } = found);
     const sum = table.get(key(j.store, j.tf)) ?? aheads.map(() => /** @type {[number, number]} */ ([0, 0]));
@@ -102,28 +131,15 @@ async function once(stopped, list, pool, sample, onProgress, signal, { before, k
     if (j.url && shelf) void shelf.note(j.url, found.kept, urls);
     if (!signal?.aborted) onProgress(done += weight(j), total);
     j.parts = null;
-    await Promise.all(next.filter(([d, k]) => {
+    await Promise.all([...sews.filter(([s, side], k) => { s.sides[side] = found.cuts[k]; return !--s.wait; }).map(([s]) => sew(s)), ...next.filter(([d, k]) => {
       const folded = found.folds[d.tf];
       if (d.parts && folded) d.parts[k] = folded;
       return d.wait !== undefined && !--d.wait;
-    }).map(([d]) => run(d)));
+    }).map(([d]) => run(d))]);
   };
   await Promise.race([stopped, Promise.all(base.map(run))]);
 
-  const lack = lead > 0 && !shift;
-  const seams = n > overlap + 1 || lack ? list.flatMap(x => {
-    const { store, tf } = x, most = Math.min(store.size(tf) - n + 1, stops(x));
-    /** @param {number} from @param {number} to */
-    const span = (from, to) => ({ ...x, from, starts: Math.min(to, most) - from });
-    if (n > block + overlap) return Array.from({ length: Math.ceil(Math.max(0, most) / Math.max(block, n)) }, (_, k) => span(k * Math.max(block, n), (k + 1) * Math.max(block, n)));
-    const metaTf = store.tf[tf];
-    return metaTf ? metaTf.blocks.slice(1).map((_, k) => { const at = (k + 1) * block; return span(Math.min(at, at + overlap - n + 1), at + (lack ? lead : 0)); }) : [];
-  }).filter(x => x.starts > 0) : [];
-  await Promise.race([stopped, Promise.all(seams.map(async ({ store, tf, from, starts }) => {
-    const begin = Math.min(lead, from), { i, px, idle, n: size } = await store.range(tf, from - begin, begin + starts + n - 1, signal ?? undefined);
-    const found = await ask({ raw: { n: size, px, idle }, begin, starts: Math.min(begin + starts, size - n + 1), aheads: [], stand: stand?.(store, tf, i, size) }, true);
-    gather(store, tf, i, found.hits);
-  }))]);
+  await Promise.race([stopped, Promise.all(loose.map(sew))]);
   watch?.lap('quét');
   shelf?.tell();
   return { hits: best.list(), facts, stale, total, spent, fast, rise: (store, tf, a) => table.get(key(store, tf))?.[aheads.indexOf(a)] };
