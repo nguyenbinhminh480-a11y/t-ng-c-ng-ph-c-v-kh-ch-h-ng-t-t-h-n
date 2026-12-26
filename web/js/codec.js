@@ -53,7 +53,9 @@ export function decode(buf, hash) {
   const file = ArrayBuffer.isView(buf) && buf.byteOffset % 4 === 0 ? buf : new Uint8Array(buf), { buffer, byteOffset: from, byteLength: size } = file;
   const head = size % 4 || size < 4 * HEAD ? [] : new Int32Array(buffer, from, size / 4), sum = checksum(head);
   if (!head.length || sum.some((v, k) => v !== head[k]) || (hash && hash !== Array.from(new Uint8Array(buffer, from, 8), b => b.toString(16).padStart(2, '0')).join(''))) throw new Error('Tệp nến bị hỏng');
-  const [, , n, first, state, bits] = head, at = from + 4 * HEAD, R = new Uint32Array(buffer, at, (bits >> 5) + 2), W = new Uint16Array(buffer, at + 4 * R.length, (from + size - at) / 2 - 2 * R.length);
+  const [, , n, first, state, bits] = head, at = from + 4 * HEAD, bodyBytes = size - 4 * HEAD, rLen = (bits >>> 5) + 2, rBytes = 4 * rLen;
+  if (n <= 0 || bits < 0 || (state >>> 0) < LOW || rBytes >= bodyBytes) throw new Error('Tệp nến bị hỏng');
+  const R = new Uint32Array(buffer, at, rLen), W = new Uint16Array(buffer, at + rBytes, (bodyBytes - rBytes) / 2);
   const S = Int32Array.of(state, 0, 0); // trạng thái rANS, đã đọc tới từ nào của W, tới bit nào của R
 
   const symbol = f => { let s = 0, x = S[0], b = x & SLOTS - 1; while (b >= f[s]) b -= f[s++]; x = Math.imul(f[s], x >>> 10) + b; S[0] = x < LOW ? x << 16 | W[S[1]++] : x; return s; };
