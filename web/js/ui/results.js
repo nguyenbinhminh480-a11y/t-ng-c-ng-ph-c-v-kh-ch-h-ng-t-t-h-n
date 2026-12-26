@@ -1,16 +1,21 @@
 // Danh sách đoạn giống: mỗi đoạn một hình vẽ và diễn biến sau đó.
 import { $, h, hide, put } from './dom.js';
-import { drawHit } from './draw.js';
+import { FOOT, drawHit } from './draw.js';
 import { TF_NAME, pct, pctClass, rangePct, score, signNames, signs, when } from './format.js';
+import { steer } from './steer.js';
+import { CLEAR, View } from './view.js';
 import { fine } from '../core/score.js';
 import { unlike } from '../core/shape.js';
 import { aftermath } from '../service/search.js';
 
 export class Results {
-  #stop = null; #latest = null; #drawn = 0; // lượt tải đang chạy; kết quả mới nhất, kể cả khi còn đang tải nến của nó; bề ngang danh sách lúc vẽ hình lần gần nhất
+  #stop = null; #latest = null; #drawn = 0; #view = new View(); #span = ''; // lượt tải đang chạy; kết quả mới nhất, kể cả khi còn đang tải nến của nó; bề ngang danh sách lúc vẽ hình lần gần nhất; mọi hình chung một khung nhìn, nên vuốt một hình thì cả 20 đoạn cùng tới chỗ đó để so; khung nhìn đó thuộc về đoạn dài mấy nến
   found = null; // kết quả đang hiện: { hits, sample, n, realPrice, facts, around }, hai thứ cuối như của search(), ảnh thì không có
   // Chỉ bề ngang mới làm hình đổi. Danh sách vừa thay hay vừa hiện lại thì trình duyệt cũng báo đổi khổ, mà hình đã vẽ đúng khổ đó rồi.
-  constructor() { new ResizeObserver(() => { if ($('hits').clientWidth !== this.#drawn) this.paint(); }).observe($('hits')); }
+  constructor() {
+    new ResizeObserver(() => { if ($('hits').clientWidth !== this.#drawn) this.paint(); }).observe($('hits'));
+    steer($('hits'), this.#view, { foot: FOOT, paint: moving => this.paint(moving) });
+  }
 
   // Tải nến của các đoạn vừa tìm được rồi mới thay danh sách cũ. ahead: xem tiếp bao nhiêu nến, 0 là bằng mẫu.
   // -> false nếu giữa chừng có lượt khác thay thế hoặc signal báo dừng; khi đó danh sách cũ còn nguyên
@@ -41,7 +46,8 @@ export class Results {
   }
 
   #draw() {
-    const { hits, n } = this.found;
+    const { hits, n } = this.found, span = `${n}+${hits[0]?.ahead}`;
+    if (span !== this.#span) { this.#span = span; this.#view.reset(); } // tự tìm lại với cùng số nến thì giữ chỗ đang xem
     $('empty-hits').hidden = hits.length > 0;
     $('empty-hits').textContent = hits.length ? '' : 'Không có đoạn nào giống. Thử rút ngắn mẫu, thêm đồng hoặc thêm khung.';
     const known = this.#signs();
@@ -56,11 +62,13 @@ export class Results {
     $('signs-list').replaceChildren(...list.map(([name, text]) => h('li', null, `${name} `, h('b', null, text))));
     return list.length;
   }
-  paint() {
+  // moving: đang vuốt dở, chỉ cần vẽ những hình trên màn và sát mép màn; dừng lại rồi mới vẽ nốt.
+  paint(moving = false) {
     if (!this.found) return;
-    const { hits, sample } = this.found, list = $('hits');
+    const { hits, n, sample } = this.found, list = $('hits'), all = [...list.querySelectorAll('canvas')], near = c => { const { top, bottom, height } = c.getBoundingClientRect(); return bottom > -height && top < innerHeight + height; };
     this.#drawn = list.clientWidth;
-    list.querySelectorAll('canvas').forEach((c, k) => { if (c.clientWidth) drawHit(c, hits[k], sample); });
+    list.classList.toggle('long', all[0]?.clientWidth / (n + hits[0]?.ahead) < CLEAR);
+    all.forEach((c, k) => { if (c.clientWidth && (!moving || near(c))) drawHit(c, hits[k], sample, this.#view); });
   }
 }
 

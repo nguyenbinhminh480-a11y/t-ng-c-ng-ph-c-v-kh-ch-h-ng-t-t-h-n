@@ -31,7 +31,7 @@
 </div>
 <div id="lv-asset-pop" class="pop-panel pop-sm" role="dialog" aria-label="Chọn tài sản"><div class="pop-head"><span class="pop-title">Tài sản</span></div><div class="chips track" id="lv-assets" role="group" aria-label="Đồng"></div></div>
 <div id="lv-tf-pop" class="pop-panel" role="dialog" aria-label="Chọn khung thời gian"><div class="pop-head"><span class="pop-title">Khung thời gian</span></div><div id="lv-tf-grid" class="fg-groups"></div></div>
-<div class="lv-stage"><canvas id="lv-chart" role="img"></canvas></div>
+<div class="lv-stage"><canvas id="lv-chart" tabindex="0" role="application"></canvas><button type="button" id="lv-now" aria-label="Về nến mới nhất" title="Về nến mới nhất" hidden><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 3.5 8 8l-4.5 4.5M8 3.5 12.5 8 8 12.5"/></svg></button></div>
 </div>
 <div id="by-photo" hidden>
 <div class="tool-bar">
@@ -101,11 +101,12 @@
 <section class="found" aria-label="Kết quả">
 <details id="signs" hidden><summary id="signs-name"></summary><ul id="signs-list"></ul></details>
 <p id="empty-hits" class="empty-hits" role="status" hidden></p>
+<p id="swipe" class="hint"><span>Vuốt ngang để xem tiếp, chụm để phóng. Mọi hình cùng đi.</span><span>Kéo ngang để xem tiếp, Ctrl + lăn chuột để phóng. Phím: ← → + −</span></p>
 <ol id="hits" tabindex="0" aria-label="Các đoạn giống nhất"></ol>
 </section>
 <div id="fresh" role="status"></div>
 </main>
-<script src="js/guard.js" data-next="core/candles core/catalog core/codec core/context core/fft core/frame core/match core/score core/shape io/binance io/blocks io/clock io/db io/edition io/net io/page io/prefs io/space io/tabs io/trust service/around service/journal service/live service/pool service/search service/shelf service/store ui/dom ui/draw ui/finder ui/format ui/fresh ui/intake ui/live-sample ui/match-screen ui/notice ui/pickers ui/popover ui/results ui/scope"></script>
+<script src="js/guard.js" data-next="core/candles core/catalog core/codec core/context core/fft core/frame core/match core/score core/shape io/binance io/blocks io/clock io/db io/edition io/net io/page io/prefs io/space io/tabs io/trust service/around service/journal service/live service/pool service/search service/shelf service/store ui/dom ui/draw ui/finder ui/format ui/fresh ui/intake ui/live-sample ui/match-screen ui/notice ui/pickers ui/popover ui/results ui/scope ui/steer ui/view"></script>
 <script type="module" src="js/main.js"></script>
 </body>
 </html>

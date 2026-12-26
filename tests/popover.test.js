@@ -7,6 +7,7 @@ import { TF_NAME, TF_GROUPS, clock, countdown, liveStatus, findLabel, parseIntRa
 import { LEAD, NAMES, UPPER } from '../web/js/core/context.js';
 import { placePopover } from '../web/js/ui/popover.js';
 import { ink, fit, drawHit } from '../web/js/ui/draw.js';
+import { View } from '../web/js/ui/view.js';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const read = f => readFileSync(path.join(ROOT, f), 'utf8');
@@ -522,8 +523,9 @@ test('LiveSample.paint() không hiển thị đơn vị " USDT" mồ côi khi gi
     'lv-num': makeEl(),
     'lv-unit': makeEl(),
     'lv-move': makeEl(),
+    'lv-now': makeEl({ hidden: true }),
   };
-  const vars = { '--up': '#00c087', '--down': '#f6465d', '--ink': '#f5f5f7', '--veil': '#17171b', '--panel': '#0a0a0c', '--line-hi': '#35353e' };
+  const vars = { '--up': '#00c087', '--down': '#f6465d', '--ink': '#f5f5f7', '--soft': '#8e929b', '--veil': '#17171b', '--panel': '#0a0a0c', '--line-hi': '#35353e' };
   const prevDoc = globalThis.document, prevStyle = globalThis.getComputedStyle, prevDpr = globalThis.devicePixelRatio;
   globalThis.devicePixelRatio = 1;
   globalThis.document = { getElementById: id => els[id], documentElement: { dataset: {} }, body: { append() {} } };
@@ -531,8 +533,8 @@ test('LiveSample.paint() không hiển thị đơn vị " USDT" mồ côi khi gi
   try {
     const paint = (rows, storedErr = null) => LiveSample.prototype.paint.call({
       feed: { rows, form: null, storedErr }, n: rows.length, len: rows.length,
-      stores: { BTC: { digits: 2 } }, asset: 'BTC', tf: '5m', name: 'BTC 5 phút',
-      tick() {}, sample: () => rows.flatMap(r => r.px),
+      stores: { BTC: { digits: 2, slot: () => 0 } }, asset: 'BTC', tf: '5m', name: 'BTC 5 phút',
+      tick() {}, sample: () => rows.flatMap(r => r.px), view: new View(), draw: LiveSample.prototype.draw,
     }, true);
     paint([{ t: 0, px: [10000, 10100, 9900, 10050] }]);
     assert.equal(els['lv-num'].textContent, '100,50');
