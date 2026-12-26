@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { scan, merge, Best, outcome, LEFT, RIGHT } from '../web/js/core/match.js';
 import { contextMeta, prepare } from '../web/js/core/score.js';
 import { make } from '../web/js/core/kernel.js';
+import { sizeFor } from '../web/js/core/fft.js';
 import { allScores, best } from './oracle.js';
 
 function walk(n, seed = 7) {
@@ -348,4 +349,14 @@ test('outcome() trả về null thay vì Infinity/NaN/đảo dấu/TypeError khi
   assert.equal(outcome(1e-308, [1, 1e308, 1, 1e308]), null, 'tràn số sang Infinity');
   const typed = outcome(100, new Float64Array([100, 120, 90, 110]));
   assert.deepEqual([typed.bars, +typed.change.toFixed(9), +typed.high.toFixed(9), +typed.low.toFixed(9)], [1, 10, 20, -10]);
+});
+
+test('sizeFor() từ chối kích thước không hợp lệ hoặc tràn 32-bit thay vì treo vòng lặp vô hạn', () => {
+  assert.equal(sizeFor(0), 1024);
+  assert.equal(sizeFor(512), 1024);
+  assert.equal(sizeFor(513), 4096);
+  assert.equal(sizeFor(2 ** 29), 1 << 30);
+  for (const bad of [-1, NaN, Infinity, -Infinity, 2 ** 29 + 1]) {
+    assert.throws(() => sizeFor(bad), RangeError, `sizeFor(${String(bad)})`);
+  }
 });
