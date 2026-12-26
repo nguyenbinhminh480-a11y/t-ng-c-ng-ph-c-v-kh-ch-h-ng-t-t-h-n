@@ -118,8 +118,9 @@ Vì vậy trang chỉ cho xem từng đoạn đã diễn ra thế nào, không �
 
 Đo trên 240 ảnh chart vẽ từ nến thật, theo kiểu TradingView và Binance: nền sáng và tối, có đường trung bình, khối lượng, ảnh nén mờ.
 
-- 239/240 ảnh tìm lại đúng đoạn gốc ở hạng 1, xét trong khối dữ liệu chứa đoạn đó (tối đa 262.144 nến). Vì 240 ảnh này đã được xem đi xem lại khi chỉnh bộ đọc, con số đáng tin hơn là trên 320 ảnh chưa từng xem: 319 ảnh tìm lại đúng.
-- 220/240 ảnh có ít nhất 95% số nến được đọc đúng (320 ảnh kia: 280). Nến lệch thường chỉ sai vài điểm ảnh ở đầu râu.
+- 240/240 ảnh tìm lại đúng đoạn gốc ở hạng 1, xét trong khối dữ liệu chứa đoạn đó (tối đa 262.144 nến). Vì 240 ảnh này đã được xem đi xem lại khi chỉnh bộ đọc, con số đáng tin hơn là trên 320 ảnh chưa từng xem: 319 ảnh tìm lại đúng.
+- 225/240 ảnh có ít nhất 95% số nến được đọc đúng (320 ảnh kia: 297). Nến lệch thường chỉ sai vài điểm ảnh ở đầu râu.
+- Những bộ màu khác cũng đọc được: nến đen trắng (tăng rỗng, giảm đặc), nến kiểu MT4 (viền xanh, ruột trắng), nến có viền khác màu ruột, nền chuyển sắc. Trên 384 ảnh vẽ theo những kiểu đó, 381 ảnh tìm lại đúng.
 
 Chưa đo trên ảnh chụp màn hình thật của người dùng; kết quả ở đó có thể kém hơn.
 

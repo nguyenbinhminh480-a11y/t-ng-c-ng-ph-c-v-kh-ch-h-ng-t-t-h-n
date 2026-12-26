@@ -61,7 +61,7 @@ export function grids(m, parts) {
 /** Đo sơ một nến trong ô nhịp có tâm cx. top, bottom: mép thân; high, low: đầu râu; sure = false khi chỉ thấy râu. at[x]: các mảnh có tâm ở cột x.
  * @param {MaskState} m @param {MaskBand} band @param {number} cx @param {number} bw @param {readonly MaskBlob[][]} at @returns {Omit<GridCandle, 'slot'> | null} */
 function measure(m, band, cx, bw, at) {
-  const { w, h, lab, ink } = m, near = bw * 0.45 + 0.6;
+  const { w, h, lab, ink, shared } = m, near = bw * 0.45 + 0.6;
   const own = at.slice(Math.max(0, Math.floor(cx - near)), Math.max(0, Math.floor(cx + near) + 1)).flat().filter(b => Math.abs(mid(b) - cx) < near).reduce(/** @param {MaskBlob | null} a @param {MaskBlob} b */ (a, b) => !a || b.n > a.n || (b.n === a.n && b.y0 < a.y0) ? b : a, null);
   const exact = own && own.w >= bw * 0.7, x0 = exact ? own.x0 : Math.round(cx - bw / 2), L = Math.max(0, x0), R = Math.min(w - 1, exact ? own.x1 : x0 + bw - 1);
   const W = R - L + 1, { y0, y1 } = band;
@@ -74,13 +74,13 @@ function measure(m, band, cx, bw, at) {
     if (lk === 1 || lk === 2) { const rk = rows[lk]; rk[y - y0] = /** @type {number} */ (rk[y - y0]) + 1; sum[lk]++; }
   }
   /** @type {1 | 2} */
-  const k = sum[1] >= sum[2] ? 1 : 2;
-  const count = rows[k], need = Math.max(2, W * 0.62);
-  if (sum[k] < Math.max(2, W * 0.6)) return null;
+  const tint = sum[1] >= sum[2] ? 1 : 2;
+  const count = rows[tint], need = Math.max(2, W * 0.62);
+  if (sum[tint] < Math.max(2, W * 0.6)) return null;
   /** @param {number} y @param {number} x @param {number} min */
   const inky = (y, x, min) => /** @type {number} */ (ink[y * w + x]) >= min;
   /** @param {number} y @param {number} x */
-  const mine = (y, x) => lab[y * w + x] === k;
+  const mine = (y, x) => lab[y * w + x] === tint;
   /** @type {Array<{ y0: number, y1: number }>} */
   const runs = []; // các đoạn dọc đủ rộng để là thân nến
   /** @type {{ y0: number, y1: number } | null} */
@@ -113,10 +113,17 @@ function measure(m, band, cx, bw, at) {
     }
     return end;
   };
-  let body = runs.sort((a, b) => (b.y1 - b.y0) - (a.y1 - a.y0))[0]; const sure = !!body;
+  let body = runs.sort((a, b) => (b.y1 - b.y0) - (a.y1 - a.y0))[0], sure = !!body;
   if (body && body.y0 === body.y1 && runs.length > 1) // nhiều vạch một hàng: chọn vạch nằm trên râu dài nhất
     body = runs.map(r => ({ ...r, len: walk(r.y1, 1) - walk(r.y0, -1) })).sort((a, b) => b.len - a.len)[0];
   if (!body) { const y = y0 + count.indexOf(Math.max(...count)); body = { y0: y, y1: y }; } // chỉ thấy râu: coi như thân phẳng ở hàng rộng nhất
+  /** @type {1 | 2} */
+  let k = tint;
+  if (shared) { // hai loại nến chung một màu: ruột rỗng là loại 1, đặc là loại 2, không thấy ruột thì chưa biết
+    let n = 0, blank = 0;
+    for (let y = body.y0 + 2; y <= body.y1 - 2; y++) for (let x = L + 2; x <= R - 2; x++) { n++; if (!inky(y, x, 40)) blank++; }
+    k = blank > n / 2 ? 1 : 2; if (n < 4) sure = false;
+  }
   return { k, x: (L + R + 1) / 2, L, R, top: body.y0, bottom: body.y1 + 1, high: walk(body.y0, -1), low: walk(body.y1, 1) + 1, sure };
 }
 

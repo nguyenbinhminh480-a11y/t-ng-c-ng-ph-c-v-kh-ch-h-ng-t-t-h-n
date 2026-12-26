@@ -389,9 +389,16 @@ interface PaletteEntry {
   n: number;
 }
 
+/** Một cách hiểu màu nến. edges: màu viền của từng loại, null khi trùng màu ruột. shared: hai loại chung một màu viền, loại 1 ruột rỗng, loại 2 ruột đặc. */
+interface PairGuess {
+  pair: ColorPair;
+  edges: [RgbTuple | null, RgbTuple | null];
+  shared: boolean;
+}
+
 interface ColorPairsResult {
   bg: RgbTuple;
-  pairs: ColorPair[];
+  pairs: PairGuess[];
   vivid: RgbTuple[];
   gray: RgbTuple[];
 }
@@ -427,6 +434,7 @@ interface MaskState {
   blobs: MaskBlob[] | null;
   drop: Int32Array | null;
   purity: number;
+  shared: boolean;
 }
 
 interface GridSpec {
@@ -457,6 +465,8 @@ interface ReadingCandidate {
   grid: GridSpec;
   band: MaskBand & { others: MaskBand[] };
   pair: ColorPair;
+  edges?: PairGuess['edges'];
+  shared?: boolean;
   up: 1 | 2;
   sureUp: boolean;
   drop: Int32Array | null;
