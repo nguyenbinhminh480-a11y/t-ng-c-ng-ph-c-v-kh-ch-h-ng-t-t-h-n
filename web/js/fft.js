@@ -4,9 +4,15 @@
 export const SIZE = 1024;
 const PLANS = new Map();
 
+const MAX_SIZE = 1 << 30;
+
 export function sizeFor(n) {
+  if (!Number.isFinite(n) || n < 0) throw new RangeError('Kích thước FFT không hợp lệ');
   let s = SIZE;
-  while (s < 2 * n) s <<= 2;
+  while (s < 2 * n) {
+    if (s >= MAX_SIZE) throw new RangeError('Mẫu quá lớn cho biến đổi FFT');
+    s <<= 2;
+  }
   return s;
 }
 
