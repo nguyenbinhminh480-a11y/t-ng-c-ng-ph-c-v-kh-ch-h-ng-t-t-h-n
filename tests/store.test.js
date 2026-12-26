@@ -679,10 +679,21 @@ test('phần nến nối từ sàn được giữ trên máy: mở lại chỉ h
   const { base } = menu; serve(edition(rows.slice(0, 3000))); menu.base = base;
   const longer = await reopen(); await longer.refresh('1h'); assert.equal(asks(), 1); assert.deepEqual([...(await longer.range('1h', 2990, 1610)).px], flat(rows, 2990, 4600));
   const [[key, good]] = boxes.tail;
-  for (const [what, bad] of Object.entries({ 'giá hỏng': { ...good, px: good.px.with(5, 0) }, 'khác bước giá': { ...good, digits: 4 }, 'cách tệp một quãng': { ...good, t: START + 3500 * HOUR }, 'giờ mở lệch khung': { ...good, t: good.t + 5 } })) {
+  for (const [what, bad] of Object.entries({
+    'giá hỏng': { ...good, px: good.px.with(5, 0) },
+    'thừa giá': { ...good, px: Int32Array.from([...good.px, 1, 2, 3, 4]) },
+    'thiếu giá': { ...good, px: good.px.subarray(0, -4) },
+    'cờ đứng giá hỏng': { ...good, idle: good.idle.with(0, 2) },
+    'khác bước giá': { ...good, digits: 4 },
+    'cách tệp một quãng': { ...good, t: START + 3500 * HOUR },
+    'giờ mở lệch khung': { ...good, t: good.t + 5 },
+  })) {
     boxes.tail.set(key, bad);
     const x = await reopen(); await x.refresh('1h');
+    assert.equal(x.tail['1h'].px.length, 4 * x.tail['1h'].idle.length, `${what}: px và idle phải khớp độ dài 4:1`);
     assert.deepEqual([...(await x.range('1h', 2990, 1610)).px], flat(rows, 2990, 4600), what); assert.equal(asks(), 2, `${what}: hỏi lại sàn từ đầu`);
+    const scanned = await search([{ store: x, tf: '1h' }], pool, flat(rows, 3500, 3530), () => {});
+    assert.equal(scanned.hits[0].i, 3500, `${what}: quét tìm không được nổ RangeError vì tail lệch độ dài`);
     await new Promise(ok => setTimeout(ok, 20));
   }
 });

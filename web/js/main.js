@@ -16,7 +16,7 @@ import { fail } from './ui/notice.js';
 const cores = navigator.hardwareConcurrency || 2, worker = { url: script('js/worker.js'), here: async () => (await import('./service/jobs.js')).run };
 const pool = new Pool(Math.min(4, (navigator.deviceMemory ?? 8) <= 2 ? 1 : cores - 1), { ...worker, rescue: true });
 const reader = new Pool(1, worker); // không cho trang làm thay: một ảnh lạ có thể làm phép tính chạy mãi, trang ôm vào thì đứng hình
-const demo = async () => { const res = await fetch(new URL('../sample.webp', import.meta.url)); return res.ok ? res.blob() : null; };
+const demo = async () => { try { const res = await fetch(new URL('../sample.webp', import.meta.url)); return res.ok ? await res.blob() : null; } catch { return null; } };
 const free = () => thrifty() ? 0 : 5e6; // bản nến mới của cả năm đồng mỗi ngày khoảng 2 MB: chừng đó thì tự tải, hơn nữa thì đợi người dùng bấm
 /** @type {Live | null} */
 let live = null;

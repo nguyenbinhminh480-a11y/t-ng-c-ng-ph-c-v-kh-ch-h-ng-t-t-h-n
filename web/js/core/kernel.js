@@ -15,7 +15,12 @@ const code = () => Uint8Array.from(atob(CODE), c => c.charCodeAt(0));
 export const able = () => { try { return WebAssembly.validate(code()); } catch { return false; } };
 /** @type {Promise<Kernel | null> | undefined} */
 let job;
-export const kernel = () => job ??= make().catch(() => null);
+export const kernel = () => job ??= (able()
+  ? make().catch(e => {
+    if (!(e instanceof WebAssembly.CompileError || e instanceof WebAssembly.LinkError)) job = undefined;
+    return null;
+  })
+  : Promise.resolve(null));
 export async function make() {
   const { instance } = await WebAssembly.instantiate(code());
   return new Kernel(/** @type {WasmExports} */ (/** @type {unknown} */ (instance.exports)));

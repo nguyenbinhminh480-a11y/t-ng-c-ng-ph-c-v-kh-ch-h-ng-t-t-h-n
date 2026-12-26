@@ -219,7 +219,12 @@ export async function buildWeb(options = {}) {
   if (!nextAttrPattern.test(rawHtml)) {
     throw new Error('web/index.html thiếu thẻ guard.js với thuộc tính data-next');
   }
-  const distHtml = rawHtml.replace(nextAttrPattern, `$1${staticPreloads.join(' ')}$2`);
+  const photoChunk = lazyChunks.find(p => /\/js\/chunks\/photo-sample-[\w-]+\.js$/.test(p));
+  const photoSpec = photoChunk ? `./${path.posix.relative(jsDirRel, photoChunk)}` : '';
+  let distHtml = rawHtml.replace(nextAttrPattern, `$1${staticPreloads.join(' ')}$2`);
+  if (photoSpec) {
+    distHtml = distHtml.replace('<script type="module" src="js/main.js">', `<script type="module" src="js/main.js" data-photo="${photoSpec}">`);
+  }
   await writeFile(path.join(outDir, 'index.html'), distHtml);
 
   // Liên kết cứng thư mục dữ liệu nến (không nhân bản dung lượng, không vi phạm kiểm tra realpath của máy chủ tĩnh)

@@ -1,8 +1,11 @@
 // Trang vừa đăng có lành không, xem từ ngoài: tools/after.mjs, thử với một máy chủ cư xử như GitHub Pages.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import site from './site.cjs';
+import { buildWeb } from '../tools/build-web.mjs';
 import { inspect, version } from '../tools/after.mjs';
 
 test('kiểm trang sau khi đăng: trang lành thì đạt; thiếu tệp, lẫn tệp cũ, mất chính sách hay kho lệch thì nói đúng chỗ', async () => {
@@ -17,3 +20,29 @@ test('kiểm trang sau khi đăng: trang lành thì đạt; thiếu tệp, lẫn
     assert.match(wrong[0], /^data\/.*\.bin: /); assert.deepEqual(wrong.slice(1), ['index.html: không có chính sách kết nối của bản này', 'index.html: không đúng mã băm', 'js/core/fft.js: máy chủ trả lời 404', 'js/worker.js: không đúng mã băm']);
   } finally { site.close(); }
 });
+
+test('kiểm trang sau khi đăng hỗ trợ bản đóng gói esbuild (dist/) đã đóng dấu và phát hiện sw.js lệch CSP hoặc chưa đóng dấu', async () => {
+  const tmp = mkdtempSync(path.join(os.tmpdir(), 'soi-nen-after-dist-'));
+  const report = await buildWeb({ outDir: tmp, stampOutput: true, includeData: true });
+  const host = await new site.Host(tmp).open();
+  try {
+    assert.equal(await version(host.url), report.version);
+    assert.deepEqual(await inspect(host.url), [], 'bản dist/ đã đóng dấu hợp lệ phải đạt kiểm định sau đăng');
+
+    // Lệch CSP trong sw.js (bảo vệ worker): inspect() phải bắt được ngay.
+    const swPath = path.join(tmp, 'sw.js');
+    const cleanSw = readFileSync(swPath, 'utf8');
+    writeFileSync(swPath, cleanSw.replace("default-src 'none'", "default-src 'self'"));
+    const badCsp = await inspect(host.url);
+    assert.ok(badCsp.includes('sw.js: không có chính sách kết nối của bản này'), `phải phát hiện sw.js lệch CSP, thực tế: ${badCsp.join('; ')}`);
+
+    // sw.js chưa đóng dấu: phải báo chưa được đóng dấu.
+    writeFileSync(swPath, "const FILES = {}, CSP = '';\n");
+    const unstamped = await inspect(host.url);
+    assert.ok(unstamped.includes('sw.js: chưa được đóng dấu'), `phải phát hiện sw.js chưa đóng dấu, thực tế: ${unstamped.join('; ')}`);
+  } finally {
+    site.close();
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
