@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { Store } from '../web/js/service/store.js';
+import { ours } from '../web/js/ui/notice.js';
 
 const ROOT = path.resolve(import.meta.dirname, '..'), at = f => path.join(ROOT, f), text = f => readFileSync(at(f), 'utf8');
 const files = (dir, skip) => readdirSync(at(dir), { withFileTypes: true }).flatMap(e => e.name === skip ? [] : e.isDirectory() ? files(`${dir}/${e.name}`, skip) : [`${dir}/${e.name}`]);
@@ -26,6 +27,7 @@ const plain = f => text(f).replace(/\/\*[^]*?\*\/|(?<![:'"])\/\/.*$/gm, ''); // 
 test('mỗi tệp mã thuộc một tầng, và tầng chỉ gọi những tầng bên dưới', () => {
   const wrong = [];
   for (const f of OURS) {
+    for (const [word] of plain(f).matchAll(/\b(?:innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval)\b/g)) wrong.push(`${f} đụng tới ${word}`); // không ghép chuỗi HTML, xem h() trong ui/dom.js
     if (ENTRIES.includes(f)) continue; // điểm vào ghép các tầng lại nên gọi được mọi tầng
     const { may, bans } = LAYERS[layer(f)] ?? assert.fail(`${f} không thuộc tầng nào`);
     for (const g of needs(f)) if (!may.includes(layer(g))) wrong.push(`${f} gọi ${g}`);
@@ -50,6 +52,12 @@ test('trang chỉ biết một địa chỉ bên ngoài: Binance, và chỉ ra m
   assert.deepEqual([...hosts].sort(), ['data-api.binance.vision', 'www.w3.org']); // w3.org là tên không gian của SVG, không phải lời gọi
   assert.deepEqual(OURS.filter(f => /\bfetch\(/.test(plain(f))).sort(), ['web/js/io/binance.js', 'web/js/io/net.js', 'web/js/main.js']);
   for (const f of OURS) assert.doesNotMatch(plain(f), /\b(?:XMLHttpRequest|WebSocket|EventSource|sendBeacon|WebTransport|RTCPeerConnection|importScripts)\b/, f);
+});
+
+test('mọi câu báo lỗi trong mã đều viết cho người dùng đọc, nên trang hiện nguyên văn được', () => {
+  const texts = OURS.flatMap(f => [...plain(f).matchAll(/new \w*(?:Error|Exception)\((['"`])(.+?)\1/g)].map(m => [f, m[2]]));
+  assert.ok(texts.length > 25, `chỉ thấy ${texts.length} câu`);
+  assert.deepEqual(texts.filter(([, message]) => !ours({ message })), []);
 });
 
 test('không tệp nào của trang bị bỏ quên, tổng dung lượng dưới trần', () => {

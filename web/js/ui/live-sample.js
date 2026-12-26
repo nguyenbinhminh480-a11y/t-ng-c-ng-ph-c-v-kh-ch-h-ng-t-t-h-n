@@ -1,39 +1,26 @@
-// Nguồn mẫu trực tiếp của mục đối chiếu: những nến mới nhất trên sàn, cập nhật liên tục.
+// Nguồn mẫu trực tiếp: những nến mới nhất trên sàn, cập nhật liên tục.
+import { $, attr, numberBox, put } from './dom.js';
 import { drawLive } from './draw.js';
-import { MIN_LEN, CTX_LEN, contextMeta } from '../core/score.js';
-import { TF_NAME, price, pct, pctClass, put, countdown, parseIntRange } from './format.js';
-import { AssetPicker, TimeframePicker } from './popover.js';
-
-const $ = id => document.getElementById(id);
+import { TF_NAME, countdown, liveStatus, pct, pctClass, price } from './format.js';
+import { AssetPicker, TimeframePicker } from './pickers.js';
+import { CTX_LEN, MIN_LEN, contextMeta } from '../core/score.js';
 
 export class LiveSample {
-  constructor(stores, feedOf, pick, onPick, opts = {}) {
+  #grown = null; #len; // lần xin thêm nến cũ gần nhất: chỗ hổng không lấp được thì đừng xin mãi; hàm ghi lại ô số nến
+  ok = null; // lần hỏi sàn gần nhất được không, null: chưa hỏi lần nào
+  // pick: { asset, tf, len } của lần trước. onPick(lựa chọn, vừa sang dãy nến khác): mẫu vừa đổi.
+  // canRefresh(): lúc này có được hỏi sàn thêm không; onRateLimit(): sàn vừa bảo hỏi chậm lại.
+  constructor(stores, feedOf, pick, onPick, { canRefresh = () => true, onRateLimit = () => {} } = {}) {
     const names = Object.keys(stores), { asset, tf, len } = pick;
     Object.assign(this, {
-      stores, feedOf, onPick,
-      canRefresh: opts.canRefresh ?? (() => true),
-      onRateLimit: opts.onRateLimit ?? (() => {}),
-      growKey: null,
+      stores, feedOf, onPick, canRefresh, onRateLimit,
       asset: names.includes(asset) ? asset : names[0],
       tf: Object.hasOwn(TF_NAME, tf) ? tf : '5m',
       len: Number.isSafeInteger(len) && len >= MIN_LEN ? len : 40,
     });
     this.assetPicker = new AssetPicker($('lv-asset-btn'), $('lv-asset-pop'), $('lv-assets'), names, v => this.#set({ asset: v }));
     this.tfPicker = new TimeframePicker($('lv-tf-btn'), $('lv-tf-pop'), $('lv-tf-grid'), v => this.#set({ tf: v }));
-    const box = $('lv-len');
-    box.oninput = () => {
-      const s = box.value.trim();
-      if (!/^\d+$/.test(s)) return;
-      const v = Number(s);
-      if (Number.isSafeInteger(v) && v >= MIN_LEN && v !== this.len) this.#set({ len: v });
-    };
-    const commit = () => {
-      const v = parseIntRange(box.value, MIN_LEN) ?? this.len;
-      box.value = String(v);
-      if (v !== this.len) this.#set({ len: v });
-    };
-    box.onchange = box.onblur = commit;
-    box.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); box.blur(); } };
+    this.#len = numberBox($('lv-len'), { min: MIN_LEN, now: () => this.len, set: v => this.#set({ len: v }) });
     new ResizeObserver(() => this.paint()).observe($('lv-chart').parentElement);
     this.#controls();
   }
@@ -41,50 +28,46 @@ export class LiveSample {
   get n() { return Math.min(this.len, this.feed.rows.length); }
   get name() { return `${this.asset} ${TF_NAME[this.tf]}`; }
   get last() { return this.feed.rows.at(-1); }
-  get key() { return this.last && `${this.asset}/${this.tf}/${this.n}/${this.last.t}`; }
+  get key() { return this.last && `${this.asset}/${this.tf}/${this.n}/${this.last.t}`; } // đổi khi mẫu đổi, kể cả khi vừa có nến mới
+  get empty() { return !this.feed.rows.length && !this.feed.form; }
+  get ready() { return !!this.key || this.ok === false; } // chưa có nến nào vì không gọi được sàn thì vẫn cho bấm Tìm, để người dùng tự thử lại
   get summary() { return `${this.n || this.len} nến`; }
   sample() { return this.feed.rows.slice(-this.n).flatMap(r => r.px); }
-  meta() {
-    const rows = this.feed.rows, n = this.n;
-    if (!n) return null;
-    const before = rows.slice(Math.max(0, rows.length - n - CTX_LEN), rows.length - n).flatMap(r => r.px);
-    return contextMeta(this.sample(), before, true);
+
+  // Có nến để làm mẫu chưa; chưa thì lấy tạm từ kho. -> false nếu người dùng đã sang dãy khác trong lúc chờ
+  async load() {
+    const { feed } = this;
+    if (this.key) return true;
+    await feed.stored();
+    if (this.feed !== feed) return false;
+    this.show();
+    return true;
+  }
+  // before: chỉ so với quá khứ, bỏ những đoạn trùng thời gian với chính mẫu.
+  take() {
+    const { feed: { rows }, n, key } = this, at = rows.length - n;
+    if (!key) return null;
+    const px = this.sample(), meta = contextMeta(px, rows.slice(Math.max(0, at - CTX_LEN), at).flatMap(r => r.px), true);
+    return { px, meta, before: rows[at].t, key, realPrice: true };
   }
 
-  select(asset, tf) {
-    const next = {};
-    if (Object.hasOwn(this.stores, asset)) next.asset = asset;
-    if (Object.hasOwn(TF_NAME, tf)) next.tf = tf;
-    if (Object.keys(next).length) this.#set(next);
-  }
   #set(pick) {
     const was = this.feed;
     Object.assign(this, pick);
     this.#controls(); this.show(); this.#grow(true);
-    this.onPick({ asset: this.asset, tf: this.tf, len: this.len }, this.feed !== was);
+    this.#tell(this.feed !== was);
   }
+  #tell(moved) { const { asset, tf, len } = this; this.onPick({ asset, tf, len }, moved); }
+  // Mẫu dài hơn số nến đang có thì lấy thêm nến cũ từ kho.
   #grow(force = false) {
-    const feed = this.feed, want = this.len;
+    const { feed, len: want } = this;
     if (want <= feed.rows.length || !feed.rows.length) return;
-    const refresh = this.canRefresh();
-    const key = `${this.asset}/${this.tf}/${want}/${feed.rows[0].t}/${refresh}`;
-    if (!force && key === this.growKey) return;
-    this.growKey = key;
-    feed.ensure(want, { refresh, onRateLimit: this.onRateLimit }).then(grew => {
-      if (grew && this.feed === feed) {
-        this.show();
-        this.onPick({ asset: this.asset, tf: this.tf, len: this.len }, false);
-      }
-    }).catch(() => {});
+    const refresh = this.canRefresh(), key = `${this.asset}/${this.tf}/${want}/${feed.rows[0].t}/${refresh}`;
+    if (!force && key === this.#grown) return;
+    this.#grown = key;
+    feed.ensure(want, { refresh, onRateLimit: this.onRateLimit }).then(grew => { if (grew && this.feed === feed) { this.show(); this.#tell(false); } }).catch(() => {}); // lấy không được thì so bằng số nến đang có
   }
-  #controls() {
-    this.assetPicker.set(this.asset);
-    this.tfPicker.set(this.tf);
-    const box = $('lv-len');
-    box.min = String(MIN_LEN);
-    box.removeAttribute('max');
-    if (document.activeElement !== box) box.value = String(this.len);
-  }
+  #controls() { this.assetPicker.set(this.asset); this.tfPicker.set(this.tf); this.#len(); }
 
   show() { this.paint(true); }
   paint(force = false) {
@@ -104,17 +87,19 @@ export class LiveSample {
     if (!force && sig === this.frameSig) return;
     this.frameSig = sig;
     drawLive(canvas, rows.slice(-n - more, -n || undefined).flatMap(r => r.px), this.sample(), form?.px);
-    const label = `Biểu đồ ${this.name}, ${n} nến gần nhất`;
-    if (canvas.getAttribute('aria-label') !== label) canvas.setAttribute('aria-label', label);
+    attr(canvas, 'aria-label', `Biểu đồ ${this.name}, ${n} nến gần nhất`);
   }
 
   // Đếm ngược tới giờ đóng nến, gọi mỗi giây.
   tick() {
-    const { left } = this.feed, el = $('lv-left');
-    if (left == null) { put(el, ''); el.removeAttribute('aria-label'); return; }
-    const txt = countdown(left / 1000);
+    const { left } = this.feed, el = $('lv-left'), txt = left == null ? '' : countdown(left / 1000);
     put(el, txt);
-    const label = `Đóng nến sau ${txt}`;
-    if (el.getAttribute('aria-label') !== label) el.setAttribute('aria-label', label);
+    if (txt) attr(el, 'aria-label', `Đóng nến sau ${txt}`); else el.removeAttribute('aria-label');
+  }
+  // Chấm tình trạng cạnh giá. ok: nhịp hỏi sàn vừa rồi được không.
+  state(ok) {
+    const { feed } = this, [state, text] = liveStatus(ok, feed.live, feed.stale, this.empty && !!feed.storedErr), dot = $('lv-state');
+    this.ok = ok;
+    attr(dot, 'data-state', state); attr(dot, 'title', text); put(dot.firstElementChild, text);
   }
 }

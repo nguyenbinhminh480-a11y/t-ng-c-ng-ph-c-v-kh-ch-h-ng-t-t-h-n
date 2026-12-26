@@ -17,9 +17,9 @@ Mỗi dòng ghi tên bài kiểm sẽ đỏ nếu lỗi quay lại. `tests/rules
 - **Tệp lưu trữ theo tháng của Binance thiếu giao dịch trong 66 ngày.** Nguồn chính thức cũng sai được: dựng hay nối kho xong phải chạy `python3 tools/verify.py`. Canh: `test_bad_archive_days_come_from_api`.
 - **Mạng nghẽn thì trang chờ mãi, không báo gì.** `fetch` không tự hết giờ. Canh: `đang tải thì mạng nghẽn`.
 - **Cài đặt hỏng trong `localStorage` làm trang không mở được.** Thứ gì đọc từ ngoài vào cũng phải kiểm cả kiểu lẫn giá trị. Canh: `cài đặt lưu trong máy bị hỏng vẫn dùng được`.
-- **Khoanh vùng xong, cuộn trang trên ảnh thì vùng khoanh mất.** Bộ nghe sự kiện "một lần" của thao tác trước còn sót lại. Mọi thao tác kéo phải đi qua `track()` trong `web/js/ui/photo.js`, nơi dọn sạch cả khi xong lẫn khi bị huỷ. Canh: `khoanh vùng xong rồi cuộn trang trên ảnh`.
+- **Khoanh vùng xong, cuộn trang trên ảnh thì vùng khoanh mất.** Bộ nghe sự kiện "một lần" của thao tác trước còn sót lại. Mọi thao tác kéo phải đi qua `track()` trong `web/js/ui/dom.js`, nơi dọn sạch cả khi xong lẫn khi bị huỷ. Canh: `khoanh vùng xong rồi cuộn trang trên ảnh`.
 - **Cú bấm đầu tiên rơi ra ngoài nút.** Dòng gợi ý ẩn đi khi rời ô, nút bên dưới dịch lên đúng lúc đang nhấn. Đừng cho khối chữ hiện hay ẩn theo `:focus`. Canh: `chỉ dùng bàn phím vẫn sửa nến`.
-- **Bấm xong thì bàn phím mất chỗ đứng.** Vẽ lại cả dãy nút bằng `innerHTML` làm nút đang chọn biến mất. Dùng `chips()` và `put()` trong `web/js/ui/format.js`. Canh: `chỉ dùng bàn phím vẫn sửa nến`.
+- **Bấm xong thì bàn phím mất chỗ đứng.** Vẽ lại cả dãy nút bằng `innerHTML` làm nút đang chọn biến mất. Dùng `chips()` và `put()` trong `web/js/ui/dom.js`. Canh: `chỉ dùng bàn phím vẫn sửa nến`.
 - **Hứa ảnh không gửi đi đâu nhưng trang vẫn gọi máy chủ phông chữ của Google.** Canh: `trang chỉ biết một địa chỉ bên ngoài: Binance`.
 - **Nến rỗng nằm trên cột khối lượng thì đọc sai, có ảnh không đọc được.** Nét dày một, hai điểm ảnh luôn bị nhoè nên màu đo trên nó nhạt hơn màu thật. Đừng tin màu của nét mảnh, hãy suy ra từ mảng rộng cùng màu. Canh: `ảnh 5-37`.
 - **"13 tăng / 7 giảm" đứng một mình thì trông như tín hiệu.** Thống kê nào cũng phải kèm mốc để so. Canh: `mỗi lần tìm kèm mốc để so`, `README nói đúng những con số đã đo`.
@@ -38,6 +38,10 @@ Mỗi dòng ghi tên bài kiểm sẽ đỏ nếu lỗi quay lại. `tests/rules
 - **Sàn đã bảo hỏi chậm lại mà lượt tìm và việc so lại giờ vẫn hỏi tiếp,** vì chỉ nhịp trực tiếp biết là phải nghỉ. Luật nào áp cho mọi lời hỏi thì đặt ngay ở cửa ra (`web/js/io/binance.js`), đừng dặn từng nơi gọi. Canh: `sàn bảo hỏi chậm lại thì cả trang ngừng hỏi`.
 - **Mã kiểm của tệp nến khớp mà phần đầu vẫn vô lý thì trang vỡ giữa chừng.** Mã kiểm chỉ nói tệp không bị đổi trên đường đi, không nói tệp được viết ra đúng. Canh: `tệp có checksum khớp nhưng header sai`.
 - **Tên đồng, tên khung trong danh mục thành chữ trên trang, địa chỉ hỏi sàn và khoá tra cứu,** nên một tên như `constructor` hay một đoạn HTML phải bị từ chối ngay lúc đọc danh mục. Canh: `danh mục hỏng hay thiếu`.
+- **Đổi số nến xem tiếp đúng lúc kết quả mới đang tải thì trang hiện lại kết quả của lượt tìm trước.** Việc sau huỷ việc trước rồi làm lại từ "cái đang hiện", mà cái đang hiện là cái cũ. Huỷ một việc đang dở thì phải nhớ nó định đưa ra cái gì. Canh: `đổi số nến xem tiếp đúng lúc kết quả mới đang tải`.
+- **Sang nến trực tiếp trong lúc ảnh đang đọc, quay lại thì mất số nến và đoạn mẫu.** Phần ảnh bỏ qua tin "đọc xong" vì lúc đó không phải màn đang xem. Mỗi phần phải luôn giữ đúng chữ và nút của riêng nó; chỉ những ô dùng chung mới hỏi đang ở màn nào. Canh: `sang nến trực tiếp lúc ảnh đang đọc dở`.
+- **Nút "Cả ảnh", "20 cuối" không bao giờ sáng lên.** `dataset` luôn trả về chữ, đem so `===` với số thì lúc nào cũng khác. Canh: `sửa nến, đổi màu, chọn đoạn mẫu`.
+- **Kho chưa mở được mà nút Tìm vẫn bấm được, rồi trang bảo "Hãy chọn ít nhất một đồng".** Trạng thái "chưa có gì" phải khác với "người dùng không chọn gì". Canh: `chưa mở được kho nến thì không cho bấm Tìm`.
 
 ## Đã thử, không ăn thua
 

@@ -1,0 +1,61 @@
+// Danh sách đoạn giống: mỗi đoạn một hình vẽ và diễn biến sau đó.
+import { $, h } from './dom.js';
+import { drawHit } from './draw.js';
+import { TF_NAME, pct, pctClass, rangePct, score, when } from './format.js';
+import { aftermath } from '../service/search.js';
+
+export class Results {
+  #stop = null; #latest = null; // lượt tải đang chạy; kết quả mới nhất, kể cả khi còn đang tải nến của nó
+  found = null; // kết quả đang hiện: { hits, sample, n, realPrice }
+  constructor() { new ResizeObserver(() => this.paint()).observe($('hits')); }
+
+  // Tải nến của các đoạn vừa tìm được rồi mới thay danh sách cũ. ahead: xem tiếp bao nhiêu nến, 0 là bằng mẫu.
+  // -> false nếu giữa chừng có lượt khác thay thế hoặc signal báo dừng; khi đó danh sách cũ còn nguyên
+  async show(found, ahead, signal) {
+    this.#stop?.abort();
+    const stop = this.#stop = new AbortController(), quit = () => stop.abort(signal.reason);
+    if (signal?.aborted) quit(); else signal?.addEventListener('abort', quit, { once: true });
+    this.#latest = found;
+    try {
+      const { hits, n, realPrice } = found, rows = await aftermath(hits, n, ahead || n, stop.signal);
+      if (stop.signal.aborted) return false;
+      this.found = { ...found, hits: rows.map(x => ({ ...x, realPrice })) };
+      this.#draw();
+      return true;
+    } catch (e) {
+      if (stop.signal.aborted) return false;
+      throw e;
+    } finally {
+      signal?.removeEventListener('abort', quit);
+      if (this.#stop === stop) { this.#stop = null; this.#latest = this.found; } // không ai thay thế: cái đang hiện là cái mới nhất
+    }
+  }
+  // Đổi số nến xem tiếp. Đang tải dở một kết quả mới thì tải lại chính nó, không quay về kết quả cũ.
+  async again(ahead) { if (this.#latest) await this.show(this.#latest, ahead); }
+  clear() {
+    this.#stop?.abort(); this.#stop = this.#latest = this.found = null;
+    $('hits').replaceChildren(); $('empty-hits').hidden = true; $('empty-hits').textContent = '';
+  }
+
+  #draw() {
+    const { hits, n } = this.found;
+    $('empty-hits').hidden = hits.length > 0;
+    $('empty-hits').textContent = hits.length ? '' : 'Không có đoạn nào giống. Thử rút ngắn mẫu, thêm đồng hoặc thêm khung.';
+    $('hits').replaceChildren(...hits.map(x => row(x, n)));
+    this.paint();
+  }
+  paint() {
+    if (!this.found) return;
+    const { hits, sample } = this.found;
+    $('hits').querySelectorAll('canvas').forEach((c, k) => { if (c.clientWidth) drawHit(c, hits[k], sample); });
+  }
+}
+
+function row({ store, tf, i, score: s, px, then }, n) {
+  const name = `${store.asset} ${TF_NAME[tf]}`, from = when(tf, store.timeOf(tf, i)), span = text => h('span', null, text), sum = px[1] + px[2];
+  const more = n > 1 ? `đến ${when(tf, store.timeOf(tf, i + n - 1))}` : sum > 0 && `biên độ ${rangePct(200 * (px[1] - px[2]) / sum)}`; // một nến thì cao thấp mấy phần trăm có ích hơn giờ kết thúc
+  return h('li', null,
+    h('div', null, h('div.score', null, score(s)), h('div.where', null, h('b', null, name), span(from), more && span(more))),
+    h('canvas', { role: 'img', 'aria-label': `Đoạn giống ${score(s)}, ${name}, bắt đầu ${from}` }),
+    h('div.then', null, then ? [h('b', { class: pctClass(then.change) || null }, pct(then.change)), span(`sau ${then.bars} nến`), span(`cao ${pct(then.high)}`), span(`thấp ${pct(then.low)}`)] : span('Đoạn mới nhất, chưa có nến sau đó')));
+}

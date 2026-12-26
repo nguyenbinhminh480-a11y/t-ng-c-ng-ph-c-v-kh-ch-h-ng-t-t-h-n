@@ -1,8 +1,4 @@
-// Bảng nổi lớp trên cùng, bộ chọn 1 ô và tóm tắt cấu hình.
-import { TF_NAME, TF_GROUPS, chips, groupedChips } from './format.js';
-
-const GROUP_LIST = TF_GROUPS.map(([l, ks]) => [l, ks.map(k => [k, k, TF_NAME[k]])]);
-
+// Bảng nổi: đặt cạnh nút mở nó, lật lên khi hết chỗ, đóng khi bấm ra ngoài hay bấm Esc. Mỗi lúc chỉ mở một bảng.
 export function placePopover(anchor, panel, vw, vh, { align = 'start', gap = 6, pad = 8 } = {}) {
   const w = Math.min(panel.width, Math.max(0, vw - 2 * pad));
   const left = Math.round(Math.max(pad, Math.min(vw - pad - w, align === 'end' ? anchor.right - w : anchor.left)));
@@ -10,26 +6,6 @@ export function placePopover(anchor, panel, vw, vh, { align = 'start', gap = 6, 
   const flip = panel.height > below && above > below, maxHeight = Math.max(120, Math.floor(flip ? above : below));
   const h = Math.min(panel.height, maxHeight), top = Math.round(Math.max(pad, Math.min(vh - pad - h, flip ? anchor.top - gap - h : anchor.bottom + gap)));
   return { top, left, maxHeight, placement: flip ? 'top' : 'bottom' };
-}
-
-export function summarizeScope(assets, allAssets, tfs, sets) {
-  if (!assets.length || !tfs.length) return 'Chưa chọn phạm vi';
-  const a = assets.length === allAssets.length ? `${allAssets.length} đồng` : assets.length <= 2 ? assets.join(', ') : `${assets.length}/${allAssets.length} đồng`;
-  const hit = sets.find(([, list]) => list.length === tfs.length && list.every(t => tfs.includes(t)));
-  return `${a} · ${hit ? (hit[2] ?? hit[0]) : tfs.length === 1 ? tfs[0] : `${tfs.length} khung`}`;
-}
-
-export function summarizeSpan(a, b, n) {
-  if (!n) return '';
-  const k = b - a + 1;
-  return a === 0 && b === n - 1 ? `${n} nến` : b === n - 1 ? `${k}/${n} cuối` : `${k} nến (#${a + 1}–${b + 1})`;
-}
-
-// Gộp mẫu đang so + xem tiếp + phạm vi tìm.
-export function summarizeConfig(sampleText, scopeText, ahead = 0) {
-  const lead = sampleText && ahead > 0 ? sampleText.replace(/ nến$/, `→${ahead} nến`) : sampleText;
-  const tail = ahead > 0 && (!sampleText || lead === sampleText) ? `+${ahead}n` : '';
-  return [lead, tail, scopeText].filter(Boolean).join(' · ') || 'Cấu hình tìm';
 }
 
 const active = new Set();
@@ -88,36 +64,4 @@ export function bindPopover(trigger, panel, { align = 'start', onOpen, onClose }
   };
   trigger.addEventListener('click', e => { e.stopPropagation(); api.toggle(); });
   return api;
-}
-
-// Bộ chọn tài sản 1 ô.
-export class AssetPicker {
-  constructor(btn, panel, list, assets, onPick, opt = {}) {
-    Object.assign(this, { btn, list, assets, asset: assets[0], pop: bindPopover(btn, panel, { align: opt.align ?? 'start' }) });
-    list.addEventListener('click', e => { const b = e.target.closest('[data-asset]'); if (b) { this.pop.close(e.detail === 0); onPick(b.dataset.asset); } });
-  }
-  set(asset) {
-    this.asset = asset;
-    chips(this.list, 'asset', this.assets.map(a => [a, a, `${a}/USDT`]), a => a === asset);
-    const html = `<strong class="pop-v">${asset}</strong><span class="chev" aria-hidden="true">▾</span>`;
-    if (this.btn.drawn !== html) this.btn.innerHTML = this.btn.drawn = html;
-    this.btn.setAttribute('aria-label', `Tài sản ${asset} — đổi đồng`);
-  }
-  close() { this.pop.close(false); }
-}
-
-// Bộ chọn khung thời gian 1 ô (15 khung theo nhóm).
-export class TimeframePicker {
-  constructor(btn, panel, grid, onPick, opt = {}) {
-    Object.assign(this, { btn, grid, tf: '5m', pop: bindPopover(btn, panel, { align: opt.align ?? 'start' }) });
-    grid.addEventListener('click', e => { const b = e.target.closest('[data-tf]'); if (b) { this.pop.close(e.detail === 0); onPick(b.dataset.tf); } });
-  }
-  set(tf) {
-    this.tf = tf;
-    groupedChips(this.grid, 'tf', GROUP_LIST, t => t === tf);
-    const html = `<span class="pop-v">${tf}</span><span class="chev" aria-hidden="true">▾</span>`;
-    if (this.btn.drawn !== html) this.btn.innerHTML = this.btn.drawn = html;
-    this.btn.setAttribute('aria-label', `Khung ${tf}, ${TF_NAME[tf]} — đổi khung thời gian`);
-  }
-  close() { this.pop.close(false); }
 }

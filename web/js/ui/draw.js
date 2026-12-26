@@ -1,4 +1,4 @@
-export const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+// Mọi thứ vẽ trên canvas: màu, một dãy nến, đoạn giống, biểu đồ trực tiếp, và khung nến vẽ đè lên ảnh chart.
 const PLAIN = /^(?:#[0-9a-f]{3,8}|(?:rgba?|hsla?)\([^)]+\))$/i;
 const FALLBACK = {
   dark: { '--bg': '#000000', '--panel': '#0a0a0c', '--veil': '#17171b', '--ink': '#f5f5f7', '--soft': '#8e929b', '--line': '#202026', '--line-hi': '#35353e', '--up': '#00c087', '--down': '#f6465d' },
@@ -23,6 +23,17 @@ export function ink(names) {
   for (const el of live) el.remove();
   return out;
 }
+// Màu vẽ đè lên ảnh chart: phải nổi trên ảnh nền sáng lẫn nền tối, nên không đổi theo giao diện.
+export const MARKS = { read: '#d400d4', guess: '#ff8a00', chosen: '#101214', text: '#fff', dim: 'rgba(16,18,20,.5)' };
+export const FONT = '13px Inter, sans-serif';
+// Khung của một nến đọc được, vẽ lên ảnh hoặc lên kính phóng to. wide: bề rộng thân; k: tỉ lệ; (ox, oy): góc trên trái; line: nét dày mấy điểm.
+export function outline(g, c, wide, { k, ox = 0, oy = 0, line = 1 }) {
+  const x = (c.x - ox) * k, y = v => (-v - oy) * k, bw = Math.max(2, wide * k), top = Math.max(c.o, c.c), bot = Math.min(c.o, c.c);
+  g.strokeStyle = c.guess ? MARKS.guess : MARKS.read; g.lineWidth = line;
+  g.beginPath(); g.moveTo(x, y(c.h)); g.lineTo(x, y(top)); g.moveTo(x, y(bot)); g.lineTo(x, y(c.l)); g.stroke();
+  g.strokeRect(x - bw / 2, y(top), bw, Math.max(1, y(bot) - y(top)));
+}
+
 export function fit(canvas, height) {
   const k = Math.min(3, devicePixelRatio || 1), w = canvas.clientWidth, h = height ?? canvas.clientHeight;
   const pw = Math.round(w * k), ph = Math.round(h * k);
