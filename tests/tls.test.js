@@ -8,8 +8,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { createStaticServer } from '../tools/serve.mjs';
 import {
+  auditCert,
   auditChain,
   buildTlsOptions,
+  formatMarkdownSummary,
   parseTarget,
   PQC_ONLY_GROUP,
   probeEndpoint,
@@ -271,4 +273,33 @@ test('workflow GitHub Pages cập nhật kho hằng ngày và kiểm định TLS
   assert.match(yml, /TLS_TARGET:\s*\$\{\{\s*inputs\.tls_target \|\| vars\.PRODUCTION_URL \|\| steps\.d\.outputs\.page_url\s*\}\}/);
   assert.match(yml, /node tools\/tls\.mjs host "\$TLS_TARGET" --warn-days=30/);
   assert.doesNotMatch(yml, /node tools\/tls\.mjs host \$\{\{/, 'không được nội suy biểu thức GitHub trực tiếp vào lệnh shell');
+});
+
+test('auditCert() trả về issues thay vì ném RangeError khi validFrom/validTo không hợp lệ', async () => {
+  const { X509Certificate } = await import('node:crypto');
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'soinen-audit-'));
+  try {
+    const p384 = generateChain(dir, 'date-bad', 'p384', 'p384');
+    const real = new X509Certificate(p384.leaf);
+    const badCert = new Proxy(real, {
+      get(target, prop) {
+        if (prop === 'validFrom') return 'invalid-date';
+        if (prop === 'validTo') return 'invalid-date';
+        return Reflect.get(target, prop, target);
+      },
+    });
+    const res = auditCert(badCert);
+    assert.equal(res.ok, false);
+    assert.equal(res.validFrom, '');
+    assert.equal(res.validTo, '');
+    assert.equal(res.daysLeft, null);
+    assert.match(res.issues.join('\n'), /Thời hạn hiệu lực chứng chỉ không hợp lệ/);
+    const md = formatMarkdownSummary('Test', {
+      ok: false, deadline: '2027-03-15', daysToDeadline: 80, minDaysLeft: null,
+      certs: [res], issues: res.issues, warnings: [],
+    });
+    assert.match(md, /Test/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
