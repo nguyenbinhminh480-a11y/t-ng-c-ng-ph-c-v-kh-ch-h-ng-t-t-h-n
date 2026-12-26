@@ -34,11 +34,10 @@ export class Pool {
     const [[w, s] = []] = [...this.all].sort(([, a], [, b]) => a.jobs - b.jobs);
     return s?.jobs === 0 ? w : this.all.size < this.size ? this.#spawn() : s.jobs < this.deep ? w : null;
   }
+  #drop(w) { w.onmessage = w.onerror = w.onmessageerror = null; w.terminate(); this.all.delete(w); } // tin đến muộn từ worker đã bỏ thì không nhận nữa
   // Worker này hỏng: bỏ nó, việc nó đang giữ về lại đầu hàng. ill: có thể chính việc đang giữ làm nó hỏng.
   #lose(w, ill) {
-    w.onmessage = w.onerror = w.onmessageerror = null; // tin đến muộn từ worker đã bỏ thì không nhận nữa
-    w.terminate();
-    this.all.delete(w);
+    this.#drop(w);
     for (const [id, job] of this.wait) if (job.w === w) {
       this.wait.delete(id);
       const last = ill && ++job.ill > 1; // worker thứ hai cũng hỏng ở việc này
@@ -88,9 +87,9 @@ export class Pool {
   // op: chỉ bỏ loại việc đó, việc khác đang dở thì giao lại cho worker mới. Không nói thì bỏ hết.
   stop(op) {
     clearTimeout(this.calling);
-    for (const w of this.all.keys()) w.terminate();
+    for (const w of this.all.keys()) this.#drop(w);
     const jobs = [...this.wait.values(), ...this.queue], gone = j => !op || j.op === op, err = new DOMException('Đã dừng', 'AbortError');
-    this.all.clear(); this.wait.clear(); this.queue = jobs.filter(j => !gone(j));
+    this.wait.clear(); this.queue = jobs.filter(j => !gone(j));
     for (const j of jobs) if (gone(j)) j.reject(err);
     if (this.queue.length) this.#pump();
   }
