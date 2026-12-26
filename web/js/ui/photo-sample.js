@@ -8,7 +8,7 @@ import { CTX_LEN, MIN_LEN, contextMeta } from '../core/score.js';
 const pixels = list => list.flatMap(c => [c.o, c.h, c.l, c.c]);
 
 export class PhotoSample {
-  #note = null; #was = 0; // câu ghi kèm ảnh sắp đọc; số nến ở lần đổi trước
+  #note = null; #was = 0; #openSeq = 0; // câu ghi kèm ảnh sắp đọc; số nến ở lần đổi trước; thế hệ open để cô lập ghi chú
   span = [0, -1]; err = null; // đoạn mẫu, tính cả hai đầu; lỗi của lần đọc gần nhất
   // onChange(lỗi hoặc null, vừa đọc lại ảnh hay chỉ sửa nến); onSpan(): đoạn mẫu vừa đổi; onWait(): vừa bắt đầu hoặc vừa xong việc đọc.
   constructor(pool, { onChange, onSpan, onWait }) {
@@ -26,8 +26,12 @@ export class PhotoSample {
   get blank() { return !this.photo.image && !this.photo.reading; } // chưa có ảnh nào, cũng không có ảnh nào đang mở
   get summary() { return summarizeSpan(...this.span, this.count); }
 
-  // note: câu ghi cạnh số nến, thay cho lời nhắc thường.
-  async open(blob, note = null) { this.#note = note; await this.photo.open(blob); }
+  // note: câu ghi cạnh số nến, thay cho lời nhắc thường; cô lập theo thế hệ mở để không rò sang ảnh khác.
+  async open(blob, note = null) {
+    const seq = ++this.#openSeq;
+    this.#note = note;
+    try { await this.photo.open(blob); } finally { if (seq === this.#openSeq) this.#note = null; }
+  }
   show() { this.photo.draw(); }
   quit() { return this.photo.quit(); }
 
