@@ -112,7 +112,7 @@ python3 tools/verify.py                           # so mẫu ngẫu nhiên với
 python3 tools/verify.py all                       # so mọi nến Binance với API của sàn, khoảng 20 phút
 ```
 
-`npm run check` đạt thì mới coi là xong. Thiếu công cụ (thường là Playwright) thì nó báo hỏng và in sẵn lệnh cài, chứ không bỏ qua. `.github/workflows/check.yml` chạy đúng những bước đó cho mỗi pull request.
+`npm run check` đạt thì mới coi là xong. Thiếu công cụ (thường là Playwright) thì nó báo hỏng và in sẵn lệnh cài, chứ không bỏ qua. `.github/workflows/check.yml` chạy đúng những bước đó cho mỗi pull request và trước mỗi lần đăng trang. `.github/workflows/safari.yml` mở trang trên Safari thật của Apple, trên máy Mac và trên iPhone giả lập; nó đứng riêng vì có hôm GitHub không cấp được máy Mac, mà việc đăng nến mới thì không nên chờ chuyện đó.
 
 `CLAUDE.md` là cách làm việc trong repo này, `docs/bai-hoc.md` ghi những lỗi đã gặp và những hướng đã thử mà không ăn thua. Cả hai viết cho người lẫn AI. Mốc đo nằm trong `tests/moc.json` và chỉ được tốt lên.
 
@@ -123,6 +123,6 @@ Muốn thêm một đồng có cặp USDT trên Binance:
 3. Thêm một dòng vào bảng ở mục Dữ liệu; `npm test` in sẵn các dòng đúng.
 4. Chạy `npm run check`. Trang tự nhận ra đồng mới.
 
-`.github/workflows/pages.yml` đăng `web/` lên GitHub Pages mỗi khi nhánh `main` đổi và mỗi thứ Hai. Trước khi đăng, nó chạy mọi bài kiểm, nối nến mới và so nến mới với sàn; nến mới có gì lệch thì đăng kho đang có. Nó bỏ qua việc đăng cho đến khi bạn bật Pages (Settings → Pages → Source: GitHub Actions). GitHub tự tắt lịch chạy của repo công khai sau 60 ngày không có hoạt động; khi đó trang vẫn chạy và tự lấy nến mới lúc mở, chỉ chậm dần, cho đến khi bạn bật lại lịch trong tab Actions.
+`.github/workflows/pages.yml` đăng `web/` lên GitHub Pages mỗi khi nhánh `main` đổi và mỗi ngày một lần. Trước khi đăng, nó chạy mọi bài kiểm, nối nến mới và so nến mới với sàn; nến mới có gì lệch thì đăng kho đang có. Nó bỏ qua việc đăng cho đến khi bạn bật Pages (Settings → Pages → Source: GitHub Actions). GitHub tự tắt lịch chạy của repo công khai sau 60 ngày không có hoạt động; khi đó trang vẫn chạy và tự lấy nến mới lúc mở, chỉ chậm dần, cho đến khi bạn bật lại lịch trong tab Actions.
 
 Trang tự vẽ nến bằng Canvas, không dùng thư viện nào. [Lightweight Charts](https://github.com/tradingview/lightweight-charts) của TradingView (giấy phép Apache-2.0) và KLineChart chỉ dùng trong bài kiểm, để vẽ ra ảnh chart thử bộ đọc.

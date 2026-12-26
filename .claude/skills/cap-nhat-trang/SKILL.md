@@ -10,7 +10,7 @@ Trang có thể nằm ở hai nơi:
 | | GitHub Pages | Trang riêng trên claude.ai |
 |---|---|---|
 | Gọi được Binance | Có, mở lên là tự nối nến mới | Không, nến dừng ở lần đăng gần nhất |
-| Cập nhật | Tự động khi nhánh `main` đổi và mỗi thứ Hai (`.github/workflows/pages.yml`). Người dùng phải bật Pages trước | Đăng lại bằng tay, theo các bước dưới |
+| Cập nhật | Tự động khi nhánh `main` đổi và mỗi ngày một lần (`.github/workflows/pages.yml`). Người dùng phải bật Pages trước | Đăng lại bằng tay, theo các bước dưới |
 
 Người dùng phàn nàn nến cũ trên trang claude.ai: đó là giới hạn của nơi đó, không phải lỗi. Đăng lại thì hết cũ, còn muốn nến luôn mới thì cần GitHub Pages.
 
