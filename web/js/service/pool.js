@@ -10,7 +10,7 @@ export class Pool {
   // every, misses: mấy mili giây gọi hỏi một lần, và im lặng quá mấy lần thì coi như đã chết.
   // deep: mỗi worker nhận sẵn mấy việc, để việc sau tải tệp trong lúc việc trước tính. Hai so với một: nhanh hơn 8%, trang giữ thêm 17 MB nến gộp.
   constructor(size, { url, here, rescue = false, every = 5000, misses = 4, deep = 2 }) {
-    Object.assign(this, { size: Math.max(1, Math.floor(size) || 1), url, here, rescue, every, misses, deep, all: new Map(), queue: [], next: 1, wait: new Map(), broken: false, busy: false, calling: 0 });
+    Object.assign(this, { size: Math.max(1, Math.floor(size) || 1), url, here, rescue, every, misses, deep, all: new Map(), queue: [], next: 1, wait: new Map(), broken: false, busy: false, solo: null, calling: 0 });
   }
 
   #spawn() {
@@ -62,7 +62,12 @@ export class Pool {
     if (this.busy) return;
     this.busy = true;
     for (let job; (job = this.queue.shift());) {
-      try { const run = await this.here(); job.resolve(await run({ op: job.op, args: inputs(job) })); } catch (e) { job.reject(e); }
+      this.solo = job;
+      try {
+        const run = await this.here();
+        if (this.solo !== job) continue; // đã bị stop() trong lúc nạp mã trên luồng chính
+        job.resolve(await run({ op: job.op, args: inputs(job) }));
+      } catch (e) { job.reject(e); } finally { if (this.solo === job) this.solo = null; }
     }
     this.busy = this.broken = false; // lượt sau thử worker lần nữa, vì có thể chỉ do mạng chập chờn
   }
@@ -90,6 +95,7 @@ export class Pool {
     for (const w of this.all.keys()) this.#drop(w);
     const jobs = [...this.wait.values(), ...this.queue], gone = j => !op || j.op === op, err = new DOMException('Đã dừng', 'AbortError');
     this.wait.clear(); this.queue = jobs.filter(j => !gone(j));
+    if (this.solo && gone(this.solo)) { this.solo.reject(err); this.solo = null; }
     for (const j of jobs) if (gone(j)) j.reject(err);
     if (this.queue.length) this.#pump();
   }
