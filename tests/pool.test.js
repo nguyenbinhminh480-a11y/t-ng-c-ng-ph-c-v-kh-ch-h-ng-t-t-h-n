@@ -261,6 +261,33 @@ test('bấm Dừng chỉ bỏ việc tìm: việc đọc nến đang dở thì g
   assert.deepEqual(await Promise.all([look, later]), ['b', 'd']); assert.ok(made[0].terminated && made[1].terminated && !made[2].terminated);
 }));
 
+test('worker đã bị stop() chấm dứt mà bắn onerror hay onmessageerror muộn thì bị bỏ qua, không đánh dấu hỏng cả nhóm', async () => {
+  let fellBack = 0;
+  await withFakeWorkers(w => (_, msg) => {
+    if (w.index >= 2) setImmediate(() => w.onmessage?.({ data: { id: msg.id, ok: `worker:${msg.args}` } }));
+  }, async made => {
+    const p = pool(2, { here: async () => () => { fellBack++; return 'main-thread'; } });
+    const scanJob = p.run('scan', 'a'), cut1 = p.run('cut', 'b'), cut2 = p.run('cut', 'c'), cut3 = p.run('cut', 'd');
+    await rest();
+    assert.equal(made.length, 2);
+
+    p.stop('scan');
+    await assert.rejects(scanJob, { name: 'AbortError' });
+    // Khi stop('scan') xong: cut1 và cut2 chạy trên 2 worker mới, cut3 nằm chờ trong queue.
+    // Sự kiện lỗi đến muộn từ worker cũ vừa bị terminate() phải hoàn toàn bị bỏ qua.
+    made[0].onerror?.({ preventDefault() {} });
+    made[1].onmessageerror?.({});
+
+    assert.equal(p.broken, false, 'lỗi muộn từ worker đã dừng không được đánh dấu hỏng nhóm');
+    assert.equal(made[1].onerror, null, 'stop() phải gỡ onerror của mọi worker cũ');
+    assert.equal(made[1].onmessage, null, 'stop() phải gỡ onmessage của mọi worker cũ');
+    assert.equal(made[1].onmessageerror, null, 'stop() phải gỡ onmessageerror của mọi worker cũ');
+    assert.deepEqual(await Promise.all([cut1, cut2, cut3]), ['worker:b', 'worker:c', 'worker:d'], 'mọi việc còn lại phải chạy trên worker, không rơi về luồng chính');
+    assert.equal(fellBack, 0, 'không được gọi đường dự phòng trên luồng chính');
+    p.stop();
+  });
+});
+
 test('số worker xin là 0, âm hay không phải số thì vẫn có một worker', () => {
   for (const [size, want] of [[0, 1], [-3, 1], [NaN, 1], [undefined, 1], [2.9, 2], [6, 6]]) assert.equal(pool(size).size, want);
 });
