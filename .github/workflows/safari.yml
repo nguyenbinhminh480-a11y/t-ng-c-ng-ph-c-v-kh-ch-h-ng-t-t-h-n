@@ -1,0 +1,26 @@
+# Trang chạy trên Safari thật của Apple, trên máy Mac rồi trên iPhone giả lập. Xem tests/safari.mjs.
+# Để riêng khỏi check.yml vì máy Mac của GitHub có hôm chờ mãi không được cấp: pages.yml mà phải đợi bước này thì hôm đó nến mới cũng không đăng được.
+# Cả hai phần dùng chung một máy, vì xin hai máy thì dễ hụt hơn.
+name: Safari
+on:
+  pull_request:
+  push: { branches: [main] }
+  workflow_dispatch:
+permissions: { contents: read }
+concurrency: { group: 'safari-${{ github.event.pull_request.number || github.ref }}', cancel-in-progress: true }
+jobs:
+  safari:
+    name: Safari trên mac và iphone
+    runs-on: macos-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with: { node-version: 24 }
+      - run: sudo safaridriver --enable
+      - run: node tests/safari.mjs mac
+      - if: ${{ !cancelled() }}
+        run: node tests/safari.mjs iphone
+      - name: Nhật ký của trình điều khiển, để biết vì sao hỏng
+        if: failure()
+        run: for f in $(ls -t ~/Library/Logs/com.apple.WebDriver/* | head -n 4); do echo "== $f"; tail -n 60 "$f"; done

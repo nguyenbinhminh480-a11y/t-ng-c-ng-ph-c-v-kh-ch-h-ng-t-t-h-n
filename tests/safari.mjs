@@ -22,11 +22,25 @@ function phone() {
   return best.udid;
 }
 
-const host = await new site.Host(await site.publish()).open(), udid = KIND === 'iphone' ? phone() : null, driver = spawn('safaridriver', ['-p', String(PORT)], { stdio: 'inherit' });
+let driver, dead = 'chưa bật'; // vì sao trình điều khiển đang không chạy, null là đang chạy
+function start() {
+  const d = driver = spawn('safaridriver', ['-p', String(PORT), '--diagnose'], { stdio: 'inherit' }); dead = null;
+  d.on('error', e => { dead = e.message; }); d.on('exit', (code, signal) => { dead = `trình điều khiển tự tắt, mã ${code ?? signal}`; });
+}
+// Làm f tới khi được, tối đa ms mili giây; trình điều khiển tắt giữa chừng thì bật lại. Không ai ngồi trước máy đó mà xem, nên lý do hỏng nào cũng ghi ra.
+async function insist(what, f, ms) {
+  for (let t = Date.now(), last; ; await pause(500)) try { if (dead) start(); const v = await f(); log(what); return v; } catch (e) {
+    const why = [e.message, e.cause?.code ?? e.cause?.message, dead].filter(Boolean).join(', '); if (why !== last) log(`${what}: chưa được, ${last = why}`);
+    if (Date.now() - t > ms) throw e;
+  }
+}
+
+const host = await new site.Host(await site.publish()).open();
 let id;
 try {
-  for (let i = 0; ; i++) try { await call('GET', '/status'); break; } catch (e) { if (i > 50) throw e; await pause(200); }
-  ({ sessionId: id } = await call('POST', '/session', { capabilities: { alwaysMatch: { browserName: 'Safari', ...(udid ? { platformName: 'iOS', 'safari:useSimulator': true, 'safari:deviceUDID': udid } : {}) } } }));
+  // Bật trình điều khiển trước, vì lúc iPhone giả lập vừa bật xong thì máy bận rất lâu.
+  await insist('trình điều khiển đã sẵn sàng', () => call('GET', '/status'), 120000); const udid = KIND === 'iphone' ? phone() : null;
+  ({ sessionId: id } = await insist('đã nối được với Safari', () => call('POST', '/session', { capabilities: { alwaysMatch: { browserName: 'Safari', ...(udid ? { platformName: 'iOS', 'safari:useSimulator': true, 'safari:deviceUDID': udid } : {}) } } }), 300000));
   const go = (path, body = {}) => call('POST', `/session/${id}${path}`, body), run = (f, ...args) => go('/execute/sync', { script: `return (${f}).apply(null, arguments)`, args });
   const until = async (what, f, ms = 90000) => { const t = Date.now(); for (;;) { const v = await run(f).catch(e => { if (Date.now() - t > ms) throw e; }); if (v) { log(`${what} (${((Date.now() - t) / 1000).toFixed(1)} giây)`); return v; } if (Date.now() - t > ms) throw new Error(`chờ mãi không thấy: ${what}. Trang đang ghi: ${await run(() => document.body.innerText.slice(0, 1500))}`); await pause(100); } };
   const press = id => run(id => { document.getElementById(id).click(); }, id), ready = () => until('mở xong, bấm Tìm được', () => !document.getElementById('find').disabled);
@@ -46,4 +60,4 @@ try {
   assert.deepEqual(await run(() => [window.old ?? 'trang mới', !!navigator.serviceWorker.controller]), ['trang mới', true], 'chưa thật sự mở lại, hoặc mở lại mà không qua service worker');
   assert.deepEqual(await photo(), first);
   log(`ĐẠT trên ${KIND}`);
-} catch (e) { console.log(`HỎNG trên ${KIND}: ${e.stack}`); process.exitCode = 1; } finally { if (id) await call('DELETE', `/session/${id}`).catch(() => {}); driver.kill(); site.close(); }
+} catch (e) { console.log(`HỎNG trên ${KIND}: ${e.stack}`); process.exitCode = 1; } finally { if (id) await call('DELETE', `/session/${id}`).catch(() => {}); driver?.kill(); site.close(); }
