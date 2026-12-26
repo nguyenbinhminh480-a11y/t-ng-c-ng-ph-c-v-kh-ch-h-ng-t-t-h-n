@@ -27,7 +27,7 @@ export function fit(v, colors, best) {
   const { pen, joined } = pens(best.cs.filter(c => c.sure), best.up), trust = Math.max(0, Math.min(1, (joined - 0.15) / 0.45)), room = Math.round(median(best.cs.map(c => c.low - c.high))) + 8;
   const path = thread(cells, ev, { up: best.up, pen, cap: JUMP * trust, room, far: FAR * trust });
   return path.map(({ k, b, c }, i) => {
-    const { s, L } = /** @type {CellSlot} */ (cells[i]), e = ev.weigh(s, L)[k];
+    const { s, L } = /** @type {CellSlot} */ (cells[i]), e = ev.weigh(s, L, k)[k];
     const [a0, a1] = tie(q => /** @type {number} */ (e.out[q]) - /** @type {number} */ (e.wick[q]) - IDLE * q, /** @type {number} */ (e.high[b]), 0, b);
     const [d0, d1] = tie(q => /** @type {number} */ (e.wick[q]) - /** @type {number} */ (e.out[q]) + IDLE * q, /** @type {number} */ (e.low[c]), c, rows);
     // Đầu râu nằm trong một đoạn không rõ thì lấy giữa đoạn; đoạn quá dài thì lấy đầu gần thân.

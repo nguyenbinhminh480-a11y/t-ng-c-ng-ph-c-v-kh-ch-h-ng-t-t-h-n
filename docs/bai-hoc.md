@@ -83,6 +83,7 @@ Mỗi dòng ghi tên bài kiểm sẽ đỏ nếu lỗi quay lại. `tests/rules
 - **Nến cuối thân mỏng nằm ngay trên vạch giá bị bỏ mất.** Mực của vạch giá tràn sang hai bên nên trông như chữ. Canh: `nến cuối thân mỏng nằm ngay trên vạch giá`.
 - **Chart không lưới, không nhãn giá thì chữ số trên trục thành nến.** Lúc đó đường kẻ dọc duy nhất ở nửa phải là chỗ trục bắt đầu. Canh: `không có lưới lẫn nhãn giá`.
 - **Nến mờ hằn một sọc giữa thân.** Vẽ bằng màu trong suốt thì chỗ râu và thân chồng lên nhau đậm hơn. Vẽ nến đặc rồi phủ một lớp nền mỏng lên trên. Canh: `nến trước mẫu mờ đi bằng một lớp phủ`.
+- **Đọc ảnh đúng hơn mà chờ lâu gấp rưỡi** (trong trang: 525 ms lên 697, giờ còn 341). Ảnh có 129 nghìn điểm khác nền nhưng chỉ 9 nghìn màu, mà cả 14 cách đoán màu đều tính lại từng điểm: đánh số màu rồi mỗi màu tính một lần. Phần còn lại là lúc mã còn nguội, vì ảnh đầu tiên luôn gặp mã chưa được trình duyệt tối ưu: vòng nóng nằm trong hàm lớn thì phải đợi biên dịch cả hàm, tách nó ra hàm nhỏ thì bước dò nhịp từ 35 còn 13 ms. Đo tốc độ đọc ảnh thì đo lần đọc đầu trong worker mới, đừng đo lần thứ mười. Canh: `đánh số màu và gom mảnh theo vệt`.
 
 ## Đã thử, không ăn thua
 
@@ -113,6 +114,8 @@ Ghi kèm số đo, để lần sau biết khi nào đáng thử lại.
 - **Xin sớm mọi tệp mã ngay sau `style.css`:** đo với 4G chậm và máy chậm 4 lần, dùng được sớm hơn (1.800 → 1.355 ms) nhưng chữ đầu tiên hiện muộn hơn (492 → 1.004 ms), vì mã giành mạng với phông chữ. Để cuối trang hay hạ ưu tiên thì vẫn muộn 330 đến 520 ms. Cách đang dùng đợi `style.css` tới rồi mới xin: 1.495 ms, chữ đầu tiên giữ nguyên. Xin sớm thêm 11 tệp chỉ worker cần thì mất gần hết phần được.
 - **Chỉ vẽ những hình kết quả ở gần tầm mắt:** máy chậm 4 lần thì việc dài nhất còn 57 ms thay vì 105 đến 150, nhưng iPhone chụp cả trang sẽ ra những ô trống. Vẽ dần mỗi khung hình 5 hình thì hình nào cũng có, mà việc dài nhất vẫn 76 đến 99 ms. Để trình duyệt tự bỏ qua phần ngoài màn hình (`content-visibility`) thì lúc để yên đỡ được một phần ba việc, nhưng đó là chi phí chép hình bằng bộ xử lý chính, máy có chip đồ hoạ không tốn. Đáng thử lại nếu danh sách dài hơn 20 đoạn.
 - **Vẽ bằng WebGL hay WebGPU:** vẽ cả 20 hình kết quả bằng canvas 2D mất 14 đến 24 ms, hình nến trực tiếp 1,1 ms trên máy chậm 4 lần, mà trang chỉ vẽ lại 2 giây một lần.
+- **Bỏ sớm những cặp màu chắc chắn thua để đọc ảnh nhanh hơn:** chặn trên quá lỏng, 13,3 cặp mỗi ảnh chỉ bỏ được 1,8, và biết trước cặp thắng cũng chỉ bỏ được đúng chừng ấy.
+- **Nhớ mực theo màu ở bước đo hẳn:** 942 nghìn lần hỏi còn 114 nghìn lần tính mà chỉ nhanh thêm 8% (219 còn 202 ms). Chỗ tốn là 86% số hàng chỉ có nền: đi qua chúng bằng một vòng riêng thì còn 177 ms.
 
 ## Bẫy khi chạy thử
 

@@ -20,6 +20,8 @@ export function hue([r, g, b]) {
 }
 /** @param {RgbTuple} a @param {RgbTuple} b */
 const hueGap = (a, b) => { const d = Math.abs(hue(a) - hue(b)); return Math.min(d, 360 - d); };
+/** Mỗi điểm ảnh thành một số, để so hai điểm có cùng màu hay không bằng đúng một phép so. @param {Uint8ClampedArray} d */
+export const whole = d => new Uint32Array(d.buffer, d.byteOffset, d.length >> 2);
 const MIN_BG_DIST_RGB = 24; // lớn hơn ngưỡng nhiễu SPOT (12) và sai số nén JPEG, nhưng vẫn giữ được nến viền mảnh / bảng màu trầm
 const MIN_PAIR_DIST_RGB = 24; // hai màu nến tăng và giảm phải tách biệt để không gộp chung về một chiều
 /** @param {unknown} c @returns {c is RgbTuple} */
@@ -41,18 +43,18 @@ export const others = (vivid, pair) => vivid.filter(c => pair.every(q => dist(q,
 /** Các cụm màu trong ảnh, nhiều điểm ảnh trước. Gom theo 16 mức mỗi kênh rồi gộp những cụm sát nhau.
  * @param {Pick<ReaderView, 'w' | 'h' | 'd'>} view @returns {PaletteEntry[]} */
 export function palette({ w, h, d }) {
-  const n = new Uint32Array(4096), sum = new Float64Array(3 * 4096);
+  const n = new Uint32Array(4096), sum = new Float64Array(3 * 4096), px = whole(d), size = w * h;
   /** @type {number[]} */
   const seen = [];
-  for (let p = 0; p < w * h * 4; p += 4) {
-    const r = /** @type {number} */ (d[p]), g = /** @type {number} */ (d[p + 1]), b = /** @type {number} */ (d[p + 2]);
+  for (let i = 0; i < size;) { // chín phần mười số điểm giống hệt điểm bên trái: cộng cả vệt một lần
+    const from = i, c = px[i], p = 4 * i, r = /** @type {number} */ (d[p]), g = /** @type {number} */ (d[p + 1]), b = /** @type {number} */ (d[p + 2]); while (i < size && px[i] === c) i++;
     const key = (r >> 4) << 8 | (g >> 4) << 4 | b >> 4;
     const prev = /** @type {number} */ (n[key]);
-    n[key] = prev + 1;
+    n[key] = prev + i - from;
     if (!prev) seen.push(key);
-    sum[3 * key] = /** @type {number} */ (sum[3 * key]) + r;
-    sum[3 * key + 1] = /** @type {number} */ (sum[3 * key + 1]) + g;
-    sum[3 * key + 2] = /** @type {number} */ (sum[3 * key + 2]) + b;
+    sum[3 * key] = /** @type {number} */ (sum[3 * key]) + r * (i - from);
+    sum[3 * key + 1] = /** @type {number} */ (sum[3 * key + 1]) + g * (i - from);
+    sum[3 * key + 2] = /** @type {number} */ (sum[3 * key + 2]) + b * (i - from);
   }
   /** @type {PaletteEntry[]} */
   const out = [];
@@ -74,18 +76,21 @@ export function outlines(rim, fill, bg) {
 }
 
 /** Ruột nào có viền khác màu: đi ngang một vệt màu ruột thì gặp màu viền ở cả hai đầu. Cột khối lượng, chữ, nhãn thì gặp nền.
- * @param {Pick<ReaderView, 'w' | 'h' | 'd'>} view @param {RgbTuple} bg @param {readonly PaletteEntry[]} inks @returns {Map<PaletteEntry, RgbTuple>} màu ruột -> màu viền */
-function frames({ w, h, d }, bg, inks) {
-  const list = [bg, ...inks.map(p => p.c)], n = list.length, tally = new Uint32Array(n * n * n), total = new Uint32Array(n), row = new Int8Array(w); // tally[ruột][màu bên trái][màu bên phải]
+ * @param {Uint8ClampedArray} d @param {MaskState} m @param {RgbTuple} bg @param {readonly PaletteEntry[]} inks @returns {Map<PaletteEntry, RgbTuple>} màu ruột -> màu viền */
+function frames(d, { w, h, at, tone, tints }, bg, inks) {
+  const list = [bg, ...inks.map(p => p.c)], n = list.length, tally = new Uint32Array(n * n * n), total = new Uint32Array(n), row = new Int8Array(w), near = new Int8Array(tints.length); // tally[ruột][màu bên trái][màu bên phải]
+  for (let t = 0; t < tints.length; t++) {
+    const p = 4 * /** @type {number} */ (tints[t]), r = /** @type {number} */ (d[p]), g = /** @type {number} */ (d[p + 1]), b = /** @type {number} */ (d[p + 2]);
+    let pick = -1, least = 2500; // màu gần nhất, không quá xa; điểm nhoè giữa hai màu thì bỏ trống
+    for (let i = 0; i < n; i++) { const c = /** @type {RgbTuple} */ (list[i]), f = (r - c[0]) ** 2 + (g - c[1]) ** 2 + (b - c[2]) ** 2; if (f < least) { least = f; pick = i; } }
+    near[t] = pick;
+  }
   /** màu đầu tiên gặp khi đi từ cột x về phía dir, bỏ qua tối đa hai điểm nhoè; -1 khi không rõ @param {number} x @param {number} dir */
   const beside = (x, dir) => { for (let t = 0; t < 3; t++, x += dir) { const f = row[x] ?? -2; if (f !== -1) return f; } return -1; };
-  for (let y = 0; y < h; y += 2) { // cách một hàng là đủ
-    for (let x = 0, p = 4 * y * w; x < w; x++, p += 4) {
-      const r = /** @type {number} */ (d[p]), g = /** @type {number} */ (d[p + 1]), b = /** @type {number} */ (d[p + 2]);
-      let pick = -1, least = 2500; // màu gần nhất, không quá xa; điểm nhoè giữa hai màu thì bỏ trống
-      for (let i = 0; i < n; i++) { const c = /** @type {RgbTuple} */ (list[i]), f = (r - c[0]) ** 2 + (g - c[1]) ** 2 + (b - c[2]) ** 2; if (f < least) { least = f; pick = i; } }
-      row[x] = pick;
-    }
+  for (let y = 0, j = 0; y < h; y += 2) { // cách một hàng là đủ
+    const s = y * w; row.fill(0);
+    while (j < at.length && /** @type {number} */ (at[j]) < s) j++;
+    for (; j < at.length && /** @type {number} */ (at[j]) < s + w; j++) row[/** @type {number} */ (at[j]) - s] = /** @type {number} */ (near[/** @type {number} */ (tone[j])]);
     for (let x = 0; x < w;) {
       const f = /** @type {number} */ (row[x]); let e = x; while (e < w && row[e] === f) e++;
       if (f > 0 && e - x >= 2 && e - x < w / 6) {
@@ -114,11 +119,11 @@ function frames({ w, h, d }, bg, inks) {
 }
 
 /** Những cặp màu có thể là màu nến, cặp hợp lý nhất trước.
- * @param {readonly PaletteEntry[]} pal @param {Pick<ReaderView, 'w' | 'h' | 'd'>} view @returns {ColorPairsResult} */
-export function colorPairs(pal, view) {
-  const bg = (/** @type {PaletteEntry} */ (pal[0])).c, area = view.w * view.h;
+ * @param {readonly PaletteEntry[]} pal @param {Uint8ClampedArray} d @param {MaskState} m những điểm khác nền @returns {ColorPairsResult} */
+export function colorPairs(pal, d, m) {
+  const bg = (/** @type {PaletteEntry} */ (pal[0])).c, area = m.w * m.h;
   const inks = pal.slice(1).filter(p => p.n > Math.max(12, area * 2e-5) && dist(p.c, bg) > 60);
-  const vivid = inks.filter(p => chroma(p.c) >= 45).slice(0, 12), rims = frames(view, bg, inks.slice(0, 9));
+  const vivid = inks.filter(p => chroma(p.c) >= 45).slice(0, 12), rims = frames(d, m, bg, inks.slice(0, 9));
   // Cùng một màu nhưng nhạt hơn thường là cột khối lượng trong suốt: gộp theo sắc độ, giữ bản đậm nhất còn đáng kể.
   /** @type {PaletteEntry[][]} */
   const hues = [];
