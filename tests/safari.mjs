@@ -10,8 +10,9 @@ import site from './site.cjs';
 const PORT = 4723, DRIVER = `http://127.0.0.1:${PORT}`, KIND = process.argv[2] ?? 'mac', t0 = Date.now();
 const LONG = 500; // mili giây: iPhone coi lần nhấn dài hơn chừng này là nhấn giữ, không phải chạm
 const pause = ms => new Promise(ok => { setTimeout(ok, ms); }), log = (...a) => console.log(`${((Date.now() - t0) / 1000).toFixed(1).padStart(6)} giây `, ...a);
+// Mỗi lệnh đi trên một kết nối riêng. Lúc chụp màn hình thì cả chương trình này đứng im, có hôm 39 giây: trình điều khiển đóng kết nối rảnh mà ở đây không hay, lệnh kế tiếp gửi vào kết nối đã chết.
 async function call(method, path, body, limit = 240000) {
-  const res = await fetch(DRIVER + path, { method, body: body && JSON.stringify(body), headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(limit) }), { value } = await res.json();
+  const res = await fetch(DRIVER + path, { method, body: body && JSON.stringify(body), headers: { 'content-type': 'application/json', connection: 'close' }, signal: AbortSignal.timeout(limit) }), { value } = await res.json();
   if (!res.ok) throw new Error(`${method} ${path}: ${value?.error} ${value?.message}`);
   return value;
 }
@@ -66,14 +67,11 @@ try {
   // Đợi tối đa hai giây cho trang nhận được một trong những sự kiện này, vì máy bận thì nó tới trễ. -> có tới không
   const comes = async (...types) => { for (let k = 0; k < 20; k++) { if (await run(types => window.seen.some(s => types.includes(s.split(' ')[0])), types)) return true; await pause(100); } return false; };
   // Ngón tay của iPhone, hay chuột của máy Mac, đặt xuống ở điểm đầu, đi qua những điểm sau rồi nhấc lên.
-  // Ở nhịp nhấc, trình điều khiển của iPhone vẫn ghi là tay còn nhấn, nên tay chưa nhấc. Nhịp kế tiếp nó mới ghi là không nhấn: trỏ lại đúng chỗ thì ngón tay nhấc lên ở đó.
+  // Suốt một lệnh, trình điều khiển của iPhone coi như tay còn nhấn, kể cả sau nhịp nhấc. Tới lệnh kế tiếp nó mới biết là không nhấn: trỏ lại đúng chỗ thì ngón tay nhấc lên ở đó.
   const act = (actions, limit) => go('/actions', { actions: [{ type: 'pointer', id: 'tay', parameters: { pointerType: KIND === 'iphone' ? 'touch' : 'mouse' }, actions }] }, limit);
   const stroke = (at, ms) => { const [from, ...on] = at.map(([x, y], k) => ({ type: 'pointerMove', duration: k ? ms : 0, x, y })); return [from, { type: 'pointerDown', button: 0 }, ...on, { type: 'pointerUp', button: 0 }]; };
-  const rest = ([x, y]) => ({ type: 'pointerMove', duration: 0, x, y });
-  let quick = true; // nhấc tay được ngay trong lệnh vuốt, không thì phải là một lệnh riêng
   const hand = async (...at) => {
-    if (quick) { await act([...stroke(at, 250), rest(at.at(-1))]); if (await comes('up', 'cancel')) return; quick = false; log('nhấc tay trong cùng một lệnh: không được, từ đây nhấc bằng lệnh riêng'); } else await act(stroke(at, 250));
-    await act([rest(at.at(-1))]);
+    const [x, y] = at.at(-1); await act(stroke(at, 250)); await act([{ type: 'pointerMove', duration: 0, x, y }]);
     if (!await comes('up', 'cancel')) { await call('DELETE', `/session/${id}/actions`); log(`trình điều khiển chưa nhấc tay, bảo nó nhấc: ${await comes('up', 'cancel') ? 'được' : 'vẫn chưa'}`); }
   };
   // Chỗ để vuốt trên phần tử này, chắc chắn ngón tay chạm trúng nó.
@@ -109,7 +107,7 @@ try {
     await host.open(); await press('src-live'); await live(); await pause(1500); await run(() => scrollTo({ top: 0, behavior: 'instant' })); await pause(500); assert.equal(await scrolled(), 0);
     const [x, y] = await spot('#hits canvas'), before = shoot(udid), k = before.w / await run(() => innerWidth); let after = before, far = 0; await heard();
     // Cả cú vuốt mà chỉ một lần dời thì trang không trôi: iPhone dùng lần dời đầu để nhận ra đây là cú cuộn, từ lần sau mới cuộn theo tay.
-    held = true; const path = Array.from({ length: 9 }, (_, k) => [x + k, y - 20 * k]), done = await act([...stroke(path, 40), rest(path.at(-1))], 30000).then(() => 'xong', e => e.message); log(`vuốt dọc trên hình từ ${x},${y} đi 8,-160 qua tám bước: ${done}`);
+    held = true; const path = Array.from({ length: 9 }, (_, k) => [x + k, y - 20 * k]), done = await act(stroke(path, 40), 30000).then(() => 'xong', e => e.message); log(`vuốt dọc trên hình từ ${x},${y} đi 8,-160 qua tám bước: ${done}`);
     for (const t = Date.now(); far < 80 && Date.now() - t < 20000;) { after = shoot(udid); const s = slide(before, after); far = s.by / k; log(`màn hình đã trôi ${far.toFixed(1)}, chỗ khớp nhất còn lệch ${s.off.toFixed(2)} mức sáng, đứng yên thì lệch ${s.still.toFixed(2)}`); }
     log(`màn hình trước và sau khi vuốt:\n${small(before)}\n${small(after)}`);
     const told = () => `đã cuộn ${Math.round(scrollY)}, nhận được ${window.seen.join(' | ')}`;
