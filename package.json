@@ -2,7 +2,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "node tools/serve.mjs",
+    "dev": "node tools/serve.mjs --dev",
     "start": "node tools/serve.mjs",
     "typecheck": "node tools/typecheck.mjs",
     "build": "node tools/check.mjs tsc oxlint bundle",

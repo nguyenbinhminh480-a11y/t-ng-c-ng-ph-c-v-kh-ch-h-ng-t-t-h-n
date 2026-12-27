@@ -2,7 +2,7 @@
 // Mặc định chạy HTTP tại 0.0.0.0:3000; khi cấu hình TLS_CERT + TLS_KEY sẽ tự bật HTTPS TLS 1.3 + X25519MLKEM768.
 import { createServer as createHttpServer } from 'node:http';
 import { createServer as createHttpsServer } from 'node:https';
-import { createReadStream } from 'node:fs';
+import { createReadStream, realpathSync } from 'node:fs';
 import { readFile, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { buildTlsOptions, PQC_ONLY_GROUP, TLS_MIN_VERSION } from './tls.mjs';
@@ -167,8 +167,9 @@ export function createStaticServer(rootDir = DEFAULT_ROOT, { tls, csp = Boolean(
 }
 
 async function startFromEnv() {
-  const port = Number(process.env['PORT']) || 3000;
-  const host = process.env['HOST'] || '0.0.0.0';
+  const devMode = process.argv.includes('--dev');
+  const port = devMode ? 3000 : (Number(process.env['PORT']) || 3000);
+  const host = devMode ? '0.0.0.0' : (process.env['HOST'] || '0.0.0.0');
   const rootDir = process.env['SERVE_DIR'] ? path.resolve(process.env['SERVE_DIR']) : DEFAULT_ROOT;
   const certPath = process.env['TLS_CERT'];
   const keyPath = process.env['TLS_KEY'];
@@ -195,11 +196,35 @@ async function startFromEnv() {
 
   const csp = process.env['SERVE_CSP'] ? process.env['SERVE_CSP'] !== 'false' : Boolean(tls);
   const server = createStaticServer(rootDir, { ...(tls ? { tls } : {}), csp });
-  server.listen(port, host, () => {
-    const proto = tls ? 'https' : 'http';
-    const note = tls ? ` (${TLS_MIN_VERSION} · ${PQC_ONLY_GROUP})` : '';
-    console.log(`Soi nến đang chạy tại ${proto}://${host}:${port}${note}`);
+  /** @param {number} targetPort */
+  const listenOn = targetPort => new Promise((resolve, reject) => {
+    /** @param {Error} err */
+    const onError = err => {
+      server.off('listening', onListening);
+      reject(err);
+    };
+    const onListening = () => {
+      server.off('error', onError);
+      resolve(undefined);
+    };
+    server.once('error', onError);
+    server.once('listening', onListening);
+    server.listen(targetPort, host);
   });
+
+  let activePort = port;
+  try {
+    await listenOn(port);
+  } catch (err) {
+    const code = typeof err === 'object' && err !== null && 'code' in err ? /** @type {{ code?: unknown }} */ (err).code : undefined;
+    if (code !== 'EADDRINUSE' || port === 3000) throw err;
+    activePort = 3000;
+    console.warn(`Cổng ${port} đang bận, chuyển sang cổng ${activePort}.`);
+    await listenOn(activePort);
+  }
+  const proto = tls ? 'https' : 'http';
+  const note = tls ? ` (${TLS_MIN_VERSION} · ${PQC_ONLY_GROUP})` : '';
+  console.log(`Soi nến đang chạy tại ${proto}://${host}:${activePort}${note}`);
 
   let stopping = false;
   const stop = () => {
@@ -214,7 +239,17 @@ async function startFromEnv() {
   process.once('SIGTERM', stop);
 }
 
-if (import.meta.filename === process.argv[1]) {
+function isDirectRun() {
+  const entry = process.argv[1];
+  if (!entry) return false;
+  try {
+    return realpathSync(entry) === realpathSync(import.meta.filename);
+  } catch {
+    return path.resolve(entry) === import.meta.filename;
+  }
+}
+
+if (isDirectRun()) {
   startFromEnv().catch((/** @type {unknown} */ err) => {
     console.error(`Không thể khởi động máy chủ: ${err instanceof Error ? err.message : String(err)}`);
     process.exitCode = 1;
