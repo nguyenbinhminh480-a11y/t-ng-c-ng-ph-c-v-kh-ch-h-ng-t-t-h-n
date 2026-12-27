@@ -33,7 +33,7 @@ test('máy chủ tĩnh phục vụ đúng tệp web/ và chặn truy cập trái
     assert.equal(home.status, 200);
     assert.match(home.headers['content-type'], /^text\/html/);
     const html = home.body.toString('utf8');
-    assert.match(html, /<title>Soi nến<\/title>/);
+    assert.match(html, /<title>minhno1<\/title>/);
     assert.match(html, /<link rel="apple-touch-icon"[^>]*href="icons\/icon-180\.png"/);
     assert.match(html, /<link rel="manifest" href="manifest\.webmanifest">/);
 

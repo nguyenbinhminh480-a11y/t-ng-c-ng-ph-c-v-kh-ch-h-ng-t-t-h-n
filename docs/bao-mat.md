@@ -44,7 +44,7 @@ Cột "Loại" theo STRIDE: **G**iả mạo, **S**ửa lén, **C**hối bỏ, **
 | Tệp nến hỏng, cụt, hay của bản khác | S | So mã kiểm 64-bit và số nến trong danh mục trước khi dùng | `tệp cùng độ dài nhưng khác nội dung cũng bị phát hiện`, `danh mục mới nhưng máy chủ còn trả tệp cũ` |
 | Mới đăng được nửa chừng, tệp cũ lẫn tệp mới | S | Service worker nhận trọn một bản đúng SHA-256 hoặc giữ nguyên bản cũ | `mới đăng được nửa chừng thì vẫn dùng bản cũ nguyên vẹn` |
 | Bản mới hỏng, người xem kẹt lại | N | `web/js/guard.js` và `web/js/io/edition.js` tự thấy trang không mở được, bỏ bản giữ trên máy | `máy tính: bản mới hỏng ngay lúc mở` |
-| Mã lạ chen vào trang | V | Chỉ chạy mã của chính trang; cấm `innerHTML`/`eval`, áp Trusted Types `soi-nen` | `máy tính: mã lạ trong trang hay trong worker không gửi được gì ra ngoài`, `mỗi tệp mã thuộc một tầng` |
+| Mã lạ chen vào trang | V | Chỉ chạy mã của chính trang; cấm `innerHTML`/`eval`, áp Trusted Types `minhno1` | `máy tính: mã lạ trong trang hay trong worker không gửi được gì ra ngoài`, `mỗi tệp mã thuộc một tầng` |
 | Truy cập tệp ngoài thư mục `web/` hoặc kết nối treo khi tự lưu trữ bằng `tools/serve.mjs` | L, N | Chuẩn hoá đường dẫn + `realpath` kiểm biên thư mục gốc, chặn symlink trỏ ra ngoài, đặt timeout kết nối và hỗ trợ TLS 1.3 + `X25519MLKEM768` (`tools/tls.mjs`) | `máy chủ tĩnh chặn symlink trỏ ra ngoài thư mục gốc`, `máy chủ tĩnh phục vụ đúng tệp web/` |
 
 ## 4. Nơi lưu trên máy và tab khác

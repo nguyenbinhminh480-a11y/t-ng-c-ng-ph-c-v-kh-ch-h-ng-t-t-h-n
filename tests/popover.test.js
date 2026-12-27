@@ -86,7 +86,7 @@ test('index.html bỏ tiêu đề/tab Đối chiếu/tab Kho nến, hợp nhất
   assert.doesNotMatch(html, /<header\b|<nav\b|id="tab-match"|id="tab-archive"|id="view-archive"/i, 'đã bỏ hẳn thanh tiêu đề, tab Đối chiếu và tab Kho nến');
   assert.doesNotMatch(html, /class="seg"|Nến trực tiếp/, 'đã bỏ thanh chuyển tab cũ và tiêu đề thừa');
   assert.doesNotMatch(html, /id="lv-tf-more"|id="ar-tf-more"|id="lv-len-btn"/, 'không còn nút Khác hay nút số nến rời rạc');
-  assert.match(html, /<h1 class="sr-only">Soi nến<\/h1>/, 'vẫn giữ h1 ẩn cho trình đọc màn hình để đạt WCAG 2.2 AA');
+  assert.match(html, /<h1 class="sr-only">minhno1<\/h1>/, 'vẫn giữ h1 ẩn cho trình đọc màn hình để đạt WCAG 2.2 AA');
 
   const ids = new Set([...html.matchAll(/\bid="([^"]+)"/g)].map(m => m[1]));
   for (const need of ['lv-asset-btn', 'lv-tf-btn', 'src-photo', 'src-live', 'scope-btn', 'scope-pop', 'cfg-live', 'cfg-photo']) {

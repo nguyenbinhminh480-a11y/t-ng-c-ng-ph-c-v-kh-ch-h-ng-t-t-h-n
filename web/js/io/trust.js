@@ -29,7 +29,7 @@ function pass(name) {
 /** @type {TrustedTypePolicy | undefined} */
 let policy;
 try {
-  policy = globalThis.trustedTypes?.createPolicy('soi-nen', { createScriptURL: pass });
+  policy = globalThis.trustedTypes?.createPolicy('minhno1', { createScriptURL: pass });
 } catch { /* trang bọc bên ngoài không cho đặt chính sách */ }
 
 /** @param {string} name @returns {string | TrustedScriptURL} */
