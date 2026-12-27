@@ -167,8 +167,9 @@ export function createStaticServer(rootDir = DEFAULT_ROOT, { tls, csp = Boolean(
 }
 
 async function startFromEnv() {
-  const port = Number(process.env['PORT']) || 3000;
-  const host = process.env['HOST'] || '0.0.0.0';
+  const devMode = process.argv.includes('--dev');
+  const port = devMode ? 3000 : (Number(process.env['PORT']) || 3000);
+  const host = devMode ? '0.0.0.0' : (process.env['HOST'] || '0.0.0.0');
   const rootDir = process.env['SERVE_DIR'] ? path.resolve(process.env['SERVE_DIR']) : DEFAULT_ROOT;
   const certPath = process.env['TLS_CERT'];
   const keyPath = process.env['TLS_KEY'];
