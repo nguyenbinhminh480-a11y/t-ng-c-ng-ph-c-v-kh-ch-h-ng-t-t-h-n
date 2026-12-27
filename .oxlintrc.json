@@ -1,13 +1,123 @@
 {
   "ignorePatterns": ["web/vendor/**", "tests/bench/vendor/**"],
+  "plugins": ["unicorn", "oxc", "typescript", "import", "promise", "jsdoc", "node"],
   "env": { "browser": true, "worker": true, "node": true, "es2024": true },
-  "categories": { "correctness": "error" },
+  "categories": {
+    "correctness": "error",
+    "suspicious": "error",
+    "perf": "error"
+  },
   "rules": {
     "no-undef": "error",
     "no-unused-vars": ["error", { "ignoreRestSiblings": true }],
     "no-unused-expressions": ["error", { "allowTernary": true, "allowShortCircuit": true }],
-    "unicorn/no-new-array": "off",
-    "unicorn/no-thenable": "off"
+    "no-unused-private-class-members": "error",
+    "no-var": "error",
+    "no-eval": "error",
+    "no-implied-eval": "error",
+    "no-new-func": "error",
+    "no-script-url": "error",
+    "no-proto": "error",
+    "no-extend-native": "error",
+    "no-iterator": "error",
+    "no-caller": "error",
+    "no-new-wrappers": "error",
+    "no-throw-literal": "error",
+    "no-alert": "error",
+    "no-array-constructor": "error",
+    "no-shadow-restricted-names": "error",
+    "no-self-compare": "error",
+    "no-unreachable-loop": "error",
+    "no-template-curly-in-string": "error",
+    "no-duplicate-imports": "error",
+    "no-constructor-return": "error",
+    "no-useless-call": "error",
+    "no-useless-concat": "error",
+    "no-useless-constructor": "error",
+    "default-case-last": "error",
+    "grouped-accessor-pairs": "error",
+    "no-await-in-loop": "off",
+    "import/no-cycle": "error",
+    "import/no-self-import": "error",
+    "import/no-duplicates": "error",
+    "import/no-mutable-exports": "error",
+    "import/first": "error",
+    "import/no-amd": "error",
+    "import/no-webpack-loader-syntax": "error",
+    "promise/no-return-wrap": "error",
+    "promise/valid-params": "error",
+    "promise/no-new-statics": "error",
+    "promise/no-multiple-resolved": "error",
+    "promise/no-return-in-finally": "error",
+    "promise/param-names": "off",
+    "node/no-new-require": "error",
+    "node/no-exports-assign": "error",
+    "node/no-path-concat": "error",
+    "oxc/no-accumulating-spread": "error",
+    "oxc/no-map-spread": "error",
+    "oxc/branches-sharing-code": "error",
+    "oxc/bad-bitwise-operator": "error",
+    "unicorn/no-document-cookie": "error",
+    "unicorn/no-instanceof-array": "error",
+    "unicorn/prefer-includes": "error",
+    "unicorn/prefer-array-flat-map": "error",
+    "unicorn/throw-new-error": "error",
+    "unicorn/error-message": "error",
+    "unicorn/prefer-add-event-listener": "off",
+    "unicorn/consistent-function-scoping": "off",
+    "unicorn/no-array-sort": "off",
+    "unicorn/no-array-reverse": "off",
+    "unicorn/no-new-array": "off"
   },
-  "overrides": [{ "files": ["tests/e2e.cjs"], "globals": { "axe": "readonly", "trail": "readonly" } }]
+  "overrides": [
+    {
+      "files": ["web/js/**", "web/sw.js", "tools/**"],
+      "rules": {
+        "no-shadow": "error",
+        "no-unmodified-loop-condition": "error",
+        "no-promise-executor-return": "error",
+        "unicorn/prefer-set-has": "error",
+        "jsdoc/require-yields": "error",
+        "promise/always-return": "error"
+      }
+    },
+    {
+      "files": ["tools/**"],
+      "rules": {
+        "unicorn/prefer-node-protocol": "error"
+      }
+    },
+    {
+      "files": ["web/js/worker.js", "web/js/service/pool.js"],
+      "rules": {
+        "unicorn/require-post-message-target-origin": "off"
+      }
+    },
+    {
+      "files": ["web/js/service/search.js"],
+      "rules": {
+        "unicorn/no-thenable": "off"
+      }
+    },
+    {
+      "files": ["tests/**"],
+      "rules": {
+        "no-shadow": "off",
+        "no-new": "off",
+        "no-unmodified-loop-condition": "off",
+        "oxc/no-map-spread": "off",
+        "promise/always-return": "off",
+        "import/no-unassigned-import": "off",
+        "typescript/no-extraneous-class": "off",
+        "unicorn/prefer-set-has": "off",
+        "unicorn/prefer-array-find": "off",
+        "unicorn/require-post-message-target-origin": "off"
+      }
+    },
+    {
+      "files": ["tests/e2e.cjs"],
+      "globals": { "axe": "readonly", "trail": "readonly" },
+      "rules": { "no-new-func": "off" }
+    }
+  ]
 }

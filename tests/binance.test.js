@@ -194,3 +194,35 @@ test('Feed.poll() từ chối nến hỏng từ sàn và giữ nguyên dãy nế
     mock.timers.reset();
   }
 });
+
+test('Retry-After trên phản hồi 429/418 được tôn trọng có trần 300 giây và rest() bỏ qua NaN/Infinity', async () => {
+  const { rest, resting } = await import('../web/js/io/binance.js');
+  rest(NaN);
+  rest(Infinity);
+  rest(-5000);
+  assert.equal(resting(), 0, 'giá trị không hữu hạn hoặc âm không được bật cooling');
+
+  let clockNow = 100_000;
+  const origPerfNow = performance.now.bind(performance);
+  Object.defineProperty(performance, 'now', { configurable: true, writable: true, value: () => clockNow });
+  mock.timers.enable({ apis: ['Date'], now: BASE_TIME + 12 * 3_600_000 });
+  try {
+    // 1. Retry-After: 120 -> cooling 120 giây (nhiều hơn mặc định 60 giây).
+    handler = () => new Response('rate limited', { status: 429, headers: { 'retry-after': '120' } });
+    await assert.rejects(klines('BTC', '5m', 'limit=1'), { status: 429 });
+    assert.ok(resting() >= 119_000 && resting() <= 120_000, `phải nghỉ ~120s theo Retry-After, thực tế ${resting()}`);
+
+    // 2. Sau 121 giây hết phạt; Retry-After cực lớn (99999s) bị kẹp trần 300 giây.
+    clockNow += 121_000;
+    assert.equal(resting(), 0);
+    handler = () => new Response('banned', { status: 418, headers: { 'retry-after': '99999' } });
+    await assert.rejects(klines('BTC', '5m', 'limit=1'), { status: 418 });
+    assert.equal(resting(), 300_000, 'Retry-After quá lớn phải bị kẹp trần 300s');
+    clockNow += 301_000;
+    assert.equal(resting(), 0);
+  } finally {
+    Object.defineProperty(performance, 'now', { configurable: true, writable: true, value: origPerfNow });
+    mock.timers.reset();
+  }
+});
+

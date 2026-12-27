@@ -86,7 +86,7 @@ test('index.html bỏ tiêu đề/tab Đối chiếu/tab Kho nến, hợp nhất
   assert.doesNotMatch(html, /<header\b|<nav\b|id="tab-match"|id="tab-archive"|id="view-archive"/i, 'đã bỏ hẳn thanh tiêu đề, tab Đối chiếu và tab Kho nến');
   assert.doesNotMatch(html, /class="seg"|Nến trực tiếp/, 'đã bỏ thanh chuyển tab cũ và tiêu đề thừa');
   assert.doesNotMatch(html, /id="lv-tf-more"|id="ar-tf-more"|id="lv-len-btn"/, 'không còn nút Khác hay nút số nến rời rạc');
-  assert.match(html, /<h1 class="sr-only">Soi nến<\/h1>/, 'vẫn giữ h1 ẩn cho trình đọc màn hình để đạt WCAG 2.2 AA');
+  assert.match(html, /<h1 class="sr-only">minhno1<\/h1>/, 'vẫn giữ h1 ẩn cho trình đọc màn hình để đạt WCAG 2.2 AA');
 
   const ids = new Set([...html.matchAll(/\bid="([^"]+)"/g)].map(m => m[1]));
   for (const need of ['lv-asset-btn', 'lv-tf-btn', 'src-photo', 'src-live', 'scope-btn', 'scope-pop', 'cfg-live', 'cfg-photo']) {
@@ -300,7 +300,7 @@ test('nút Tìm ngắn gọn và luôn nằm chung 1 hàng với ô phạm vi tr
   const html = read('web/index.html'), css = read('web/style.css'), appJs = screen();
   assert.match(html, /id="find"[^>]*>Tìm<\/button>/, 'nút tìm mặc định chỉ ghi "Tìm"');
   assert.doesNotMatch(appJs, /`Tìm đoạn giống/, 'giao diện không được ghi lại chữ dài "Tìm đoạn giống" lên nút');
-  assert.match(css, /\.act-row\{[^}]*grid-template-columns:minmax\(0,1fr\) auto/, 'hàng hành động phải đặt ô phạm vi + nút Tìm trên cùng 1 hàng');
+  assert.match(css, /\.act-row\{[^}]*grid-template-columns:auto minmax\(0,1fr\) auto/, 'hàng hành động phải đặt nút bảo mật + ô phạm vi + nút Tìm trên cùng 1 hàng');
   assert.doesNotMatch(css, /\.big\{[^}]*width:100%/, 'nút Tìm không kéo dãn full chiều rộng tạo khoảng trống thừa');
   const mobile = css.match(/@media\(max-width:560px\)\{([\s\S]*?)\n@media/)?.[1] ?? '';
   assert.doesNotMatch(mobile, /\.act-row\{grid-template-columns:minmax\(0,1fr\)/, 'trên điện thoại không được bẻ .act-row xuống 2 hàng khi đang chờ bấm Tìm');

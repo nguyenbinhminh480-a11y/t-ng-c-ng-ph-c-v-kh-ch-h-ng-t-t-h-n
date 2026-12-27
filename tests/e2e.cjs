@@ -1,5 +1,5 @@
 // Thử toàn bộ thao tác trong trình duyệt thật, khổ máy tính và điện thoại.   node tests/e2e.cjs [thư mục ảnh chụp] [lọc theo tên] [chromium | firefox | webkit]
-const { devices, ...engines } = require('playwright'), assert = require('assert/strict'), fs = require('fs'), os = require('os'), path = require('path'), zlib = require('zlib'), { WEB, Host, publish, close } = require('./site.cjs');
+const { devices, ...engines } = require('playwright'), assert = require('assert/strict'), fs = require('fs'), os = require('os'), path = require('path'), zlib = require('zlib'), { WEB, WHO, Host, publish, enter, close } = require('./site.cjs');
 const FX = path.resolve(__dirname, 'fixtures'), OUT = process.argv[2], ENGINE = process.argv[4] || 'chromium';
 let home; // máy chủ chung của các kịch bản: trang đã đóng dấu như lúc đăng thật
 const MAN = JSON.parse(fs.readFileSync(path.join(WEB, 'data/manifest.json'))).assets, API = 'https://data-api.binance.vision/**', M = 60000;
@@ -21,7 +21,8 @@ async function market() {
   x.serve = async p => {
     await p.route(API, r => { if (x.down) return r.abort(); const { status, body } = x.reply(new URL(r.request().url())); return r.fulfill({ status, json: body, headers: { 'access-control-allow-origin': '*' } }); });
   };
-  x.forward = async (p, ms) => { x.skip += ms; await p.clock.fastForward(ms); }; // cả sàn lẫn máy người xem cùng nhảy tới
+  // Cả sàn lẫn máy người xem cùng nhảy tới. Người xem vẫn ngồi đó, thỉnh thoảng chạm vào máy: không ai chạm trong 30 phút thì trang tự khoá.
+  x.forward = async (p, ms) => { for (let left = ms; left > 0; left -= 20 * M) { const jump = Math.min(left, 20 * M); await p.keyboard.press('Shift'); x.skip += jump; await p.clock.fastForward(jump); } };
   return x;
 }
 
@@ -35,10 +36,10 @@ async function told(site, asset, tf) {
   return signs(facts, tf, 0).map(([name, text]) => [name, name.startsWith('Giờ') ? new Date(start + end * step + 7 * 60 * M).toISOString().slice(11, 16) : text]);
 }
 
-// first(p): việc cần làm trước khi trang mở, ví dụ chặn một tệp. host: máy chủ riêng, khi kịch bản cần đổi bản hay cắt mạng.
-async function open(br, name, opt, site, first, host = home, at = '') {
+// first(p): việc cần làm trước khi trang mở, ví dụ chặn một tệp. host: máy chủ riêng, khi kịch bản cần đổi bản hay cắt mạng. opt.stranger: không tự đăng nhập.
+async function open(br, name, { stranger = false, ...opt }, site, first, host = home, at = '') {
   if (ENGINE === 'firefox') { opt = { ...opt }; delete opt.isMobile; } // Firefox của Playwright không có kiểu điện thoại, chỉ có khổ màn hình và ngón tay
-  const ctx = await br.newContext({ locale: 'vi-VN', timezoneId: 'Asia/Ho_Chi_Minh', proxy: NOWHERE, ...opt }), p = await ctx.newPage();
+  const ctx = await br.newContext({ locale: 'vi-VN', timezoneId: 'Asia/Ho_Chi_Minh', proxy: NOWHERE, ...opt }), p = await ctx.newPage(); if (!stranger) await ctx.addInitScript(enter, WHO);
   p.setDefaultTimeout(12000);
   p.errors = [];
   p.on('pageerror', e => p.errors.push(e.message));
@@ -49,7 +50,7 @@ async function open(br, name, opt, site, first, host = home, at = '') {
   await (site ? site.attach(p) : offline(p));
   await first?.(p);
   await p.goto(host.url + at);
-  if (!first) await opened(p);
+  if (!first && !stranger) await opened(p);
   p.snap = s => OUT && p.screenshot({ path: `${OUT}/${name}-${s}.png` });
   p.done = async () => { assert.deepEqual(p.errors, []); await ctx.close(); };
   p.name = name;
@@ -352,8 +353,11 @@ const tests = {
     assert.ok(await p.isHidden('#error')); await p.done();
   },
   async 'máy tính: thiếu một tệp mã hay không tải được nến thì nói rõ ở màn đang xem'(br) {
-    const lost = await open(br, 'thieuma', {}, null, p => p.route('**/js/ui/popover.js', r => r.abort()));
-    await says(lost, '#error', /tải lại trang/); assert.ok(await lost.isDisabled('#find'), 'mã chưa chạy thì nút Tìm không được trông như bấm được'); await lost.context().close();
+    // Một tệp cần cho màn đăng nhập, và một tệp chỉ tải sau khi đăng nhập xong.
+    for (const [f, box] of [['ui/popover', '#auth-err'], ['ui/finder', '#error']]) {
+      const lost = await open(br, 'thieuma', {}, null, p => p.route(`**/js/${f}.js`, r => r.abort()));
+      await says(lost, box, /tải lại trang/); assert.ok(await lost.isDisabled('#find'), 'mã chưa chạy thì nút Tìm không được trông như bấm được'); await lost.context().close();
+    }
     const p = await open(br, 'thieunen', { viewport: { width: 1200, height: 800 } });
     await p.route('**/*.bin?*', r => r.abort());
     await openPop(p, '#scope-btn', '#scope-pop'); await p.click('#tf-sets button:nth-child(1)'); await p.click('#find');
@@ -367,6 +371,22 @@ const tests = {
     const left = await open(br, 'thieuanhtre', { serviceWorkers: 'block' }, null, p => p.route('**/js/ui/photo.js', async r => { await new Promise(ok => { setTimeout(ok, 600); }); await r.abort(); }));
     await ready(left); await left.click('#src-photo'); await left.click('#src-live'); await left.waitForTimeout(1000); assert.ok(await left.isHidden('#error'), 'đã quay lại nến trực tiếp thì lỗi của màn ảnh không được hiện ở đây');
     await left.click('#src-photo'); await says(left, '#error', /^Chưa tải được phần đọc ảnh/); assert.ok(await left.isHidden('#shot-wait')); await left.context().close();
+  },
+  async 'hai khổ màn hình: phải đăng nhập mới vào được, sai thì nói ngay, khoá lại thì không còn gì trên màn hình'(br) {
+    const { defaultBrowserType, ...phone } = devices['iPhone 13'];
+    await Promise.all([['pc', { viewport: { width: 1360, height: 860 } }], ['dt', phone]].map(async ([who, opt]) => {
+      const site = await market(), p = await open(br, `cong-${who}`, { ...opt, stranger: true }, site), type = async pass => { await p.fill('#auth-user', WHO.user); await p.fill('#auth-pass', pass); await p.press('#auth-pass', 'Enter'); };
+      const out = async () => { assert.ok(await p.isHidden('#view-match')); assert.equal(await p.locator('#hits li').count(), 0); assert.equal(await p.$eval('#lv-chart', c => c.width * c.height), 0, 'khoá rồi mà chart còn nằm lại trong trang'); assert.equal(await p.inputValue('#auth-pass'), ''); };
+      const live = async () => { await says(p, '#lv-state', /^Trực tiếp$/); await p.waitForFunction(() => { const c = document.getElementById('lv-chart'); return c.width > 300 && new Set(new Uint32Array(c.getContext('2d').getImageData(0, 0, c.width, c.height).data.buffer)).size > 3; }); };
+      await p.waitForFunction(() => document.activeElement?.id === 'auth-user'); assert.ok(await p.isHidden('#view-match')); await noSideScroll(p); await fair(p, 'màn đăng nhập'); await p.snap('cho');
+      if (who === 'dt') assert.equal(await p.$eval('#auth-user', b => getComputedStyle(b).fontSize), '16px', 'chữ trong ô nhập nhỏ hơn 16 thì iPhone tự phóng to cả trang');
+      await type(`${WHO.pass}!`); await says(p, '#auth-err', /^Sai tên tài khoản hoặc mật khẩu/); assert.ok(await p.isHidden('#view-match')); await fair(p, 'đăng nhập sai'); assert.deepEqual([site.calls.length, p.bins.length], [0, 0], 'chưa đăng nhập mà đã hỏi sàn, đã tải nến');
+      await type(WHO.pass); await live(); assert.ok(await p.isHidden('#auth-gate')); await pickTf(p, '#lv-tf-btn', '#lv-tf-pop', '#lv-tf-grid', '15m'); await p.click('#find'); await p.waitForSelector('#hits li');
+      await p.waitForFunction(() => Object.entries(localStorage).filter(([k]) => /^nen\.[^_]/.test(k)).length > 0 && Object.entries(localStorage).every(([k, v]) => !/^nen\.[^_]/.test(k) || v.startsWith('v1:')), null, { timeout: 3000 });
+      await openPop(p, '#sec-btn', '#sec-pop'); assert.equal(await text(p, '#sec-user'), WHO.user); await fair(p, 'bảng bảo mật'); await p.snap('bang'); await p.click('#sec-lock'); await says(p, '#auth-msg', /đăng xuất/); await out();
+      await type(WHO.pass); await live(); assert.equal(await text(p, '#lv-tf-btn .pop-v'), '15m', 'mở lại thì vẫn đúng khung đang xem');
+      await p.clock.fastForward(31 * M); await says(p, '#auth-msg', /tự khoá sau 30 phút/); await out(); await p.reload(); await p.waitForSelector('#auth-gate', { state: 'visible' }); assert.ok(await p.isHidden('#view-match')); await p.done();
+    }));
   },
   async 'máy tính: kho có bản mới trong lúc trang đang mở thì tự đọc lại, không ghi lệch ngày'(br) {
     // Danh mục của bản trước: mỗi dãy ngắn hơn 100 nến (dãy quá ngắn thì bớt ít hơn) và kết thúc sớm hơn đúng chừng ấy, tệp cuối có mã băm khác.
@@ -441,7 +461,7 @@ const tests = {
     for (const who of ['page', 'worker']) for (const [way, f] of Object.entries(LEAKS[who])) { heard.length = 0; await act(who === 'page' ? free : free.workers()[0], f, `${to}${way}`); await free.waitForTimeout(120); assert.ok(heard.some(u => u.startsWith(`/${way}`)), `${who} ${way}: ở trang không có chính sách thì phải gửi được, không thì bài này không thử được gì`); }
     await sealed('page', p); assert.match(p.workers()[0].url(), /^blob:/); await sealed('worker', p.workers()[0]);
     await held(p); await p.reload(); await openScan(p); assert.match(p.workers()[0].url(), /js\/worker\.js$/, 'có bản giữ trên máy thì worker mở thẳng từ tệp'); await sealed('worker', p.workers()[0]);
-    const doors = [() => { document.createElement('div').innerHTML = '<b>x</b>'; }, () => { document.body.insertAdjacentHTML('beforeend', '<b>x</b>'); }, () => Reflect.get(window, 'eval')('1'), () => new Function('return 1')(), () => new Worker('js/guard.js'), () => navigator.serviceWorker.register('js/guard.js'), () => { document.createElement('script').src = 'js/guard.js'; }, () => trustedTypes.createPolicy('soi-nen', {}), () => trustedTypes.createPolicy('khác', {})];
+    const doors = [() => { document.createElement('div').innerHTML = '<b>x</b>'; }, () => { document.body.insertAdjacentHTML('beforeend', '<b>x</b>'); }, () => Reflect.get(window, 'eval')('1'), () => new Function('return 1')(), () => new Worker('js/guard.js'), () => navigator.serviceWorker.register('js/guard.js'), () => { document.createElement('script').src = 'js/guard.js'; }, () => trustedTypes.createPolicy('minhno1', {}), () => trustedTypes.createPolicy('khác', {})];
     for (const f of doors) assert.match(await act(p, f), /^chặn/, String(f));
     p.errors.length = 0; await p.done();
   },

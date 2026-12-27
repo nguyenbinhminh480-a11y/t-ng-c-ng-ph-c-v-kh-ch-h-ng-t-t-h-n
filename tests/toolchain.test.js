@@ -15,7 +15,7 @@ const walk = dir => readdirSync(dir, { withFileTypes: true }).flatMap(e => {
   return e.isDirectory() ? walk(full) : e.isFile() ? [full] : [];
 });
 
-test('cấu hình TypeScript giữ toàn bộ cờ nghiêm ngặt cao nhất và không tắt kiểm tra thư viện', () => {
+test('cấu hình TypeScript giữ toàn bộ cờ nghiêm ngặt cao nhất, khớp mục tiêu esbuild và không tắt kiểm tra thư viện', () => {
   const base = JSON.parse(readFileSync(at('tsconfig.base.json'), 'utf8'));
   const co = base.compilerOptions;
   const requiredTrue = [
@@ -23,6 +23,8 @@ test('cấu hình TypeScript giữ toàn bộ cờ nghiêm ngặt cao nhất và
     'checkJs',
     'noEmit',
     'strict',
+    'strictBuiltinIteratorReturn',
+    'useDefineForClassFields',
     'noUncheckedIndexedAccess',
     'exactOptionalPropertyTypes',
     'noImplicitOverride',
@@ -42,26 +44,53 @@ test('cấu hình TypeScript giữ toàn bộ cờ nghiêm ngặt cao nhất và
   assert.equal(co.allowUnusedLabels, false);
   assert.equal(co.skipLibCheck, false);
   assert.equal(co.target, 'ES2024');
+  assert.ok(BUILD_TARGET.includes(co.target.toLowerCase()), `BUILD_TARGET phải chứa mục tiêu ${co.target.toLowerCase()}`);
+
+  const workerCfg = JSON.parse(readFileSync(at('tsconfig.worker.json'), 'utf8'));
+  assert.ok(workerCfg.include.includes('web/js/io/tabs.js'), 'tsconfig.worker.json phải bao phủ toàn bộ nhánh worker kể cả io/tabs.js');
 });
 
-test('không có đường tắt né kiểu (@ts-ignore, @ts-expect-error, @ts-nocheck, any) trong web/, tools/ và types/', () => {
-  const targets = [
+test('cấu hình Oxlint và Ruff bật đầy đủ danh mục SAST/hiệu năng/chống né lỗi', () => {
+  const oxlint = JSON.parse(readFileSync(at('.oxlintrc.json'), 'utf8'));
+  assert.equal(oxlint.categories.correctness, 'error');
+  assert.equal(oxlint.categories.suspicious, 'error');
+  assert.equal(oxlint.categories.perf, 'error');
+  for (const plugin of ['unicorn', 'oxc', 'typescript', 'import', 'promise', 'jsdoc', 'node']) {
+    assert.ok(oxlint.plugins.includes(plugin), `.oxlintrc.json thiếu plugin ${plugin}`);
+  }
+  const checkSrc = readFileSync(at('tools/check.mjs'), 'utf8');
+  assert.ok(checkSrc.includes('--report-unused-disable-directives-severity=error'), 'tools/check.mjs phải cấm chỉ thị disable thừa ở mức error');
+
+  const ruffSrc = readFileSync(at('ruff.toml'), 'utf8');
+  for (const code of ['"S"', '"PERF"', '"DTZ"', '"NPY"', '"BLE"', '"PLE"', '"PLW"']) {
+    assert.ok(ruffSrc.includes(code), `ruff.toml thiếu nhóm quy tắc ${code}`);
+  }
+});
+
+test('không có đường tắt né kiểm tra (@ts-*, any, disable, noqa, nosec) trong web/, tools/ và types/', () => {
+  const jsTargets = [
     ...walk(at('web/js')).filter(f => f.endsWith('.js')),
     at('web/sw.js'),
     ...walk(at('tools')).filter(f => f.endsWith('.mjs')),
     ...walk(at('types')).filter(f => f.endsWith('.d.ts')),
   ];
-  assert.ok(targets.length >= 65);
+  const pyTargets = walk(at('tools')).filter(f => f.endsWith('.py'));
+  assert.ok(jsTargets.length >= 65);
+  assert.ok(pyTargets.length >= 5);
+
   const bypasses = [];
-  const forbidden = /@ts-ignore\b|@ts-expect-error\b|@ts-nocheck\b|@type\s*\{\s*any\s*\}|:\s*any\b|\bas\s+any\b/;
-  for (const abs of targets) {
-    const src = readFileSync(abs, 'utf8');
-    if (forbidden.test(src)) bypasses.push(path.relative(ROOT, abs));
+  const forbiddenJs = /@ts-(?:ignore|expect-error|nocheck)\b|eslint-disable|oxlint-disable|@(?:type|param|returns|typedef)\s*\{[^}]*\bany\b[^}]*\}|:\s*any\b|\bas\s+any\b|<any>|\bany\[\]/;
+  const forbiddenPy = /#\s*(?:noqa|type:\s*ignore|nosec)\b/i;
+  for (const abs of jsTargets) {
+    if (forbiddenJs.test(readFileSync(abs, 'utf8'))) bypasses.push(path.relative(ROOT, abs));
+  }
+  for (const abs of pyTargets) {
+    if (forbiddenPy.test(readFileSync(abs, 'utf8'))) bypasses.push(path.relative(ROOT, abs));
   }
   assert.deepEqual(bypasses, []);
 });
 
-test('bản đóng gói esbuild tất định từng byte, tách gói tải lười, đủ source map tách rời và tương thích đóng dấu CSP/SW', async () => {
+test('bản đóng gói esbuild tất định từng byte, UTF-8 gọn, tách gói tải lười, đủ source map tách rời và tương thích đóng dấu CSP/SW', async () => {
   const tmpBase = mkdtempSync(path.join(os.tmpdir(), 'soi-nen-toolchain-'));
   try {
     const dirA = path.join(tmpBase, 'a');
@@ -76,6 +105,12 @@ test('bản đóng gói esbuild tất định từng byte, tách gói tải lư�
     const budgetKb = moc['trang']['trần tải lần mở đầu, đã nén (KB)'];
     assert.ok(repA.firstLoadGzipKb > 10 && repA.firstLoadGzipKb <= budgetKb, `tải đầu vượt trần: ${repA.firstLoadGzipKb} KB > ${budgetKb} KB`);
     assert.ok(repA.firstLoadGzipKb < 140, `bản đóng gói chưa tối ưu nén đủ: ${repA.firstLoadGzipKb} KB`);
+
+    // Đầu ra JS dùng UTF-8 thuần (không phình chuỗi tiếng Việt thành \uXXXX) và HTML gắn đúng data-photo
+    const mainJs = readFileSync(path.join(dirA, 'js/main.js'), 'utf8');
+    assert.doesNotMatch(mainJs, /\\u[0-9a-fA-F]{4}/, 'js/main.js không được mã hóa ASCII \\uXXXX làm phình chuỗi tiếng Việt');
+    const rawDistHtml = readFileSync(path.join(dirA, 'index.html'), 'utf8');
+    assert.match(rawDistHtml, /<script type="module" src="js\/main\.js" data-photo="\.\/chunks\/photo-sample-[\w-]+\.js">/);
 
     // Mọi tệp trong hai lần build độc lập phải giống hệt từng byte (cùng SHA-256)
     for (const rel of repA.files) {
@@ -132,5 +167,27 @@ test('bản đóng gói dist/ phục vụ đầy đủ kho nến qua máy chủ 
   } finally {
     server.closeAllConnections?.();
     await new Promise(ok => server.close(ok));
+  }
+});
+
+test('quy trình phát hành GitHub Pages đóng gói dist/ đã đóng dấu và trích đúng số hiệu bản 8 ký tự hex', async () => {
+  const { execFileSync } = await import('node:child_process');
+  const pagesYml = readFileSync(at('.github/workflows/pages.yml'), 'utf8');
+  assert.match(pagesYml, /run: npm ci --ignore-scripts/);
+  assert.match(pagesYml, /node tools\/build-web\.mjs --stamp/);
+  assert.match(pagesYml, /with: \{ path: dist \}/);
+
+  const tmpOut = mkdtempSync(path.join(os.tmpdir(), 'soi-nen-pages-cli-'));
+  try {
+    const out = execFileSync(process.execPath, [at('tools/build-web.mjs'), '--out', tmpOut, '--stamp'], {
+      cwd: ROOT,
+      encoding: 'utf8',
+    }).trim();
+    const matched = out.match(/, bản ([0-9a-f]{8})\)$/);
+    assert.ok(matched, `Đầu ra CLI tools/build-web.mjs --stamp không khớp mẫu lấy số hiệu của pages.yml: ${out}`);
+    const html = readFileSync(path.join(tmpOut, 'index.html'), 'utf8');
+    assert.ok(html.includes(`data-version="${matched[1]}"`));
+  } finally {
+    rmSync(tmpOut, { recursive: true, force: true });
   }
 });

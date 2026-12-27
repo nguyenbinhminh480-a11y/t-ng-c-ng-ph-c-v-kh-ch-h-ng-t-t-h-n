@@ -22,10 +22,17 @@ export class Clock {
       /** @type {{ trip: number, base: number, when: number, gap: number } | null} */
       let best = null;
       for (let k = 0; k < TRIES && !(best !== null && best.trip < FAST); k++) { // mạng chậm thì đo thêm, lấy lần đi về nhanh nhất
-        const a = performance.now(), there = await ask(), b = performance.now();
-        if (b - a < (best?.trip ?? Infinity)) best = { trip: b - a, base: there - (a + b) / 2, when: b, gap: gap() };
+        const a = performance.now();
+        const there = await ask();
+        const b = performance.now();
+        if (b - a < (best?.trip ?? Infinity)) {
+          best = { trip: b - a, base: there - (a + b) / 2, when: b, gap: gap() };
+        }
       }
-      if (best) { this.#at = best; this.err = best.trip / 2; }
+      if (best) {
+        this.#at = best;
+        this.err = best.trip / 2;
+      }
     })().finally(() => { this.#job = null; });
   }
 }

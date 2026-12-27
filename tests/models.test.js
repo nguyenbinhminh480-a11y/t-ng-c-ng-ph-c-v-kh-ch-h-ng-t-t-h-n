@@ -3,8 +3,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ErrorCode, MOST, OHLC, TailBuffer, codedError, errorCode, isErrorCode, isFlatCandle, sane } from '../web/js/core/candles.js';
 import { BreakoutSide, FvgDirection, RoundProximity } from '../web/js/core/context.js';
-import { signs } from '../web/js/ui/format.js';
+import { TF_CHIPS, signs } from '../web/js/ui/format.js';
+import { groupedChips } from '../web/js/ui/dom.js';
 import { CandleDocument } from '../web/js/ui/editor.js';
+import { script } from '../web/js/io/trust.js';
 
 test('OHLC, sane, isFlatCandle và ErrorCode giữ đúng hợp đồng bất biến miền', () => {
   assert.deepEqual(OHLC, { OPEN: 0, HIGH: 1, LOW: 2, CLOSE: 3, STRIDE: 4 });
@@ -165,4 +167,102 @@ test('CandleDocument: chỉnh mức OHLC giữ đúng bất biến, hỗ trợ t
   // Giới hạn ngăn xếp hoàn tác ở 50 bước.
   for (let i = 0; i < 65; i++) doc.save(0);
   assert.equal(doc.history.length, 50);
+});
+
+test('TF_CHIPS đóng băng sâu và groupedChips đi nhánh O(1) không dựng lại DOM qua các nhịp vẽ', () => {
+  assert.equal(Object.isFrozen(TF_CHIPS), true);
+  for (const group of TF_CHIPS) {
+    assert.equal(Object.isFrozen(group), true);
+    assert.equal(Object.isFrozen(group[1]), true);
+  }
+  const oldDoc = globalThis.document;
+  let replaces = 0;
+  /** @param {string} tag */
+  const makeEl = tag => {
+    const el = {
+      tag,
+      className: '',
+      textContent: '',
+      type: '',
+      dataset: /** @type {Record<string, string>} */ ({}),
+      attrs: /** @type {Record<string, string>} */ ({}),
+      children: /** @type {unknown[]} */ ([]),
+      setAttribute(k, v) {
+        this.attrs[k] = String(v);
+        if (k.startsWith('data-')) this.dataset[k.slice(5)] = String(v);
+      },
+      getAttribute(k) { return this.attrs[k] ?? null; },
+      append(...nodes) { this.children.push(...nodes); },
+      replaceChildren(...nodes) {
+        replaces++;
+        this.children = [...nodes];
+      },
+      querySelectorAll() {
+        /** @type {Array<{ dataset: Record<string, string>, setAttribute: (k: string, v: string) => void, getAttribute: (k: string) => string | null }>} */
+        const found = [];
+        const walk = list => {
+          for (const node of list) {
+            if (node.dataset && 'tf' in node.dataset) found.push(node);
+            if (node.children?.length) walk(node.children);
+          }
+        };
+        walk(this.children);
+        return found;
+      },
+    };
+    return el;
+  };
+  globalThis.document = /** @type {Document} */ (/** @type {unknown} */ ({ createElement: makeEl }));
+  const realStringify = JSON.stringify;
+  let stringifyCalls = 0;
+  JSON.stringify = (...args) => {
+    stringifyCalls++;
+    return realStringify(...args);
+  };
+  try {
+    const box = makeEl('div');
+    const firstRender = ['1h', '4h', '1d', '1h', '15m'];
+    for (const active of firstRender) {
+      groupedChips(/** @type {HTMLElement} */ (/** @type {unknown} */ (box)), 'tf', TF_CHIPS, t => t === active);
+    }
+    assert.equal(replaces, 1, 'chỉ được dựng DOM một lần duy nhất cho danh sách đóng băng');
+    assert.equal(stringifyCalls, 1, 'nhánh O(1) không được gọi lại JSON.stringify từ lượt vẽ thứ 2');
+    const pressed = box.querySelectorAll().filter(b => b.getAttribute('aria-pressed') === 'true').map(b => b.dataset['tf']);
+    assert.deepEqual(pressed, ['15m']);
+  } finally {
+    JSON.stringify = realStringify;
+    globalThis.document = oldDoc;
+  }
+});
+
+test('trust.script chỉ chấp nhận tệp được phép (js/worker.js, sw.js) và từ chối đường dẫn lạ', () => {
+  assert.match(String(script('js/worker.js')), /\/js\/worker\.js$/);
+  assert.match(String(script('sw.js')), /\/sw\.js$/);
+  assert.throws(() => script('js/guard.js'), TypeError);
+  assert.throws(() => script('https://evil.example/x.js'), TypeError);
+  assert.throws(() => script('../sw.js'), TypeError);
+});
+
+test('tabs.hear cô lập ngoại lệ từng hàm nghe trên cùng chủ đề BroadcastChannel', async () => {
+  const oldBC = globalThis.BroadcastChannel;
+  /** @type {Array<{ onmessage: ((ev: { data: unknown }) => void) | null }>} */
+  const instances = [];
+  class FakeBroadcastChannel {
+    /** @type {((ev: { data: unknown }) => void) | null} */
+    onmessage = null;
+    constructor() { instances.push(this); }
+    postMessage() {}
+  }
+  globalThis.BroadcastChannel = /** @type {typeof BroadcastChannel} */ (/** @type {unknown} */ (FakeBroadcastChannel));
+  try {
+    const tabs = await import('../web/js/io/tabs.js?isolated-test=1');
+    const seen = [];
+    tabs.hear('kho', () => { throw new Error('hàm nghe hỏng'); });
+    tabs.hear('kho', body => { seen.push(body); });
+    assert.equal(instances.length, 1);
+    instances[0].onmessage?.({ data: { topic: 'kho', body: { ok: 42 } } });
+    assert.deepEqual(seen, [{ ok: 42 }], 'ngoại lệ ở hàm nghe trước không được chặn hàm nghe sau');
+  } finally {
+    globalThis.BroadcastChannel = oldBC;
+  }
 });

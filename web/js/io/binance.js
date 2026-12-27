@@ -7,6 +7,7 @@ export const API = 'https://data-api.binance.vision/api/v3/';
 export const PAGE = 1000;
 const SLOW = 8000;
 const REST = 60000;
+const MAX_REST = 300_000;
 const SETTLE = 1000;
 const FIELDS = 7;
 const DIGITS = 12;
@@ -18,12 +19,22 @@ export const slowed = e => {
   const s = typeof e === 'object' && e !== null && 'status' in e ? /** @type {{ status?: unknown }} */ (e).status : undefined;
   return s === 418 || s === 429;
 };
+/** @param {Response} res */
+const retryAfterMs = res => {
+  const raw = res.headers?.get('retry-after')?.trim();
+  if (!raw) return REST;
+  if (/^\d+$/.test(raw)) return Math.min(MAX_REST, Math.max(REST, Number(raw) * 1000));
+  const at = Date.parse(raw);
+  return Number.isFinite(at) ? Math.min(MAX_REST, Math.max(REST, at - Date.now())) : REST;
+};
 /** @param {number} ms */
-export function rest(ms) { if (ms > 0) until = Math.max(until, performance.now() + Math.min(ms, REST)); }
-export function slowDown() {
-  if (!resting()) {
-    rest(REST);
-    say('rest', REST);
+export function rest(ms) { if (Number.isFinite(ms) && ms > 0) until = Math.max(until, performance.now() + Math.min(ms, MAX_REST)); }
+/** @param {number} [ms] */
+export function slowDown(ms = REST) {
+  const wait = Number.isFinite(ms) ? Math.min(MAX_REST, Math.max(REST, ms)) : REST;
+  if (resting() < wait) {
+    rest(wait);
+    say('rest', wait);
   }
 }
 
@@ -33,7 +44,7 @@ const refuse = status => Object.assign(new Error(`Binance trả lời ${status}`
 async function get(path) {
   if (resting()) throw refuse(429);
   const res = await fetch(API + path, { signal: AbortSignal.timeout(SLOW) });
-  if (slowed(res)) slowDown();
+  if (slowed(res)) slowDown(retryAfterMs(res));
   if (!res.ok) throw refuse(res.status);
   try {
     return await res.json();
@@ -53,7 +64,6 @@ export function parseServerTime(data) {
 const clock = new Clock(async () => parseServerTime(await get('time')));
 export const now = () => clock.now();
 export const sync = () => clock.sync();
-export const skew = () => (clock.off == null ? null : { off: clock.off, err: clock.err });
 
 const DEC = /^\d+(?:\.\d+)?$/;
 /** @param {unknown} raw */

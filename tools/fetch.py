@@ -58,7 +58,16 @@ def parse_retry_after(header, default=60.0, max_wait=3600.0):
     return min(max(0.0, wait), max_wait)
 
 
+def _require_https_url(url):
+    """Chỉ cho phép URL https:// có tên miền hợp lệ, chặn file:// hoặc giao thức không an toàn."""
+    parsed = urllib.parse.urlsplit(url)
+    if parsed.scheme != "https" or not parsed.netloc:
+        raise ValueError(f"URL không hợp lệ (chỉ cho phép https://): {url!r}")
+    return url
+
+
 def get(url, tries=6):
+    url = _require_https_url(url)
     for attempt in range(tries):
         try:
             req = urllib.request.Request(url, headers={"User-Agent": "candle-archive"})
@@ -129,7 +138,11 @@ def verify_checksum(data, checksum_bytes, filename):
 
 
 def _s3_page(xml_bytes):
-    root = ET.fromstring(xml_bytes)
+    raw = xml_bytes.encode("utf-8") if isinstance(xml_bytes, str) else bytes(xml_bytes)
+    head = raw.lower()
+    if b"<!doctype" in head or b"<!entity" in head:
+        raise ValueError("XML từ S3 chứa khai báo DOCTYPE/ENTITY không được phép")
+    root = ET.fromstring(raw)
     zip_keys, last_key, truncated, next_marker = [], None, False, None
     for el in root.iter():
         name = el.tag.rsplit("}", 1)[-1]

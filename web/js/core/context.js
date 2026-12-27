@@ -169,8 +169,9 @@ const SIGNALS = {
       /** @param {number} i */
       const way = i => Math.sign((px[STRIDE * i + CLOSE] ?? 0) - (px[STRIDE * i + OPEN] ?? 0));
       const d = way(e);
+      if (!d) return 0;
       let k = 1;
-      while (d && k < 4 && e >= k && way(e - k) === d) k++;
+      while (k < 4 && e >= k && way(e - k) === d) k++;
       return d * k;
     },
     same: equal,

@@ -136,4 +136,5 @@ test('chuột và bàn phím làm được mọi việc ngón tay làm: lăn nga
   const key = (k, more) => send('keydown', { key: k, target: el, ...more }), at = view.left; assert.ok(key('ArrowLeft').stopped); idle(); assert.ok(view.left < at, 'mũi tên trái xem nến cũ hơn'); key('ArrowRight'); idle(); near(view.left, at, 'mũi tên phải trả lại'); key('+'); idle(); assert.ok(view.step > step); key('-'); idle(); near(view.step, step, 'cộng rồi trừ');
   assert.equal(key('ArrowUp').stopped, false); assert.equal(key('ArrowLeft', { altKey: true }).stopped, false, 'Alt + trái là quay lại trang trước, không được cướp'); assert.equal(send('keydown', { key: 'ArrowLeft', target: {} }).stopped, false, 'phím bấm ở phần tử khác');
   send('pointerdown', { button: 2, clientX: 100 }); send('pointermove', { clientX: 200 }); idle(); near(view.left, at, 'chuột phải không phải là kéo');
+  assert.doesNotThrow(() => { send('pointerdown', { target: null }); send('pointerdown', { target: {} }); send('wheel', { target: {} }); }, 'đích sự kiện không phải Element (ví dụ Text node) không được gây TypeError');
 });

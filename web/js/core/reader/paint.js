@@ -1,9 +1,7 @@
 // Học xem chính ảnh này vẽ nến thế nào, từ những nến đã nhận ra chắc chắn: thân rộng bao nhiêu cột, râu nằm ở cột nào, màu thật
 // của thân và của râu, nến đặc hay chỉ có viền, hàng nào có vạch giá chạy ngang, cột khối lượng phía sau nhạt tới đâu.
 // JPEG và phóng to thu nhỏ làm nét mảnh phai và lệch màu, nên màu ghi trong bảng màu của ảnh chưa đủ để đọc râu.
-import { dot, len2, median, minus, others, outlines, whole } from './color.js';
-
-/** @typedef {{ u: RgbTuple, l2: number, rivals?: Array<{ u: RgbTuple, l2: number }> }} InkSpec */
+import { apart, dot, len2, median, minus, others, outlines, whole } from './color.js';
 
 /** @param {number} x */
 const unit = x => Math.max(0, Math.min(1, x));
@@ -26,9 +24,7 @@ class Shades {
 }
 
 /** Nhớ mực theo màu: cả trăm nghìn điểm được hỏi đi hỏi lại nhưng chỉ mang vài nghìn màu. Mỗi ô giữ một màu, màu mới đẩy màu cũ ra. */
-class Memo {
-  key = new Float64Array(SEATS).fill(-1); ink = new Float64Array(SEATS); off = new Float64Array(SEATS);
-}
+class Memo { key = new Float64Array(SEATS).fill(-1); ink = new Float64Array(SEATS); off = new Float64Array(SEATS); }
 
 export class Paint {
   /** @type {[null, Memo, Memo]} */ #solid = [null, new Memo(), new Memo()];
@@ -79,7 +75,7 @@ export class Paint {
   /** Màu của điểm q (vị trí trong ảnh, chưa nhân 4) trừ đi nền; và bình phương độ khác nền. @param {number} q @returns {RgbTuple} */
   diff(q) { const { d, bg } = this, p = 4 * q; return [/** @type {number} */ (d[p]) - bg[0], /** @type {number} */ (d[p + 1]) - bg[1], /** @type {number} */ (d[p + 2]) - bg[2]]; }
   /** @param {number} q @returns {number} */
-  far(q) { const { d, bg } = this, p = 4 * q; return (/** @type {number} */ (d[p]) - bg[0]) ** 2 + (/** @type {number} */ (d[p + 1]) - bg[1]) ** 2 + (/** @type {number} */ (d[p + 2]) - bg[2]) ** 2; }
+  far(q) { return apart(this.d, 4 * q, this.bg); }
 
   /** Mực của một màu tại điểm q: 0 là nền, 1 là đúng màu đó, -1 là thứ khác che lên. this.off là độ lệch màu của lần đo gần nhất.
    * @param {number} q @param {InkSpec} spec @param {number} [rho2] @returns {number} */
@@ -94,17 +90,15 @@ export class Paint {
   }
 
   /** Như blend(q, k), nhớ theo màu. @param {number} q @param {1 | 2} k @returns {number} */
-  solid(q, k) {
-    const { key, ink, off } = this.#solid[k], c = /** @type {number} */ (this.px[q]), s = Math.imul(c, 0x9e3779b1) >>> SEAT;
-    if (key[s] !== c) { const was = this.off; this.off = NaN; ink[s] = this.blend(q, k); off[s] = this.off; key[s] = c; this.off = was; }
-    const o = /** @type {number} */ (off[s]); if (o === o) this.off = o;
-    return /** @type {number} */ (ink[s]);
-  }
+  solid(q, k) { return this.#recall(this.#solid[k], q, k, false); }
   /** Mực của râu nến loại k, nhớ theo màu. @param {number} q @param {1 | 2} k @returns {number} */
-  stem(q, k) {
-    const { key, ink, off } = this.#stem[k], c = /** @type {number} */ (this.px[q]), s = Math.imul(c, 0x9e3779b1) >>> SEAT;
-    if (key[s] !== c) { const was = this.off; this.off = NaN; ink[s] = this.ink(q, this.wick[k], this.loose[k] ** 2); off[s] = this.off; key[s] = c; this.off = was; }
-    const o = /** @type {number} */ (off[s]); if (o === o) this.off = o;
+  stem(q, k) { return this.#recall(this.#stem[k], q, k, true); }
+  /** @param {Memo} memo @param {number} q @param {1 | 2} k @param {boolean} wick @returns {number} */
+  #recall({ key, ink, off }, q, k, wick) {
+    const c = /** @type {number} */ (this.px[q]), s = Math.imul(c, 0x9e3779b1) >>> SEAT;
+    if (key[s] !== c) { const was = this.off; this.off = NaN; ink[s] = wick ? this.ink(q, this.wick[k], this.loose[k] ** 2) : this.blend(q, k); off[s] = this.off; key[s] = c; this.off = was; }
+    const o = /** @type {number} */ (off[s]);
+    if (!Number.isNaN(o)) this.off = o;
     return /** @type {number} */ (ink[s]);
   }
 
@@ -121,8 +115,8 @@ export class Paint {
   /** Màu q có thật sự khác phương với màu x không: phần lệch khỏi x phải đủ lớn. @param {RgbTuple} q @param {InkSpec} spec @param {number} share */
   #apart(q, { u, l2 }, share) { if (!(l2 > 0)) return true; const t = dot(q, u) / l2; return len2([q[0] - t * u[0], q[1] - t * u[1], q[2] - t * u[2]]) > l2 * share; }
 
-  /** Thân nến thứ s chiếm bw cột kể từ cột floor(x0 + s·p + q). Chọn bw và q sao cho hai cột mép có mực còn hai cột sát bên ngoài thì không;
-   * chỉ xét mép nên nến rỗng cũng đo được. Dò rộng ra hai bên, vì nhịp có khi tìm ra từ râu hay từ chữ đứng cạnh nến, tâm lệch hẳn tâm thân.
+  /** Thân nến thứ s chiếm bw cột kể từ cột floor(x0 + s·p + q). Chọn bw và q sao cho hai cột mép có mực còn hai cột sát bên ngoài thì không, nên nến rỗng cũng đo được.
+   * Dò rộng ra hai bên, vì nhịp có khi tìm ra từ râu hay từ chữ đứng cạnh nến, tâm lệch hẳn tâm thân.
    * @param {readonly GridCandle[]} real @param {ColorPair} pair */
   #width(real, pair) {
     const { w, p, x0, bw } = this, J = Math.ceil(Math.max(p, bw) * 0.8) + 4;
@@ -221,8 +215,8 @@ export class Paint {
     this.y0 = a; this.rows = b - a + 1;
   }
 
-  // Hàng có vạch ngang chạy suốt (vạch giá, đường ngắm): khe giữa các nến cũng có mực. Mép thân nhoè sang khe hẹp, cột khối lượng rộng hơn thân cũng để lại mực
-  // trong khe; nhưng mực ấy là màu nến pha nhạt và chạy dọc rất dài, còn vạch ngang chỉ dày vài hàng.
+  // Hàng có vạch ngang chạy suốt (vạch giá, đường ngắm): khe giữa các nến cũng có mực. Mép thân nhoè và cột khối lượng rộng hơn thân cũng để lại mực trong khe,
+  // nhưng là màu nến pha nhạt và chạy dọc rất dài, còn vạch ngang chỉ dày vài hàng.
   #lines() {
     const { w, y0, rows } = this, least = Math.min(this.body[1].l2, this.body[2].l2) * 0.12, most = 2 * this.thick + 3, hits = new Uint16Array(rows); let gaps = 0;
     for (let s = this.first; s < this.last; s++) {

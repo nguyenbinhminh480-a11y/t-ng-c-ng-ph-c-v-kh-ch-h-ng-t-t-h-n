@@ -137,7 +137,7 @@ test('kiểm định chuỗi CA (P-384 / RSA-3072+ đạt; P-256 / RSA-2048 / ch
       const { port } = srvP384.address();
       const res = await httpsGet(port, '/');
       assert.equal(res.status, 200);
-      assert.match(res.body, /<title>Soi nến<\/title>/);
+      assert.match(res.body, /<title>minhno1<\/title>/);
       assert.equal(res.headers['strict-transport-security'], 'max-age=31536000; includeSubDomains');
       assert.equal(res.headers['referrer-policy'], 'no-referrer');
       assert.equal(res.headers['x-frame-options'], undefined);

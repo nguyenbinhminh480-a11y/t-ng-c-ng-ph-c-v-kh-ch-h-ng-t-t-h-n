@@ -307,13 +307,34 @@ def bitstamp_minutes():
     if not npz.exists():
         rows = {}
         for f in sorted((CACHE / "bitstamp").glob("*.json")):
-            for r in json.loads(f.read_bytes())["data"]["ohlc"]:
-                rows[int(r["timestamp"])] = [float(r[k]) for k in ("open", "high", "low", "close", "volume")]
+            payload = json.loads(f.read_bytes())
+            data_obj = payload.get("data") if isinstance(payload, dict) else None
+            ohlc_rows = data_obj.get("ohlc") if isinstance(data_obj, dict) else None
+            if not isinstance(ohlc_rows, list):
+                raise ValueError(f"{f.name}: thiếu mảng data.ohlc hợp lệ")
+            for idx, r in enumerate(ohlc_rows):
+                label = f"{f.name}#{idx}"
+                if not isinstance(r, dict):
+                    raise ValueError(f"{label}: dòng Bitstamp phải là đối tượng JSON")
+                ts_sec = _parse_int_exact(r.get("timestamp"), f"{label}.timestamp")
+                if ts_sec <= 0:
+                    raise ValueError(f"{label}: timestamp phải dương ({ts_sec})")
+                o = _parse_float_finite(r.get("open"), f"{label}.open")
+                h = _parse_float_finite(r.get("high"), f"{label}.high")
+                l = _parse_float_finite(r.get("low"), f"{label}.low")
+                c = _parse_float_finite(r.get("close"), f"{label}.close")
+                vol = _parse_float_finite(r.get("volume"), f"{label}.volume")
+                _check_ohlc_row(label, o, h, l, c, vol)
+                rows[ts_sec] = [o, h, l, c, vol]
+        if not rows:
+            raise ValueError("bitstamp: không có nến 1 phút nào trong bộ nhớ đệm")
         t = np.array(sorted(rows), np.int64)
-        a = np.array([rows[int(x)] for x in t])
-        np.savez(npz, t=t * 1000, px=units("BTC", a[:, :4]), idle=a[:, 4] == 0)
-    d = np.load(npz)
-    return d["t"], d["px"], d["idle"]
+        a = np.array([rows[int(x)] for x in t], dtype=np.float64)
+        buf = io.BytesIO()
+        np.savez(buf, t=t * 1000, px=units("BTC", a[:, :4]), idle=a[:, 4] == 0)
+        save(npz, buf.getvalue())
+    with np.load(npz) as d:
+        return d["t"], d["px"], d["idle"]
 
 
 def resample(tf, t, px, idle):
@@ -529,12 +550,14 @@ def main():
             for j in cf.as_completed(jobs):
                 try:
                     a, tf, meta, line = j.result()
-                except Exception as e:  # một dãy hỏng không làm mất công các dãy khác
+                except (OSError, ValueError, RuntimeError, KeyError, TypeError, zipfile.BadZipFile, csv.Error) as e:  # một dãy hỏng không làm mất công các dãy khác
                     failed.append(jobs[j])
                     print("HỎNG", *jobs[j], repr(e), flush=True)
                     continue
                 updates.append((a, tf, meta))
                 print(line, flush=True)
+        if not updates:
+            sys.exit(f"còn {len(failed)} dãy hỏng: {failed}" if failed else "không có dãy nào được dựng")
         out = _commit_staged(stage_dir, path, updates, old)
     finally:
         shutil.rmtree(stage_dir, ignore_errors=True)

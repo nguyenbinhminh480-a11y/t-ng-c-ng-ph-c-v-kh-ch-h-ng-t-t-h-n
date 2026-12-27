@@ -1,7 +1,7 @@
 // Hình nến vẽ trên canvas: nét theo điểm ảnh thật của màn hình, đúng thân đúng râu, và không thứ gì che mất nến.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { FOOT, drawHit, drawLive, ink } from '../web/js/ui/draw.js';
+import { FOOT, drawHit, drawLive, ink, resetInk } from '../web/js/ui/draw.js';
 import { ticks } from '../web/js/ui/format.js';
 import { View } from '../web/js/ui/view.js';
 
@@ -95,6 +95,10 @@ test('mốc giờ dưới hình: giờ chẵn theo giờ máy người xem, đ�
     assert.deepEqual(ticks(0, 40, i => Date.UTC(2024, i, 1), 11).map(x => x[1]), ['2025', '2026', '2027'], 'nến tháng'); assert.deepEqual(at(7 * D, 11, 60).map(x => x[1]), ['01/2027', '04/2027', '07/2027', '10/2027', '01/2028']);
     for (const step of [60000, 5 * 60000, 15 * 60000, H, 4 * H, 12 * H, D, 3 * D, 7 * D]) for (const need of [2, 7, 11, 25, 60]) { const all = at(step, need, 900); assert.ok(all.length > 2, `${step / 60000} phút, cách ${need}`); for (let k = 2; k < all.length; k++) assert.ok(all[k][0] - all[k - 1][0] >= need * 0.9, `${step / 60000} phút, cần cách ${need} nến mà hai mốc cách ${all[k][0] - all[k - 1][0]}`); }
     assert.deepEqual(ticks(5, 6, () => 0, 10), []); assert.deepEqual(ticks(5, 5, () => 0, 10), []);
+    assert.deepEqual(ticks(0, 10, () => t0, 5), [], 'mốc phẳng (each=0) phải trả rỗng');
+    assert.deepEqual(ticks(0, 10, i => t0 - i * H, 5), [], 'mốc ngược chiều (each<0) phải trả rỗng');
+    assert.deepEqual(ticks(0, 10, () => NaN, 5), [], 'mốc NaN không được ném RangeError');
+    assert.deepEqual(ticks(0, 10, i => t0 + i * H, 0), [], 'need<=0 phải trả rỗng');
   } finally { if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone; }
 });
 
@@ -102,4 +106,40 @@ test('máy để nền sáng mà trang vẫn nền tối thì màu dự phòng c
   const old = { document: globalThis.document, getComputedStyle: globalThis.getComputedStyle, matchMedia: globalThis.matchMedia };
   Object.assign(globalThis, { document: { documentElement: { dataset: {} }, body: { append() {} } }, getComputedStyle: () => ({ getPropertyValue: () => '' }), matchMedia: q => ({ matches: q.includes('light') }) });
   try { assert.deepEqual(ink(['--bg', '--ink']), ['#000000', '#f5f5f7']); } finally { Object.assign(globalThis, old); }
+});
+
+test('ink() đệm bảng màu CSS theo giao diện: 20 lần gọi chỉ hỏi getComputedStyle một lần, đổi theme hay gọi resetInk() thì nạp lại ngay', () => {
+  const old = { document: globalThis.document, getComputedStyle: globalThis.getComputedStyle, matchMedia: globalThis.matchMedia };
+  let calls = 0;
+  let theme = 'dark';
+  const doc = { documentElement: { dataset: { get theme() { return theme; } } } };
+  const fakeStyle = () => {
+    calls++;
+    return {
+      getPropertyValue: name => (
+        theme === 'light'
+          ? (name === '--bg' ? '#ffffff' : '#111111')
+          : (name === '--bg' ? '#000000' : '#f5f5f7')
+      ),
+    };
+  };
+  Object.assign(globalThis, { document: doc, getComputedStyle: fakeStyle, matchMedia: () => ({ matches: false }) });
+  try {
+    resetInk();
+    for (let i = 0; i < 20; i++) {
+      assert.deepEqual(ink(['--bg', '--ink']), ['#000000', '#f5f5f7']);
+    }
+    assert.equal(calls, 1, '20 lần vẽ cùng giao diện chỉ được gọi getComputedStyle 1 lần');
+
+    theme = 'light';
+    assert.deepEqual(ink(['--bg', '--ink']), ['#ffffff', '#111111']);
+    assert.equal(calls, 2, 'đổi data-theme phải tự làm mới bộ đệm màu');
+
+    resetInk();
+    assert.deepEqual(ink(['--bg', '--ink']), ['#ffffff', '#111111']);
+    assert.equal(calls, 3, 'resetInk() phải buộc đọc lại getComputedStyle');
+  } finally {
+    resetInk();
+    Object.assign(globalThis, old);
+  }
 });

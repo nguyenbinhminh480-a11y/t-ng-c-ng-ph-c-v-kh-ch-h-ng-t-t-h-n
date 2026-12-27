@@ -882,3 +882,90 @@ test('Store.#pull(): lỗi vượt MAX_GAP ở trang 2 hoàn nguyên nguyên t�
   }
 });
 
+test('tầng mạng và lưu trữ cục bộ: huỷ luồng đọc an toàn, tự phục hồi khi lỗi đọc Cache/IndexedDB và không đóng băng prefs sau lỗi quota', async () => {
+  const { pull } = await import('../web/js/io/net.js');
+  const prefs = await import('../web/js/io/prefs.js');
+
+  // 1. net.pull(): hủy tín hiệu giữa lúc đọc stream phải hủy ngay body.cancel() và ném đúng abort reason.
+  let canceled = false;
+  const ac = new AbortController();
+  const prevFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = async () => new Response(new ReadableStream({
+      start() {},
+      cancel() { canceled = true; },
+    }), { status: 200 });
+    const job = pull('http://kho-abort.test/stream.bin', { signal: ac.signal }, false);
+    await new Promise(ok => setImmediate(ok));
+    const reason = new Error('người dùng huỷ');
+    ac.abort(reason);
+    await assert.rejects(job, err => err === reason);
+    assert.equal(canceled, true, 'huỷ luồng phải gọi body.cancel() để giải phóng kết nối');
+  } finally {
+    globalThis.fetch = prevFetch;
+  }
+
+  // 2. blocks.kept(): bản lưu trong Cache Storage lỗi đọc đĩa (arrayBuffer ném lỗi) phải tự xóa và tải lại sạch.
+  const rows = candles(600, 6e6), s = await visit(rows, 500);
+  await s.range('1h', 0, 50); // nạp khối 0 vào Cache Storage
+  const blkUrl = s.url('1h', 0);
+  assert.ok(shelf.has(blkUrl), 'khối 0 phải đã có trong Cache Storage');
+  const origArrBuf = Response.prototype.arrayBuffer;
+  let diskFaults = 0;
+  try {
+    Response.prototype.arrayBuffer = function (...args) {
+      if (diskFaults++ === 0) return Promise.reject(new DOMException('Disk read error', 'UnknownError'));
+      return origArrBuf.apply(this, args);
+    };
+    const askedBefore = asked.length;
+    const recovered = await s.range('1h', 0, 50);
+    assert.deepEqual([...recovered.px], flat(rows, 0, 50), 'lỗi đọc đĩa Cache phải tự tải lại đúng nến');
+    assert.ok(asked.length > askedBefore, 'lỗi đọc đĩa Cache phải gọi lại mạng thay vì văng lỗi');
+  } finally {
+    Response.prototype.arrayBuffer = origArrBuf;
+  }
+
+  // 3. prefs.set(): bỏ qua undefined và không đầu độc cache khi localStorage báo hết chỗ tạm thời.
+  const prevStorage = globalThis.localStorage;
+  const saved = new Map();
+  let failOnce = true;
+  try {
+    globalThis.localStorage = {
+      getItem: k => saved.get(k) ?? null,
+      setItem: (k, v) => {
+        if (failOnce) { failOnce = false; throw new DOMException('Quota exceeded', 'QuotaExceededError'); }
+        saved.set(k, String(v));
+      },
+    };
+    prefs.set('test_undef', undefined);
+    assert.equal(saved.size, 0, 'undefined không được ghi thành chuỗi "undefined"');
+    prefs.set('test_retry', 42);
+    assert.equal(saved.has('nen.test_retry'), false, 'lần đầu lỗi quota chưa ghi được');
+    prefs.set('test_retry', 42);
+    assert.equal(saved.get('nen.test_retry'), '42', 'lần sau cùng giá trị phải thử ghi lại và thành công');
+  } finally {
+    globalThis.localStorage = prevStorage;
+  }
+
+  // 4. Store.#remember(): khi db.put thất bại tạm thời, t.kept phải hoàn nguyên để lần sau ghi lại được.
+  const s2 = await visit(rows, 500);
+  const origSet = boxes.tail.set.bind(boxes.tail);
+  let putAttempts = 0;
+  try {
+    boxes.tail.set = (k, v) => {
+      if (putAttempts++ === 0) throw new DOMException('Transient IDB error', 'AbortError');
+      return origSet(k, v);
+    };
+    await s2.refresh('1h');
+    await new Promise(ok => setTimeout(ok, 20));
+    assert.equal(boxes.tail.get('BTC/1h'), undefined, 'lần ghi 1 thất bại nên chưa có trong IndexedDB');
+    assert.equal(s2.tail['1h'].kept, 0, 't.kept phải hoàn nguyên sau lỗi db.put');
+    await s2.refresh('1h');
+    await new Promise(ok => setTimeout(ok, 20));
+    assert.ok(boxes.tail.get('BTC/1h'), 'lần gọi kế tiếp phải thử ghi lại và lưu thành công vào IndexedDB');
+  } finally {
+    boxes.tail.set = origSet;
+  }
+});
+
+

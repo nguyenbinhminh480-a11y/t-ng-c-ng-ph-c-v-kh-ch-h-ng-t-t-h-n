@@ -2,7 +2,7 @@
 import { PAGE, klines, now, rest, resting, slowDown, slowed, sync } from '../io/binance.js';
 import { hidden, onWake } from '../io/page.js';
 import { alone, hear, say } from '../io/tabs.js';
-import { ErrorCode, OHLC, isErrorCode } from '../core/candles.js';
+import { ErrorCode, MAX_GAP, OHLC, isErrorCode } from '../core/candles.js';
 import { oops } from './journal.js';
 
 const { OPEN, HIGH, LOW, CLOSE, STRIDE } = OHLC;
@@ -20,33 +20,38 @@ export function isFeedStale(store, tf, latest, clock) {
   return !latest || !Number.isFinite(clock) || clock - after(store, tf, latest) > STALE_GRACE_MS;
 }
 
-/** @param {StoreLike} store @param {string} tf @param {KlineRow[]} rows @param {KlineRow} next */
-function bridge(store, tf, rows, next) {
+/** @param {StoreLike} store @param {string} tf @param {KlineRow[]} rows @param {KlineRow} next @param {number} bridged @returns {number} */
+function bridge(store, tf, rows, next, bridged) {
   const tail = rows.at(-1);
-  if (!tail) return;
+  if (!tail) return bridged;
+  const start = store.slot(tf, tail.t) + 1;
   const end = store.slot(tf, next.t);
+  const gap = Math.max(0, end - start);
+  if (bridged + gap > MAX_GAP) throw new Error('Khoảng trống dữ liệu từ Binance quá lớn');
   const c = tail.px[CLOSE];
-  for (let i = store.slot(tf, tail.t) + 1; i < end; i++) {
+  for (let i = start; i < end; i++) {
     rows.push({ t: store.timeOf(tf, i), closed: true, idle: 1, px: [c, c, c, c] });
   }
+  return bridged + gap;
 }
 
 /** @param {StoreLike} store @param {string} tf @param {KlineRow[]} current @param {KlineRow[]} closed @param {boolean} near @param {number} keep */
 function mergeClosedRows(store, tf, current, closed, near, keep) {
   const firstClosed = closed[0];
   const lastClosed = closed.at(-1);
-  if (!firstClosed || !lastClosed) return current.slice(-keep);
+  if (!firstClosed || !lastClosed) return { rows: current.slice(-keep), bridged: 0 };
   const last = current.at(-1);
   const from = store.slot(tf, firstClosed.t);
-  if (last && store.slot(tf, lastClosed.t) < store.slot(tf, last.t)) return current.slice(-keep);
+  if (last && store.slot(tf, lastClosed.t) < store.slot(tf, last.t)) return { rows: current.slice(-keep), bridged: 0 };
   const rows = last && (near || from <= store.slot(tf, last.t) + 1)
     ? current.slice(0, current.findLastIndex(r => store.slot(tf, r.t) < from) + 1)
     : [];
+  let bridged = 0;
   for (const r of closed) {
-    bridge(store, tf, rows, r);
+    bridged = bridge(store, tf, rows, r, bridged);
     rows.push(r);
   }
-  return rows.slice(-keep);
+  return { rows: rows.slice(-keep), bridged };
 }
 
 /** @param {StoreLike} store @param {string} tf @param {KlineRow[]} rows @param {KlineRow[]} page @param {KlineRow | null} [prevForm] */
@@ -108,17 +113,18 @@ export class Feed {
     const firstPage = page[0];
     const lastRow = this.rows.at(-1);
     if (got.asked < this.asked || !firstPage || (this.live ? (lastRow != null && firstPage.t > lastRow.t) : page.length <= this.keep)) return;
-    this.#take(page, got.asked, true);
+    this.#take(page, got.asked, this.live);
     this.shared = performance.now();
   }
 
   /** @param {KlineRow[]} page @param {number} asked @param {boolean} near */
   #take(page, asked, near) {
     const { store, tf } = this;
-    const rows = mergeClosedRows(store, tf, this.rows, page.filter(r => r.closed), near, this.keep);
-    this.form = pickFormingRow(store, tf, rows, page, this.form);
-    if (this.form) bridge(store, tf, rows, this.form);
+    const { rows, bridged } = mergeClosedRows(store, tf, this.rows, page.filter(r => r.closed), near, this.keep);
+    const form = pickFormingRow(store, tf, rows, page, this.form);
+    if (form) bridge(store, tf, rows, form, bridged);
     this.rows = rows.slice(-this.keep);
+    this.form = form;
     this.asked = asked;
     this.stale = isFeedStale(store, tf, this.latest, asked);
     this.live ||= !!this.latest;

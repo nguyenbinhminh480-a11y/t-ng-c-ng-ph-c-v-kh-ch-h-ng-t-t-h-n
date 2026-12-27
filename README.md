@@ -1,7 +1,7 @@
 # t-ng-c-ng-ph-c-v-kh-ch-h-ng-t-t-h-n
 Tập trung vào nhiệm vụ phục vụ khách hàng chủ động
 
-## Soi nến
+## minhno1
 
 Trang web lưu hình dáng chính xác của mọi nến BTC, ETH, BNB, SOL và LINK ở 15 khung thời gian, từ ngày đầu có dữ liệu đến nay, và tìm những đoạn lịch sử giống với mẫu của bạn. Mẫu là ảnh chart, hoặc chính những nến đang chạy trên sàn. Dùng được trên cả máy tính lẫn điện thoại, không cần máy chủ: ảnh được xử lý ngay trên máy người xem và không gửi đi đâu.
 
@@ -165,6 +165,6 @@ Muốn thêm một đồng có cặp USDT trên Binance:
 3. Thêm một dòng vào bảng ở mục Dữ liệu; `npm test` in sẵn các dòng đúng.
 4. Chạy `npm run check`. Trang tự nhận ra đồng mới.
 
-`.github/workflows/pages.yml` đăng `web/` lên GitHub Pages mỗi khi nhánh `main` đổi và mỗi ngày một lần. Trước khi đăng, nó chạy mọi bài kiểm, nối nến mới và so nến mới với sàn; nến mới có gì lệch thì đăng kho đang có. Nó bỏ qua việc đăng cho đến khi bạn bật Pages (Settings → Pages → Source: GitHub Actions). GitHub tự tắt lịch chạy của repo công khai sau 60 ngày không có hoạt động; khi đó trang vẫn chạy và tự lấy nến mới lúc mở, chỉ chậm dần, cho đến khi bạn bật lại lịch trong tab Actions.
+`.github/workflows/pages.yml` đóng gói `web/` sang `dist/` bằng `tools/build-web.mjs --stamp` rồi đăng lên GitHub Pages mỗi khi nhánh `main` đổi và mỗi ngày một lần. Trước khi đăng, nó chạy mọi bài kiểm, nối nến mới và so nến mới với sàn; nến mới có gì lệch thì đăng kho đang có. Nó bỏ qua việc đăng cho đến khi bạn bật Pages (Settings → Pages → Source: GitHub Actions). GitHub tự tắt lịch chạy của repo công khai sau 60 ngày không có hoạt động; khi đó trang vẫn chạy và tự lấy nến mới lúc mở, chỉ chậm dần, cho đến khi bạn bật lại lịch trong tab Actions.
 
 Trang tự vẽ nến bằng Canvas, không dùng thư viện nào. [Lightweight Charts](https://github.com/tradingview/lightweight-charts) của TradingView (giấy phép Apache-2.0) và KLineChart chỉ dùng trong bài kiểm, để vẽ ra ảnh chart thử bộ đọc.

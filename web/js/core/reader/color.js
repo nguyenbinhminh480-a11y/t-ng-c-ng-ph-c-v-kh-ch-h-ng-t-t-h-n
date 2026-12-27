@@ -1,6 +1,6 @@
 // Màu trong ảnh chart: phép đo màu, bảng màu của ảnh, và những cặp màu có thể là màu nến.
 /** @param {readonly number[]} a @returns {number} */
-export const median = a => { const s = [...a].sort((x, y) => x - y); return s.length ? /** @type {number} */ (s[s.length >> 1]) : 0; };
+export const median = a => { const s = a.toSorted((x, y) => x - y); return s.length ? /** @type {number} */ (s[s.length >> 1]) : 0; };
 /** @param {RgbTuple} a @param {RgbTuple} b @returns {number} */
 const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 /** @param {RgbTuple} c @returns {number} */
@@ -22,6 +22,8 @@ export function hue([r, g, b]) {
 const hueGap = (a, b) => { const d = Math.abs(hue(a) - hue(b)); return Math.min(d, 360 - d); };
 /** Mỗi điểm ảnh thành một số, để so hai điểm có cùng màu hay không bằng đúng một phép so. @param {Uint8ClampedArray} d */
 export const whole = d => new Uint32Array(d.buffer, d.byteOffset, d.length >> 2);
+/** Bình phương khoảng cách giữa màu c và điểm ảnh ở byte thứ p. @param {Uint8ClampedArray} d @param {number} p @param {RgbTuple} c */
+export const apart = (d, p, c) => (/** @type {number} */ (d[p]) - c[0]) ** 2 + (/** @type {number} */ (d[p + 1]) - c[1]) ** 2 + (/** @type {number} */ (d[p + 2]) - c[2]) ** 2;
 const MIN_BG_DIST_RGB = 24; // lớn hơn ngưỡng nhiễu SPOT (12) và sai số nén JPEG, nhưng vẫn giữ được nến viền mảnh / bảng màu trầm
 const MIN_PAIR_DIST_RGB = 24; // hai màu nến tăng và giảm phải tách biệt để không gộp chung về một chiều
 /** @param {unknown} c @returns {c is RgbTuple} */
@@ -41,7 +43,7 @@ export function checkColorPair(colors, bg) {
 export const others = (vivid, pair) => vivid.filter(c => pair.every(q => dist(q, c) > 70 && hueGap(q, c) > 14));
 
 /** Các cụm màu trong ảnh, nhiều điểm ảnh trước. Gom theo 16 mức mỗi kênh rồi gộp những cụm sát nhau.
- * @param {Pick<ReaderView, 'w' | 'h' | 'd'>} view @returns {PaletteEntry[]} */
+ * @param {Pixels} view @returns {PaletteEntry[]} */
 export function palette({ w, h, d }) {
   const n = new Uint32Array(4096), sum = new Float64Array(3 * 4096), px = whole(d), size = w * h;
   /** @type {number[]} */
@@ -94,8 +96,8 @@ function frames(d, { w, h, at, tone, tints }, bg, inks) {
     for (let x = 0; x < w;) {
       const f = /** @type {number} */ (row[x]); let e = x; while (e < w && row[e] === f) e++;
       if (f > 0 && e - x >= 2 && e - x < w / 6) {
-        const a = beside(x - 1, -1), b = beside(e, 1), at = (f * n + a) * n + b; total[f] = /** @type {number} */ (total[f]) + 1;
-        if (a >= 0 && b >= 0) tally[at] = /** @type {number} */ (tally[at]) + 1;
+        const a = beside(x - 1, -1), b = beside(e, 1), idx = (f * n + a) * n + b; total[f] = /** @type {number} */ (total[f]) + 1;
+        if (a >= 0 && b >= 0) tally[idx] = /** @type {number} */ (tally[idx]) + 1;
       }
       x = e;
     }
@@ -110,7 +112,7 @@ function frames(d, { w, h, at, tone, tints }, bg, inks) {
     // Ruột trắng, đen, xám mà hai bên là cùng một sắc tươi thì chỉ có thể là nến kiểu MT4. Viền bị nhoè thành nhiều sắc độ, và cột khối lượng không viền cũng màu ấy, nên không đòi quá nửa.
     if (chroma(p.c) >= 45) return;
     const lively = inks.map((q, a) => ({ ...q, a: a + 1 })).filter(q => chroma(q.c) >= 45);
-    for (const q of [...lively].sort((x, y) => chroma(y.c) - chroma(x.c))) {
+    for (const q of lively.toSorted((x, y) => chroma(y.c) - chroma(x.c))) {
       const kin = lively.filter(o => hueGap(o.c, q.c) < 22), sum = kin.reduce((s, x) => s + kin.reduce((t, y) => t + met(x.a, y.a), 0), 0);
       if (sum > 20 && sum > runs * 0.25) { out.set(p, q.c); return; }
     }

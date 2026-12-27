@@ -19,12 +19,65 @@ const SW_MARKER = "const FILES = {}, CSP = '';";
 export const BUILD_TARGET = /** @type {const} */ (['es2024', 'chrome120', 'safari17.4', 'firefox128']);
 const CSS_TARGET = /** @type {const} */ (['chrome120', 'safari17.4', 'firefox128']);
 const LAZY_ONLY_PATTERN = /(?:^|\/)(?:core\/reader\/|ui\/(?:photo|editor))/;
+const WORKER_UI_PATTERN = /(?:^|\/)web\/js\/ui\//;
+const FORBIDDEN_SINK = /\b(?:innerHTML|outerHTML|insertAdjacentHTML|document\.write)\b|\beval\s*\(|\bnew\s+Function\b/;
+const ALLOWED_HOSTS = new Set(['data-api.binance.vision', 'www.w3.org']);
 
 /** @param {string} label @param {esbuild.BuildResult} result */
 function assertZeroWarnings(label, result) {
   if (!result.warnings.length) return;
   const formatted = esbuild.formatMessagesSync(result.warnings, { kind: 'warning', color: false }).join('\n');
   throw new Error(`esbuild cảnh báo ở bước ${label} (không cho phép bỏ qua):\n${formatted}`);
+}
+
+/** @param {string} label @param {esbuild.Metafile} metafile */
+function assertZeroExternalImports(label, metafile) {
+  for (const [outPath, meta] of Object.entries(metafile.outputs)) {
+    for (const imp of meta.imports) {
+      if (imp.external) {
+        throw new Error(`Gói ${label} (${outPath}) rò rỉ import bên ngoài: ${imp.path}`);
+      }
+    }
+  }
+}
+
+/** Đóng gói một mục JS bằng cấu hình sản xuất thống nhất (UTF-8, cắt debugger, tree-shaking, source map tách rời, 0 cảnh báo, 0 external).
+ * @param {string} label @param {esbuild.BuildOptions} opts */
+async function buildJs(label, opts) {
+  const result = await esbuild.build({
+    absWorkingDir: ROOT,
+    bundle: true,
+    treeShaking: true,
+    minify: true,
+    charset: 'utf8',
+    drop: ['debugger'],
+    sourcemap: 'external',
+    target: [...BUILD_TARGET],
+    platform: 'browser',
+    legalComments: 'none',
+    logLevel: 'silent',
+    ...opts,
+    metafile: true,
+  });
+  assertZeroWarnings(label, result);
+  assertZeroExternalImports(label, result.metafile);
+  return result;
+}
+
+/** Quét lại toàn bộ tệp JS sản xuất đã xuất: cấm XSS/eval sink và chỉ cho phép tên miền thuộc danh sách trắng.
+ * @param {string} outDir @param {string[]} jsFiles */
+async function assertEmittedJsSafety(outDir, jsFiles) {
+  await Promise.all(jsFiles.map(async rel => {
+    const code = await readFile(path.join(outDir, rel), 'utf8');
+    const sink = code.match(FORBIDDEN_SINK);
+    if (sink) throw new Error(`Tệp sản xuất ${rel} chứa hàm nguy hiểm: ${sink[0]}`);
+    for (const match of code.matchAll(/https?:\/\/([\w.-]+)/g)) {
+      const host = match[1];
+      if (!host || !ALLOWED_HOSTS.has(host)) {
+        throw new Error(`Tệp sản xuất ${rel} chứa địa chỉ ngoài danh sách trắng: ${match[0]}`);
+      }
+    }
+  }));
 }
 
 /** @param {string} dir @returns {Promise<string[]>} */
@@ -83,28 +136,69 @@ export async function buildWeb(options = {}) {
   await rm(outDir, { recursive: true, force: true });
   await mkdir(path.join(outDir, 'js'), { recursive: true });
 
-  // 1. Gói chính (ESM + code splitting giữ riêng nhánh đọc ảnh tải lười)
-  const mainResult = await esbuild.build({
-    absWorkingDir: ROOT,
-    entryPoints: [path.join(WEB_DIR, 'js/main.js')],
-    outdir: path.join(outDir, 'js'),
-    entryNames: '[name]',
-    chunkNames: 'chunks/[name]-[hash]',
-    bundle: true,
-    format: 'esm',
-    splitting: true,
-    treeShaking: true,
-    minify: true,
-    sourcemap: 'external',
-    target: [...BUILD_TARGET],
-    platform: 'browser',
-    legalComments: 'none',
-    metafile: true,
-    logLevel: 'silent',
-  });
-  assertZeroWarnings('main', mainResult);
+  const [swSource, rawHtml] = await Promise.all([
+    readFile(path.join(WEB_DIR, 'sw.js'), 'utf8'),
+    readFile(path.join(WEB_DIR, 'index.html'), 'utf8'),
+  ]);
+  if (swSource.split(SW_MARKER).length !== 2) {
+    throw new Error(`web/sw.js phải có đúng một mốc "${SW_MARKER}"`);
+  }
+  const swBody = swSource.replace(SW_MARKER, '');
 
-  // Xác minh gói tải lần đầu không kéo theo mã đọc ảnh/sửa nến
+  // Chạy song song toàn bộ 5 mục đóng gói độc lập và chép tài nguyên tĩnh
+  const [mainResult, workerResult, , , cssResult] = await Promise.all([
+    // 1. Gói chính (ESM + code splitting giữ riêng nhánh đọc ảnh tải lười)
+    buildJs('main', {
+      entryPoints: [path.join(WEB_DIR, 'js/main.js')],
+      outdir: path.join(outDir, 'js'),
+      entryNames: '[name]',
+      chunkNames: 'chunks/[name]-[hash]',
+      format: 'esm',
+      splitting: true,
+    }),
+    // 2. Worker độc lập (ESM tự chứa hoàn toàn)
+    buildJs('worker', {
+      entryPoints: [path.join(WEB_DIR, 'js/worker.js')],
+      outfile: path.join(outDir, 'js/worker.js'),
+      format: 'esm',
+      splitting: false,
+    }),
+    // 3. Guard tải sớm (classic script IIFE)
+    buildJs('guard', {
+      entryPoints: [path.join(WEB_DIR, 'js/guard.js')],
+      outfile: path.join(outDir, 'js/guard.js'),
+      format: 'iife',
+    }),
+    // 4. Service worker: nén tối đa nhưng giữ nguyên mốc khai báo FILES/CSP cho tools/stamp.mjs
+    buildJs('sw', {
+      stdin: { contents: swBody, resolveDir: WEB_DIR, sourcefile: 'web/sw.js', loader: 'js' },
+      outfile: path.join(outDir, 'sw.js'),
+      format: 'iife',
+      banner: { js: SW_MARKER },
+    }),
+    // 5. CSS nén gọn UTF-8 kèm source map tách rời
+    esbuild.build({
+      absWorkingDir: ROOT,
+      entryPoints: [path.join(WEB_DIR, 'style.css')],
+      outfile: path.join(outDir, 'style.css'),
+      bundle: false,
+      minify: true,
+      charset: 'utf8',
+      sourcemap: 'external',
+      target: [...CSS_TARGET],
+      legalComments: 'none',
+      metafile: true,
+      logLevel: 'silent',
+    }),
+    // 6. Tài nguyên tĩnh
+    cp(path.join(WEB_DIR, 'icons'), path.join(outDir, 'icons'), { recursive: true }),
+    cp(path.join(WEB_DIR, 'vendor'), path.join(outDir, 'vendor'), { recursive: true }),
+    cp(path.join(WEB_DIR, 'manifest.webmanifest'), path.join(outDir, 'manifest.webmanifest')),
+    cp(path.join(WEB_DIR, 'sample.webp'), path.join(outDir, 'sample.webp')),
+  ]);
+  assertZeroWarnings('css', cssResult);
+
+  // Xác minh ranh giới gói chính (không lẫn mã đọc ảnh/sửa nến) và gói worker (không lẫn tầng ui/)
   const mainMetaEntry = Object.entries(mainResult.metafile.outputs)
     .find(([outPath]) => outPath.split(path.sep).join('/').endsWith('/js/main.js') || outPath.split(path.sep).join('/') === 'js/main.js');
   if (!mainMetaEntry) throw new Error('Không tìm thấy tệp đầu ra js/main.js trong metafile');
@@ -113,6 +207,15 @@ export async function buildWeb(options = {}) {
     const normalized = inputPath.split(path.sep).join('/');
     if (LAZY_ONLY_PATTERN.test(normalized)) {
       throw new Error(`Gói chính bị lẫn mã tải lười: ${normalized}`);
+    }
+  }
+  const workerMetaEntry = Object.entries(workerResult.metafile.outputs)
+    .find(([outPath]) => outPath.split(path.sep).join('/').endsWith('/js/worker.js') || outPath.split(path.sep).join('/') === 'js/worker.js');
+  if (!workerMetaEntry) throw new Error('Không tìm thấy tệp đầu ra js/worker.js trong metafile');
+  for (const inputPath of Object.keys(workerMetaEntry[1].inputs)) {
+    const normalized = inputPath.split(path.sep).join('/');
+    if (WORKER_UI_PATTERN.test(normalized)) {
+      throw new Error(`Gói worker bị lẫn tầng giao diện: ${normalized}`);
     }
   }
 
@@ -130,101 +233,23 @@ export async function buildWeb(options = {}) {
     .filter(p => p.includes('/js/chunks/') && p.endsWith('.js'))
     .sort();
 
-  // 2. Worker độc lập (ESM, tự chứa đầy đủ để giảm lượt xin mạng trong worker)
-  const workerResult = await esbuild.build({
-    absWorkingDir: ROOT,
-    entryPoints: [path.join(WEB_DIR, 'js/worker.js')],
-    outfile: path.join(outDir, 'js/worker.js'),
-    bundle: true,
-    format: 'esm',
-    splitting: false,
-    treeShaking: true,
-    minify: true,
-    sourcemap: 'external',
-    target: [...BUILD_TARGET],
-    platform: 'browser',
-    legalComments: 'none',
-    metafile: true,
-    logLevel: 'silent',
-  });
-  assertZeroWarnings('worker', workerResult);
-
-  // 3. Guard tải sớm (classic script IIFE)
-  const guardResult = await esbuild.build({
-    absWorkingDir: ROOT,
-    entryPoints: [path.join(WEB_DIR, 'js/guard.js')],
-    outfile: path.join(outDir, 'js/guard.js'),
-    bundle: true,
-    format: 'iife',
-    treeShaking: true,
-    minify: true,
-    sourcemap: 'external',
-    target: [...BUILD_TARGET],
-    platform: 'browser',
-    legalComments: 'none',
-    metafile: true,
-    logLevel: 'silent',
-  });
-  assertZeroWarnings('guard', guardResult);
-
-  // 4. Service worker: nén tối đa nhưng giữ nguyên mốc khai báo FILES/CSP cho tools/stamp.mjs
-  const swSource = await readFile(path.join(WEB_DIR, 'sw.js'), 'utf8');
-  if (swSource.split(SW_MARKER).length !== 2) {
-    throw new Error(`web/sw.js phải có đúng một mốc "${SW_MARKER}"`);
-  }
-  const swBody = swSource.replace(SW_MARKER, '');
-  const swResult = await esbuild.build({
-    absWorkingDir: ROOT,
-    stdin: { contents: swBody, resolveDir: WEB_DIR, sourcefile: 'web/sw.js', loader: 'js' },
-    outfile: path.join(outDir, 'sw.js'),
-    bundle: true,
-    format: 'iife',
-    treeShaking: true,
-    minify: true,
-    sourcemap: 'external',
-    target: [...BUILD_TARGET],
-    platform: 'browser',
-    legalComments: 'none',
-    banner: { js: SW_MARKER },
-    metafile: true,
-    logLevel: 'silent',
-  });
-  assertZeroWarnings('sw', swResult);
-
-  // 5. CSS nén gọn kèm source map tách rời
-  const cssResult = await esbuild.build({
-    absWorkingDir: ROOT,
-    entryPoints: [path.join(WEB_DIR, 'style.css')],
-    outfile: path.join(outDir, 'style.css'),
-    bundle: false,
-    minify: true,
-    sourcemap: 'external',
-    target: [...CSS_TARGET],
-    legalComments: 'none',
-    metafile: true,
-    logLevel: 'silent',
-  });
-  assertZeroWarnings('css', cssResult);
-
-  // 6. Tài nguyên tĩnh và HTML (cập nhật data-next đúng với các chunk tĩnh của bản đóng gói)
-  await Promise.all([
-    cp(path.join(WEB_DIR, 'icons'), path.join(outDir, 'icons'), { recursive: true }),
-    cp(path.join(WEB_DIR, 'vendor'), path.join(outDir, 'vendor'), { recursive: true }),
-    cp(path.join(WEB_DIR, 'manifest.webmanifest'), path.join(outDir, 'manifest.webmanifest')),
-    cp(path.join(WEB_DIR, 'sample.webp'), path.join(outDir, 'sample.webp')),
-  ]);
-
-  const rawHtml = await readFile(path.join(WEB_DIR, 'index.html'), 'utf8');
+  // Cập nhật index.html với data-next đúng chunk tĩnh và data-photo fail-closed cho nhánh tải lười
   const nextAttrPattern = /(<script src="js\/guard\.js" data-next=")[^"]*(")/;
   if (!nextAttrPattern.test(rawHtml)) {
     throw new Error('web/index.html thiếu thẻ guard.js với thuộc tính data-next');
   }
   const photoChunk = lazyChunks.find(p => /\/js\/chunks\/photo-sample-[\w-]+\.js$/.test(p));
-  const photoSpec = photoChunk ? `./${path.posix.relative(jsDirRel, photoChunk)}` : '';
-  let distHtml = rawHtml.replace(nextAttrPattern, `$1${staticPreloads.join(' ')}$2`);
-  if (photoSpec) {
-    distHtml = distHtml.replace('<script type="module" src="js/main.js">', `<script type="module" src="js/main.js" data-photo="${photoSpec}">`);
+  if (!photoChunk) {
+    throw new Error('Không tìm thấy gói tải lười photo-sample trong bản đóng gói');
   }
+  const mainScriptTag = '<script type="module" src="js/main.js">';
+  if (!rawHtml.includes(mainScriptTag)) {
+    throw new Error('web/index.html thiếu thẻ nạp js/main.js');
+  }
+  const photoSpec = `./${path.posix.relative(jsDirRel, photoChunk)}`;
+  const distHtml = rawHtml
+    .replace(nextAttrPattern, `$1${staticPreloads.join(' ')}$2`)
+    .replace(mainScriptTag, `<script type="module" src="js/main.js" data-photo="${photoSpec}">`);
   await writeFile(path.join(outDir, 'index.html'), distHtml);
 
   // Liên kết cứng thư mục dữ liệu nến (không nhân bản dung lượng, không vi phạm kiểm tra realpath của máy chủ tĩnh)
@@ -238,8 +263,10 @@ export async function buildWeb(options = {}) {
     version = await stamp(outDir);
   }
 
-  // 7. Đo tổng dung lượng tải lần đầu (gzip mức 6) và kiểm tra trần ngân sách
+  // 7. Quét an toàn SAST trên toàn bộ tệp JS xuất ra và đo trần ngân sách tải lần đầu (gzip mức 6)
   const allFiles = await listFiles(outDir);
+  await assertEmittedJsSafety(outDir, allFiles.filter(f => f.endsWith('.js')));
+
   const firstLoadFiles = new Set([
     'index.html',
     'style.css',
