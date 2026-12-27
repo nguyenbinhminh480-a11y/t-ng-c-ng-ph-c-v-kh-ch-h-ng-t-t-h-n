@@ -226,3 +226,66 @@ test('Retry-After trên phản hồi 429/418 được tôn trọng có trần 30
   }
 });
 
+test('Clock.sync() giữ lại mẫu giờ hợp lệ khi lượt đo bổ sung lỗi mạng, fail-fast khi lượt đầu lỗi và không nhận giá trị NaN hoặc err âm', async () => {
+  const { Clock } = await import('../web/js/io/clock.js');
+  let perfMs = 10_000;
+  const origPerfNow = performance.now.bind(performance);
+  Object.defineProperty(performance, 'now', { configurable: true, writable: true, value: () => perfMs });
+  mock.timers.enable({ apis: ['Date'], now: BASE_TIME });
+  try {
+    // 1. Mạng chậm: lượt 1 đo 1500ms, lượt 2 đo tốt hơn 1200ms, lượt 3 lỗi mạng -> phải giữ mẫu tốt nhất (1200ms, err=600ms) thay vì huỷ kết quả và ném lỗi.
+    let calls = 0;
+    const c1 = new Clock(async () => {
+      calls++;
+      if (calls === 1) { perfMs += 1500; return BASE_TIME + 5000; }
+      if (calls === 2) { perfMs += 1200; return BASE_TIME + 6500; }
+      throw new Error('Binance trả lời 503');
+    });
+    await c1.sync();
+    assert.equal(calls, 3);
+    assert.equal(c1.err, 600, 'phải chốt sai số từ lượt đo hợp lệ nhanh nhất (1200ms / 2)');
+    assert.ok(c1.off !== null && Number.isFinite(c1.now()), 'đồng hồ phải được hiệu chuẩn hợp lệ');
+    // Kiểm chứng mốc now() khớp đúng công thức there - mid + perfMs của lượt 2 (mid = 11500 + 600 = 12100, perfMs = 12700 -> now = BASE_TIME + 6500 + 600)
+    assert.equal(c1.now(), BASE_TIME + 7100);
+
+    // 2. Lượt 1 đo chậm 1400ms, lượt 2 lỗi ngay -> dừng đo bổ sung ngay (chỉ 2 lượt gọi, không gọi lượt 3) và giữ mẫu lượt 1 (err=700ms).
+    let calls2 = 0;
+    const c2 = new Clock(async () => {
+      calls2++;
+      if (calls2 === 1) { perfMs += 1400; return BASE_TIME + 10_000; }
+      throw new Error('hết giờ');
+    });
+    await c2.sync();
+    assert.equal(calls2, 2, 'lỗi ở lượt đo bổ sung phải dừng ngay không thử thừa lượt 3');
+    assert.equal(c2.err, 700);
+    assert.ok(c2.off !== null);
+
+    // 3. Lượt đầu thất bại (chưa có mẫu best nào) -> phải fail-fast sau đúng 1 lần gọi và giữ nguyên trạng thái chưa hiệu chuẩn.
+    let calls3 = 0;
+    const c3 = new Clock(async () => {
+      calls3++;
+      throw new Error('mất mạng');
+    });
+    await assert.rejects(c3.sync(), /mất mạng/);
+    assert.equal(calls3, 1, 'khi chưa có mẫu nào thì lỗi lượt đầu phải dừng ngay');
+    assert.equal(c3.off, null);
+
+    // 4. ask() trả về NaN/Infinity không được đầu độc now(); và nếu performance.now() bất thường đi lùi thì err vẫn >= 0.
+    const cBad = new Clock(async () => Number.NaN);
+    await assert.rejects(cBad.sync(), /Mốc thời gian không hợp lệ/);
+    assert.equal(cBad.off, null);
+    assert.ok(Number.isFinite(cBad.now()));
+
+    const cBack = new Clock(async () => {
+      perfMs -= 50;
+      return BASE_TIME + 20_000;
+    });
+    await cBack.sync();
+    assert.ok(cBack.err >= 0, 'err không bao giờ được âm để tránh kéo mốc asked về tương lai');
+  } finally {
+    Object.defineProperty(performance, 'now', { configurable: true, writable: true, value: origPerfNow });
+    mock.timers.reset();
+  }
+});
+
+
