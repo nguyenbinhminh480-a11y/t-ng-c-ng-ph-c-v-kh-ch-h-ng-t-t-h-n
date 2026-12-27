@@ -36,7 +36,7 @@ async function insist(what, f, ms) {
 }
 
 const host = await new site.Host(await site.publish()).open();
-let id;
+let id, held = false; // held: ngón tay còn trên màn, trình điều khiển không trả lời nữa
 try {
   // Bật trình điều khiển trước, vì lúc iPhone giả lập vừa bật xong thì máy bận rất lâu.
   await insist('trình điều khiển đã sẵn sàng', () => call('GET', '/status'), 120000); const udid = KIND === 'iphone' ? phone() : null;
@@ -59,16 +59,18 @@ try {
   // Ngón tay của iPhone, hay chuột của máy Mac, đặt xuống ở điểm đầu, đi qua những điểm sau rồi nhấc lên.
   // Nhấc tay là một lệnh riêng: iPhone giả lập không hiểu nhịp nhấc của trình điều khiển, suốt một lệnh nó coi như tay còn nhấn. Lệnh sau mở đầu bằng tay không nhấn,
   // nên chỉ cần trỏ lại đúng chỗ là ngón tay nhấc lên ở đó. Bảo trình điều khiển thả hết ra (DELETE) thì tay cũng nhấc, nhưng nhấc ở góc màn hình, và iPhone không coi đó là một cú chạm.
+  const act = (...actions) => go('/actions', { actions: [{ type: 'pointer', id: 'tay', parameters: { pointerType: KIND === 'iphone' ? 'touch' : 'mouse' }, actions }] });
+  const put = async (...at) => { const [from, ...on] = at.map(([x, y], k) => ({ type: 'pointerMove', duration: k ? 250 : 0, x, y })); await act(from, { type: 'pointerDown', button: 0 }, ...on, { type: 'pointerUp', button: 0 }); return { ...(on.at(-1) ?? from), duration: 0 }; };
   const hand = async (...at) => {
-    const [from, ...on] = at.map(([x, y], k) => ({ type: 'pointerMove', duration: k ? 250 : 0, x, y })), last = { ...(on.at(-1) ?? from), duration: 0 };
-    for (const actions of [[from, { type: 'pointerDown', button: 0 }, ...on, { type: 'pointerUp', button: 0 }], [last]]) await go('/actions', { actions: [{ type: 'pointer', id: 'tay', parameters: { pointerType: KIND === 'iphone' ? 'touch' : 'mouse' }, actions }] });
+    await act(await put(...at));
     if (!await comes('up', 'cancel')) { await call('DELETE', `/session/${id}/actions`); log(`trình điều khiển chưa nhấc tay, bảo nó nhấc: ${await comes('up', 'cancel') ? 'được' : 'vẫn chưa'}`); }
   };
-  const drag = async (sel, dx, dy) => {
+  // Chỗ để vuốt trên phần tử này, chắc chắn ngón tay chạm trúng nó.
+  const spot = async sel => {
     const [x, y, on] = await run(sel => { const e = document.querySelector(sel), b = e.getBoundingClientRect(), x = Math.round(b.x + b.width / 2), y = Math.round(b.y + b.height / 3); return [x, y, document.elementFromPoint(x, y) === e]; }, sel);
-    assert.ok(on, `${sel} ở ${x},${y}: bị che hay nằm ngoài màn hình, vuốt không tới`); await hand([x, y], [x + dx, y + dy]);
-    log(`vuốt ${sel} từ ${x},${y} đi ${dx},${dy}. Trang nhận được: ${await heard()}`);
+    assert.ok(on, `${sel} ở ${x},${y}: bị che hay nằm ngoài màn hình, vuốt không tới`); return [x, y];
   };
+  const drag = async (sel, dx, dy) => { const [x, y] = await spot(sel); await hand([x, y], [x + dx, y + dy]); log(`vuốt ${sel} từ ${x},${y} đi ${dx},${dy}. Trang nhận được: ${await heard()}`); };
   const tap = async sel => {
     const [x, y, over] = await run(sel => { const b = document.querySelector(sel).getBoundingClientRect(), x = Math.round(b.x + b.width / 2), y = Math.round(b.y + b.height / 2), e = document.elementFromPoint(x, y); return [x, y, e?.closest(sel) ? '' : e?.outerHTML.slice(0, 80) ?? 'ngoài màn hình']; }, sel);
     assert.equal(over, '', `${sel} bị che, chạm không tới`); await hand([x, y]); await comes('click'); log(`chạm ${sel}. Trang nhận được: ${await heard()}`);
@@ -77,17 +79,23 @@ try {
   await until('có nến trên chart', () => /\d/.test(document.getElementById('lv-num').textContent)); assert.equal(await run(() => document.getElementById('lv-now').hidden), true);
   await drag('#lv-chart', 120, 6); await until('vuốt ngang thì chart đi về quá khứ', () => !document.getElementById('lv-now').hidden, 10000); assert.equal(await scrolled(), 0, 'vuốt ngang mà trang cuộn');
   await tap('#lv-now'); await until('chạm nút thì về nến mới nhất', () => document.getElementById('lv-now').hidden, 10000);
-  await press('find'); await until('tìm theo nến trực tiếp, ra 20 đoạn', () => document.querySelectorAll('#hits li').length === 20); log((await hits())[0]);
-  // Tìm xong thì trang tự cuộn tới kết quả. Trang đã cuộn thì iPhone giả lập đặt ngón tay cao hơn chỗ cần đúng bằng quãng đã cuộn, có khi ra ngoài màn hình và trang không hay biết gì. Nên về đầu trang rồi mới vuốt.
-  if (KIND === 'iphone') {
-    await pause(1500); await run(() => scrollTo({ top: 0, behavior: 'instant' })); await pause(500); const was = await scrolled(); assert.equal(was, 0);
-    await drag('#hits canvas', 8, -160); await pause(1500); const now = await scrolled(); assert.ok(now > was + 80, `vuốt dọc trên hình kết quả phải cuộn trang, mà trang chỉ đi từ ${was} tới ${now}`); log(`vuốt dọc trên hình: trang cuộn từ ${was} tới ${now}`);
-  }
+  const live = async () => { await press('find'); await until('tìm theo nến trực tiếp, ra 20 đoạn', () => document.querySelectorAll('#hits li').length === 20); log((await hits())[0]); };
+  await live();
   const first = await photo(); assert.equal(new Set(first).size, 20, first.join('\n'));
   assert.ok(await run(() => document.documentElement.scrollWidth <= innerWidth), 'trang bị tràn ngang'); assert.equal(await run(() => document.getElementById('error').hidden ? '' : document.getElementById('error').textContent), '');
   await until('service worker đã giữ trọn trang', () => navigator.serviceWorker.controller || (navigator.serviceWorker.getRegistration().then(r => { window.held = r?.active; }), window.held?.state === 'activated'));
   await run(() => { window.old = true; }); host.close(); await go('/url', { url: host.url }); log('mở lại khi mất mạng'); await ready();
   assert.deepEqual(await run(() => [window.old ?? 'trang mới', !!navigator.serviceWorker.controller]), ['trang mới', true], 'chưa thật sự mở lại, hoặc mở lại mà không qua service worker');
   assert.deepEqual(await photo(), first);
+  // Vuốt dọc trên hình kết quả thì trang phải cuộn. Lúc ngón tay đang cuộn trang thật, iPhone giả lập không nghe lệnh nào của trình điều khiển nữa, kể cả lệnh nhấc tay: hai bên chờ nhau mãi.
+  // Vì vậy việc này đứng cuối cùng, và chính trang gọi về máy chủ khi nó đã cuộn.
+  // Tìm xong thì trang tự cuộn tới kết quả. Trang đã cuộn thì iPhone giả lập đặt ngón tay cao hơn chỗ cần đúng bằng quãng đã cuộn, có khi ra ngoài màn hình và trang không hay biết gì. Nên về đầu trang rồi mới vuốt.
+  if (KIND === 'iphone') {
+    await host.open(); await press('src-live'); await live(); await pause(1500); await run(() => scrollTo({ top: 0, behavior: 'instant' })); await pause(500); assert.equal(await scrolled(), 0);
+    const told = new Promise(ok => { host.srv.on('request', q => { const at = q.url.match(/da-cuon-(\d+)$/); if (at) ok(Number(at[1])); }); }), [x, y] = await spot('#hits canvas');
+    await run(() => { addEventListener('scroll', () => { if (scrollY > 80 && !window.told) { window.told = true; fetch(`data/da-cuon-${Math.round(scrollY)}`); } }); });
+    held = true; await put([x, y], [x + 8, y - 160]); const now = await Promise.race([told, pause(20000)]);
+    assert.ok(now, 'vuốt dọc trên hình kết quả mà 20 giây sau trang vẫn chưa cuộn'); log(`vuốt dọc trên hình từ ${x},${y}: trang cuộn tới ${now}`);
+  }
   log(`ĐẠT trên ${KIND}`);
-} catch (e) { console.log(`HỎNG trên ${KIND}: ${e.stack}`); process.exitCode = 1; } finally { if (id) await call('DELETE', `/session/${id}`).catch(() => {}); driver?.kill(); site.close(); }
+} catch (e) { console.log(`HỎNG trên ${KIND}: ${e.stack}`); process.exitCode = 1; } finally { if (id && !held) await call('DELETE', `/session/${id}`).catch(() => {}); driver?.kill(); site.close(); }
