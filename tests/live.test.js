@@ -191,6 +191,13 @@ test('Feed.ensure() gọi nối tiếp khi đang tải (500 rồi 1500) vẫn m�
   assert.equal(onlineGrew, true);
   assert.equal(f.rows.length, 1500);
   tidy(f, 5 * M);
+
+  // Đầu vào không hợp lệ không được làm hỏng keep (NaN/Infinity/âm/lẻ).
+  const kept = f.keep;
+  for (const bad of [NaN, Infinity, -Infinity, 0, -5, 1.5, '100']) {
+    assert.equal(await f.ensure(bad), false);
+    assert.equal(f.keep, kept);
+  }
 });
 
 test('nhịp hỏi: đều 2 giây, nghỉ khi ẩn tab, giãn ra khi mất mạng, nghỉ hẳn khi sàn bảo chậm lại', async () => {

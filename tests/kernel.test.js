@@ -124,3 +124,164 @@ test('lỗi thiếu bộ nhớ tạm thời lúc dựng WebAssembly không khoá
   assert.equal(await blockedMod.kernel(), null);
   assert.equal(compileCalls, 1, 'CompileError vĩnh viễn phải được ghi nhớ, không gọi lại ở mỗi khối');
 });
+
+test('gaps() cuộn int32 dù checksum khớp (close=100, u=4, gap=+429497): cả JS lẫn WASM đều báo "Tệp nến bị hỏng"', async () => {
+  const { FLAG, HEAD, SLOTS, STEP, GRADES, LOW, PAIR, checksum, decode, level, spare, spread } = await import('../web/js/core/codec.js');
+  const gap = 429497; // (100 + 429497) * 10000 = 4_295_970_000 -> cuộn int32 về 1_002_704 (lọt sane())
+  const ops = [], bits = [];
+  const sym = (f, s) => ops.push([f[s], f.slice(0, s).reduce((a, b) => a + b, 0)]);
+  const putBits = (k, v) => bits.push([k, v]);
+  const putNum = v => { const k = 32 - Math.clz32(v); putBits(5, k); putBits(k, v); };
+  const writeTable = (vals, old) => {
+    const len = vals.length;
+    sym(FLAG, 1); putBits(8, len);
+    for (let s = 0; s < len; s++) {
+      const d = vals[s] - ((old[s] ?? 0) || (s ? vals[s - 1] : 0));
+      sym(STEP, d < 0 ? -2 * d - 1 : 2 * d);
+    }
+    return spread(vals.map(v => GRADES[v]));
+  };
+  // Nhóm 0, 1, 2: bảng 1 ký hiệu (s=0 -> range=0, body=0, up=0) tại i=0.
+  const tZero = [1];
+  const g0 = writeTable(tZero, []); for (let i = 1; i < 120; i++) sym(FLAG, 0);
+  const g1 = writeTable(tZero, []); for (let i = 1; i < 120; i++) sym(FLAG, 0);
+  const g2 = writeTable(tZero, []); for (let i = 1; i < 120; i++) sym(FLAG, 0);
+  // Nhóm 3: chỉ 1 ký hiệu cho gap=+429497.
+  const t = level(gap), kBits = spare(t), gs = 2 * t, gRest = gap & ((1 << kBits) - 1);
+  const g3Vals = Array(gs + 1).fill(0); g3Vals[gs] = 1;
+  const g3 = writeTable(g3Vals, []); for (let i = 1; i < 120; i++) sym(FLAG, 0);
+  for (let i = 0; i < 120; i++) sym(FLAG, 0); // Nhóm 4 rỗng
+  putNum(1); putNum(0); putBits(3, 4); putNum(100); // 1 step: at=0, u=4 (unit=10000), close=100
+  putNum(1); putNum(1); // 1 run: 1 live candle
+  // 4 cột: range=0, body=0, up=0, gap=+429497 (sign=0).
+  sym(g0, 0); sym(g1, 0); sym(g2, 0); sym(g3, gs);
+  putBits(kBits, gRest);
+  assert.equal((PAIR[0][gs] >> 1) + gRest, gap);
+  let x = LOW; const ws = [0];
+  for (let i = ops.length - 1; i >= 0; i--) {
+    const [f, off] = ops[i];
+    if (x >= f * 2 ** 21) { ws.push(x & 65535); x >>>= 16; }
+    x = Math.floor(x / f) * SLOTS + (x % f) + off;
+  }
+  let totalBits = 0; for (const [k] of bits) totalBits += k;
+  const rArr = new Uint32Array((totalBits >> 5) + 2);
+  let bpos = 0;
+  for (const [k, v] of bits) { const q = bpos >> 5, s = bpos & 31; rArr[q] |= v << s; if (s + k > 32) rArr[q + 1] |= v >>> (32 - s); bpos += k; }
+  const size = 4 * HEAD + 4 * rArr.length + 2 * ws.length;
+  const raw = new Uint8Array(size + (size % 4)), head = new Int32Array(raw.buffer);
+  const wrapped = Math.imul(100 + gap, 10000);
+  head.set([1, wrapped, x, totalBits], 2); head.set(rArr, HEAD);
+  new Uint16Array(raw.buffer, 4 * (HEAD + rArr.length), ws.length).set(ws.reverse());
+  head.set(checksum(head));
+  const words = check(raw);
+  assert.ok(words, 'checksum và header cơ bản phải hợp lệ để chạm tới kiểm tra tràn gaps()');
+  assert.throws(() => decode(raw), /Tệp nến bị hỏng/);
+  assert.throws(() => wasm.unpack(words), /Tệp nến bị hỏng/);
+});
+
+test('within() vượt maxR qua maxD1 (Attack #1/#1b, Probe 1/2): cả JS lẫn WASM đều báo "Tệp nến bị hỏng"', async () => {
+  const { FLAG, HEAD, SLOTS, STEP, GRADES, LOW, SIGN, decode, level, spare, spread, checksum } = await import('../web/js/core/codec.js');
+  const build = ({ maxR, d1, k1Odd, signBit, k2Odd, close }) => {
+    const ops = [], bits = [];
+    const sym = (f, s) => ops.push([f[s], f.slice(0, s).reduce((a, b) => a + b, 0)]);
+    const putBits = (k, v) => bits.push([k, v]);
+    const putNum = v => { const k = v ? 32 - Math.clz32(v) : 0; putBits(5, k); putBits(k, v); };
+    const writeTable = (vals, old) => {
+      sym(FLAG, 1); putBits(8, vals.length);
+      for (let s = 0; s < vals.length; s++) {
+        const d = vals[s] - ((old[s] ?? 0) || (s ? vals[s - 1] : 0));
+        sym(STEP, d < 0 ? -2 * d - 1 : 2 * d);
+      }
+      return spread(vals.map(v => GRADES[v]));
+    };
+    const g0Vals = Array(maxR + 1).fill(0); g0Vals[maxR] = 1;
+    const g0 = writeTable(g0Vals, []); for (let i = 1; i < 120; i++) sym(FLAG, 0);
+    const t1 = level(d1), kBits1 = spare(t1), s1 = 2 * t1 + (k1Odd ? 1 : 0), d1Rest = d1 & ((1 << kBits1) - 1);
+    const g1Vals = Array(s1 + 1).fill(0); g1Vals[s1] = 1;
+    const g1 = writeTable(g1Vals, []); for (let i = 1; i < 120; i++) sym(FLAG, 0);
+    const g2Vals = Array(k2Odd ? 2 : 1).fill(0); g2Vals[k2Odd ? 1 : 0] = 1;
+    const g2 = writeTable(g2Vals, []); for (let i = 1; i < 120; i++) sym(FLAG, 0);
+    const g3 = writeTable([1], []); for (let i = 1; i < 120; i++) sym(FLAG, 0);
+    for (let i = 0; i < 120; i++) sym(FLAG, 0);
+    putNum(1); putNum(0); putBits(3, 4); putNum(close);
+    putNum(1); putNum(1);
+    sym(g0, maxR); sym(g1, s1); putBits(SIGN[1][s1], (d1Rest << 1) | signBit);
+    sym(g2, k2Odd ? 1 : 0); sym(g3, 0);
+    assert.equal((SIGN[0][s1] >> 1) + d1Rest, d1);
+    let x = LOW; const ws = [0];
+    for (let i = ops.length - 1; i >= 0; i--) {
+      const [f, off] = ops[i];
+      if (x >= f * 2 ** 21) { ws.push(x & 65535); x >>>= 16; }
+      x = Math.floor(x / f) * SLOTS + (x % f) + off;
+    }
+    let totalBits = 0; for (const [k] of bits) totalBits += k;
+    const rArr = new Uint32Array((totalBits >> 5) + 2);
+    let bpos = 0;
+    for (const [k, v] of bits) { const q = bpos >> 5, s = bpos & 31; rArr[q] |= v << s; if (s + k > 32) rArr[q + 1] |= v >>> (32 - s); bpos += k; }
+    const size = 4 * HEAD + 4 * rArr.length + 2 * ws.length;
+    const raw = new Uint8Array(size + (size % 4)), head = new Int32Array(raw.buffer);
+    head.set([1, close * 10000, x, totalBits], 2); head.set(rArr, HEAD);
+    new Uint16Array(raw.buffer, 4 * (HEAD + rArr.length), ws.length).set(ws.reverse());
+    head.set(checksum(head));
+    return raw;
+  };
+  const cases = [
+    ['Attack #1 (sign=1, k1 odd, k2 odd)', { maxR: 0, d1: 429497, k1Odd: true, signBit: 1, k2Odd: true, close: 100 }],
+    ['Attack #1b (sign=0, k1 odd, k2 odd)', { maxR: 0, d1: 429497, k1Odd: true, signBit: 0, k2Odd: true, close: 1000 }],
+    ['Probe 1 (maxR=1, k1 even, k2 even)', { maxR: 1, d1: 429497, k1Odd: false, signBit: 0, k2Odd: false, close: 100 }],
+    ['Probe 2 (maxR=0, k1 odd, k2 even)', { maxR: 0, d1: 429497, k1Odd: true, signBit: 1, k2Odd: false, close: 100 }],
+  ];
+  for (const [label, spec] of cases) {
+    const raw = build(spec), words = check(raw);
+    assert.ok(words, `${label}: checksum và header phải hợp lệ`);
+    assert.throws(() => decode(raw), /Tệp nến bị hỏng/, `${label}: JS decode()`);
+    assert.throws(() => wasm.unpack(words), /Tệp nến bị hỏng/, `${label}: WASM unpack()`);
+  }
+});
+
+test('header() chặn bảng ký hiệu vượt cỡ từng nhóm (g=0 k=121/241/254, g=1 k=241/255) ở cả JS lẫn WASM', async () => {
+  const { FLAG, HEAD, SLOTS, STEP, LOW, decode, checksum } = await import('../web/js/core/codec.js');
+  const build = (group, k) => {
+    const ops = [], bits = [];
+    const sym = (f, s) => ops.push([f[s], f.slice(0, s).reduce((a, b) => a + b, 0)]);
+    const putBits = (n, v) => bits.push([n, v]);
+    const putNum = v => { const n = v ? 32 - Math.clz32(v) : 0; putBits(5, n); putBits(n, v); };
+    for (let g = 0; g < 5; g++) {
+      for (let i = 0; i < 120; i++) {
+        if (i === 0 && g === 0) {
+          const len = group === 0 ? k : 1;
+          sym(FLAG, 1); putBits(8, len);
+          for (let s = 0; s < len; s++) sym(STEP, s === len - 1 ? 2 : 0);
+        } else if (i === 0 && g === group) {
+          sym(FLAG, 1); putBits(8, k);
+          for (let s = 0; s < k; s++) sym(STEP, s === k - 1 ? 2 : 0);
+        } else sym(FLAG, 0);
+      }
+    }
+    putNum(1); putNum(0); putBits(3, 0); putNum(100);
+    putNum(1); putNum(1);
+    let x = LOW; const ws = [0];
+    for (let i = ops.length - 1; i >= 0; i--) {
+      const [f, off] = ops[i];
+      if (x >= f * 2 ** 21) { ws.push(x & 65535); x >>>= 16; }
+      x = Math.floor(x / f) * SLOTS + (x % f) + off;
+    }
+    let totalBits = 0; for (const [n] of bits) totalBits += n;
+    const rArr = new Uint32Array((totalBits >> 5) + 2);
+    let bpos = 0;
+    for (const [n, v] of bits) { const q = bpos >> 5, s = bpos & 31; rArr[q] |= v << s; if (s + n > 32) rArr[q + 1] |= v >>> (32 - s); bpos += n; }
+    const size = 4 * HEAD + 4 * rArr.length + 2 * ws.length;
+    const raw = new Uint8Array(size + (size % 4)), head = new Int32Array(raw.buffer);
+    head.set([1, 100, x, totalBits], 2); head.set(rArr, HEAD);
+    new Uint16Array(raw.buffer, 4 * (HEAD + rArr.length), ws.length).set(ws.reverse());
+    head.set(checksum(head));
+    return raw;
+  };
+  for (const [g, k] of [[0, 121], [0, 241], [0, 254], [1, 241], [1, 255]]) {
+    const raw = build(g, k), words = check(raw);
+    assert.ok(words, `g=${g}, k=${k}: checksum phải hợp lệ`);
+    assert.throws(() => decode(raw), /Tệp nến bị hỏng/, `g=${g}, k=${k}: JS decode()`);
+    assert.throws(() => wasm.unpack(words), /Tệp nến bị hỏng/, `g=${g}, k=${k}: WASM unpack()`);
+  }
+});
+

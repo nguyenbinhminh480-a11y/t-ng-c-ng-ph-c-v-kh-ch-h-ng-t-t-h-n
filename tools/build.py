@@ -5,9 +5,14 @@
     python3 tools/build.py update                        chỉ nối thêm nến mới (dùng trong CI)
 """
 import concurrent.futures as cf
+import csv
 import io
 import json
+import math
+import os
 import pathlib
+import shutil
+import stat
 import sys
 import time
 import zipfile
@@ -32,6 +37,10 @@ GRID = {
 SWITCH = 1502942400000  # 17/08/2017 04:00 UTC: nến Binance đầu tiên; BTC trước mốc này lấy từ Bitstamp
 FORMAT = 1  # cách ghi tệp nến. Đổi web/js/core/codec.js thì tăng cả ở đây lẫn trong web/js/core/catalog.js, để trang còn giữ mã cũ biết mà tự đổi bản
 BLOCK, OVERLAP = 262_144, 600  # mỗi tệp chứa thêm 600 nến kế tiếp để so khớp không bị cắt ở mép
+MOST = 2**30 - 1  # trần giá nguyên 30 bit không dấu của định dạng tệp
+MAX_ZIP_BYTES = 50 * 1024 * 1024  # trần kích thước CSV sau khi giải nén từ một tệp ZIP Binance
+US_THRESHOLD = 10**14  # từ 2025 tệp Binance dùng micro giây (> 1e14)
+_UNSET = object()
 API = "https://data-api.binance.vision/api/v3/klines?symbol={}USDT&interval={}&startTime={}&limit=1000"
 # Những ngày (UTC) mà tệp lưu trữ theo tháng của Binance khác với API của chính sàn, phần lớn vì tệp thiếu giao dịch.
 # Tìm bằng `verify.py all`. Mọi nến mở trong các ngày này lấy từ API.
@@ -65,48 +74,232 @@ def slot_time(tf, s, at=None):
     return int(s) * GRID[tf][0] + phase(tf, at)
 
 
-def units(asset, x):
+def _parse_int_exact(raw, label):
+    """Đọc số nguyên chính xác (không qua float64, từ chối bool/dấu phẩy/NaN/chuỗi rỗng)."""
+    if isinstance(raw, bool):
+        raise ValueError(f"{label}: không nhận giá trị bool làm số nguyên: {raw!r}")
+    if isinstance(raw, int):
+        return raw
+    if not isinstance(raw, str):
+        raise ValueError(f"{label}: giá trị nguyên không hợp lệ: {raw!r}")
+    s = raw.strip()
+    digits = s[1:] if s.startswith("-") else s
+    if not digits or not digits.isascii() or not digits.isdigit():
+        raise ValueError(f"{label}: giá trị nguyên không hợp lệ: {raw!r}")
+    return int(s)
+
+
+def _parse_float_finite(raw, label):
+    """Đọc số thực hữu hạn từ chuỗi/số (từ chối bool, NaN, Inf)."""
+    if isinstance(raw, bool):
+        raise ValueError(f"{label}: không nhận giá trị bool làm số thực: {raw!r}")
+    try:
+        val = float(raw)
+    except (TypeError, ValueError) as e:
+        raise ValueError(f"{label}: số thực không hợp lệ: {raw!r}") from e
+    if not math.isfinite(val):
+        raise ValueError(f"{label}: giá trị không hữu hạn: {raw!r}")
+    return val
+
+
+def _check_ohlc_row(label, o, h, l, c, vol, quote_vol=None, trades=None):
+    """Kiểm một nến thô: OHLC hữu hạn > 0, bao trùm thân, volume/quote_volume >= 0, trades >= 0."""
+    if not (o > 0 and h > 0 and l > 0 and c > 0):
+        raise ValueError(f"{label}: giá OHLC phải dương ({o}, {h}, {l}, {c})")
+    if h < max(o, c) or l > min(o, c):
+        raise ValueError(f"{label}: giá cao/thấp không bao trùm thân ({o}, {h}, {l}, {c})")
+    if vol < 0:
+        raise ValueError(f"{label}: volume âm ({vol})")
+    if quote_vol is not None and quote_vol < 0:
+        raise ValueError(f"{label}: quote_volume âm ({quote_vol})")
+    if trades is not None and trades < 0:
+        raise ValueError(f"{label}: số giao dịch (trades) âm ({trades})")
+
+
+def _norm_open_close(open_raw, close_raw, label):
+    """Chuẩn hoá cặp (open_time, close_time) từ ms hoặc micro giây (> 1e14) về ms nguyên chính xác."""
+    if open_raw <= 0 or close_raw <= 0:
+        raise ValueError(f"{label}: mốc thời gian phải dương ({open_raw}, {close_raw})")
+    is_us = open_raw > US_THRESHOLD
+    if is_us:
+        if open_raw % 1000 != 0:
+            raise ValueError(f"{label}: mốc micro giây không chia hết cho 1000: {open_raw}")
+        if close_raw <= US_THRESHOLD:
+            raise ValueError(f"{label}: lệch đơn vị open_time (us) và close_time (ms): {open_raw}, {close_raw}")
+    elif close_raw > 10 * US_THRESHOLD:
+        raise ValueError(f"{label}: lệch đơn vị open_time (ms) và close_time (us): {open_raw}, {close_raw}")
+    if close_raw <= open_raw:
+        raise ValueError(f"{label}: close_time ({close_raw}) phải lớn hơn open_time ({open_raw})")
+    return (open_raw // 1000, close_raw // 1000) if is_us else (open_raw, close_raw)
+
+
+def _check_seam(seam, label):
+    """Kiểm mảng seam gồm 4 số nguyên OHLC hợp lệ trong [1, MOST]."""
+    if not isinstance(seam, list) or len(seam) != 4 or any(isinstance(v, bool) or not isinstance(v, int) for v in seam):
+        raise ValueError(f"{label}: seam phải là mảng 4 số nguyên: {seam!r}")
+    o, h, l, c = seam
+    if l < 1 or h > MOST or h < max(o, c) or l > min(o, c):
+        raise ValueError(f"{label}: giá seam vô lý: {seam!r}")
+    return seam
+
+
+def units(asset, x, max_odd=2):
     """USD -> số nguyên của 10^-n USD (n theo ASSETS). Vài nến tháng 12/2018 của BTC và BNB lẻ hơn bước giá của sàn
     và được làm tròn; nhiều hơn thế là dữ liệu lạ."""
+    raw_arr = np.asarray(x)
+    if np.issubdtype(raw_arr.dtype, np.bool_):
+        raise ValueError(f"{asset}: không nhận giá trị bool làm giá")
+    arr = raw_arr.astype(np.float64)
+    if arr.size == 0:
+        return arr.astype(np.int64)
+    if not np.isfinite(arr).all():
+        raise ValueError(f"{asset}: giá không hữu hạn (NaN/Inf)")
     k = 10 ** ASSETS[asset]
-    y = np.round(x * k)
-    odd = int((np.abs(x * k - y) > 1e-4).sum())
-    assert odd <= 2, f"{asset}: {odd} giá có hơn {ASSETS[asset]} số lẻ"
+    with np.errstate(over="ignore"):
+        scaled = arr * k
+    if not np.isfinite(scaled).all():
+        raise ValueError(f"{asset}: giá tràn khi nhân bước giá")
+    y = np.round(scaled)
+    if (y < 1).any() or (y > MOST).any():
+        raise ValueError(f"{asset}: giá nguyên vượt khoảng hợp lệ [1, {MOST}]")
+    odd = int((np.abs(scaled - y) > 1e-4).sum())
+    if odd > max_odd:
+        raise ValueError(f"{asset}: {odd} giá có hơn {ASSETS[asset]} số lẻ")
     return y.astype(np.int64)
+
+
+def _validate_api_rows(rows, label):
+    """Kiểm hình dạng, OHLCV, close_time và tính tăng dần không trùng của mảng nến Binance API."""
+    if not isinstance(rows, list):
+        raise ValueError(f"{label}: phản hồi API phải là mảng JSON")
+    parsed, prev_t = [], None
+    for idx, r in enumerate(rows):
+        if not isinstance(r, list | tuple) or len(r) < 7:
+            raise ValueError(f"{label}: dòng #{idx} thiếu cột hoặc sai kiểu")
+        open_t = _parse_int_exact(r[0], f"{label}#{idx}.open_time")
+        close_t = _parse_int_exact(r[6], f"{label}#{idx}.close_time")
+        if open_t <= 0 or close_t <= open_t:
+            raise ValueError(f"{label}#{idx}: cặp thời gian không hợp lệ ({open_t}, {close_t})")
+        if prev_t is not None and open_t <= prev_t:
+            raise ValueError(f"{label}#{idx}: mốc thời gian không tăng dần hoặc trùng ({prev_t} -> {open_t})")
+        prev_t = open_t
+        o = _parse_float_finite(r[1], f"{label}#{idx}.open")
+        h = _parse_float_finite(r[2], f"{label}#{idx}.high")
+        l = _parse_float_finite(r[3], f"{label}#{idx}.low")
+        c = _parse_float_finite(r[4], f"{label}#{idx}.close")
+        vol = _parse_float_finite(r[5], f"{label}#{idx}.volume")
+        quote_vol = _parse_float_finite(r[7], f"{label}#{idx}.quote_volume") if len(r) > 7 else None
+        trades = _parse_int_exact(r[8], f"{label}#{idx}.trades") if len(r) > 8 else None
+        _check_ohlc_row(f"{label}#{idx}", o, h, l, c, vol, quote_vol, trades)
+        parsed.append([open_t, o, h, l, c, vol, close_t])
+    return parsed
 
 
 def api_klines(asset, tf, start, stop=None, until=None):
     """Nến Binance đã đóng, từ start (ms) đến trước stop. Đoạn có stop là quá khứ, không đổi nữa, nên được lưu lại.
     until: giờ chung của cả lượt dựng. Khung nào cũng dừng ở đó thì khung lớn mới không dài hơn khung nhỏ, và trang mới gộp được khung lớn từ khung nhỏ."""
+    label = f"{asset} {tf}"
     kept = CACHE / "api" / asset / f"{tf}-{start}-{stop}.json".replace("1M", "1mo")
     if stop is not None and kept.exists():
-        rows = json.loads(kept.read_bytes())
+        rows = _validate_api_rows(json.loads(kept.read_bytes()), label)
     else:
-        rows, at = [], start
+        rows, raw_rows, at = [], [], start
         while True:
             page = ask(API.format(asset, tf, at), 10)  # nhân 4 tiến trình
-            rows += [r[:7] for r in page if stop is None or r[0] < stop]
-            if len(page) < 1000 or (stop is not None and page[-1][0] >= stop):
+            parsed = _validate_api_rows(page, label)
+            if not parsed:
                 break
-            at = page[-1][0] + 1
+            last_t = parsed[-1][0]
+            if parsed[0][0] < at or last_t < at or (raw_rows and parsed[0][0] <= raw_rows[-1][0]):
+                raise ValueError(f"{label}: API trả nến không tiến ({parsed[0][0]}..{last_t}, cần >= {at})")
+            kept_page = [r for r in parsed if stop is None or r[0] < stop]
+            rows.extend(kept_page)
+            raw_rows.extend([r[:7] for r in page if stop is None or r[0] < stop])
+            if len(page) < 1000 or (stop is not None and last_t >= stop):
+                break
+            at = last_t + 1
         if stop is not None:
-            save(kept, json.dumps(rows).encode())
+            save(kept, json.dumps(raw_rows).encode())
     settled = (until or time.time() * 1000) - MIN  # nến vừa đóng có thể còn được sàn sửa trong giây lát
     rows = [r for r in rows if r[6] < settled]
-    a = np.array([[float(x) for x in r[:6]] for r in rows]).reshape(-1, 6)
-    return a[:, 0].astype(np.int64), units(asset, a[:, 1:5]), a[:, 5] == 0
+    if not rows:
+        return np.empty(0, np.int64), np.empty((0, 4), np.int64), np.empty(0, bool)
+    t = np.array([r[0] for r in rows], dtype=np.int64)
+    ohlc = np.array([r[1:5] for r in rows], dtype=np.float64)
+    vol = np.array([r[5] for r in rows], dtype=np.float64)
+    return t, units(asset, ohlc), vol == 0
+
+
+def _read_safe_zip_csv(path):
+    """Mở tệp ZIP Binance an toàn: đúng 1 entry, tên không thoát thư mục, trần dung lượng giải nén."""
+    with zipfile.ZipFile(path) as z:
+        infos = z.infolist()
+        if len(infos) != 1:
+            raise ValueError(f"{path.name}: ZIP phải có đúng 1 tệp, đang có {len(infos)}")
+        info = infos[0]
+        name = info.filename
+        if (
+            info.is_dir()
+            or stat.S_ISLNK(info.external_attr >> 16)
+            or not name
+            or name.startswith(("/", "\\"))
+            or ":" in name
+            or ".." in pathlib.PurePosixPath(name).parts
+            or ".." in pathlib.PureWindowsPath(name).parts
+        ):
+            raise ValueError(f"{path.name}: tên tệp trong ZIP không an toàn: {name!r}")
+        if info.file_size > MAX_ZIP_BYTES:
+            raise ValueError(f"{path.name}: tệp giải nén quá lớn ({info.file_size} > {MAX_ZIP_BYTES})")
+        with z.open(info) as fp:
+            raw = fp.read(MAX_ZIP_BYTES + 1)
+        if len(raw) > MAX_ZIP_BYTES:
+            raise ValueError(f"{path.name}: dữ liệu giải nén vượt trần {MAX_ZIP_BYTES} byte")
+        return raw
 
 
 def binance_archive(asset, tf):
     ts, px, idle = [], [], []
-    for f in sorted((CACHE / "binance" / f"{asset}USDT" / tf.replace("1M", "1mo")).glob("*.zip")):
-        z = zipfile.ZipFile(f)
-        a = np.loadtxt(io.BytesIO(z.read(z.namelist()[0])), delimiter=",", usecols=range(6), ndmin=2)
-        t = a[:, 0]
-        ts.append(np.where(t > 1e14, t // 1000, t).astype(np.int64))  # từ 2025 tệp dùng micro giây
-        px.append(units(asset, a[:, 1:5]))
-        idle.append(a[:, 5] == 0)
-    return np.concatenate(ts), np.concatenate(px), np.concatenate(idle)
+    folder = CACHE / "binance" / f"{asset}USDT" / tf.replace("1M", "1mo")
+    for f in sorted(folder.glob("*.zip")):
+        raw = _read_safe_zip_csv(f)
+        text = raw.decode("utf-8", errors="strict")
+        ft, fpx, fvol = [], [], []
+        for idx, row in enumerate(csv.reader(io.StringIO(text))):
+            if not row or (len(row) == 1 and not row[0].strip()):
+                continue
+            label = f"{f.name}#{idx}"
+            if len(row) < 7:
+                raise ValueError(f"{label}: dòng CSV thiếu cột (cần >= 7, đang có {len(row)})")
+            open_raw = _parse_int_exact(row[0], f"{label}.open_time")
+            close_raw = _parse_int_exact(row[6], f"{label}.close_time")
+            open_ms, _ = _norm_open_close(open_raw, close_raw, label)
+            o = _parse_float_finite(row[1], f"{label}.open")
+            h = _parse_float_finite(row[2], f"{label}.high")
+            l = _parse_float_finite(row[3], f"{label}.low")
+            c = _parse_float_finite(row[4], f"{label}.close")
+            vol = _parse_float_finite(row[5], f"{label}.volume")
+            quote_vol = _parse_float_finite(row[7], f"{label}.quote_volume") if len(row) > 7 else None
+            trades = _parse_int_exact(row[8], f"{label}.trades") if len(row) > 8 else None
+            _check_ohlc_row(label, o, h, l, c, vol, quote_vol, trades)
+            ft.append(open_ms)
+            fpx.append((o, h, l, c))
+            fvol.append(vol == 0)
+        if not ft:
+            continue
+        ts.append(np.array(ft, dtype=np.int64))
+        px.append(units(asset, np.array(fpx, dtype=np.float64)))
+        idle.append(np.array(fvol, dtype=bool))
+    if not ts:
+        return np.empty(0, np.int64), np.empty((0, 4), np.int64), np.empty(0, bool)
+    t_all = np.concatenate(ts)
+    px_all = np.concatenate(px)
+    idle_all = np.concatenate(idle)
+    order = np.argsort(t_all, kind="stable")
+    t_all, px_all, idle_all = t_all[order], px_all[order], idle_all[order]
+    if len(t_all) > 1 and (np.diff(t_all) == 0).any():
+        bad = int(np.flatnonzero(np.diff(t_all) == 0)[0])
+        raise ValueError(f"{asset} {tf}: trùng mốc thời gian {int(t_all[bad])} trong tệp lưu trữ")
+    return t_all, px_all, idle_all
 
 
 def bitstamp_minutes():
@@ -154,6 +347,10 @@ def densify(s, px, idle):
 def series(asset, tf, until=None):
     """-> (giờ mở nến đầu, ohlc, cờ không giao dịch, vị trí nến Binance đầu tiên, số ô phải điền)"""
     t, px, idle = binance_archive(asset, tf)
+    if not len(t):
+        raise ValueError(f"{asset} {tf}: tệp lưu trữ rỗng")
+    order = np.argsort(t, kind="stable")
+    t, px, idle = t[order], px[order], idle[order]
     at = int(t[-1]) if tf == "3d" else None
     # Tệp theo tháng có ba lỗi: bỏ sót nến vắt qua hai tháng (3d, 1w), 20 giờ nến lệch lưới phút sau sự cố
     # 08-09/02/2018, và nến sai trong BAD_DAYS. API có bản đúng, nên bỏ nến sai rồi hỏi lại API từng chỗ hổng.
@@ -162,6 +359,8 @@ def series(asset, tf, until=None):
     if tf != "1M":
         ok &= s * GRID[tf][0] + phase(tf, at) == t
     t, px, idle, s = t[ok], px[ok], idle[ok], s[ok]
+    if not len(t):
+        raise ValueError(f"{asset} {tf}: không còn nến hợp lệ nào trong tệp lưu trữ")
     asks = [(slot_time(tf, s[i] + 1, at), slot_time(tf, s[i + 1], at)) for i in np.flatnonzero(np.diff(s) > 1)]
     asks += [(0, slot_time(tf, s[0], at)), (slot_time(tf, s[-1] + 1, at), None, until)]  # nến đầu tiên cũng có thể vắt qua hai tháng
     with cf.ThreadPoolExecutor(6) as ex:
@@ -179,25 +378,32 @@ def series(asset, tf, until=None):
     bt, bpx, bidle = bitstamp_minutes()
     bs, bpx, bidle = resample(tf, bt, bpx, bidle)
     old = bs < begin
-    assert s[0] == begin and bs[old][-1] == begin - 1, (tf, s[0], begin, bs[old][-1])
+    if not (len(s) and len(bs[old]) and s[0] == begin and bs[old][-1] == begin - 1):
+        raise ValueError(f"{asset} {tf}: mốc nối Bitstamp/Binance không khớp ({begin})")
     ohlc, idle, filled = densify(np.r_[bs[old], s], np.concatenate([bpx[old], px]), np.r_[bidle[old], idle])
     return slot_time(tf, bs[0]), ohlc, idle, int(old.sum()), filled
 
 
-def write(asset, tf, start, ohlc, idle, switch, keep_blocks=0, old_blocks=()):
+def write(asset, tf, start, ohlc, idle, switch, keep_blocks=0, old_blocks=(), seam=_UNSET, stage=None):
+    target = stage if stage is not None else OUT
     blocks = list(old_blocks[:keep_blocks])
     for b in range(keep_blocks, -(-len(ohlc) // BLOCK)):
         part = slice(b * BLOCK, b * BLOCK + BLOCK + OVERLAP)
         data = codec.encode(ohlc[part], idle[part])
         name = f"{asset.lower()}/{tf.replace('1M', '1mo')}-{b:02d}.bin"
-        save(OUT / name, data)
+        save(target / name, data)
         blocks.append({"file": name, "bytes": len(data), "hash": codec.stamp(data)})
     first = slot(tf, start, start)
     # Nến chứa lúc đổi sàn lấy trọn từ Bitstamp, còn khung nhỏ hơn thì nửa Bitstamp nửa Binance. Ghi ra đây để trang thay vào sau khi gộp.
-    seam = {"seam": ohlc[switch - 1].tolist()} if switch and slot_time(tf, first + switch, start) != SWITCH else {}
+    if seam is _UNSET:
+        seam_entry = {"seam": ohlc[switch - 1].tolist()} if switch and slot_time(tf, first + switch, start) != SWITCH else {}
+    elif seam is None:
+        seam_entry = {}
+    else:
+        seam_entry = {"seam": _check_seam(list(seam), f"{asset} {tf}")}
     return {
         "start": start, "step": GRID[tf][0], "count": len(ohlc), "binanceFrom": switch,
-        "end": slot_time(tf, first + len(ohlc), start), "close": int(ohlc[-1, 3]), "idle": int(idle.sum()), **seam, "blocks": blocks,
+        "end": slot_time(tf, first + len(ohlc), start), "close": int(ohlc[-1, 3]), "idle": int(idle.sum()), **seam_entry, "blocks": blocks,
     }
 
 
@@ -207,18 +413,46 @@ def read(blocks):
     return tuple(np.concatenate([p[k][:BLOCK] for p in parts]) for k in (0, 1))
 
 
-def build(asset, tf, until=None):
-    t0 = time.time()
+def load_manifest(path=None, check_compat=False):
+    """Đọc manifest.json; khi cập nhật tăng dần thì bắt buộc khớp FORMAT, BLOCK và OVERLAP."""
+    target = path if path is not None else OUT / "manifest.json"
+    manifest = json.loads(target.read_text())
+    if check_compat:
+        for key, want in (("format", FORMAT), ("block", BLOCK), ("overlap", OVERLAP)):
+            got = manifest.get(key)
+            if isinstance(got, bool) or got != want:
+                raise ValueError(f"manifest.json có {key}={got!r}, không khớp {want}")
+    return manifest
+
+
+def build(asset, tf, until=None, stage=None):
+    t0 = time.monotonic()
     start, ohlc, idle, switch, filled = series(asset, tf, until)
-    meta = write(asset, tf, start, ohlc, idle, switch)
+    meta = write(asset, tf, start, ohlc, idle, switch, stage=stage)
     size = sum(b["bytes"] for b in meta["blocks"])
-    return asset, tf, meta, f"{asset:>4} {tf:>3} {len(ohlc):>9,} nến | {size / 1e6:6.2f} MB | điền {filled} ô thiếu | không giao dịch {meta['idle']:,} | {time.time() - t0:.0f}s"
+    return asset, tf, meta, f"{asset:>4} {tf:>3} {len(ohlc):>9,} nến | {size / 1e6:6.2f} MB | điền {filled} ô thiếu | không giao dịch {meta['idle']:,} | {time.monotonic() - t0:.0f}s"
 
 
-def update(asset, tf, meta, until=None):
+def update(asset, tf, meta, until=None, manifest=None, stage=None):
+    if manifest is not None:
+        for key, want in (("format", FORMAT), ("block", BLOCK), ("overlap", OVERLAP)):
+            got = manifest.get(key)
+            if isinstance(got, bool) or got != want:
+                raise ValueError(f"manifest có {key}={got!r}, không khớp {want}")
     last = max(0, len(meta["blocks"]) - 2)  # khối áp chót chứa phần chồng của khối cuối
     ohlc, idle = read(meta["blocks"][last:])
     at = meta["start"]
+    first = slot(tf, at, at)
+    switch = meta["binanceFrom"]
+    expect_seam = bool(switch and slot_time(tf, first + switch, at) != SWITCH)
+    has_seam = "seam" in meta
+    kept_seam = meta.get("seam")
+    if expect_seam:
+        if not has_seam or kept_seam is None:
+            raise ValueError(f"{asset} {tf}: thiếu metadata seam tại {switch}")
+        kept_seam = _check_seam(kept_seam, f"{asset} {tf}")
+    elif has_seam:
+        raise ValueError(f"{asset} {tf}: có metadata seam không mong đợi")
     t, px, quiet = api_klines(asset, tf, meta["end"], until=until)
     if len(t):
         prev = slot(tf, meta["end"], at) - 1
@@ -228,33 +462,82 @@ def update(asset, tf, meta, until=None):
     full = np.zeros((pad + len(ohlc), 4), np.int64)
     full[pad:] = ohlc
     flags = np.r_[np.zeros(pad, bool), idle]
-    new = write(asset, tf, at, full, flags, meta["binanceFrom"], last, meta["blocks"])
+    new = write(asset, tf, at, full, flags, switch, last, meta["blocks"], seam=kept_seam, stage=stage)
     new["idle"] = meta["idle"] + (int(i2[1:].sum()) if len(t) else 0)
     return asset, tf, new, f"{asset} {tf}: +{len(t)} nến"
 
 
+def _commit_staged(stage_dir, manifest_path, updates, old):
+    """Đẩy các tệp .bin đã dựng từ stage_dir sang thư mục chứa manifest_path rồi thay manifest.json sau cùng; lỗi giữa chừng thì hoàn nguyên."""
+    target_root = pathlib.Path(manifest_path).parent
+    backup_dir = stage_dir / ".backup"
+    replaced, created = [], []
+    try:
+        for a, tf, meta in updates:
+            for b in meta["blocks"]:
+                src = stage_dir / b["file"]
+                if not src.exists():
+                    continue
+                dst = target_root / b["file"]
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                if dst.exists():
+                    bak = backup_dir / b["file"]
+                    bak.parent.mkdir(parents=True, exist_ok=True)
+                    os.link(dst, bak)
+                    replaced.append((bak, dst))
+                else:
+                    created.append(dst)
+                os.replace(src, dst)
+            old.setdefault(a, {"tf": {}})["tf"][tf] = meta
+        out = {"format": FORMAT, "block": BLOCK, "overlap": OVERLAP, "built": int(time.time() * 1000), "assets": {
+            a: {"digits": ASSETS[a], "tf": {tf: old[a]["tf"][tf] for tf in GRID if tf in old[a]["tf"]}} for a in ASSETS if a in old}}
+        save(manifest_path, json.dumps(out, separators=(",", ":")).encode())
+        return out
+    except BaseException:
+        for bak, dst in reversed(replaced):
+            if bak.exists():
+                os.replace(bak, dst)
+        for dst in reversed(created):
+            dst.unlink(missing_ok=True)
+        raise
+
+
 def main():
     path, args = OUT / "manifest.json", set(sys.argv[1:])
-    assert args <= {"update", *ASSETS, *GRID}, f"không hiểu: {args - {'update', *ASSETS, *GRID}}"
+    if not args <= {"update", *ASSETS, *GRID}:
+        raise ValueError(f"không hiểu: {args - {'update', *ASSETS, *GRID}}")
     names, tfs = [a for a in ASSETS if a in args] or list(ASSETS), [t for t in GRID if t in args] or list(GRID)
-    old = json.loads(path.read_text())["assets"] if path.exists() else {}
-    if "update" not in args and "BTC" in names:
+    updating = "update" in args
+    if updating and not path.exists():
+        raise FileNotFoundError(f"không thấy {path} để cập nhật")
+    manifest = load_manifest(path, check_compat=updating) if path.exists() else None
+    old = manifest["assets"] if manifest is not None else {}
+    if not updating and "BTC" in names:
         bitstamp_minutes()
-    failed, now = [], time.time() * 1000
-    with cf.ProcessPoolExecutor(4) as ex:  # khung nhỏ nặng nhất nên chạy trước
-        jobs = {ex.submit(update, a, tf, old[a]["tf"][tf], now) if "update" in args else ex.submit(build, a, tf, now): (a, tf) for tf in tfs for a in names}
-        for j in cf.as_completed(jobs):
-            try:
-                a, tf, meta, line = j.result()
-            except Exception as e:  # một dãy hỏng không làm mất công các dãy khác
-                failed.append(jobs[j])
-                print("HỎNG", *jobs[j], repr(e), flush=True)
-                continue
-            old.setdefault(a, {"tf": {}})["tf"][tf] = meta
-            print(line, flush=True)
-    out = {"format": FORMAT, "block": BLOCK, "overlap": OVERLAP, "built": int(time.time() * 1000), "assets": {
-        a: {"digits": ASSETS[a], "tf": {tf: old[a]["tf"][tf] for tf in GRID if tf in old[a]["tf"]}} for a in ASSETS if a in old}}
-    save(path, json.dumps(out, separators=(",", ":")).encode())
+    stage_dir = OUT / f".stage-{os.getpid()}"
+    stage_dir.mkdir(parents=True, exist_ok=True)
+    failed, updates, now = [], [], time.time() * 1000
+    try:
+        with cf.ProcessPoolExecutor(4) as ex:  # khung nhỏ nặng nhất nên chạy trước
+            jobs = {
+                ex.submit(update, a, tf, old[a]["tf"][tf], now, manifest, stage_dir)
+                if updating
+                else ex.submit(build, a, tf, now, stage_dir): (a, tf)
+                for tf in tfs
+                for a in names
+            }
+            for j in cf.as_completed(jobs):
+                try:
+                    a, tf, meta, line = j.result()
+                except Exception as e:  # một dãy hỏng không làm mất công các dãy khác
+                    failed.append(jobs[j])
+                    print("HỎNG", *jobs[j], repr(e), flush=True)
+                    continue
+                updates.append((a, tf, meta))
+                print(line, flush=True)
+        out = _commit_staged(stage_dir, path, updates, old)
+    finally:
+        shutil.rmtree(stage_dir, ignore_errors=True)
     for a, v in out["assets"].items():
         print(f"{a}: {sum(m['count'] for m in v['tf'].values()):,} nến, {sum(b['bytes'] for m in v['tf'].values() for b in m['blocks']) / 1e6:.1f} MB")
     sys.exit(f"còn {len(failed)} dãy hỏng: {failed}" if failed else 0)

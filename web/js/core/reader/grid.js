@@ -54,7 +54,8 @@ export function grids(m, parts) {
       return [Math.hypot(re, im) / sum, Math.atan2(im, re)];
     };
     const tried = echoes(cs.map(c => -2 * Math.PI * (c - left)), ws, 1 / Math.max(2.5, bw * 0.95), 1 / Math.min(bw * 6 + 4, span / 3), 0.12 / span);
-    const top = Math.max(...tried.map(t => t.echo));
+    if (!tried.length) continue;
+    const top = tried.reduce((a, t) => Math.max(a, t.echo), 0);
     let j = tried.findLastIndex(t => t.echo > top * 0.9); // nhịp lớn nhất; ước số của nó cũng cộng hưởng
     if (j < 0) continue;
     while (j && /** @type {{ p: number, echo: number }} */ (tried[j - 1]).echo > /** @type {{ p: number, echo: number }} */ (tried[j]).echo) j--; // mới ở sườn thì leo lên tới đỉnh đã

@@ -1,8 +1,8 @@
 // Đưa ảnh vào trang: chọn tệp, dán, hoặc kéo thả vào area. onImage(tệp): có ảnh; onWrong(): thả thứ không phải ảnh.
 import { $ } from './dom.js';
 
-/** @param {FileList | null | undefined} list */
-const picture = list => [...list ?? []].find(f => f.type.startsWith('image/'));
+/** @param {FileList | null | undefined} list @param {boolean} [allowEmpty] */
+const picture = (list, allowEmpty = false) => [...list ?? []].find(f => f.type.startsWith('image/') || (allowEmpty && f.type === ''));
 
 /** @param {HTMLElement} area @param {{ onImage: (file: File) => void, onWrong: () => void }} handlers */
 export function intake(area, { onImage, onWrong }) {
@@ -16,5 +16,5 @@ export function intake(area, { onImage, onWrong }) {
   addEventListener('paste', e => { const f = picture(e.clipboardData?.files); if (f) { e.preventDefault(); onImage(f); } });
   area.ondragover = e => { e.preventDefault(); mark(true); };
   area.ondragleave = e => { if (!(e.relatedTarget instanceof Node) || !area.contains(e.relatedTarget)) mark(false); };
-  area.ondrop = e => { e.preventDefault(); mark(false); const f = picture(e.dataTransfer?.files); if (f) onImage(f); else onWrong(); };
+  area.ondrop = e => { e.preventDefault(); mark(false); const f = picture(e.dataTransfer?.files, true); if (f) onImage(f); else onWrong(); };
 }

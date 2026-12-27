@@ -151,10 +151,27 @@ test('README kể đủ mười ba tín hiệu bối cảnh, với đúng mức 
   const said = (row, re) => +(rows.find(l => l.startsWith(`| ${row}`))?.split('|')[3].match(re)?.[1] ?? assert.fail(`dòng ${row} không ghi mức lệch`)).replace(',', '.');
   const pct = /(\d+)%/, times = /([\d,]+) lần/, up = said('Nến khung lớn', pct) / 100, cage = said('Donchian', pct) / 100, ibs = said('IBS', pct) / 100, er = said('ER', /không quá ([\d,]+)/), hour = 60 * said('Giờ', /(\d+) giờ/);
   const same = (name, a, b) => aim({ [name]: a })[0].signal.same(a, b), edge = (name, a, make, d) => { assert.ok(same(name, a, make(d * 0.999)), `${name}: lệch ${d} vẫn phải khớp`); assert.ok(!same(name, a, make(d * 1.001)), `${name}: lệch quá ${d} thì không khớp`); };
-  edge('up1', { k: 6, m: 12, dir: 1, at: 0.5 }, d => ({ k: 6, m: 12, dir: 1, at: 0.5 + d }), up); edge('sweep', { side: 0, at: 0.5 }, d => ({ side: 0, at: 0.5 + d }), cage);
+  const exact = (name, values) => { for (const a of values) for (const b of values) assert.equal(same(name, a, b), a === b, `${name}: ${a} vs ${b}`); };
+  for (const name of ['up1', 'up2']) {
+    edge(name, { k: 6, m: 12, dir: 1, at: 0.5 }, d => ({ k: 6, m: 12, dir: 1, at: 0.5 + d }), up);
+    assert.ok(same(name, { k: 6, m: 12, dir: 1, at: 0.5 }, { k: 8, m: 12, dir: 1, at: 0.5 }));
+    assert.ok(!same(name, { k: 6, m: 12, dir: 1, at: 0.5 }, { k: 9, m: 12, dir: 1, at: 0.5 }), `${name}: một phần sáu cây nến lớn`);
+    assert.ok(!same(name, { k: 6, m: 12, dir: 1, at: 0.5 }, { k: 6, m: 12, dir: -1, at: 0.5 }), `${name}: phải cùng chiều`);
+    assert.ok(!same(name, { k: 6, m: 12, dir: 1, at: 0.5 }, { k: 6, m: 12, dir: 0, at: 0.5 }), `${name}: phải cùng chiều`);
+  }
+  edge('sweep', { side: 0, at: 0.5 }, d => ({ side: 0, at: 0.5 + d }), cage);
   for (const k of ['at', 'up', 'low']) edge('ibs', { at: 0.5, up: 0.2, low: 0.2 }, d => ({ at: 0.5, up: 0.2, low: 0.2, [k]: { at: 0.5, up: 0.2, low: 0.2 }[k] + d }), ibs);
-  edge('er', 0.5, d => 0.5 + d, er); edge('hour', 600, d => 600 + d, hour); edge('atr', 1, d => d, said('Nến / ATR 14', times)); edge('pace', 1, d => d, said('ATR 14 / ATR 100', times));
-  assert.ok(same('up1', { k: 6, m: 12, dir: 1, at: 0.5 }, { k: 8, m: 12, dir: 1, at: 0.5 })); assert.ok(!same('up1', { k: 6, m: 12, dir: 1, at: 0.5 }, { k: 9, m: 12, dir: 1, at: 0.5 }), 'một phần sáu cây nến lớn');
+  edge('er', 0.5, d => 0.5 + d, er); edge('hour', 600, d => 600 + d, hour);
+  edge('atr', 1, d => d, said('Nến / ATR 14', times)); edge('atr', 1, d => 1 / d, said('Nến / ATR 14', times));
+  edge('pace', 1, d => d, said('ATR 14 / ATR 100', times)); edge('pace', 1, d => 1 / d, said('ATR 14 / ATR 100', times));
+  for (const [row, words] of [['FVG', 'Giống nhau'], ['Chuỗi nến', 'Cùng số nến, cùng chiều'], ['Hôm trước', 'Cùng loại'], ['Phiên trước', 'Cùng loại'], ['Số tròn', 'Giống nhau']]) {
+    assert.equal(rows.find(l => l.startsWith(`| ${row}`))?.split('|')[3].trim(), words, `dòng ${row} phải ghi "${words}"`);
+  }
+  exact('fvg', [-1, 0, 1]);
+  exact('streak', [-4, -3, -2, -1, 0, 1, 2, 3, 4]);
+  exact('day', [0, 1, 2, 3, 4]);
+  exact('session', [0, 1, 2, 3, 4]);
+  exact('round', [0, 1, 2, 3, 4]);
 });
 
 test('lệnh và đường dẫn trong tài liệu đều có thật', () => {

@@ -1,6 +1,10 @@
 // Đọc tệp nến (phần nén ở tools/codec.mjs; đổi bên này thì phải đổi cả bên kia).
+import { MOST, sane } from './candles.js';
 const clz = Math.clz32;
 export const HEAD = 6, SLOTS = 1024, LOW = 32768, LEVELS = 120, CAP = 2 ** 22 - 1, GROUPS = 5;
+const MAX_CANDLES = 1 << 22; // chặn header giả đặt n hàng tỉ gây tràn RAM trước khi giải mã
+/** @returns {never} */
+const bad = () => { throw new Error('Tệp nến bị hỏng'); };
 /** @param {number} v */
 export const level = v => { const k = 29 - clz(v | 4); return (k << 2) + (v >> k); };
 /** @param {number} t */
@@ -11,9 +15,16 @@ export const base = t => t < 8 ? t : 4 + (t & 3) << spare(t);
 export const GRADES = [0, ...Array.from({ length: 44 }, (_, k) => ([16, 19, 23, 27][k & 3] ?? 16) << (k >> 2))];
 /** @param {readonly number[]} w */
 export const spread = w => {
-  const sum = w.reduce((a, b) => a + b, 0), f = w.map(v => v && Math.max(1, Math.floor(v * SLOTS / sum)));
+  if (!w.length) bad();
+  let sum = 0, used = 0;
+  for (const v of w) { if (!Number.isFinite(v) || v < 0) bad(); if (v > 0) used++; sum += v; }
+  if (!Number.isFinite(sum) || !(sum > 0) || used > SLOTS) bad();
+  const f = w.map(v => { if (!v) return 0; const s = v * SLOTS; if (!Number.isFinite(s)) bad(); return Math.max(1, Math.floor(s / sum)); });
   for (let left = SLOTS - f.reduce((a, b) => a + b, 0); left;) {
-    const k = f.indexOf(Math.max(...f)), fk = f[k] ?? 0, d = left > 0 ? left : Math.max(left, -(fk >> 2) || -1);
+    let k = 0, fk = f[0] ?? 0;
+    for (let i = 1; i < f.length; i++) { const v = f[i] ?? 0; if (v > fk) { fk = v; k = i; } }
+    if (left < 0 && fk <= 0) bad();
+    const d = left > 0 ? left : Math.max(left, -(fk >> 2) || -1);
     f[k] = fk + d; left -= d;
   }
   return f;
@@ -44,8 +55,8 @@ export function check(buf, hash) {
   const { buffer, byteOffset: from, byteLength: size } = file;
   if (size % 4 || size < 4 * HEAD || (hash && hash !== Array.from(new Uint8Array(buffer, from, 8), b => b.toString(16).padStart(2, '0')).join(''))) return null;
   const words = new Int32Array(buffer, from, size / 4), [a, b] = checksum(words);
-  const n = words[2] ?? 0, state = words[4] ?? 0, bits = words[5] ?? 0;
-  return a === words[0] && b === words[1] && n > 0 && state >= LOW && bits >= 0 && HEAD + loose(bits) < words.length ? words : null;
+  const n = words[2] ?? 0, first = words[3] ?? 0, state = words[4] ?? 0, bits = words[5] ?? 0;
+  return a === words[0] && b === words[1] && n > 0 && n <= MAX_CANDLES && first >= 1 && first <= MOST && state >= LOW && bits >= 0 && HEAD + loose(bits) < words.length ? words : null;
 }
 /** @param {number} bits */
 const loose = bits => (bits >> 5) + 2;
@@ -58,25 +69,27 @@ export function decode(buf, hash) { const words = check(buf, hash); if (!words) 
 /** @param {I32} words @returns {CodecHeader} */
 export function header(words) {
   const n = words[2] ?? 0, first = words[3] ?? 0, state = words[4] ?? 0, bits = words[5] ?? 0;
+  if (!(n > 0 && n <= MAX_CANDLES && first >= 1 && first <= MOST && state >= LOW && bits >= 0 && HEAD + loose(bits) < words.length)) bad();
   const { buffer, byteLength: size } = words, at = words.byteOffset + 4 * HEAD, R = new Uint32Array(buffer, at, loose(bits)), W = new Uint16Array(buffer, at + 4 * R.length, size / 2 - 2 * (HEAD + R.length));
   const S = Int32Array.of(state, 0, 0);
 
   /** @param {readonly number[]} f */
   const symbol = f => {
     let s = 0, x = S[0] ?? 0, b = x & SLOTS - 1;
-    while (b >= (f[s] ?? 0)) b -= f[s++] ?? 0;
+    while (b >= (f[s] ?? 0)) { b -= f[s++] ?? 0; if (s >= f.length) bad(); }
     x = Math.imul(f[s] ?? 0, x >>> 10) + b;
     const wIdx = S[1] ?? 0;
-    if (x < LOW) { S[0] = x << 16 | (W[wIdx] ?? 0); S[1] = wIdx + 1; } else S[0] = x;
+    if (x < LOW) { if (wIdx >= W.length) bad(); S[0] = x << 16 | (W[wIdx] ?? 0); S[1] = wIdx + 1; } else S[0] = x;
     return s;
   };
   /** @param {number} k */
   const take = k => {
     const bitPos = S[2] ?? 0, q = bitPos >> 5;
+    if (k < 0 || k > 31 || bitPos + k > bits) bad();
     const v = ((R[q] ?? 0) >>> bitPos | (R[q + 1] ?? 0) << 1 << ~bitPos) & (1 << k) - 1;
     S[2] = bitPos + k; return v;
   };
-  const number = () => take(take(5));
+  const number = () => { const k = take(5); if (k > 30) bad(); return take(k); };
 
   /** @type {number[][]} */
   const tables = [];
@@ -85,17 +98,52 @@ export function header(words) {
     if (symbol(FLAG)) {
       /** @type {number[]} */
       const now = [];
-      for (let k = take(8), last = 0; k--;) { const z = symbol(STEP); now.push(last = (old[now.length] || last) + (z >>> 1 ^ -(z & 1))); }
-      tables.push(spread((old = now).map(k => GRADES[k] ?? 0)));
+      const k = take(8);
+      if (!k || k > (g ? 2 * LEVELS : LEVELS)) bad();
+      for (let left = k, last = 0; left--;) {
+        const z = symbol(STEP);
+        const val = (old[now.length] || last) + (z >>> 1 ^ -(z & 1));
+        if (val < 0 || val >= GRADES.length) bad();
+        now.push(last = val);
+      }
+      tables.push(spread((old = now).map(v => GRADES[v] ?? 0)));
     }
-    map[i] = (tables.length - 1) * SLOTS;
+    map[i] = tables.length ? (tables.length - 1) * SLOTS : -1;
   }
   const T = new Int32Array(tables.length * SLOTS);
   tables.forEach((f, t) => { let a = t * SLOTS; f.forEach((k, s) => { for (let b = 0; b < k; b++) T[a++] = k << 20 | b << 8 | s; }); });
+  const stepCount = number();
+  if (stepCount > n || stepCount * 14 > bits - (S[2] ?? 0)) bad();
   /** @type {CodecStep[]} */
-  const steps = Array.from({ length: number() }, () => ({ at: number(), end: 0, unit: 10 ** take(3), close: number() }));
-  const runs = Array.from({ length: number() }, number), live = runs.reduce((s, k, i) => i & 1 ? s : s + k, 0);
-  steps.forEach((s, k) => { s.end = steps[k + 1]?.at ?? live; });
+  const steps = Array.from({ length: stepCount }, () => {
+    const startAt = number(), u = take(3), close = number();
+    if (u > 4) bad();
+    const unit = 10 ** u;
+    if (close < 1 || close * unit > MOST) bad();
+    return { at: startAt, end: 0, unit, close };
+  });
+  const runCount = number();
+  if (runCount > n + 1 || runCount * 5 > bits - (S[2] ?? 0)) bad();
+  let total = 0, live = 0;
+  const runs = Array.from({ length: runCount }, (_, i) => {
+    const len = number();
+    if (i > 0 && len < 1) bad();
+    total += len;
+    if (total > n) bad();
+    if (!(i & 1)) live += len;
+    return len;
+  });
+  if (total !== n || live > n) bad();
+  if (live > 0) {
+    if (!tables.length || !steps.length || steps[0]?.at !== 0 || (map[0] ?? -1) < 0) bad();
+    for (let k = 0; k < steps.length; k++) {
+      const s = steps[k];
+      if (!s) throw new Error('Tệp nến bị hỏng');
+      const end = steps[k + 1]?.at ?? live;
+      if (s.at >= end || end > live) bad();
+      s.end = end;
+    }
+  } else if (steps.length !== 0 || tables.length !== 0) bad();
   return { n, first, R, W, T, map, steps, runs, live, S };
 }
 
@@ -116,11 +164,21 @@ export function unpack(words) {
 
 /** @param {Pick<CodecHeader, 'n' | 'first' | 'runs' | 'live'>} meta @param {number} x @param {I32} px @param {U8} idle @returns {CandleBlock} */
 export function place({ n, first, runs, live }, x, px, idle) {
-  if (x !== LOW) throw new Error('Tệp nến bị hỏng');
-  for (let k = runs.length - 1, to = n, a = live; to > a; k--) {
-    const len = runs[k] ?? 0;
-    if (k & 1) { idle.fill(1, to - len, to); px.fill(a ? px[4 * a - 1] ?? first : first, 4 * (to - len), 4 * to); } else { px.copyWithin(4 * (to - len), 4 * (a - len), 4 * a); a -= len; }
+  if (x !== LOW || !(n > 0 && first >= 1 && first <= MOST && live >= 0 && live <= n)) bad();
+  let k = runs.length - 1, to = n, a = live;
+  for (; to > a; k--) {
+    if (k < 0) bad();
+    const len = runs[k] ?? -1;
+    if (len < 0 || to - len < 0) bad();
+    if (k & 1) { idle.fill(1, to - len, to); px.fill(a ? px[4 * a - 1] ?? first : first, 4 * (to - len), 4 * to); }
+    else { if (a - len < 0) bad(); px.copyWithin(4 * (to - len), 4 * (a - len), 4 * a); a -= len; }
     to -= len;
+  }
+  if (to !== a || to < 0 || ((runs[0] ?? 0) > 0 && px[0] !== first)) bad();
+  for (let i = 0, j = 0, prev = first; i < n; i++, j += 4) {
+    const o = px[j] ?? 0, h = px[j + 1] ?? 0, l = px[j + 2] ?? 0, c = px[j + 3] ?? 0;
+    if (!sane(o, h, l, c) || (idle[i] && (o !== prev || h !== prev || l !== prev || c !== prev))) bad();
+    prev = c;
   }
   return { n, px, idle };
 }
@@ -151,12 +209,14 @@ const within = (T, V, L, map, W, R, S, room, out, sign) => {
 };
 /** @type {CodecGapsFn} */
 const gaps = (T, V, L, map, W, R, S, body, up, down, from, to, open, unit, px, E) => {
-  let x = S[0] ?? 0, p = S[1] ?? 0, at = S[2] ?? 0, mean = E[0], edge = E[1], close = open | 0;
+  const lim = Math.floor(MOST / unit);
+  let x = S[0] ?? 0, p = S[1] ?? 0, at = S[2] ?? 0, mean = E[0], edge = E[1], close = open;
   for (let i = from, j = 4 * from; i < to; i++, j += 4) {
     const k = 29 - clz(mean | 4), e = T[(map[(k << 2) + (mean >> k) + Math.imul(edge & 1, LEVELS)] ?? 0) + (x & 1023)] ?? 0;
     x = Math.imul(e >>> 20, x >>> 10) + (e >>> 8 & 4095) | 0; const z = x - 32768 >> 31; x = x << (z & 16) | (W[p] ?? 0) & z; p = p - z | 0;
     const v = V[e & 255] ?? 0, l = L[e & 255] ?? 0, w = at >> 5, a = v >> 1, g = a + (((R[w] ?? 0) >>> at | (R[w + 1] ?? 0) << 1 << ~at) & (1 << l) - 1) | 0; at = at + l | 0;
-    const f = -(v & 1) ^ edge >> 31, o = close + ((g ^ f) - f) | 0, t = body[i] ?? 0, c = o + t | 0, h = o + (t & ~(t >> 31)) + (up[i] ?? 0) | 0, b = o + (t & t >> 31) - (down[i] ?? 0) | 0;
+    const f = -(v & 1) ^ edge >> 31, o = close + ((g ^ f) - f), t = body[i] ?? 0, c = o + t, h = o + (t & ~(t >> 31)) + (up[i] ?? 0), b = o + (t & t >> 31) - (down[i] ?? 0);
+    if (b < 1 || h > lim || h < o || h < c || b > o || b > c) bad();
     px[j] = Math.imul(o, unit); px[j + 1] = Math.imul(h, unit); px[j + 2] = Math.imul(b, unit); px[j + 3] = Math.imul(c, unit);
     mean = mean + (((a < CAP ? a : CAP) << 4) - mean >> 3) | 0; edge = (h - c - 1 >> 31) - (c - b - 1 >> 31) | 0; close = c;
   }
