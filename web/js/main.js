@@ -73,15 +73,26 @@ if (intentSeen) {
 
 await gate.waitUnlock();
 
-const pendingPrewarm = prewarmPromise;
-prewarmPromise = null;
 // Phần lớn mã tải ở đây. Thiếu một tệp thì guard.js nói ra, nên tải xong mới báo là trang đã chạy được.
 const { bootMatchScreen } = await loadMatchModule();
 window.started?.();
+const pendingPrewarm = needsReopen ? null : prewarmPromise;
+prewarmPromise = null;
+needsReopen = false;
 runtime = await bootMatchScreen({
   prefs, demo, free, worker, dataUrl,
   rescue: edition.rescue,
   isSignedIn: () => auth.signedIn,
   prewarmed: pendingPrewarm,
   onOnline: cb => addEventListener('online', cb),
+  onReady: rt => {
+    runtime = rt;
+    if (!auth.signedIn) return;
+    if (needsReopen) {
+      needsReopen = false;
+      rt.resume(true);
+    }
+  },
 });
+if (!auth.signedIn) runtime.stop();
+
