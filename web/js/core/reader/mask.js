@@ -84,10 +84,11 @@ function stamp({ at, tone, on, lab, ink }, kind, shade) {
 
 /** Trục giá bắt đầu ở cột nào: chỗ các vạch lưới ngang (liền hay đứt) cùng dừng lại, và đúng từng điểm thì là mép trái của nhãn giá.
  * Không có cả lưới lẫn nhãn thì tìm đường kẻ dọc ngăn trục. Từ cột này sang phải chỉ có số và nhãn. Không thấy gì thì trả về bề rộng ảnh.
- * @param {Pick<ReaderView, 'w' | 'h' | 'd'>} v @param {RgbTuple} bg @returns {number} */
-export function axis(v, bg) {
-  const x = gridEnd(v, bg), t = tag(v, bg);
-  return x === v.w && t === v.w ? fence(v, bg) : x === v.w || (t < v.w && Math.abs(t - x) <= Math.max(32, v.w * 0.06)) ? t : x;
+ * past: trước cột này chắc chắn là nến, nên trục giá không thể bắt đầu ở đó. @param {Pick<ReaderView, 'w' | 'h' | 'd'>} v @param {RgbTuple} bg @param {number} [past] @returns {number} */
+export function axis(v, bg, past = 0) {
+  /** @param {number} x */
+  const after = x => x < past ? v.w : x, x = after(gridEnd(v, bg)), t = tag(v, bg, past);
+  return x === v.w && t === v.w ? after(fence(v, bg)) : x === v.w || (t < v.w && Math.abs(t - x) <= Math.max(32, v.w * 0.06)) ? t : x;
 }
 
 /** Đường kẻ dọc ngăn trục giá: cột duy nhất trong ảnh có mực gần suốt chiều cao, nằm ở phần bên phải. Hai cột như thế trở lên thì là lưới.
@@ -147,9 +148,9 @@ function gridEnd(v, bg) {
   return x;
 }
 
-/** Nhãn giá: ô chữ nhật một màu ở sát mép phải, hàng trên và hàng dưới kín mít, ở giữa có chữ. Trả về mép trái của ô, hoặc bề rộng ảnh.
- * @param {Pick<ReaderView, 'w' | 'h' | 'd'>} view @param {RgbTuple} bg @returns {number} */
-function tag({ w, h, d }, [r, g, b]) {
+/** Nhãn giá: ô chữ nhật một màu ở sát mép phải, hàng trên và hàng dưới kín mít, ở giữa có chữ. Trả về mép trái của ô, hoặc bề rộng ảnh. Ô nào bắt đầu trước cột past thì không phải nhãn giá: như nút Mua, nút Bán ở dưới chart.
+ * @param {Pick<ReaderView, 'w' | 'h' | 'd'>} view @param {RgbTuple} bg @param {number} past @returns {number} */
+function tag({ w, h, d }, [r, g, b], past) {
   /** @type {Array<{ p: number, x0: number, x1: number, y0: number, y1: number, rows: number, first: number, last: number }>} */
   const boxes = [];
   const least = Math.max(24, w * 0.025), px = whole(d); let plain = -1; // màu vừa xét xong là gần nền
@@ -164,7 +165,7 @@ function tag({ w, h, d }, [r, g, b]) {
     const box = boxes.find(o => Math.abs(o.x0 - from) <= 3 && Math.abs(o.x1 - x) <= slip && y - o.y1 <= rise && near(p, o.p, 1600));
     if (box) { box.last = y === box.y1 + 1 ? box.last + 1 : 1; if (box.last === y - box.y0 + 1) box.first = box.last; box.y1 = y; box.rows++; } else boxes.push({ p, x0: from, x1: x, y0: y, y1: y, rows: 1, first: 1, last: 1 }); // first, last: số hàng kín liền nhau ở trên cùng và dưới cùng
   }
-  const real = boxes.filter(o => { const tall = o.y1 - o.y0 + 1; return tall >= 7 && o.first >= 2 && o.last >= 2 && tall - o.rows >= tall * 0.25; });
+  const real = boxes.filter(o => { const tall = o.y1 - o.y0 + 1; return o.x0 >= past && tall >= 7 && o.first >= 2 && o.last >= 2 && tall - o.rows >= tall * 0.25; });
   return real.length ? Math.min(...real.map(o => o.x0)) : w;
 }
 

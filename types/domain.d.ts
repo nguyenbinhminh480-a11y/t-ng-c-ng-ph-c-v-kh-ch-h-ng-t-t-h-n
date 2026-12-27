@@ -513,13 +513,15 @@ interface FittedCandle {
   sure: boolean;
 }
 
-/** Một cách đọc đã đo hẳn. sum: tổng bằng chứng, đã trừ giá của mỗi màu; clear: bao nhiêu phần nến đọc rõ. */
+/** Một cách đọc đã đo hẳn. sum: tổng bằng chứng, đã trừ giá của mỗi màu; clear: bao nhiêu phần nến đọc rõ; joined: các nến nối liền nhau tới đâu, từ 0 tới 1. ev: cách cân đã học được từ ảnh này. */
 interface Measured {
   r: ReadingCandidate;
   cs: FittedCandle[];
   bare: boolean;
+  ev: import('../web/js/core/reader/evidence.js').Evidence;
   sum: number;
   clear: number;
+  joined: number;
 }
 
 interface ReadChartCandle {

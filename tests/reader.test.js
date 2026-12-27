@@ -11,7 +11,7 @@ import { decode } from '../web/js/core/codec.js';
 import { scan } from '../web/js/core/match.js';
 import { prepare } from '../web/js/core/score.js';
 import { against, looks } from '../web/js/core/shape.js';
-import { dice, drawChart, market } from './draw-chart.js';
+import { dice, drawChart, market, phone, sheet } from './draw-chart.js';
 
 function png(buf) { // PNG 8 bit, không xen dòng
   let at = 8, w, h, ch; const parts = [];
@@ -369,4 +369,50 @@ test('vùng ảnh bị axis() cắt hẹp hơn 20 điểm ảnh: báo ReadError 
     data.set(c, (y * w + x) * 4);
   }
   assert.throws(() => readChart({ width: w, height: h, data }), err => err instanceof ReadError);
+});
+
+// Đọc một vùng khoanh trên ảnh: phải ra đúng những nến ấy, mỗi số lệch không quá một điểm ảnh.
+function same(img, truth, say, crop) {
+  const { candles } = readChart(img, crop); assert.equal(candles.length, truth.length, `${say}: số nến`);
+  candles.forEach((q, i) => { for (const k of ['o', 'h', 'l', 'c']) assert.ok(Math.abs(q[k] - truth[i][k]) <= 1.01, `${say}: nến ${i} ${k} đọc ${q[k]}, thật ${truth[i][k]}`); });
+}
+
+test('ảnh chỉ có ba, bốn nến vẫn đọc đúng từng điểm', () => {
+  for (const [name, how] of Object.entries({ tối: {}, sáng: { dark: false }, rỗng: { hollow: true }, 'sáng, rỗng': { dark: false, hollow: true } })) for (const n of [3, 4]) for (const [pitch, body, pen] of [[12, 7, 1], [20, 15, 1], [44, 37, 2]]) for (const seed of [1, 2]) {
+    const { img, truth } = drawChart(zoom(market(n, dice(seed)), 1 + pen), { pitch, body, pen, ...how }); same(img, truth, `${n} nến ${name}, nhịp ${pitch}, bộ ${seed}`);
+  }
+});
+
+test('vùng khoanh có đúng một vạch lưới dọc thì vạch đó không phải chỗ trục giá bắt đầu', () => {
+  const GRID = [32, 38, 52];
+  for (const k of [5, 8, 12]) for (const [pitch, body] of [[14, 9], [24, 17]]) {
+    const { img, truth } = drawChart(zoom(market(30, dice(k)), 2), { pitch, body }), crop = { x: 40 + 6 * pitch - 3, y: 0, w: k * pitch + 2, h: img.height }, at = crop.x + Math.round(crop.w * 0.72);
+    for (let y = 0; y < img.height; y++) { const q = 4 * (y * img.width + at); if (img.data[q] < 40 && img.data[q + 1] < 40) img.data.set(GRID, q); } // vạch nằm sau nến
+    same(img, truth.slice(6, 6 + k), `${k} nến, nhịp ${pitch}`, crop);
+  }
+});
+
+test('nút Bán màu đỏ nằm dưới mấy nến cuối trông như nhãn giá, nhưng nến cuối vẫn được đọc', () => {
+  for (const [pitch, body, pen] of [[12, 9, 1], [30, 25, 2], [44, 39, 2]]) for (const n of [14, 25]) for (const button of [0, 1.5, 2.5]) {
+    const { img, truth } = phone(zoom(market(n, dice(3)), pen + 1), { pitch, body, pen }, button); same(img, truth, `${n} nến, nhịp ${pitch}, nút cách trục giá ${button} nhịp`);
+  }
+});
+
+test('khoanh nhầm vào trục giá, vào chữ phía trên hay ô khối lượng phía dưới thì báo lỗi, không bịa nến', async () => {
+  for (const f of (await readdir(dir)).filter(f => f.endsWith('.json'))) {
+    const T = JSON.parse(await readFile(path.join(dir, f))).truth, img = png(await readFile(path.join(dir, f.replace('json', 'png')))), { width: W, height: H } = img, half = H >> 1;
+    const x = Math.round(T.at(-1)[0] + (T.at(-1)[0] - T[0][0]) / (T.length - 1) + 4), high = Math.round(Math.min(...T.map(t => -t[2])) - 4), low = Math.round(Math.max(...T.map(t => -t[3])) + 4); // cột sau cây cuối, hàng trên và hàng dưới cả dãy nến
+    for (const [say, crop] of Object.entries({ 'cả trục giá': { x, y: 0, w: W - x, h: H }, 'nửa trên trục giá': { x, y: 0, w: W - x, h: half }, 'nửa dưới trục giá': { x, y: half, w: W - x, h: H - half }, 'phía trên nến': { x: 0, y: 0, w: W, h: high }, 'phía dưới nến': { x: 0, y: low, w: W, h: H - low } })) assert.throws(() => readChart(img, crop), ReadError, `${f}: ${say}`);
+  }
+});
+
+test('lịch lãi lỗ, bản đồ nhiệt, bảng giá, dòng số trên trục giá cũng xanh đỏ và đều nhau mà không thành nến', () => {
+  const tint = rnd => rnd() > 0.5 ? GREEN : RED;
+  const draw = {
+    'lịch lãi lỗ': rnd => { const c = 40 + Math.floor(rnd() * 60), { img, box, digits } = sheet(7 * c + 30, 5 * c + 30); for (let i = 0; i < 35; i++) { const x = 12 + (i % 7) * (c + 2), y = 12 + Math.floor(i / 7) * (c + 2); box(x, y, c - 2, c - 2, tint(rnd)); digits(x + 6, y + 6, 3, WHITE); } return img; },
+    'bản đồ nhiệt': rnd => { const { img, box, digits } = sheet(420, 600); for (let y = 0; y < 600;) { const h = 50 + Math.floor(rnd() * 60); for (let x = 0; x < 420;) { const w = 50 + Math.floor(rnd() * 80); box(x, y, w, h, tint(rnd)); digits(x + 12, y + (h >> 1), 3, WHITE); x += w + 2; } y += h + 2; } return img; },
+    'bảng giá': rnd => { const { img, box, digits } = sheet(400, 600); for (let y = 10; y < 580; y += 40) { digits(14, y + 9, 4, WHITE); digits(180, y + 9, 7, SILVER); box(300, y, 80, 28, tint(rnd)); digits(315, y + 10, 5, WHITE); } return img; },
+    'dòng số trên trục giá': rnd => { const m = 1 + Math.floor(rnd() * 3), { img, box, digits } = sheet(110 * m, 400 * m), x = (10 + Math.floor(rnd() * 20)) * m, step = (28 + Math.floor(rnd() * 30)) * m; box(x, 0, m, 400 * m, ASH); for (let y = 12 * m; y < 390 * m; y += step) digits(x + 10 * m, y, 7, SILVER, m); return img; },
+  };
+  for (const [name, make] of Object.entries(draw)) for (let seed = 1; seed <= 6; seed++) { const img = make(dice(seed * 77)); assert.throws(() => readChart(img), ReadError, `${name} ${seed}`); }
 });
