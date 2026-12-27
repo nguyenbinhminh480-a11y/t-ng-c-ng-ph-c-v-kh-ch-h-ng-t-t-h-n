@@ -41,10 +41,10 @@ export class Results {
       const rows = await aftermath(hits, n, ahead || n, stop.signal);
       if (stop.signal.aborted) return false;
       const checkShape = n > 1 && fine(n) > 0;
-      this.found = {
-        ...found,
-        hits: rows.map(x => ({ ...x, realPrice, odd: checkShape ? unlike(sample, x.px, n) : null })),
-      };
+      /** @type {DisplayHit[]} */
+      const shown = [];
+      for (const x of rows) shown.push({ ...x, realPrice, odd: checkShape ? unlike(sample, x.px, n) : null });
+      this.found = { ...found, hits: shown };
       this.#draw();
       return true;
     } catch (e) {

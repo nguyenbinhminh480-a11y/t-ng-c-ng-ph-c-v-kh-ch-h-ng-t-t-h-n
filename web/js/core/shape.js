@@ -39,7 +39,8 @@ function lookCandle(px, j, len, rangeSum, isFirst, mask = ~0) {
   let flags = c > o ? UP : c < o ? DOWN : 0;
   if (10 * scaledBody <= rangeSum) flags |= TINY;
   if (5 * scaledBody >= 3 * rangeSum) {
-    flags |= 5 * scaledBody >= 4 * rangeSum ? SOLID | BIG : SOLID;
+    flags |= SOLID;
+    if (5 * scaledBody >= 4 * rangeSum) flags |= BIG;
   }
   if (mask & (HAMMER | STAR)) {
     const upWick = len * (h - top);

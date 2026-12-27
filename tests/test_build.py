@@ -3,6 +3,7 @@ import email.utils
 import hashlib
 import json
 import pathlib
+import shutil
 import stat
 import subprocess
 import sys
@@ -125,8 +126,10 @@ class Codec(unittest.TestCase):
             "});\n"
             "console.log(JSON.stringify({ out, rejected }));\n"
         )
+        node = shutil.which("node")
+        self.assertIsNotNone(node)
         res = subprocess.run(
-            ["node", "--input-type=module", "-e", script],
+            [node, "--input-type=module", "-e", script],
             input=json.dumps(payload).encode(),
             capture_output=True,
             cwd=root,
@@ -850,6 +853,29 @@ class ToolingSecurityHardening(unittest.TestCase):
                 build.main()
             self.assertIn("1 dãy hỏng", str(ctx.exception))
             self.assertEqual(man_path.read_text(), original)
+
+    def test_fetch_get_rejects_non_https_urls(self):
+        with mock.patch.object(fetch.urllib.request, "urlopen") as open_mock:
+            for bad in ("file:///etc/passwd", "http://data.binance.vision/a.zip", "https:///no-host", "ftp://example.com/a"):
+                with self.assertRaisesRegex(ValueError, "https://"):
+                    fetch.get(bad, tries=2)
+            open_mock.assert_not_called()
+
+    def test_fetch_s3_page_rejects_doctype_and_entity(self):
+        xxe = b'<?xml version="1.0"?><!DOCTYPE foo [<!ENTITY xxe SYSTEM "file:///etc/passwd">]><ListBucketResult/>'
+        with self.assertRaisesRegex(ValueError, "DOCTYPE/ENTITY"):
+            fetch._s3_page(xxe)
+        with self.assertRaisesRegex(ValueError, "DOCTYPE/ENTITY"):
+            fetch._s3_page("<!doctype html><ListBucketResult/>")
+
+    def test_vendor_package_rejects_traversal_and_bad_url(self):
+        import vendor
+
+        with mock.patch.object(vendor.urllib.request, "urlopen") as open_mock:
+            for bad in ("../evil@1.0.0", "pkg/../../evil@1.0.0", "pkg@1.0.0?x=1", "pkg@1.0.0#frag", "@1.0.0", "pkg@"):
+                with self.assertRaisesRegex(ValueError, "không hợp lệ"):
+                    vendor.package(bad, "sha512-x")
+            open_mock.assert_not_called()
 
 
 if __name__ == "__main__":

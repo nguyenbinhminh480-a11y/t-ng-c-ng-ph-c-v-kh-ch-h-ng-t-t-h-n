@@ -1,5 +1,6 @@
 """Nén và giải tệp nến bằng chính mã của trang, chạy trong Node: phần đọc và mô tả định dạng ở web/js/core/codec.js, phần nén ở tools/codec.mjs."""
 import pathlib
+import shutil
 import subprocess
 
 import numpy as np
@@ -8,7 +9,10 @@ CLI = pathlib.Path(__file__).with_suffix(".mjs")
 
 
 def _node(op, data):
-    r = subprocess.run(["node", CLI, op], input=data, capture_output=True, check=False)
+    node = shutil.which("node")
+    if not node:
+        raise FileNotFoundError("không tìm thấy lệnh node trong PATH")
+    r = subprocess.run([node, str(CLI), op], input=data, capture_output=True, check=False)
     if r.returncode:
         said = r.stderr.decode()
         raise ValueError(next((x[7:] for x in said.splitlines() if x.startswith("Error: ")), said))

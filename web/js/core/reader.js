@@ -52,7 +52,9 @@ function continuity(cs, up) {
 }
 
 /** Mọi cách đọc ảnh theo một cách hiểu màu nến, kèm điểm hợp lý. Cách nào chắc chắn không tới điểm least thì bỏ ngay khi biết.
- * @param {MaskState} m @param {ReaderView} v @param {RgbTuple} bg @param {PairGuess} guess @param {readonly RgbTuple[]} vivid @param {number} least @returns {Generator<ReadingCandidate>} */
+ * @param {MaskState} m @param {ReaderView} v @param {RgbTuple} bg @param {PairGuess} guess @param {readonly RgbTuple[]} vivid @param {number} least
+ * @yields {ReadingCandidate}
+ * @returns {Generator<ReadingCandidate>} */
 function* readings(m, v, bg, { pair, edges: rims, shared }, vivid, least) {
   /** điểm cao nhất có thể có với chừng này nến và chừng này điểm mang màu nến; nhích lên một chút để sai số làm tròn không bỏ nhầm @param {number} n @param {number} mass */
   const most = (n, mass) => m.purity ** 2 * Math.min(1, n / 12) * Math.sqrt(n * (mass + 1)) * (1 + 1e-9);
@@ -115,7 +117,7 @@ export function readChart(img, crop, colors) {
   const tries = colors != null ? [{ pair: colors, edges: [null, null], shared: false }] : found.pairs;
   if (!tries.length) throw new ReadError('Không thấy hai màu nến trong ảnh. Hãy khoanh sát phần nến, hoặc tự chỉ màu nến.');
   /** @type {ReadingCandidate[]} */ const all = []; let top = 0;
-  for (const guess of tries) for (const r of readings(m, v, bg, guess, vivid, top * WORTH)) { all.push(r); top = Math.max(top, r.rank); }
+  for (const cand of tries) for (const r of readings(m, v, bg, cand, vivid, top * WORTH)) { all.push(r); top = Math.max(top, r.rank); }
   const first = all.sort((a, b) => b.rank - a.rank)[0];
   /** @param {ReadingCandidate} r @param {number} least số nến ít nhất */
   const sound = (r, least) => r.cs.length >= least && r.fill >= 0.6 && r.smooth >= 0.15 && r.cover >= 0.3;

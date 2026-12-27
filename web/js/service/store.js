@@ -397,23 +397,24 @@ export class Store {
     const root = rootOf(tf);
     const into = Object.keys(this.tf)
       .filter(f => f !== tf && tfs.includes(f) && rootOf(f) === tf)
-      .map(f => ({ tf: f, of: /** @type {string} */ (via(f)), ...this.#grid(f) }));
+      .map(f => {
+        const g = this.#grid(f);
+        return { tf: f, of: /** @type {string} */ (via(f)), start: g.start, step: g.step };
+      });
     const short = meta.count - last * this.block <= this.overlap;
     const tail = this.#tail(tf).toCandleTail();
     return meta.blocks.map((_, b) => {
       const first = b * this.block;
       const { url, hash, n } = this.#part(tf, b);
+      const starts = b === last ? undefined : this.block;
+      const open = (b > 0 ? LEFT : 0) | (b < last ? RIGHT : 0);
+      const tailArg = b === last || (short && b === last - 1) ? tail : undefined;
+      if (root === tf) {
+        return { store: this, tf, first, n, starts, open, tail: tailArg, url, hash, grid: this.#grid(tf), into };
+      }
       return {
-        store: this,
-        tf,
-        first,
-        n,
-        starts: b === last ? undefined : this.block,
-        open: (b > 0 ? LEFT : 0) | (b < last ? RIGHT : 0),
-        tail: b === last || (short && b === last - 1) ? tail : undefined,
-        ...(root === tf
-          ? { url, hash, grid: this.#grid(tf), into }
-          : { root, under: this.#under(root, tf, first, first + n).list, seam: this.#seam(tf) }),
+        store: this, tf, first, n, starts, open, tail: tailArg,
+        root, under: this.#under(root, tf, first, first + n).list, seam: this.#seam(tf),
       };
     });
   }

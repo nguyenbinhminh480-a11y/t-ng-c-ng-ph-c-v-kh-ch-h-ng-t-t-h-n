@@ -16,6 +16,7 @@ import json
 import pathlib
 import sys
 import tarfile
+import urllib.parse
 import urllib.request
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -23,9 +24,24 @@ BOOK = ROOT / "tools" / "vendor.json"
 KEEP = ["kern", "mark", "mkmk", "ccmp", "locl", "tnum", "calt"]
 
 
+def _require_npm_registry_url(url):
+    parsed = urllib.parse.urlsplit(url)
+    if (
+        parsed.scheme != "https"
+        or parsed.netloc != "registry.npmjs.org"
+        or parsed.query
+        or parsed.fragment
+        or ".." in parsed.path.split("/")
+    ):
+        raise ValueError(f"URL gói npm không hợp lệ: {url!r}")
+    return url
+
+
 def package(name, integrity):
     pkg, version = name.rsplit("@", 1)
-    url = f"https://registry.npmjs.org/{pkg}/-/{pkg.split('/')[-1]}-{version}.tgz"
+    if not pkg or not version or "\\" in pkg or "\\" in version or "?" in name or "#" in name:
+        raise ValueError(f"Tên gói npm không hợp lệ: {name!r}")
+    url = _require_npm_registry_url(f"https://registry.npmjs.org/{pkg}/-/{pkg.split('/')[-1]}-{version}.tgz")
     with urllib.request.urlopen(url, timeout=60) as resp:
         data = resp.read()
     got = "sha512-" + base64.b64encode(hashlib.sha512(data).digest()).decode()
