@@ -22,7 +22,7 @@ Mọi tệp trong `web/js/` (trừ 4 điểm vào ghép tầng) thuộc đúng m
                       Được gọi: core, io           |  Cấm: DOM/window
                     │
                     ▼
-  core/     (20 tệp)  Thuật toán thuần hàm, tất định (deterministic)
+  core/     (21 tệp)  Mô hình miền (candles/TailBuffer, context enums), cấu trúc dữ liệu (ds.js: Deque, TopKHeap, SpacingFilter, JobGraph) và thuật toán thuần hàm
                       Được gọi: core               |  Cấm: DOM, mạng, Storage, timer, Date.now, Math.random
 ```
 
