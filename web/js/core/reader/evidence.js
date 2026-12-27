@@ -2,14 +2,12 @@
 // không cho điểm bên nào. Nến là cách chia "ngoài, râu, thân, râu, ngoài" có tổng điểm cao nhất.
 import { median } from './color.js';
 
-/** @typedef {ReturnType<Evidence['peak']>} PeakCandle */
-/** @typedef {{ out: Float64Array, wick: Float64Array, body: Float64Array, up: Float64Array, down: Float64Array, slimUp: Float64Array, slimDown: Float64Array, high: Int32Array, low: Int32Array }} ChannelEvidence */
 /** @typedef {import('./paint.js').Paint} Paint */
 
 const BODY = 1.4; // hai bên râu có mực hay không nói rõ hơn chính cột râu
 export const IDLE = 0.03; // hoà nhau thì coi là ngoài nến, không phải râu
 const ROWS = 3; // ít hàng hơn thế thì không đủ để nói râu lệch
-const VOID = 30; // nến không đứt quãng: gặp hàng trống là hết nến, thứ ở bên kia là mũi tên hay chữ. Nét vẽ càng dày thì hàng trống càng nặng ký
+const VOID = 30; // gặp hàng trống là hết nến, thứ ở bên kia là mũi tên hay chữ. Nét vẽ càng dày thì hàng trống càng nặng ký
 /** mức mực 0..1 thành điểm -1..1 @param {number} x */
 const sure = x => Math.max(-1, Math.min(1, (x - 0.5) * 3));
 
@@ -26,10 +24,8 @@ export class Evidence {
     /** @returns {ChannelEvidence} */
     const make = () => ({ out: new Float64Array(n), wick: new Float64Array(n), body: new Float64Array(n), up: new Float64Array(n), down: new Float64Array(n), slimUp: new Float64Array(n), slimDown: new Float64Array(n), high: new Int32Array(n), low: new Int32Array(n) });
     this.paint = paint; this.hollow = paint.hollow; this.rim = paint.w1 - paint.w0 + 1; this.full = new Float64Array(n); this.ring = new Float64Array(n); // rim: viền dày bằng nét râu
-    // Theo từng màu. out, wick, body: tổng điểm cộng dồn tới từng hàng. up[b], high[b]: râu trên tốt nhất và đầu râu nếu thân bắt đầu ở hàng b.
-    // down[c], low[c]: râu dưới tốt nhất và đầu râu nếu thân hết trước hàng c. slimUp, slimDown: như up, down, cho nến rỗng mà thân thấp hơn tall(k). Mỗi lần weigh() ghi đè lên lần trước.
     /** @type {[null, ChannelEvidence, ChannelEvidence]} */
-    this.k = [null, make(), make()];
+    this.k = [null, make(), make()]; // theo từng màu; mỗi lần weigh() ghi đè lên lần trước
   }
 
   /** nến có thể lệch mấy cột so với nhịp đều @returns {number} */
@@ -56,8 +52,8 @@ export class Evidence {
     return pick;
   }
 
-  /** Ô chưa đọc ra nến, như nến bị mép ảnh cắt: chưa biết nến cao từ đâu tới đâu, mà đếm mực trên cả cột thì chữ và nhãn cũng thành mực của nến.
-   * Nên cân thử trước để biết nến ở những hàng nào, rồi mới chọn chỗ theo mực của đúng những hàng đó. Nến bị cắt thì nhích qua lại một cột vẫn đủ mực như nhau: khi đó chỗ nào thấy râu thì theo. @param {number} slot @returns {number} */
+  /** Ô chưa đọc ra nến, như nến bị mép ảnh cắt: cân thử để biết nến ở những hàng nào rồi mới chọn chỗ theo mực của đúng những hàng đó, kẻo chữ và nhãn cũng thành mực của nến.
+   * Nến bị cắt thì nhích một cột vẫn đủ mực như nhau: khi đó chỗ nào thấy râu thì theo. @param {number} slot @returns {number} */
   settle(slot) {
     const { w, y0, bw } = this.paint, L = this.paint.left(slot), r = this.#slack(), says = new Map(); this.weigh(slot, L); let best = this.strongest(); says.set(0, best.t);
     for (const shift of [-1, 1, -2, 2]) { if (Math.abs(shift) > r) break; this.weigh(slot, L + shift); const q = this.strongest(); says.set(shift, q.t); if (q.t > best.t + 0.5) best = q; }
@@ -73,7 +69,7 @@ export class Evidence {
 
   /** Nến rỗng chỉ rỗng ở giữa. Thân thấp hơn mức này thì viền trên dính viền dưới, trông y như nến đặc. @param {1 | 2} k */
   tall(k) { return this.hollow[k] ? 2 * this.rim : 1; }
-  /** Điểm của nến có thân ở các hàng [b, c). Hai loại nến chung một màu thì nến rỗng thân thấp được chấm y như nến đặc: tăng hay giảm là do hai nến bên cạnh nói.
+  /** Điểm của nến có thân ở các hàng [b, c). Hai loại nến chung một màu thì nến rỗng thân thấp được chấm như nến đặc: tăng hay giảm là do hai nến bên cạnh nói.
    * @param {1 | 2} k @param {number} b @param {number} c @returns {number} */
   score(k, b, c) {
     const slim = c - b < this.tall(k), same = slim && this.paint.shared, e = this.k[same ? k === 1 ? 2 : 1 : k], own = slim && !same;
@@ -148,7 +144,7 @@ export class Evidence {
     }
   }
 
-  /** Nến rỗng tô ruột bằng màu nền thì có khe mà vẫn là một cây: vạch giá cùng màu nền cắt ngang nến, hay thân mỏng quá nên không được vẽ. Khe đó không dày hơn nét râu, và ngay trên, ngay dưới nó vẫn là màu râu.
+  /** Nến rỗng tô ruột bằng màu nền thì có khe mà vẫn là một cây: vạch giá cùng màu nền cắt ngang, hay thân mỏng quá nên không được vẽ. Khe đó không dày hơn nét râu, ngay trên và ngay dưới vẫn là màu râu.
    * @param {1 | 2} k @param {number} L @param {number} from @param {number} to */
   #pierced(k, L, from, to) {
     const { paint, hollow } = this, { w, w0, w1, bw, y0, rows } = paint, most = w1 - w0 + 1; if (to - from > most || !(hollow[1] || hollow[2])) return false;
@@ -173,7 +169,7 @@ export class Evidence {
     }
   }
 
-  /** Cột khối lượng đặc màu ở ô riêng bên dưới không bao giờ là thân nến: từ hàng này trở xuống thì bỏ. Râu chạm vào cột thì mực chạy liền tới tận đỉnh nến, nên đỉnh cột đo ở hai bên râu. @param {number} slot */
+  /** Từ hàng này trở xuống là cột khối lượng đặc màu, không phải thân nến. Râu chạm vào cột thì mực chạy liền tới tận đỉnh nến, nên đỉnh cột đo ở hai bên râu. @param {number} slot */
   #floor(slot) {
     const { drop, w, bw, w0, w1, y0, rows } = this.paint; if (!drop) return rows;
     const L = this.paint.left(slot), tops = [];
@@ -181,12 +177,10 @@ export class Evidence {
     return median(tops) - y0;
   }
 
-  /** Nến hợp lý nhất của màu k trong ô vừa cân: t là điểm, thân ở các hàng [b, c), đầu râu ở a và d.
-   * @param {1 | 2} k @returns {{ t: number, k: 1 | 2, b: number, c: number, a: number, d: number }} */
+  /** Nến hợp lý nhất của màu k trong ô vừa cân. @param {1 | 2} k @returns {PeakCandle} */
   peak(k) {
     const { up, down, high, low } = this.k[k], { rows } = this.paint, tall = this.tall(k); let most = -Infinity, arg = 0;
-    /** @type {{ t: number, k: 1 | 2, b: number, c: number, a: number, d: number }} */
-    let pick = { t: -Infinity, k, b: 0, c: 0, a: 0, d: 0 };
+    /** @type {PeakCandle} */ let pick = { t: -Infinity, k, b: 0, c: 0, a: 0, d: 0 };
     for (let h = 1; h < tall; h++) for (let b = 0; b + h <= rows; b++) { const t = this.score(k, b, b + h); if (t > pick.t) pick = { t, k, b, c: b + h, a: /** @type {number} */ (high[b]), d: /** @type {number} */ (low[b + h]) }; }
     for (let b = rows - tall; b >= 0; b--) {
       const db1 = /** @type {number} */ (down[b + tall]);
@@ -197,4 +191,20 @@ export class Evidence {
     return pick;
   }
   strongest() { const a = this.peak(1), b = this.peak(2); return a.t >= b.t ? a : b; }
+  /** Nến hợp lý nhất trong ô vừa cân mà có mép thân cách mép thân của nến by bên cạnh không quá near hàng. Để nhận ô sát mép khi cây mạnh nhất ở đó hở giá một quãng, hay cùng cột còn thứ to và đậm hơn
+   * như nút Bán dưới chart; nhận rồi thì thân nằm đâu vẫn do thread() trong fit.js nói. @param {PeakCandle} by @param {number} near @returns {PeakCandle} */
+  beside(by, near) {
+    const { rows } = this.paint;
+    /** @type {PeakCandle} */ let pick = { t: -Infinity, k: 1, b: 0, c: 0, a: 0, d: 0 };
+    for (const k of /** @type {const} */ ([1, 2])) {
+      const { high, low } = this.k[k];
+      /** @param {number} b @param {number} c */
+      const ask = (b, c) => { const t = this.score(k, b, c); if (t > pick.t) pick = { t, k, b, c, a: /** @type {number} */ (high[b]), d: /** @type {number} */ (low[c]) }; };
+      for (const edge of [by.b, by.c]) for (let r = Math.max(0, edge - near); r <= Math.min(rows, edge + near); r++) {
+        for (let c = r + 1; c <= rows; c++) ask(r, c);
+        for (let b = 0; b < r; b++) ask(b, r);
+      }
+    }
+    return pick;
+  }
 }

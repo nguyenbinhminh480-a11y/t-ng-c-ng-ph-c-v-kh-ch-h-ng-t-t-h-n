@@ -9,7 +9,7 @@ Con số không nhúc nhích thì thay đổi đó vô ích, dù nghe hợp lý 
 
 | Con số | Lệnh đo | Mốc hiện tại | Tự dao động |
 |---|---|---|---|
-| Ảnh đọc đúng, ảnh tìm lại đúng đoạn | `node tests/bench/run.mjs moc` (nửa phút) | `tests/moc.json` | Không, máy nào cũng ra cùng số: 432 ảnh đã cất sẵn: 240 ảnh thường gặp, 96 ảnh kiểu lạ (tên bắt đầu bằng `la`), 96 ảnh chỉ 5 đến 15 nến (`it`). Ảnh vẽ mới thì khác: riêng việc đổi bản trình duyệt đã làm lệch tới 9 ảnh |
+| Ảnh đọc đúng, ảnh tìm lại đúng đoạn, vùng khoanh đọc đúng, vùng và ảnh không có nến thì báo lỗi | `node tests/bench/run.mjs moc` (40 giây) | `tests/moc.json` | Không, máy nào cũng ra cùng số: 432 ảnh đã cất sẵn: 240 ảnh thường gặp, 96 ảnh kiểu lạ (tên bắt đầu bằng `la`), 96 ảnh chỉ 5 đến 15 nến (`it`), và 31 ảnh không phải chart nến trong `tests/bench/khac`. Ảnh vẽ mới thì khác: riêng việc đổi bản trình duyệt đã làm lệch tới 9 ảnh |
 | Thời gian một lượt tìm cả kho | `node tests/bench/speed.cjs` (nửa phút) | `README.md` | Khoảng 20%: đo bản cũ và bản mới sát nhau |
 | Tín hiệu bối cảnh khớp với mẫu, và hình phải nhường bao nhiêu | `node tests/bench/context.mjs` (20 giây) | `README.md` | Không: lần nào cũng đúng những mẫu đó |
 | Khả năng báo trước giá | `node tests/bench/forecast.mjs 6000` (5 phút) | 51% | Khoảng 1,5 điểm |
@@ -21,8 +21,8 @@ Con số không nhúc nhích thì thay đổi đó vô ích, dù nghe hợp lý 
 3. **Viết một câu:** "Hỏng vì A. Sửa B thì số tăng từ X lên khoảng Y." Không viết được thì chưa hiểu nguyên nhân, quay lại bước 2.
 4. **Sửa đúng một thứ, đo lại** bằng lệnh trong bảng.
 5. **Xác nhận trên những ca chưa ai xem, so thẳng với bản gốc.** Ca quen tốt lên mà ca mới đứng yên là học tủ, coi như không ăn thua. Có ca đang đúng thành sai thì phải hiểu vì sao trước khi giữ.
-   - Ảnh: `SO=HEAD SEED=41,42 node tests/bench/run.mjs 80` (1 phút) vẽ ảnh mới rồi cho cả hai bản mã đọc cùng những ảnh đó. Bộ 1 đến 40 đã xem rồi; dùng thêm bộ nào thì sửa số ở dòng này.
-   - Ảnh kiểu lạ: `LA=1 SO=HEAD SEED=14,15 node tests/bench/run.mjs 96`, bộ 1 đến 13 đã xem rồi. Ảnh ít nến: `IT=1 SO=HEAD SEED=6,7 node tests/bench/run.mjs 96`, bộ 1 đến 5 đã xem rồi.
+   - Ảnh: `SO=HEAD SEED=47,48 node tests/bench/run.mjs 80` (1 phút) vẽ ảnh mới rồi cho cả hai bản mã đọc cùng những ảnh đó. Bộ 1 đến 46 đã xem rồi; dùng thêm bộ nào thì sửa số ở dòng này.
+   - Ảnh kiểu lạ: `LA=1 SO=HEAD SEED=22,23 node tests/bench/run.mjs 96`, bộ 1 đến 21 đã xem rồi. Ảnh ít nến: `IT=1 SO=HEAD SEED=14,15 node tests/bench/run.mjs 96`, bộ 1 đến 13 đã xem rồi.
    - Tốc độ: `git worktree add --detach /tmp/goc HEAD && WEB=/tmp/goc/web node tests/bench/speed.cjs; git worktree remove /tmp/goc`
 6. **Bỏ thử từng phần của thay đổi.** Bỏ phần nào mà số không đổi thì xoá hẳn phần đó.
 7. **Tốt lên:** ghi mốc mới vào `tests/moc.json` và `README.md`, chạy `npm run check`, commit kèm số trước và sau.

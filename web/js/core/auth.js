@@ -45,13 +45,6 @@ export function hexToBytes(hex) {
   return out;
 }
 
-/** @param {Uint8Array} bytes @returns {string} */
-export function bytesToHex(bytes) {
-  let out = '';
-  for (let i = 0; i < bytes.length; i++) out += (bytes[i] ?? 0).toString(16).padStart(2, '0');
-  return out;
-}
-
 /** So sánh hằng thời gian để tránh rò rỉ độ dài tiền tố khớp.
  * @param {Uint8Array} a @param {Uint8Array} b @returns {boolean} */
 export function timingSafeEqual(a, b) {

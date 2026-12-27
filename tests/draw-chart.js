@@ -50,6 +50,24 @@ export function drawChart(candles, { pitch = 12, body = 7, pen = 1, dark = true,
   return { img: { width, height, data }, truth };
 }
 
+// Tờ giấy một màu: box vẽ một ô đặc, digits vẽ một dòng n chữ số to gấp m lần, mỗi số cao 8 điểm và các số không hoàn toàn giống nhau.
+export function sheet(width, height, bg = DARK.bg) {
+  const data = new Uint8ClampedArray(4 * width * height);
+  const box = (x, y, w, h, c) => { for (let j = Math.max(0, y); j < Math.min(height, y + h); j++) for (let i = Math.max(0, x); i < Math.min(width, x + w); i++) data.set([...c, 255], 4 * (j * width + i)); };
+  const digits = (x, y, n, ink, m = 1) => { for (let i = 0; i < n; i++) [[0, 0, 5, 1], [0, 7, 5, 1], [0, 0, 1, 8], [4, 0, 1, 8], [0, 3, 5, 1]].forEach(([a, b, w, h], j) => { if (j < 2 || (y + 5 * i) % 29 >> (j - 2) & 1) box(x + (7 * i + a) * m, y + b * m, w * m, h * m, ink); }); };
+  box(0, 0, width, height, bg); return { img: { width, height, data }, box, digits };
+}
+
+// Cả màn hình ứng dụng sàn trên điện thoại: chart, trục giá có số, nhãn giá ở giá đóng cuối cùng, và bên dưới là nút Bán màu đỏ bắt đầu cách trục giá button nhịp nến về bên trái (0 là không có nút).
+export function phone(candles, how, button) {
+  const m = how.pen ?? 1, pad = 40, { img, truth } = drawChart(candles, { ...how, pad, line: 2 * m }), right = pad + (candles.length - 1) * how.pitch + how.body + 2, height = img.height + 150 * m, { img: out, box, digits } = sheet(right + 62 * m, height);
+  for (let y = 0; y < img.height; y++) out.data.set(img.data.subarray(4 * y * img.width, 4 * (y * img.width + right)), 4 * y * out.width);
+  for (let y = 25; y < img.height - 10 * m; y += 50) digits(right + 8 * m, y - 4 * m, 6, [178, 181, 190], m);
+  const last = truth.at(-1), at = Math.round(-last.c); box(right, at - 9 * m, 56 * m, 18 * m, last.c >= last.o ? DARK.up : DARK.down); digits(right + 8 * m, at - 4 * m, 6, LIGHT.bg, m);
+  if (button) { const x = right - Math.round(button * how.pitch); box(x, height - 40 * m, out.width - 8 * m - x, 30 * m, DARK.down); digits((x + out.width) >> 1, height - 29 * m, 4, LIGHT.bg, m); }
+  return { img: out, truth };
+}
+
 // Dãy số ngẫu nhiên lặp lại được.
 export const dice = seed => () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
 

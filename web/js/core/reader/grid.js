@@ -1,18 +1,19 @@
-// Tìm nhịp đều của các nến theo chiều ngang rồi nhận từng nến một cách sơ bộ. Kết quả ở đây chỉ để chọn cách đọc hợp lý nhất
-// và để paint.js học màu; số đo cuối cùng do fit.js làm lại từ điểm ảnh.
+// Tìm nhịp đều của các nến theo chiều ngang rồi nhận sơ từng nến, để chọn cách đọc hợp lý nhất và để paint.js học màu. Số đo cuối cùng do fit.js làm lại từ điểm ảnh.
 import { median } from './color.js';
 
+/** @typedef {{ p: number, echo: number }} Echo */
 const DARK = 40; // mực từ mức này (thang của m.ink) thì ở đó có nét vẽ
 
+/** @typedef {{ y0: number, y1: number }} Run */
 /** tâm của một mảnh @param {MaskBlob} b */
 const mid = b => (b.x0 + b.x1 + 1) / 2;
 
-/** Các mảnh cộng hưởng với từng nhịp mạnh tới đâu. Dò theo tần số 1/p với bước đều, nên góc của từng mảnh cứ mỗi bước lại quay thêm đúng một góc: chỉ cần nhân, khỏi tính sin và cos.
- * @param {readonly number[]} turn góc của từng mảnh khi tần số là 1 @param {readonly number[]} ws @param {number} from @param {number} to @param {number} hop @returns {Array<{ p: number, echo: number }>} */
+/** Các mảnh cộng hưởng với từng nhịp mạnh tới đâu. Dò theo tần số 1/p với bước đều, nên mỗi bước góc của từng mảnh quay thêm đúng một góc: chỉ cần nhân, khỏi tính sin và cos.
+ * @param {readonly number[]} turn góc của từng mảnh khi tần số là 1 @param {readonly number[]} ws @param {number} from @param {number} to @param {number} hop */
 function echoes(turn, ws, from, to, hop) {
   const n = turn.length, sum = ws.reduce((a, b) => a + b, 0), re = new Float64Array(n), im = new Float64Array(n), cos = new Float64Array(n), sin = new Float64Array(n);
   for (let i = 0; i < n; i++) { const t = /** @type {number} */ (turn[i]), w = /** @type {number} */ (ws[i]); re[i] = w * Math.cos(t * from); im[i] = w * Math.sin(t * from); cos[i] = Math.cos(t * hop); sin[i] = -Math.sin(t * hop); }
-  /** @type {Array<{ p: number, echo: number }>} */
+  /** @type {Echo[]} */
   const out = [];
   for (let freq = from; freq > to; freq -= hop) {
     let a = 0, b = 0;
@@ -25,24 +26,25 @@ function echoes(turn, ws, from, to, hop) {
   return out;
 }
 
-/** Nhịp ngang: tâm nến = x0 + p·k. Dò p cộng hưởng mạnh nhất với tâm các mảnh (mảnh lớn nặng ký hơn),
- * nên vài mảnh lạc hay nến thiếu không làm lệch pha.
+/** Nhịp ngang: tâm nến = x0 + p·k. Dò p cộng hưởng mạnh nhất với tâm các mảnh, mảnh lớn nặng ký hơn.
  * @param {MaskState} m @param {readonly MaskBlob[]} parts @returns {GridSpec[]} */
 export function grids(m, parts) {
-  /** @type {Map<number, number>} */
-  const counts = new Map(); let slim = 0; // slim: mực của những mảnh chỉ rộng một cột, là nến khi chart thu nhỏ hết cỡ trên màn hình thường
-  for (const b of parts) if (b.w < 2) slim += b.n; else if (b.w < m.w / 6) counts.set(b.w, (counts.get(b.w) || 0) + Math.min(b.n, b.w * 60));
-  /** @param {number} w */
-  const at = w => (counts.get(w - 1) || 0) + (counts.get(w) || 0) * 1.5 + (counts.get(w + 1) || 0);
-  const widths = [...counts.keys()].sort((a, b) => at(b) - at(a)), firstWidth = widths[0] ?? 1;
+  /** @typedef {Map<number, number>} WidthTally */
+  /** @type {WidthTally} */ const counts = new Map();
+  /** @type {WidthTally} */ const broad = new Map(); // mảnh rộng hơn một phần sáu ảnh: là nến khi người dùng khoanh sát vài cây, còn ở ảnh thường thì là nhãn, là mảng khối lượng
+  let slim = 0; // mực của những mảnh chỉ rộng một cột, là nến khi chart thu nhỏ hết cỡ trên màn hình thường
+  for (const b of parts) if (b.w < 2) slim += b.n; else if (b.w < m.w / 3) { const t = b.w < m.w / 6 ? counts : broad; t.set(b.w, (t.get(b.w) || 0) + Math.min(b.n, b.w * 60)); }
+  /** @param {number} w @param {WidthTally} [t] */
+  const at = (w, t = counts) => (t.get(w - 1) || 0) + (t.get(w) || 0) * 1.5 + (t.get(w + 1) || 0);
+  const wide = [...broad.keys()].sort((a, b) => at(b, broad) - at(a, broad))[0], widths = [...counts.keys()].sort((a, b) => at(b) - at(a)), firstWidth = widths[0] ?? wide ?? 1;
   /** @type {GridSpec[]} */
   const out = [];
-  for (const bw of new Set([firstWidth, widths.find(w => Math.abs(w - firstWidth) > 2) ?? firstWidth, slim > at(firstWidth) ? 1 : firstWidth])) {
+  for (const bw of new Set([firstWidth, widths.find(w => Math.abs(w - firstWidth) > 2) ?? firstWidth, slim > at(firstWidth) ? 1 : firstWidth, wide ?? firstWidth])) {
     const good = parts.filter(b => b.w >= bw * 0.7 && b.w <= bw * 1.3 + 1);
-    if (good.length < 4) continue;
+    if (good.length < 3) continue;
     const cs = good.map(mid), ws = good.map(b => Math.min(b.n, bw * 20)), sum = ws.reduce((a, b) => a + b, 0);
     const left = cs.reduce((a, b) => Math.min(a, b)), span = cs.reduce((a, b) => Math.max(a, b)) - left; // ảnh nhiều hạt có cả trăm nghìn mảnh, Math.min(...cs) sẽ tràn
-    if (span < bw * 4) continue;
+    const gaps = Math.min(4, good.length - 1); if (span < bw * gaps) continue;
     /** @param {number} p @returns {[number, number]} */
     const wave = p => {
       let re = 0, im = 0;
@@ -52,16 +54,18 @@ export function grids(m, parts) {
       }
       return [Math.hypot(re, im) / sum, Math.atan2(im, re)];
     };
-    const tried = echoes(cs.map(c => -2 * Math.PI * (c - left)), ws, 1 / Math.max(2.5, bw * 0.95), 1 / Math.min(bw * 6 + 4, span / 3), 0.12 / span);
+    const tried = echoes(cs.map(c => -2 * Math.PI * (c - left)), ws, 1 / Math.max(2.5, bw * 0.95), 1 / Math.min(bw * 6 + 4, span / Math.min(3, gaps)), 0.12 / span);
     if (!tried.length) continue;
     const top = tried.reduce((a, t) => Math.max(a, t.echo), 0);
     let j = tried.findLastIndex(t => t.echo > top * 0.9); // nhịp lớn nhất; ước số của nó cũng cộng hưởng
     if (j < 0) continue;
     // Chart làm tròn chỗ đứng của nến thì giữa ảnh có một khoảng rộng hơn, nhịp thật vì thế vang kém đi, còn một điểm chart lúc nào cũng vang hết cỡ. Đủ nhiều mảnh thì bội số vang kém một chút vẫn là nhịp.
-    const near = /** @type {{ p: number, echo: number }} */ (tried[j]).p * 1.5, far = good.length < 20 ? -1 : tried.findLastIndex(t => t.echo > top * 0.8 && t.p > near);
+    /** @param {number} i */
+    const tone = i => /** @type {Echo} */ (tried[i]);
+    const near = tone(j).p * 1.5, far = good.length < 20 ? -1 : tried.findLastIndex(t => t.echo > top * 0.8 && t.p > near);
     if (far >= 0) j = far;
-    while (j && /** @type {{ p: number, echo: number }} */ (tried[j - 1]).echo > /** @type {{ p: number, echo: number }} */ (tried[j]).echo) j--; // mới ở sườn thì leo lên tới đỉnh đã
-    let { p } = /** @type {{ p: number, echo: number }} */ (tried[j]);
+    while (j && tone(j - 1).echo > tone(j).echo) j--; // mới ở sườn thì leo lên tới đỉnh đã
+    let { p } = tone(j);
     for (let d = 0.06 * p * p / span; d > 1e-6; d /= 2) for (const q of [p - d, p + d]) if (wave(q)[0] > wave(p)[0]) p = q;
     out.push({ p, x0: left + wave(p)[1] / (2 * Math.PI) * p, bw });
   }
@@ -113,15 +117,15 @@ function measure(m, band, cx, bw, at) {
   const inky = (y, x) => /** @type {number} */ (ink[y * w + x]) >= DARK;
   /** @param {number} y @param {number} x */
   const mine = (y, x) => lab[y * w + x] === tint;
-  /** @type {Array<{ y0: number, y1: number }>} */
+  /** @type {Run[]} */
   const runs = []; // các đoạn dọc đủ rộng để là thân nến
-  /** @type {{ y0: number, y1: number } | null} */
+  /** @type {Run | null} */
   let cur = null;
   for (let y = from; y <= to; y++)
     if (/** @type {number} */ (count[y - from]) < need) cur = null; else if (cur) cur.y1 = y; else { cur = { y0: y, y1: y }; runs.push(cur); }
   // Nối hai đoạn nếu ở giữa bị đường khác che, hoặc nến rỗng chỉ có viền.
   for (let r = 0; r + 1 < runs.length;) {
-    const a = /** @type {{ y0: number, y1: number }} */ (runs[r]), b = /** @type {{ y0: number, y1: number }} */ (runs[r + 1]);
+    const a = /** @type {Run} */ (runs[r]), b = /** @type {Run} */ (runs[r + 1]);
     let covered = true, hollow = W >= 5;
     for (let y = a.y1 + 1; y < b.y0; y++) {
       let n = 0;

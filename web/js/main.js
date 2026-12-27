@@ -58,7 +58,6 @@ gate = new AuthGate(auth, {
   },
 });
 
-window.started?.();
 await edition.settle();
 settled = true;
 edition.keep(() => { void import('./ui/fresh.js').then(({ offer }) => offer(edition.swap)).catch(() => {}); }).catch(() => {});
@@ -76,7 +75,9 @@ await gate.waitUnlock();
 
 const pendingPrewarm = prewarmPromise;
 prewarmPromise = null;
+// Phần lớn mã tải ở đây. Thiếu một tệp thì guard.js nói ra, nên tải xong mới báo là trang đã chạy được.
 const { bootMatchScreen } = await loadMatchModule();
+window.started?.();
 runtime = await bootMatchScreen({
   prefs, demo, free, worker, dataUrl,
   rescue: edition.rescue,
