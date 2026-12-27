@@ -534,6 +534,17 @@ test('hai tab cùng cần một dãy nến: tab kia hỏi rồi thì tab này d�
   live.set(null); await rest(); mock.timers.tick(60000); await rest();
 });
 
+test('tab này đang hỏi dở thì lượt hỏi sau chờ cùng, không bỏ đi tay không như khi tab khác đang giữ khoá', async t => {
+  /** Khoá như của trình duyệt: ai đang giữ thì người tới sau nhận null. */
+  const taken = new Set(), locks = { request: async (name, _, work) => { if (taken.has(name)) return work(null); taken.add(name); try { return await work({ name }); } finally { taken.delete(name); } } };
+  Object.defineProperty(globalThis.navigator, 'locks', { value: locks, configurable: true }); t.after(() => { delete globalThis.navigator.locks; });
+  const f = new Feed(stores.SOL, '5m'), had = site.calls.length, early = f.poll(), late = f.poll(); // như lượt tải trước ở màn đăng nhập, rồi đăng nhập xong khi nó chưa về
+  await late; assert.ok(f.live && f.rows.length > 300, 'lượt sau xong mà chưa có nến nào: trang tưởng không gọi được sàn, tải nến trong kho về rồi đứng ở "Đang kết nối…"');
+  await early; assert.equal(site.calls.slice(had).filter(u => u.includes('/klines')).length, 1, 'hỏi sàn hai lần cho cùng một thứ');
+  taken.add('nến SOL/5m'); const rows = f.rows.at(-1); await f.poll(); assert.equal(f.rows.at(-1), rows); assert.equal(site.calls.slice(had).filter(u => u.includes('/klines')).length, 1, 'tab khác đang hỏi thì vẫn phải nhường');
+  taken.clear(); await f.poll(); assert.equal(site.calls.slice(had).filter(u => u.includes('/klines')).length, 2);
+});
+
 test('Feed.ensure() không gọi store.refresh() khi refresh:false và báo 418/429 về Live.pauseForRateLimit()', async () => {
   const f = new Feed(stores.BTC, '5m');
   await f.poll();
