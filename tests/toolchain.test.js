@@ -169,3 +169,25 @@ test('bản đóng gói dist/ phục vụ đầy đủ kho nến qua máy chủ 
     await new Promise(ok => server.close(ok));
   }
 });
+
+test('quy trình phát hành GitHub Pages đóng gói dist/ đã đóng dấu và trích đúng số hiệu bản 8 ký tự hex', async () => {
+  const { execFileSync } = await import('node:child_process');
+  const pagesYml = readFileSync(at('.github/workflows/pages.yml'), 'utf8');
+  assert.match(pagesYml, /run: npm ci --ignore-scripts/);
+  assert.match(pagesYml, /node tools\/build-web\.mjs --stamp/);
+  assert.match(pagesYml, /with: \{ path: dist \}/);
+
+  const tmpOut = mkdtempSync(path.join(os.tmpdir(), 'soi-nen-pages-cli-'));
+  try {
+    const out = execFileSync(process.execPath, [at('tools/build-web.mjs'), '--out', tmpOut, '--stamp'], {
+      cwd: ROOT,
+      encoding: 'utf8',
+    }).trim();
+    const matched = out.match(/, bản ([0-9a-f]{8})\)$/);
+    assert.ok(matched, `Đầu ra CLI tools/build-web.mjs --stamp không khớp mẫu lấy số hiệu của pages.yml: ${out}`);
+    const html = readFileSync(path.join(tmpOut, 'index.html'), 'utf8');
+    assert.ok(html.includes(`data-version="${matched[1]}"`));
+  } finally {
+    rmSync(tmpOut, { recursive: true, force: true });
+  }
+});
