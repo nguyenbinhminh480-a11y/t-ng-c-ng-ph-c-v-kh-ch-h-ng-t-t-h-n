@@ -13,7 +13,8 @@ const NO_CACHE_EXT = new Set(['.html', '.json', '.webmanifest', '.js', '.css']);
 const ROBOTS_TXT = 'User-agent: *\nDisallow: /\n';
 const AI_BOT_RE = /\b(?:GPTBot|ChatGPT-User|OAI-SearchBot|CCBot|ClaudeBot|Claude-Web|anthropic-ai|Bytespider|Amazonbot|Google-Extended|PerplexityBot|Meta-ExternalAgent|Meta-ExternalFetcher|Applebot-Extended|Diffbot|Omgilibot|Scrapy|sqlmap|nikto|nmap|masscan|zgrab|dirbuster|gobuster)\b/i;
 const PROBE_PATH_RE = /(?:^|\/)(?:\.env(?:\.|$)|\.git(?:\/|$)|\.htaccess|\.htpasswd|\.svn(?:\/|$)|\.DS_Store|wp-login\.php|wp-admin(?:\/|$)|xmlrpc\.php|phpinfo\.php|cgi-bin(?:\/|$)|actuator(?:\/|$))/i;
-const DEFAULT_RATE_LIMIT = Object.freeze({ max: 300, windowMs: 10_000 });
+// Ngưỡng mặc định 2000 lượt/10s đủ cho tải trọn 222 khối .bin + 67 mô-đun JS + tải lại cùng IP proxy mà vẫn chặn bão yêu cầu.
+const DEFAULT_RATE_LIMIT = Object.freeze({ max: 2_000, windowMs: 10_000 });
 const MAX_RATE_BUCKETS = 2048;
 export const SERVER_TIMEOUTS = Object.freeze({ headersTimeout: 15_000, requestTimeout: 30_000, keepAliveTimeout: 5_000 });
 
@@ -284,7 +285,7 @@ async function startFromEnv() {
   }
 
   const csp = process.env['SERVE_CSP'] ? process.env['SERVE_CSP'] !== 'false' : Boolean(tls);
-  const server = createStaticServer(rootDir, { ...(tls ? { tls } : {}), csp });
+  const server = createStaticServer(rootDir, { ...(tls ? { tls } : {}), csp, ...(devMode ? { rateLimit: false } : {}) });
   /** @param {number} targetPort */
   const listenOn = targetPort => new Promise((resolve, reject) => {
     /** @param {Error} err */
