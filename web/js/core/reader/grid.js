@@ -141,7 +141,7 @@ function measure(m, band, cx, bw, at) {
     for (let y = body.y0 + 2; y <= body.y1 - 2; y++) for (let x = L + 2; x <= R - 2; x++) { n++; if (!inky(y, x)) blank++; }
     k = blank > n / 2 ? 1 : 2; if (n < 4) sure = false;
   }
-  return { k, x: (L + R + 1) / 2, L, R, top: body.y0, bottom: body.y1 + 1, high: walk(m, tint, body.y0, -1, band, cols), low: walk(m, tint, body.y1, 1, band, cols) + 1, sure };
+  return { k, x: (L + R + 1) / 2, L, R, top: body.y0, bottom: body.y1 + 1, high: walk(m, tint, body.y0, -1, band, cols), low: walk(m, tint, body.y1, 1, band, cols) + 1, sure, y0: own?.y0 ?? body.y0, y1: own?.y1 ?? body.y1 };
 }
 
 /** Chuỗi nến dài nhất mà nến sau nối liền nến trước theo chiều dọc. Chữ, nhãn, nét lạc không nối được nên bị loại, kể cả khi nằm giữa chuỗi.
@@ -179,6 +179,24 @@ function solid(cs) {
   return cs;
 }
 
+/** Bao nhiêu ô đầu dãy là chữ nằm ngay trước nến đầu. Chữ cùng dòng thì cùng đỉnh cùng chân, dấu chấm dấu phẩy nằm gọn trong dòng, còn dòng khác thì cách hẳn ra.
+ * Nến thật gần như không bao giờ như vậy: trong 4.960 mép ảnh chỉ một mép có ba nến liền nhau cùng đỉnh cùng chân.
+ * @param {readonly GridCandle[]} cs @returns {number} */
+function letters(cs) {
+  /** @param {GridCandle} a @param {GridCandle} b @param {number} slack */
+  const twins = (a, b, slack) => Math.abs(a.y0 - b.y0) <= slack && Math.abs(a.y1 - b.y1) <= slack;
+  let cut = 0;
+  for (let n = 3; n <= Math.min(60, cs.length - 3); n++) {
+    const some = cs.slice(0, n), last = /** @type {GridCandle} */ (some[n - 1]), row = some.filter(a => some.filter(b => twins(a, b, 1)).length >= 3);
+    if (n >= 8 && !row.length) break;
+    if (!row.includes(last) || row.length < n * 0.7 || (row.length === 3 && !row.every(c => twins(c, last, 0)))) continue;
+    const tall = Math.max(...row.map(c => c.y1 - c.y0)), sink = Math.max(2, tall * 0.3); // chân chữ g, chữ y và dấu phẩy thò xuống dưới dòng
+    if (tall < 4 || some.some(c => row.some(r => (c.y0 < r.y0 - 1 || c.y1 > r.y1 + sink) && c.y1 >= r.y0 && c.y0 <= r.y1))) continue;
+    const rest = cs.slice(n); if (rest.filter(c => row.some(r => twins(c, r, 1))).length * 2 < rest.length) cut = n; // cả dãy đều vậy thì là nến của chart đi ngang
+  }
+  return cut;
+}
+
 /** Dãy nến sơ bộ theo một nhịp, hoặc null.
  * @param {MaskState} m @param {MaskBand} band @param {GridSpec} grid @returns {GridCandle[] | null} */
 export function extract(m, band, grid) {
@@ -209,6 +227,7 @@ export function extract(m, band, grid) {
   }
   cs.length -= tail;
   while (cs.length > 5 && !(/** @type {GridCandle} */ (cs[cs.length - 1])).sure) cs.pop(); // chữ số trên trục giá
+  cs = cs.slice(letters(cs));
   const least = 0.2 * median(cs.filter(c => c.sure).map(c => c.low - c.high)); // chữ và nhãn bên trái: bé hơn hẳn nến, lại không ra thân nến
   while (cs.length > 5 && cs[0] && !cs[0].sure && cs[0].low - cs[0].high < least) cs.shift();
   return cs;
