@@ -57,10 +57,11 @@ try {
   // Đợi tối đa hai giây cho trang nhận được một trong những sự kiện này, vì máy bận thì nó tới trễ. -> có tới không
   const comes = async (...types) => { for (let k = 0; k < 20; k++) { if (await run(types => window.seen.some(s => types.includes(s.split(' ')[0])), types)) return true; await pause(100); } return false; };
   // Ngón tay của iPhone, hay chuột của máy Mac, đặt xuống ở điểm đầu, đi qua những điểm sau rồi nhấc lên.
-  // Nhịp cuối dời tay mà không nhấn gì: iPhone giả lập chỉ nhấc tay khi thấy một nhịp như thế, còn lệnh nhấc của trình điều khiển thì nó không hiểu, và cú chạm sau thành ngón thứ hai, không bấm được nút nào.
+  // Nhấc tay là một lệnh riêng: iPhone giả lập không hiểu nhịp nhấc của trình điều khiển, suốt một lệnh nó coi như tay còn nhấn. Lệnh sau mở đầu bằng tay không nhấn,
+  // nên chỉ cần trỏ lại đúng chỗ là ngón tay nhấc lên ở đó. Bảo trình điều khiển thả hết ra (DELETE) thì tay cũng nhấc, nhưng nhấc ở góc màn hình, và iPhone không coi đó là một cú chạm.
   const hand = async (...at) => {
-    const [from, ...on] = at.map(([x, y], k) => ({ type: 'pointerMove', duration: k ? 250 : 0, x, y })), press = [{ type: 'pointerDown', button: 0 }, ...on, { type: 'pointerUp', button: 0 }];
-    await go('/actions', { actions: [{ type: 'pointer', id: 'tay', parameters: { pointerType: KIND === 'iphone' ? 'touch' : 'mouse' }, actions: [from, ...press, { ...(on.at(-1) ?? from), duration: 0 }] }] });
+    const [from, ...on] = at.map(([x, y], k) => ({ type: 'pointerMove', duration: k ? 250 : 0, x, y })), last = { ...(on.at(-1) ?? from), duration: 0 };
+    for (const actions of [[from, { type: 'pointerDown', button: 0 }, ...on, { type: 'pointerUp', button: 0 }], [last]]) await go('/actions', { actions: [{ type: 'pointer', id: 'tay', parameters: { pointerType: KIND === 'iphone' ? 'touch' : 'mouse' }, actions }] });
     if (!await comes('up', 'cancel')) { await call('DELETE', `/session/${id}/actions`); log(`trình điều khiển chưa nhấc tay, bảo nó nhấc: ${await comes('up', 'cancel') ? 'được' : 'vẫn chưa'}`); }
   };
   const drag = async (sel, dx, dy) => {
