@@ -188,16 +188,16 @@ export class SpacingFilter {
   }
 }
 
-/** Đồ thị phụ thuộc DAG (O(V+E)) cho khối gốc và khối gộp khung. @template TJob @template TPart */
+/** Đồ thị phụ thuộc DAG (O(V+E)): khối gộp khung đợi các khối gốc, chỗ nối hai khối đợi cả hai khối. @template TJob @template TPart @template [TNode=TJob] */
 export class JobGraph {
   /** @type {Map<string, TJob>} */ #roots = new Map();
-  /** @type {Map<TJob, Array<{ node: TJob, slot: number }>>} */ #edges = new Map();
-  /** @type {Map<TJob, { left: number, parts: TPart[] }>} */ #pending = new Map();
+  /** @type {Map<TJob, Array<{ node: TNode, slot: number }>>} */ #edges = new Map();
+  /** @type {Map<TNode, { left: number, parts: TPart[] }>} */ #pending = new Map();
 
   /** @param {string} key @param {TJob} job */
   registerRoot(key, job) { this.#roots.set(key, job); }
 
-  /** @param {TJob} node @param {readonly string[]} rootKeys @returns {number} */
+  /** @param {TNode} node @param {readonly string[]} rootKeys @returns {number} */
   addDependent(node, rootKeys) {
     let linked = 0;
     for (let slot = 0; slot < rootKeys.length; slot++) {
@@ -215,11 +215,11 @@ export class JobGraph {
     return linked;
   }
 
-  /** @param {TJob} root @param {(node: TJob) => TPart | undefined} partFor @returns {Array<{ node: TJob, parts: TPart[] }>} */
+  /** Hỏi partFor theo đúng thứ tự các nút đã được thêm vào root. @param {TJob} root @param {(node: TNode) => TPart | undefined} partFor @returns {Array<{ node: TNode, parts: TPart[] }>} */
   complete(root, partFor) {
     const list = this.#edges.get(root);
     if (!list) return [];
-    /** @type {Array<{ node: TJob, parts: TPart[] }>} */
+    /** @type {Array<{ node: TNode, parts: TPart[] }>} */
     const ready = [];
     for (const { node, slot } of list) {
       const state = this.#pending.get(node);

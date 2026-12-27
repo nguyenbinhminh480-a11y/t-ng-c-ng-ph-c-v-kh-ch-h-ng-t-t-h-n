@@ -1,11 +1,13 @@
-// Đo độ chính xác của bộ đọc ảnh trên chart vẽ bằng Lightweight Charts (TradingView) và KLineChart (kiểu Binance).
-//   node tests/bench/run.mjs moc [2-56]                           240 ảnh đã cất trong tests/bench/anh so với tests/moc.json: kém mốc là hỏng (hoặc xem kỹ một ảnh)
+// Đo độ chính xác của bộ đọc ảnh trên chart vẽ bằng Lightweight Charts (TradingView) và KLineChart (kiểu Binance). Mỗi ảnh vẽ gì: recipe.mjs.
+//   node tests/bench/run.mjs moc [2-56]                           những ảnh đã cất trong tests/bench/anh so với tests/moc.json: kém mốc là hỏng (hoặc xem kỹ một ảnh)
 //   SO=HEAD node tests/bench/run.mjs moc                          cũng những ảnh đó, mã đang sửa so với bản đã commit: ảnh nào tốt lên, ảnh nào kém đi
 //   SO=HEAD SEED=16,17,18 node tests/bench/run.mjs 80             mã đang sửa so với bản đã commit, trên cùng những ảnh, từng ảnh một
 //   SEED=2 node tests/bench/run.mjs 80                            bộ 2, in từng ảnh chưa đúng
 //   SEED=2 node tests/bench/run.mjs 1 48                          chỉ ảnh 48 của bộ 2: in chi tiết, lưu ảnh vào test-results/ để xem tận mắt
+//   LA=1 SEED=5 node tests/bench/run.mjs 96                       thêm LA=1 vào lệnh nào ở trên hay ở dưới thì vẽ kiểu lạ: đen trắng, MT4, viền khác màu, cả màn hình điện thoại... IT=1: chỉ 5 đến 15 nến
 //   node tests/bench/run.mjs fixtures [5-37]                      vẽ lại ảnh mẫu trong tests/fixtures (hoặc chỉ một ảnh)
-//   SEED=1,2,3 node tests/bench/run.mjs cat                       vẽ lại và cất cả bộ ảnh mốc. Chỉ khi cố ý đổi đề bài: mỗi bản trình duyệt vẽ ra một đề khác
+//   SEED=1,2,3 node tests/bench/run.mjs cat                       vẽ lại và cất bộ ảnh mốc thường gặp; LA=1 SEED=1 thì bộ kiểu lạ, IT=1 SEED=1 thì bộ ít nến. Chỉ khi cố ý đổi đề bài: mỗi bản trình duyệt vẽ ra một đề khác.
+//                                                                 WebP không mất nét của Chrome to gần gấp ba: nén lại bằng Pillow (lossless=True, quality=100, method=6) rồi hãy commit
 import http from 'node:http';
 import path from 'node:path';
 import { createRequire } from 'node:module';
@@ -13,10 +15,10 @@ import { execFileSync } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 const { chromium } = createRequire(import.meta.url)('playwright');
 const S = import.meta.dirname, ROOT = path.resolve(S, '../..'), WEB = path.join(ROOT, 'web');
-const { decode } = await import(`${WEB}/js/core/codec.js`), { scan } = await import(`${WEB}/js/core/match.js`), { prepare } = await import(`${WEB}/js/core/score.js`);
+const { BLOCKS, common, few, odd } = await import(`${S}/recipe.mjs`), { decode } = await import(`${WEB}/js/core/codec.js`), { scan } = await import(`${WEB}/js/core/match.js`), { prepare } = await import(`${WEB}/js/core/score.js`);
 
-const [mode, arg] = process.argv.slice(2), { SO, SEED = '1' } = process.env, FIX = mode === 'fixtures', MOC = mode === 'moc', CAT = mode === 'cat', ONE = !FIX && arg != null;
-const seeds = SEED.split(',').map(Number), count = ONE ? 1 : +mode || 80, KHO = `${S}/anh`;
+const [mode, arg] = process.argv.slice(2), { SO, SEED = '1', LA, IT } = process.env, FIX = mode === 'fixtures', MOC = mode === 'moc', CAT = mode === 'cat', ONE = !FIX && arg != null;
+const seeds = SEED.split(',').map(Number), count = ONE ? 1 : +mode || (LA || IT ? 96 : 80), KHO = `${S}/anh`;
 const FIXTURES = ['1-1', '1-13', '1-24', '1-31', '1-44', '1-53', '1-59', '1-77', '5-37'].filter(k => !arg || k === arg || k === `1-${arg}`);
 const jobs = MOC ? JSON.parse(await readFile(`${KHO}/de.json`, 'utf8')).filter(d => !arg || d.key === arg) : FIX ? FIXTURES.map(k => k.split('-').map(Number)) : seeds.flatMap(s => ONE ? [[s, +arg]] : [...Array(count).keys()].map(id => [s, id]));
 
@@ -30,23 +32,8 @@ const srv = http.createServer(async (q, r) => {
 }).listen(0);
 await new Promise(r => srv.on('listening', r));
 
-const blocks = {}, UNTIL = { '1h-00': 134000, '4h-00': 33000, '1d-00': 5600 }; // khối cuối dài ra theo thời gian: chốt lại để các lần đo dùng cùng bộ ảnh
-for (const f of ['1h-00', '4h-00', '1d-00', '15m-01']) blocks[f] = decode(await readFile(`${WEB}/data/btc/${f}.bin`));
-const rng = s => () => { s |= 0; s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
-const pick = (r, a) => a[Math.floor(r() * a.length)];
-// Một ảnh đo: đoạn nến, sàn, màu, khung, độ nét, mức nén đều do cặp số (bộ, ảnh) quyết định. Đổi thứ tự các lần gọi r() là đổi mọi ảnh.
-function make([seed, id]) {
-  const r = rng(id * 7919 + seed * 104729), f = pick(r, Object.keys(blocks)), B = blocks[f], phone = r() < .4;
-  const w = phone ? 390 : pick(r, [700, 1000, 1280, 1600]), h = phone ? pick(r, [420, 560]) : pick(r, [420, 600, 800]);
-  const lib = r() < .65 ? 'lwc' : 'kl', n = Math.min(Math.floor((w - 90) / pick(r, [6, 8, 10, 14, 20])), 220), from = f === '1d-00' ? 900 : f === '4h-00' ? 6000 : 30000;
-  const i = from + Math.floor(r() * ((UNTIL[f] ?? B.n) - from - n)), v = rng(id);
-  const bars = [...Array(n)].map((_, k) => { const j = 4 * (i + k), p = B.px; return { time: 1.6e9 + k * 3600, open: p[j] / 100, high: p[j + 1] / 100, low: p[j + 2] / 100, close: p[j + 3] / 100, volume: (p[j + 1] - p[j + 2]) * (0.5 + v()) }; });
-  const theme = pick(r, lib === 'lwc' ? ['tvLight', 'tvDark', 'bnDark', 'bnLight', 'blueRed', 'whiteBlue'] : ['bnDark', 'bnLight', 'tvLight', 'tvDark']);
-  const dpr = phone ? pick(r, [2, 3]) : pick(r, [1, 1, 1.5, 2]), deg = r();
-  const c = { id, seed, f, i, n, w, h, lib, theme, dpr, bars, ma: r() < .5, vol: r() < .6, line: r() < .7, hollow: lib === 'lwc' && r() < .12, scale: deg < .2 && dpr >= 2 ? .6 : 1, q: deg < .45 ? pick(r, [.6, .75, .85]) : 0 };
-  const tag = `${lib} ${theme} ${w}x${h}@${dpr}${c.scale < 1 ? '×' + c.scale : ''}${c.q ? ' jpg' + c.q : ''}${['ma', 'vol', 'line', 'hollow'].filter(k => c[k]).map(k => ' ' + k).join('')} n=${n}`;
-  return { ...c, tag, key: `${seed}-${id}` };
-}
+const blocks = {}, P = ['o', 'h', 'l', 'c'];
+for (const f of BLOCKS) blocks[f] = decode(await readFile(`${WEB}/data/btc/${f}.bin`));
 
 // Đưa ảnh lên máy chủ thử, kèm toạ độ thật của từng nến trên ảnh cuối cùng. Ảnh đã cất thì có sẵn, ảnh mới thì vẽ.
 async function sheet(p, c) {
@@ -57,11 +44,17 @@ async function sheet(p, c) {
   return { url, K, T: truth.map(t => ({ x: t.x * K, o: t.o * K, h: t.h * K, l: t.l * K, c: t.c * K })) };
 }
 
+// Dãy nến này có tìm lại đúng đoạn gốc không, và đứng hạng mấy. Đọc sót hay thừa nến ở đầu thì đoạn đúng cũng bắt đầu lệch đi chừng ấy nến.
+function rank(c, T, cs) {
+  const step = (T.at(-1).x - T[0].x) / (T.length - 1), from = c.i + Math.round((cs[0].x - T[0].x) / step);
+  try { return scan(prepare(cs.flatMap(q => P.map(k => q[k]))), blocks[c.f], blocks[c.f].n, 5).findIndex(x => Math.abs(x.i - from) <= 1); } catch { return -1; /* quá ít nến để tìm */ }
+}
+
 // Chấm một lần đọc: bao nhiêu nến đúng cả bốn giá trong khoảng 2 pixel, và nến đọc được có tìm lại đúng đoạn gốc không.
 function grade(c, T, K, o) {
   const out = { key: c.key, tag: c.tag, ms: o.ms, err: o.error, hit: 0, rank: -1 };
   if (!o.candles) return out;
-  const near = x => o.candles.reduce((a, b) => Math.abs(b.x - x) < Math.abs(a.x - x) ? b : a), P = ['o', 'h', 'l', 'c'], bad = [];
+  const near = x => o.candles.reduce((a, b) => Math.abs(b.x - x) < Math.abs(a.x - x) ? b : a), bad = [];
   const off = T.flatMap(t => [near(t.x).h - t.h, near(t.x).l - t.l]).sort((a, b) => a - b), shift = off[off.length >> 1]; // cả ảnh lệch đều vài pixel thì không tính là sai
   if (Math.abs(shift) < 4 * K) for (const g of o.candles) for (const k of P) g[k] -= shift;
   let hit = 0, sum = 0, seen = 0;
@@ -73,43 +66,43 @@ function grade(c, T, K, o) {
     sum += d; seen++;
   });
   Object.assign(out, { got: o.candles.length, extra: o.candles.length - T.length, hit: hit / T.length, px: sum / seen, bad: bad.slice(0, 6) });
-  try { const hits = scan(prepare(o.candles.flatMap(c => P.map(k => c[k]))), blocks[c.f], blocks[c.f].n, 5); out.rank = hits.findIndex(x => Math.abs(x.i - c.i) <= 2); out.score = hits[0]?.score; } catch { /* quá ít nến để tìm */ }
-  return out;
+  out.rank = rank(c, T, o.candles); return out;
 }
 
-const br = await chromium.launch(), chrome = br.version(), res = [], old = [], de = [], t0 = Date.now();
-let at = 0;
-async function worker() {
-  const pages = {};
-  while (at < jobs.length) {
-    const c = MOC ? jobs[at++] : make(jobs[at++]), dpr = c.dpr ?? 1;
-    if (!pages[dpr]) {
-      const p = pages[dpr] = await (await br.newContext({ deviceScaleFactor: dpr, viewport: { width: 1700, height: 900 } })).newPage();
-      p.on('pageerror', e => console.log('lỗi trong trang:', e.message));
-      await p.goto(`http://127.0.0.1:${srv.address().port}/page.html`); await p.waitForFunction('window.ready');
-    }
-    const p = pages[dpr], { url, K, T } = await sheet(p, c);
-    const [o, was] = await p.evaluate(a => window.read(...a), [url, c.scale ?? 1, c.q ?? 0, CAT ? 'tệp' : FIX || ONE, ['/web/js/core/reader.js', ...SO ? [OLD] : []]]), g = grade(c, T, K, o);
-    res.push(g);
-    if (SO) old.push(grade(c, T, K, was));
-    shots.delete(url);
-    const pic = () => Buffer.from(o.url.split(',')[1], 'base64'), truth = T.map(t => [t.x, t.o, t.h, t.l, t.c].map(v => +v.toFixed(1)));
-    if (ONE) { const f = `${ROOT}/test-results/anh-${g.key}.png`; await mkdir(path.dirname(f), { recursive: true }); await writeFile(f, pic()); console.log(g, f); }
-    if (FIX) {
-      const f = `${ROOT}/tests/fixtures/${c.seed === 1 ? c.id : g.key}`;
-      await writeFile(`${f}.png`, pic());
-      await writeFile(`${f}.json`, JSON.stringify({ tag: c.tag, block: c.f, index: c.i, truth }));
-    }
-    if (CAT) { const file = `${c.key}.${c.q ? 'jpg' : 'webp'}`; await writeFile(`${KHO}/${file}`, pic()); de.push({ key: c.key, file, tag: c.tag, f: c.f, i: c.i, K, truth }); }
+const res = [], old = [], de = [], lost = [], t0 = Date.now(); let chrome = '';
+async function one(p, c) {
+  const { url, K, T } = await sheet(p, c), found = r => r.rank === 0;
+  const [o, was] = await p.evaluate(a => window.read(...a), [url, c.scale ?? 1, c.q ?? 0, CAT ? 'tệp' : FIX || ONE, ['/web/js/core/reader.js', ...SO ? [OLD] : []]]), g = grade(c, T, K, o), before = SO ? grade(c, T, K, was) : g;
+  shots.delete(url);
+  if (!MOC && !FIX && !(found(g) && found(before)) && rank(c, T, T)) { lost.push(c.key); return; } // chính những nến thật cũng không tìm lại được đoạn này, như lúc sàn bảo trì giá nằm yên: đề không có lời giải
+  res.push(g); old.push(before);
+  const pic = () => Buffer.from(o.url.split(',')[1], 'base64'), truth = T.map(t => [t.x, t.o, t.h, t.l, t.c].map(v => +v.toFixed(1)));
+  if (ONE) { const f = `${ROOT}/test-results/anh-${g.key}.png`; await mkdir(path.dirname(f), { recursive: true }); await writeFile(f, pic()); console.log(g, f); }
+  if (FIX) {
+    const f = `${ROOT}/tests/fixtures/${c.seed === 1 ? c.id : g.key}`;
+    await writeFile(`${f}.png`, pic());
+    await writeFile(`${f}.json`, JSON.stringify({ tag: c.tag, block: c.f, index: c.i, truth }));
   }
+  if (CAT) { const file = `${c.key}.${c.q ? 'jpg' : 'webp'}`; await writeFile(`${KHO}/${file}`, pic()); de.push({ key: c.key, file, tag: c.tag, f: c.f, i: c.i, K, truth }); }
 }
-await Promise.all([1, 2, 3, 4].map(worker)); await br.close(); srv.close();
+// Vẽ ở độ nét nào thì mở hẳn một trình duyệt ở độ nét ấy. Chỉ đặt deviceScaleFactor cho trang thì thư viện chart vẫn tưởng màn hình có độ nét 1, vẽ xong bị phóng to: ảnh nhoè, không giống ảnh chụp màn hình thật.
+for (const [dpr, list] of Map.groupBy(MOC ? jobs : jobs.map(j => (LA ? odd : IT ? few : common)(blocks, ...j)), c => c.dpr ?? 1)) {
+  const br = await chromium.launch({ args: [`--force-device-scale-factor=${dpr}`] }); chrome = br.version(); let at = 0;
+  await Promise.all([1, 2, 3, 4].slice(0, list.length).map(async () => {
+    const p = await (await br.newContext({ deviceScaleFactor: dpr, viewport: { width: 1700, height: 900 } })).newPage(); p.on('pageerror', e => console.log('lỗi trong trang:', e.message));
+    await p.goto(`http://127.0.0.1:${srv.address().port}/page.html`); await p.waitForFunction('window.ready');
+    await p.mouse.move(1699, 899); // chuột ảo vốn đứng ở góc trên bên trái, nên ảnh nào của Lightweight Charts cũng có đường ngắm nằm trên nến đầu
+    while (at < list.length) await one(p, list[at++]);
+  }));
+  await br.close();
+}
+srv.close(); if (lost.length) console.log(`bỏ ${lost.length} ảnh vì đề không có lời giải: ${lost.join(' ')}`);
 
-const good = r => r.hit >= .95 && Math.abs(r.extra) <= 1, found = r => r.rank === 0;
+const kind = ({ key }) => key.startsWith('la') ? 'đọc ảnh kiểu lạ' : key.startsWith('it') ? 'đọc ảnh ít nến' : 'đọc ảnh', good = r => r.hit >= .95 && Math.abs(r.extra) <= 1, found = r => r.rank === 0;
 const tally = a => ({ 'số ảnh': a.length, 'tìm lại đúng ở hạng 1': a.filter(found).length, 'đọc đúng từ 95% số nến': a.filter(good).length }), got = tally(res);
 const place = r => r.err ? 'không đọc được' : `${Math.round(r.hit * 100)}% nến đúng, hạng ${r.rank < 0 ? 'ngoài 5' : r.rank + 1}`;
 const byKey = (a, b) => a.key.localeCompare(b.key, 'vi', { numeric: true });
-if (CAT) await writeFile(`${KHO}/de.json`, `[\n${de.sort(byKey).map(d => JSON.stringify(d)).join(',\n')}\n]\n`);
+if (CAT) { const kept = JSON.parse(await readFile(`${KHO}/de.json`, 'utf8')).filter(d => !de.some(q => kind(q) === kind(d))); await writeFile(`${KHO}/de.json`, `[\n${[...kept, ...de].sort(byKey).map(d => JSON.stringify(d)).join(',\n')}\n]\n`); }
 if (SO) {
   const was = tally(old), prev = new Map(old.map(r => [r.key, r])), rows = { 'TÌM SAI ĐI': [], 'đọc kém đi': [], 'tìm được thêm': [], 'đọc tốt lên': [] };
   for (const r of res.sort(byKey)) {
@@ -122,10 +115,14 @@ if (SO) {
   const ms = a => Math.round(a.reduce((s, r) => s + r.ms, 0) / a.length); console.log(`thời gian đọc một ảnh: ${ms(old)} -> ${ms(res)} ms`);
   for (const [k, a] of Object.entries(rows)) console.log(`${k}: ${a.length}${a.length ? '\n' : ''}${a.join('\n')}`);
 } else if (MOC && !ONE) {
-  const { 'đọc ảnh': base } = JSON.parse(await readFile(`${ROOT}/tests/moc.json`, 'utf8')), keys = Object.keys(got), worse = keys.filter(k => !(got[k] >= base[k])), better = keys.filter(k => got[k] > base[k]);
-  for (const k of keys) console.log(`${k}: ${got[k]} (mốc ${base[k]})`);
-  if (better.length) console.log(`TỐT HƠN MỐC. Hãy ghi số mới vào tests/moc.json và README để lần sau không ai làm kém đi: ${better.join(', ')}`);
-  if (worse.length) { console.log(`KÉM HƠN MỐC: ${worse.join(', ')}. Ảnh nào kém đi: SO=HEAD node tests/bench/run.mjs moc`); process.exitCode = 1; }
+  const marks = JSON.parse(await readFile(`${ROOT}/tests/moc.json`, 'utf8')), better = [], worse = [];
+  console.log(`tìm lại đúng đoạn gốc: ${res.filter(found).length}/${res.length} ảnh`);
+  for (const [name, a] of Map.groupBy(res.sort(byKey), kind)) for (const [k, v] of Object.entries(tally(a))) {
+    const base = marks[name][k]; console.log(`${name}, ${k}: ${v} (mốc ${base})`);
+    if (v > base) better.push(`${name}, ${k}`); else if (!(v >= base)) worse.push(`${name}, ${k}`);
+  }
+  if (better.length) console.log(`TỐT HƠN MỐC. Hãy ghi số mới vào tests/moc.json và README để lần sau không ai làm kém đi: ${better.join('; ')}`);
+  if (worse.length) { console.log(`KÉM HƠN MỐC: ${worse.join('; ')}. Ảnh nào kém đi: SO=HEAD node tests/bench/run.mjs moc`); process.exitCode = 1; }
   console.log(`Chromium ${chrome}, ${((Date.now() - t0) / 1000).toFixed(0)} giây. Không tìm ra: ${res.sort(byKey).filter(r => !found(r)).map(r => r.key).join(' ')}. Đọc chưa đủ 95%: ${res.filter(r => !good(r)).map(r => r.key).join(' ')}`);
 } else if (!ONE && !FIX) {
   console.log(`${Object.entries(got).map(e => e.join(': ')).join(', ')}; ${((Date.now() - t0) / 1000).toFixed(0)} giây. Những ảnh chưa đúng:`);

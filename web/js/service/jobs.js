@@ -10,6 +10,19 @@ import { prepare } from '../core/score.js';
 
 const MAX_INLINE_NEAR_BARS = 600; // đoạn kèm phần xem tiếp dài hơn ngưỡng này không gửi sẵn từ worker
 
+/** @type {{ sample: PriceSeries, rest: string, query: PreparedQuery } | undefined} */
+let last;
+/** Mẫu đã chuẩn bị để so. Cả lượt tìm chỉ có một mẫu mà khối nào cũng gửi kèm một bản: đúng mẫu vừa làm thì dùng lại, vì phổ Fourier của nó được nhớ theo chính đối tượng này.
+ * @param {PriceSeries} sample @param {ContextMeta | null} meta @param {ContextFacts | null} facts */
+function ready(sample, meta, facts) {
+  const rest = JSON.stringify([meta, facts]);
+  const was = last?.sample;
+  if (!last || !was || last.rest !== rest || was.length !== sample.length || !was.every((v, k) => v === sample[k])) {
+    last = { sample, rest, query: prepare(sample, meta, facts) };
+  }
+  return last.query;
+}
+
 /** Gộp chuỗi nến khối gốc thành các khung lớn khai báo trong into.
  * @param {CandleBlock} block @param {number} first @param {FrameGrid | undefined} grid @param {readonly FoldTarget[]} into */
 function buildFolds(block, first, grid, into) {
@@ -28,11 +41,13 @@ function buildFolds(block, first, grid, into) {
 }
 
 /** Quét một khối nến (tải mới, ghép từ parts hoặc nhận sẵn raw) kèm gộp khung lớn và đếm mốc đối chứng.
+ * open: bên nào của khối còn khối khác. Đoạn nằm sát bên đó thì gửi về hết, để trang xét chung với đoạn của khối kia.
+ * cuts: những quãng nến [a, z) của khối cần gửi về, để trang ghép chỗ nối hai khối.
  * @param {ScanTaskInput} spec @returns {Promise<ScanBlockResult>} */
 async function scanBlock(spec) {
   const {
     url, hash, first = 0, n = 0, parts, raw, seam, grid, into = [], tail,
-    sample, meta, facts, stand, begin = 0, starts, scanStarts, open, keep, floor, aheads, ahead,
+    sample, meta, facts, stand, begin = 0, starts, scanStarts, open = LEFT | RIGHT, cuts = [], keep, floor, aheads, ahead,
   } = spec;
 
   const marks = [performance.now()];
@@ -44,7 +59,7 @@ async function scanBlock(spec) {
   lap();
 
   // Từ điểm này chạy liền mạch không await để bộ nhớ dùng chung của nhân WASM không bị khối khác ghi đè.
-  const query = prepare(sample, meta ?? null, facts ?? null);
+  const query = ready(sample, meta ?? null, facts ?? null);
   /** @type {CandleBlock} */
   let block;
   if (raw) block = raw;
@@ -62,10 +77,9 @@ async function scanBlock(spec) {
   block = { ...withTail, where: stand ? place(stand) : undefined };
 
   const closedBlock = { ...block, n: block.n - (tail?.form ? 1 : 0) };
-  const openEdges = open ?? (raw ? LEFT | RIGHT : (first > 0 ? LEFT : 0) | (starts == null ? 0 : RIGHT));
   /** @type {ScanHit[]} */
   const edges = [];
-  const hits = scan(query, block, scanStarts ?? starts ?? block.n, keep, floor, edges, begin, openEdges);
+  const hits = scan(query, block, scanStarts ?? starts ?? block.n, keep, floor, edges, begin, open);
   const rise = aheads.map(bars => rises(closedBlock, starts ?? block.n, bars));
 
   const includeNear = ahead != null && ahead + query.n <= MAX_INLINE_NEAR_BARS;
@@ -87,6 +101,7 @@ async function scanBlock(spec) {
   return {
     kept: fetchedBlock?.kept,
     folds,
+    cuts: cuts.map(([a, z]) => ({ px: block.px.slice(OHLC.STRIDE * a, OHLC.STRIDE * z), idle: block.idle.slice(a, z) })),
     hits: [...hits, ...edges].map(enrichHit),
     rise,
     fast: !!fast?.fits(query.n),
@@ -119,8 +134,8 @@ export function run({ op, args }) {
 }
 
 /** Danh sách ArrayBuffer chuyển quyền sở hữu zero-copy từ worker về luồng chính.
- * @param {{ folds?: Record<string, FoldRun>, runs?: FoldRun[], hits?: ScanHit[] }} res @returns {Transferable[]} */
-export const gifts = ({ folds = {}, runs = [], hits = [] }) => /** @type {Transferable[]} */ ([
-  ...[...Object.values(folds), ...runs].flatMap(part => [part.px.buffer, part.idle.buffer]),
+ * @param {{ folds?: Record<string, FoldRun>, runs?: FoldRun[], cuts?: CandleTail[], hits?: ScanHit[] }} res @returns {Transferable[]} */
+export const gifts = ({ folds = {}, runs = [], cuts = [], hits = [] }) => /** @type {Transferable[]} */ ([
+  ...[...Object.values(folds), ...runs, ...cuts].flatMap(part => [part.px.buffer, part.idle.buffer]),
   ...hits.flatMap(hit => (hit.near ? [hit.near.buffer] : [])),
 ]);

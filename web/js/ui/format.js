@@ -31,6 +31,11 @@ const FMT_DEC1 = new Intl.NumberFormat('vi-VN', { minimumFractionDigits: 1, maxi
 const FMT_DEC2 = new Intl.NumberFormat('vi-VN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const FMT_PRICE4 = new Intl.NumberFormat('vi-VN', { minimumFractionDigits: 2, maximumFractionDigits: 4 });
 
+const MINUTE_MS = 6e4;
+const DAY_MS = 864e5;
+const TICK_STEPS = [5, 10, 15, 30, 60, 120, 180, 240, 360, 720, 1440, 2880, 10080].map(m => m * MINUTE_MS);
+const TICK_MONTHS = [1, 2, 3, 6, 12, 24, 60];
+
 const PCT_ZERO = 0.005;
 const PCT_N1_AT = 9.995;
 
@@ -54,6 +59,41 @@ export const clock = ms => LOCAL_TIME.format(ms);
 export const since = (ms, today = Date.now()) => (
   `${day(ms) === day(today) ? '' : `${day(ms).slice(0, 5)} `}${clock(ms)}`
 );
+
+/** Những mốc tròn để ghi dưới chân hình, trong các nến [a, z): giờ chẵn, đầu ngày, đầu tháng, hai mốc cách nhau ít nhất need nến. time(i): giờ mở của nến i.
+ * Giờ máy người xem với nến trong ngày, ngày UTC với nến từ 1 ngày, như when().
+ * @param {number} a @param {number} z @param {(i: number) => number} time @param {number} need @returns {Array<[number, string]>} [[i, chữ], ...] */
+export function ticks(a, z, time, need) {
+  if (z - a < 2) return [];
+  const each = (time(z - 1) - time(a)) / (z - 1 - a);
+  const least = need * each * 0.999;
+  const step = TICK_STEPS.find(s => s >= least);
+  const months = TICK_MONTHS.find(m => m * 30 * DAY_MS >= least) ?? 120;
+  /** @param {number} ms */
+  const wall = ms => (each < DAY_MS ? ms - new Date(ms).getTimezoneOffset() * MINUTE_MS : ms);
+  /** Mốc thứ mấy kể từ 1970; cộng 3 ngày để tuần bắt đầu từ thứ hai. @param {number} t */
+  const mark = t => {
+    if (step) return Math.floor((t + 3 * DAY_MS) / step);
+    const d = new Date(t);
+    return Math.floor((12 * d.getUTCFullYear() + d.getUTCMonth()) / months);
+  };
+  /** @param {string} iso @param {boolean} newDay */
+  const label = (iso, newDay) => {
+    if (!step) return months < 12 ? `${iso.slice(5, 7)}/${iso.slice(0, 4)}` : iso.slice(0, 4);
+    return newDay ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}` : iso.slice(11, 16);
+  };
+  /** @type {Array<[number, string]>} */
+  const out = [];
+  for (let i = a, lastMark = NaN, lastDay = NaN; i < z; i++) {
+    const t = wall(time(i));
+    const m = mark(t);
+    const today = Math.floor(t / DAY_MS);
+    if (i > a && m !== lastMark) out.push([i, label(new Date(t).toISOString(), today !== lastDay)]);
+    lastMark = m;
+    lastDay = today;
+  }
+  return out;
+}
 
 /** Giá nguyên theo đơn vị 10^-digits USD. @param {number} v @param {number} digits */
 export function price(v, digits) {

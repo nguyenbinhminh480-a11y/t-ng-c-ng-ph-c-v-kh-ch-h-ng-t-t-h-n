@@ -34,16 +34,23 @@ export const nests = (fineGrid, coarseGrid) => (
 );
 
 /** Gộp một dãy nến khung nhỏ thành dãy nến khung lớn (hai đầu có thể khuyết và sẽ được weave ghép tiếp).
- * @param {FoldRun} run @param {FrameGrid} fromGrid @param {FrameGrid} toGrid @returns {FoldRun} */
-export function fold({ first, px, idle }, fromGrid, toGrid) {
+ * kernel: có khi cả dãy là khối mà nhân WebAssembly đang giữ, khi đó nhân gộp nhanh gấp nhiều lần.
+ * @param {FoldRun & { kernel?: KernelLike | null | undefined }} run @param {FrameGrid} fromGrid @param {FrameGrid} toGrid @returns {FoldRun} */
+export function fold({ first, px, idle, kernel }, fromGrid, toGrid) {
   const count = idle.length;
   const firstCoarse = slot(toGrid, timeOf(fromGrid, first));
   const coarseCount = slot(toGrid, timeOf(fromGrid, first + count - 1)) - firstCoarse + 1;
+  const many = toGrid.step / fromGrid.step;
+  /** Nến khung nhỏ đầu tiên không còn thuộc nến ra thứ k. @param {number} k */
+  const after = k => (timeOf(toGrid, firstCoarse + k + 1) - fromGrid.start) / fromGrid.step - first;
+  if (kernel && many) return { first: firstCoarse, ...kernel.fold(px, after(0), many, coarseCount) };
+
   const outPx = new Int32Array(STRIDE * coarseCount);
   const outIdle = new Uint8Array(coarseCount);
-
-  for (let k = 0, i = 0; k < coarseCount; k++) {
-    const end = Math.min(count, (timeOf(toGrid, firstCoarse + k + 1) - fromGrid.start) / fromGrid.step - first);
+  for (let k = 0, i = 0, next = 0; k < coarseCount; k++) {
+    next = k && many ? next + many : after(k);
+    const end = Math.min(count, next);
+    // Giá mở là của giao dịch đầu tiên, nên bỏ những nến không giao dịch đứng trước nó; đứng sau thì chúng không đổi gì.
     while (i < end - 1 && idle[i]) i++;
     let j = STRIDE * i;
     let high = /** @type {number} */ (px[j + HIGH]);
@@ -51,12 +58,13 @@ export function fold({ first, px, idle }, fromGrid, toGrid) {
     const dst = STRIDE * k;
     outPx[dst + OPEN] = /** @type {number} */ (px[j + OPEN]);
     outIdle[k] = /** @type {number} */ (idle[i]);
-    for (i++; i < end; i++) {
+    // Lấy số lớn, số nhỏ mà không rẽ nhánh: máy đoán sai nhánh thì tốn gấp ba.
+    for (i = end; j < STRIDE * (end - 1);) {
       j += STRIDE;
-      const hi = /** @type {number} */ (px[j + HIGH]);
-      const lo = /** @type {number} */ (px[j + LOW]);
-      if (hi > high) high = hi;
-      if (lo < low) low = lo;
+      const up = /** @type {number} */ (px[j + HIGH]) - high;
+      const down = /** @type {number} */ (px[j + LOW]) - low;
+      high += up & ~(up >> 31);
+      low += down & (down >> 31);
     }
     outPx[dst + HIGH] = high;
     outPx[dst + LOW] = low;

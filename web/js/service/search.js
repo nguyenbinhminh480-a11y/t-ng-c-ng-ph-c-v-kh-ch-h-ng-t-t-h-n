@@ -1,5 +1,5 @@
 // Lượt tìm: dựng kế hoạch DAG (JobGraph O(V+E)), chia việc cho worker và tự chạy lại khi kho đổi bản.
-import { ErrorCode, OHLC, isErrorCode } from '../core/candles.js';
+import { ErrorCode, OHLC, isErrorCode, join } from '../core/candles.js';
 import { LEAD } from '../core/context.js';
 import { JobGraph } from '../core/ds.js';
 import { Best, RIGHT, outcome } from '../core/match.js';
@@ -61,10 +61,9 @@ function buildPlan(list, n, before, lead, shift, stand) {
       const { starts, first } = j;
       /** @param {number} more */
       const upto = more => Math.max(0, Math.min((starts ?? Infinity) + more, cutoff - first));
-      if (before != null) {
-        j.starts = upto(0);
-        if (j.open != null && cutoff <= first + block + Math.min(0, overlap - n + 1)) j.open &= ~RIGHT;
-      }
+      if (before != null) j.starts = upto(0);
+      // Không được tìm tới khối sau thì khối này là khối cuối.
+      if (cutoff <= first + block + Math.min(0, overlap - n + 1)) j.open &= ~RIGHT;
       if (lead && all.length > 1) {
         j.begin = first > 0 ? lead : 0;
         j.scanStarts = starts == null ? j.starts : upto(shift);
@@ -95,11 +94,12 @@ function buildPlan(list, n, before, lead, shift, stand) {
       graph.addDependent(j, j.under.map(b => blockKey(j.store, root, b * j.store.block)));
     }
   }
-  return { roots, urls, graph, total, stopAt };
+  return { jobs, roots, urls, graph, total, stopAt };
 }
 
-/** @param {SearchTarget[]} list @param {number} n @param {number} lead @param {number} shift @param {(item: SearchTarget) => number} stopAt */
-function buildSeams(list, n, lead, shift, stopAt) {
+/** Những chỗ nối hai khối có đoạn vắt qua mà không khối nào chứa trọn.
+ * @param {SearchTarget[]} list @param {number} n @param {number} lead @param {number} shift @param {(item: SearchTarget) => number} stopAt @returns {SeamSpec[]} */
+function findSeams(list, n, lead, shift, stopAt) {
   const first = list[0]?.store;
   if (!first) return [];
   const { block, overlap } = first;
@@ -108,8 +108,8 @@ function buildSeams(list, n, lead, shift, stopAt) {
   return list.flatMap(x => {
     const { store, tf } = x;
     const most = Math.min(store.size(tf) - n + 1, stopAt(x));
-    /** @param {number} from @param {number} to */
-    const span = (from, to) => ({ store, tf, from, starts: Math.min(to, most) - from });
+    /** @param {number} from @param {number} to @param {number} [at] @returns {SeamSpec} */
+    const span = (from, to, at) => ({ store, tf, from, starts: Math.min(to, most) - from, at });
     if (n > block + overlap) {
       const step = Math.max(block, n);
       return Array.from({ length: Math.ceil(Math.max(0, most) / step) }, (_, k) => span(k * step, (k + 1) * step));
@@ -118,9 +118,33 @@ function buildSeams(list, n, lead, shift, stopAt) {
     if (!meta) return [];
     return meta.blocks.slice(1).map((_, k) => {
       const at = (k + 1) * block;
-      return span(Math.min(at, at + overlap - n + 1), at + (lack ? lead : 0));
+      return span(Math.min(at, at + overlap - n + 1), at + (lack ? lead : 0), at);
     });
   }).filter(x => x.starts > 0);
+}
+
+/** Khối quét xong thì trả luôn phần nến ở đầu, ở cuối nó (cuts): có đủ hai bên là ghép lại rồi quét, khỏi mở khối lần nữa.
+ * Mẫu dài hơn cả một khối, hay phần cần dùng nằm ngoài hai khối, thì để vào loose: đọc từng khúc từ kho.
+ * @param {SeamSpec[]} seams @param {ScanJobSpec[]} jobs @param {number} n @param {number} lead */
+function pairSeams(seams, jobs, n, lead) {
+  /** @type {JobGraph<ScanJobSpec, CandleTail, SeamSpec>} */
+  const pairs = new JobGraph();
+  const byKey = new Map(jobs.map(j => [blockKey(j.store, j.tf, j.first), j]));
+  for (const [key, j] of byKey) pairs.registerRoot(key, j);
+  const loose = seams.filter(seam => {
+    const { store, tf, from, starts, at } = seam;
+    if (at === undefined) return true;
+    const start = from - Math.min(lead, from);
+    const end = from + starts + n - 1;
+    const sides = [blockKey(store, tf, at - store.block), blockKey(store, tf, at)];
+    const [left, right] = sides.map(key => byKey.get(key));
+    if (!left || !right || start < left.first || end > at + right.n + (right.tail?.idle.length ?? 0)) return true;
+    (left.cuts ??= []).push([start - left.first, store.block]);
+    (right.cuts ??= []).push([0, end - at]);
+    pairs.addDependent(seam, sides);
+    return false;
+  });
+  return { pairs, loose };
 }
 
 /** @param {Promise<never>} stopped @param {SearchTarget[]} list @param {WorkerPoolLike} pool @param {PriceSeries} sample @param {(done: number, total: number) => void} onProgress @param {AbortSignal | null | undefined} signal @param {SearchOptions} [opts] @returns {Promise<SearchResult>} */
@@ -145,7 +169,8 @@ async function once(stopped, list, pool, sample, onProgress, signal, { before, k
   const stand = surveyed?.stand;
   watch?.lap('chờ sàn');
 
-  const { roots, urls, graph, total, stopAt } = buildPlan(list, n, before, lead, shift, stand);
+  const { jobs, roots, urls, graph, total, stopAt } = buildPlan(list, n, before, lead, shift, stand);
+  const { pairs, loose } = pairSeams(findSeams(list, n, lead, shift, stopAt), jobs, n, lead);
   if (shelf) await Promise.race([stopped, shelf.ready(urls)]);
 
   /** @type {Record<string, number>} */
@@ -178,6 +203,17 @@ async function once(stopped, list, pool, sample, onProgress, signal, { before, k
     for (const h of all) if (!held.has(h)) h.near = null;
   };
 
+  /** Quét một chỗ nối: ghép hai bên đã có sẵn, hoặc đọc từ kho. @param {SeamSpec} seam @param {CandleTail[]} [sides] */
+  const sew = async ({ store, tf, from, starts }, [a, b] = []) => {
+    const begin = Math.min(lead, from);
+    const i = from - begin;
+    const { n: size, px, idle } = a && b
+      ? join({ n: a.idle.length, ...a }, b)
+      : await store.range(tf, i, begin + starts + n - 1, signal ?? undefined);
+    const found = await ask({ raw: { n: size, px, idle }, begin, starts: Math.min(begin + starts, size - n + 1), aheads: [], stand: stand?.(store, tf, i, size) }, true);
+    gather(store, tf, i, found.hits);
+  };
+
   onProgress(0, total);
   /** @param {ScanJobSpec} j @returns {Promise<void>} */
   const runJob = async j => {
@@ -194,20 +230,18 @@ async function once(stopped, list, pool, sample, onProgress, signal, { before, k
     if (j.url && shelf) void shelf.note(j.url, found.kept, urls);
     if (!signal?.aborted) onProgress(done += weight(j), total);
     j.parts = null;
-    await Promise.all(graph.complete(j, d => found.folds[d.tf]).map(({ node, parts }) => {
-      node.parts = parts;
-      return runJob(node);
-    }));
+    let side = 0; // các chỗ nối của khối này đợi theo đúng thứ tự trong cuts
+    await Promise.all([
+      ...pairs.complete(j, () => found.cuts[side++]).map(({ node, parts }) => sew(node, parts)),
+      ...graph.complete(j, d => found.folds[d.tf]).map(({ node, parts }) => {
+        node.parts = parts;
+        return runJob(node);
+      }),
+    ]);
   };
 
   await Promise.race([stopped, Promise.all(roots.map(runJob))]);
-  const seams = buildSeams(list, n, lead, shift, stopAt);
-  await Promise.race([stopped, Promise.all(seams.map(async ({ store, tf, from, starts }) => {
-    const begin = Math.min(lead, from);
-    const { i, px, idle, n: size } = await store.range(tf, from - begin, begin + starts + n - 1, signal ?? undefined);
-    const found = await ask({ raw: { n: size, px, idle }, begin, starts: Math.min(begin + starts, size - n + 1), aheads: [], stand: stand?.(store, tf, i, size) }, true);
-    gather(store, tf, i, found.hits);
-  }))]);
+  await Promise.race([stopped, Promise.all(loose.map(seam => sew(seam)))]);
 
   watch?.lap('quét');
   shelf?.tell();

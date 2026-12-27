@@ -10,7 +10,7 @@ Mọi tệp trong `web/js/` (trừ 4 điểm vào ghép tầng) thuộc đúng m
 Điểm vào: web/js/guard.js · web/js/main.js · web/js/worker.js · web/sw.js
                     │
                     ▼
-  ui/       (16 tệp)  Hiển thị DOM qua h(), Canvas 2D, sự kiện người dùng
+  ui/       (18 tệp)  Hiển thị DOM qua h(), Canvas 2D, sự kiện người dùng
                       Được gọi: core, service, ui  |  Cấm: fetch, Storage, BroadcastChannel
                     │
                     ▼
@@ -22,7 +22,7 @@ Mọi tệp trong `web/js/` (trừ 4 điểm vào ghép tầng) thuộc đúng m
                       Được gọi: core, io           |  Cấm: DOM/window
                     │
                     ▼
-  core/     (19 tệp)  Mô hình miền (candles/TailBuffer, context enums), cấu trúc dữ liệu (ds.js: Deque, TopKHeap, SpacingFilter, JobGraph) và thuật toán thuần hàm
+  core/     (21 tệp)  Mô hình miền (candles/TailBuffer, context enums), cấu trúc dữ liệu (ds.js: Deque, TopKHeap, SpacingFilter, JobGraph) và thuật toán thuần hàm
                       Được gọi: core               |  Cấm: DOM, mạng, Storage, timer, Date.now, Math.random
 ```
 

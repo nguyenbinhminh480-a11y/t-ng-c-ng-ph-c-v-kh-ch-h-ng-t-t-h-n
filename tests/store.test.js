@@ -215,13 +215,32 @@ test('nhiều đoạn giống nằm hai bên ranh giới khối: vẫn đúng 20
   const rows = Array.from({ length: 3000 }, () => { v = v * 0.93 + (r() - 0.5); const o = at(); p = p * 0.995 + v; const c = at(); return [o, Math.max(o, c) + 9000, Math.min(o, c) - 9000, c]; });
   const e = edition(rows, { block: 100, overlap: 60 }), all = { px: rows.flat(), idle: new Uint8Array(rows.length), n: rows.length };
   serve(e); shelf.clear(); how = body => new Response(body); sea = new FakeBinance(e.manifest, () => START + rows.length * HOUR); sea.status = 500;
-  const s = (await Store.open(new URL(`http://kho${name++}.test/data/`))).BTC, wrong = [];
-  for (const n of [1, 20, 40, 60, 90, 180]) for (let i = 37; i < rows.length - n; i += 353) {
+  const s = (await Store.open(new URL(`http://kho${name++}.test/data/`))).BTC, wrong = [], range = s.range.bind(s), again = new Set(); let n = 0;
+  s.range = (...a) => { again.add(n); return range(...a); };
+  for (n of [1, 20, 40, 60, 90, 180]) for (let i = 37; i < rows.length - n; i += 353) {
     const sample = flat(rows, i, i + n), { hits } = await search([{ store: s, tf: '1h' }], pool, sample, () => {});
     const want = best(allScores(sample, all), n, 20);
     if (n === 1) {
       if (hits.length !== want.length || hits.some((h, k) => Math.abs(h.score - want[k].score) > 1e-9)) wrong.push(`1 nến từ ${i}`);
     } else if (String(hits.map(h => h.i)) !== String(want.map(h => h.i))) wrong.push(`${n} nến từ ${i}`);
+  }
+  assert.deepEqual(wrong, []); assert.deepEqual([...again], [180], 'chỉ mẫu dài hơn cả một khối mới phải đọc lại từ kho; ngắn hơn thì chỗ nối ghép từ nến mà hai khối vừa quét gửi về');
+});
+
+test('mẫu dài hơn phần chồng, khối cuối ngắn và có nến mới nối sau kho: chỗ nối các khối vẫn đúng như vét cạn, và mỗi tệp chỉ mở một lần', async () => {
+  const rows = candles(700, 6e6, 9), all = { px: rows.flat(), idle: new Uint8Array(rows.length), n: rows.length }, wrong = [];
+  for (const kept of [610, 590, 655]) { // khối cuối còn 10, 90 và 55 nến; những nến sau đó lấy từ sàn
+    const e = edition(rows.slice(0, kept), { block: 100, overlap: 60 }), reads = [];
+    serve(e); shelf.clear(); boxes.tail?.clear(); visits++; how = body => new Response(body);
+    sea = new FakeBinance(e.manifest, () => START + rows.length * HOUR + 5000); sea.paint['BTC/1h'] = { from: 0, px: rows.flat().map(v => v / 100) };
+    const s = (await Store.open(new URL(`http://kho${name++}.test/data/`))).BTC, range = s.range.bind(s);
+    s.range = (...a) => { reads.push(a); return range(...a); };
+    for (const n of [62, 80, 100, 160]) for (const i of [5, 333, 700 - n]) {
+      const sample = flat(rows, i, i + n), { hits } = await search([{ store: s, tf: '1h' }], pool, sample, () => {});
+      if (String(hits.map(h => h.i)) !== String(best(allScores(sample, all), n, 20).map(h => h.i))) wrong.push(`kho ${kept} nến, mẫu ${n} nến từ ${i}`);
+    }
+    // Khối cuối mà ngắn hơn phần chồng thì phần nối gắn luôn vào khối trước nó, nên chỗ nối nào cũng đủ nến hai bên.
+    assert.deepEqual(reads, [], `kho ${kept} nến: không đọc lại từ kho`);
   }
   assert.deepEqual(wrong, []);
 });

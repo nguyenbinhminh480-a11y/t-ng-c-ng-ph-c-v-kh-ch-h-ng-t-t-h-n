@@ -3,37 +3,50 @@
 import { median } from './color.js';
 import { Evidence, IDLE } from './evidence.js';
 import { Paint } from './paint.js';
+import { sticks } from './stick.js';
 
 /** @typedef {{ s: number, L: number }} CellSlot */
 
-const SLIP = 0.6, JUMP = 5; // phạt mỗi hàng lệch giữa giá đóng nến trước và giá mở nến sau, và mức phạt nhiều nhất
+const SLIP = 0.6, JUMP = 5; // phạt mỗi hàng lệch giữa giá đóng nến trước và giá mở nến sau, và mức phạt nhiều nhất khi còn trong tầm một nến
+const FAR = 0.6; // nhảy xa hơn một nến thường thì mỗi hàng thêm bị phạt chừng này, không có mức nhiều nhất
 const GROW = 7; // bằng chứng tối thiểu để nhận thêm một nến ở mép
+const KEEP = 4; // nến ở hai đầu dãy đo lại mà dưới mức này là chữ hay vạch: trong 638 nến như thế có 168 cây thừa, 463 cây sai giá, 7 cây đúng
+const BREAK = 10; // đoạn đầu dãy đứng rời hẳn khỏi dãy phải có thêm chừng này: đo trên 4.405 ảnh, mức 10 bỏ 16 cây thừa mà không mất cây đúng nào, mức 20 mới mất 1
 // Một nến là rõ khi đủ bằng chứng, đủ trên từng hàng, và không đầu râu nào khuất dài quá HIDDEN lần bề dày nét râu. Ba mức này chọn theo
 // phép đo trên 44.510 nến: nến rõ đúng 99,4%, nến không rõ chỉ đúng 67%.
 const CLEAR = 10, CLEAR_ROW = 1.5, HIDDEN = 4;
 
-/** Trả về các nến theo hàng của ảnh: k là màu, top và bottom là mép thân, high và low là đầu râu.
- * @param {ReaderView} v @param {ColorPairsResult} colors @param {ReadingCandidate} best @returns {FittedCandle[]} */
+/** Trả về các nến theo hàng của ảnh: k là màu, top và bottom là mép thân, high và low là đầu râu. bare: thân mảnh bằng râu, nên top và bottom không nói gì về giá mở, giá đóng.
+ * @param {ReaderView} v @param {ColorPairsResult} colors @param {ReadingCandidate} best @returns {{ cs: FittedCandle[], bare: boolean }} */
 export function fit(v, colors, best) {
   const paint = new Paint(v, colors, best), ev = new Evidence(paint), known = new Map(best.cs.map(c => [c.slot, c])), { y0, rows, bw } = paint;
   /** @param {number} s */
-  const place = s => ev.align(s, (known.get(s) ?? { high: best.band.y0 }).high, (known.get(s) ?? { low: best.band.y1 }).low);
-  if (bw >= 5) ev.hollow = pickHollow(ev, place);
+  const place = s => { const c = known.get(s); return c ? ev.align(s, c.high, c.low) : ev.settle(s); };
+  if (bw >= 5 && !paint.shared) ev.hollow = pickHollow(ev, place);
   /** @type {CellSlot[]} */
   let cells = Array.from({ length: paint.last - paint.first + 1 }, (_, i) => ({ s: paint.first + i, L: place(paint.first + i) }));
   for (const dir of /** @type {const} */ ([-1, 1])) cells = grow(cells, dir, ev, place, best);
 
-  const { pen, joined } = pens(best.cs.filter(c => c.sure), best.up), cap = JUMP * Math.max(0, Math.min(1, (joined - 0.15) / 0.45));
-  const path = thread(cells, ev, { up: best.up, pen, cap });
-  return path.map(({ k, b, c }, i) => {
-    const { s, L } = /** @type {CellSlot} */ (cells[i]), e = ev.weigh(s, L)[k];
+  const thick = paint.w1 - paint.w0 + 1, { pen, joined } = pens(best.cs.filter(c => c.sure), best.up, thick), trust = Math.max(0, Math.min(1, (joined - 0.15) / 0.45)), room = Math.round(median(best.cs.map(c => c.low - c.high))) + 8;
+  const path = thread(cells, ev, { up: best.up, pen, cap: JUMP * trust, room, far: FAR * trust });
+  const all = path.map(({ k, b, c }, i) => {
+    const { s, L } = /** @type {CellSlot} */ (cells[i]), e = ev.weigh(s, L, k)[k];
     const [a0, a1] = tie(q => /** @type {number} */ (e.out[q]) - /** @type {number} */ (e.wick[q]) - IDLE * q, /** @type {number} */ (e.high[b]), 0, b);
     const [d0, d1] = tie(q => /** @type {number} */ (e.wick[q]) - /** @type {number} */ (e.out[q]) + IDLE * q, /** @type {number} */ (e.low[c]), c, rows);
     // Đầu râu nằm trong một đoạn không rõ thì lấy giữa đoạn; đoạn quá dài thì lấy đầu gần thân.
-    const line = paint.w1 - paint.w0 + 1, zone = Math.max(4, Math.round(bw * 0.25), 8 * line), high = a1 - a0 <= zone ? (a0 + a1) / 2 : a1, low = d1 - d0 <= zone ? (d0 + d1) / 2 : d0;
-    const score = /** @type {number} */ (e.up[b]) + /** @type {number} */ (e.down[c]), sure = score >= CLEAR && score >= CLEAR_ROW * (Math.max(low, c) - Math.min(high, b)) && Math.max(a1 - a0, d1 - d0) <= HIDDEN * line;
+    const zone = Math.max(4, Math.round(bw * 0.25), 8 * thick), high = a1 - a0 <= zone ? (a0 + a1) / 2 : a1, low = d1 - d0 <= zone ? (d0 + d1) / 2 : d0;
+    const score = ev.score(k, b, c), sure = score >= CLEAR && score >= CLEAR_ROW * (Math.max(low, c) - Math.min(high, b)) && Math.max(a1 - a0, d1 - d0) <= HIDDEN * paint.thick;
     return { slot: s, x: L + bw / 2, k, top: y0 + b, bottom: y0 + c - pen, high: y0 + Math.min(high, b), low: y0 + Math.max(low, c) - pen, score, sure };
   });
+  // Chỗ gãy: thân hai nến liền nhau cách xa nhau, trong khi cả ảnh thì nến nào cũng nối liền nến trước.
+  const breaks = all.slice(1).map((c, i) => { const p = /** @type {FittedCandle} */ (all[i]); return Math.max(c.top - p.bottom, p.top - c.bottom) > Math.max(4, 2 * thick) ? BREAK * trust : 0; });
+  /** Số nến đầu nên bỏ: phần bị bỏ có bằng chứng ít nhất so với mức KEEP cho mỗi nến, và mức BREAK nếu ngay sau nó là chỗ gãy.
+   * @param {readonly FittedCandle[]} cs @param {readonly number[]} breaks @returns {number} */
+  const weak = (cs, breaks) => { let sum = 0, least = 0, cut = 0; cs.forEach((c, i) => { sum += c.score - KEEP; const t = sum - (breaks[i] ?? 0); if (t < least) { least = t; cut = i + 1; } }); return Math.min(cut, cs.length - 1); };
+  const a = weak(all, breaks), b = all.length - weak(all.slice(a).reverse(), breaks.slice(a).reverse());
+  const cs = all.slice(a, b), bare = sticks(paint, cs);
+  if (bare) for (const c of cs) c.low += pen - 1; // không có thân thì bề dày nét mép dưới đo được cũng không có thật
+  return { cs, bare };
 }
 
 /** Nến đặc hay chỉ có viền: thử cả hai cách trên vài chục nến rải đều, cách nào hợp hơn hẳn thì theo.
@@ -60,10 +73,14 @@ function pickHollow(ev, place) {
 /** Nến sát mép ảnh hay bị che một phần: nhận thêm khi bằng chứng đủ mạnh và nối được với nến bên cạnh.
  * @param {readonly CellSlot[]} cells @param {-1 | 1} dir @param {Evidence} ev @param {(s: number) => number} place @param {ReadingCandidate} reading @returns {CellSlot[]} */
 function grow(cells, dir, ev, place, { cs }) {
-  const { paint } = ev, { w, y0, bw, w0, p, body } = paint, out = [...cells];
+  const { paint } = ev, { w, y0, bw, w0, w1, p, body, line } = paint, out = [...cells], near = Math.max(4, 2 * (w1 - w0 + 1)); // near: hai mép thân cách nhau tới mức này vẫn là nối liền, tính cả bề dày nét vẽ
   const least = Math.max(5, median(cs.filter(c => c.sure).map(c => c.low - c.high)) * 0.2); // thấp hơn mức này ở mép thì là vạch giá, không phải nến
-  /** @param {number} x @param {{ b: number, c: number }} q */
-  const spill = (x, { b, c }) => { let n = 0; if (x >= 0 && x < w) for (let i = b; i < c; i++) if (Math.max(paint.ink((y0 + i) * w + x, body[1]), paint.ink((y0 + i) * w + x, body[2])) > 0.7) n++; return n / (c - b); };
+  /** bao nhiêu phần thân nến tràn sang cột x, không kể những hàng có vạch giá chạy ngang @param {number} x @param {{ b: number, c: number }} q */
+  const spill = (x, { b, c }) => {
+    let n = 0, all = 0;
+    if (x >= 0 && x < w) for (let i = b; i < c; i++) if (!line[i]) { all++; if (Math.max(paint.ink((y0 + i) * w + x, body[1]), paint.ink((y0 + i) * w + x, body[2])) > 0.7) n++; }
+    return all ? n / all : 0;
+  };
   for (let more = true; more;) {
     more = false;
     const end = dir < 0 ? out[0] : out[out.length - 1];
@@ -76,7 +93,7 @@ function grow(cells, dir, ev, place, { cs }) {
       if (L + w0 < 0 || L < -bw * 0.5 || L + bw > w) break; // mép phải là trục giá nên nến bị cắt ở đó là nhãn
       ev.weigh(s, L); const q = ev.strongest(); fresh.push({ s, L });
       const alone = spill(L - 2, q) <= 0.35 && spill(L + bw + 1, q) <= 0.35 && (bw + 4 >= p || spill(L + bw + 3, q) <= 0.35); // mực tràn sang hai bên thì là chữ hay nhãn
-      const meets = q.a <= e.d + 2 && q.d >= e.a - 2 && Math.min(Math.abs(q.b - e.b), Math.abs(q.b - e.c), Math.abs(q.c - e.b), Math.abs(q.c - e.c)) <= 4;
+      const meets = q.a <= e.d + 2 && q.d >= e.a - 2 && Math.min(Math.abs(q.b - e.b), Math.abs(q.b - e.c), Math.abs(q.c - e.b), Math.abs(q.c - e.c)) <= near;
       if (q.t < GROW * t || q.d - q.a < least || !alone || !meets) continue;
       if (dir < 0) out.unshift(...fresh.reverse()); else out.push(...fresh);
       more = true;
@@ -86,8 +103,9 @@ function grow(cells, dir, ev, place, { cs }) {
 }
 
 /** pen: nét vẽ mép dưới thân dày hơn mép trên bao nhiêu hàng, đo ở những cặp nến liền nhau cùng màu. joined: bao nhiêu phần nến nối liền nến trước.
- * @param {readonly GridCandle[]} real @param {1 | 2} up @returns {{ pen: number, joined: number }} */
-function pens(real, up) {
+ * Ít nến thì một hai cặp tình cờ gần nhau cũng thành số đông, nên cộng thêm điều đã biết: chart vẽ mép dưới dày thêm một hàng, hoặc không, hoặc đúng bằng nét viền.
+ * @param {readonly GridCandle[]} real @param {1 | 2} up @param {number} thick nét râu và viền dày mấy cột @returns {{ pen: number, joined: number }} */
+function pens(real, up, thick) {
   /** @type {Map<number, number>} */
   const tally = new Map(); let near = 0, pairs = 0;
   for (let i = 1; i < real.length; i++) {
@@ -96,13 +114,15 @@ function pens(real, up) {
     pairs++; if (Math.abs(g) <= 3) near++;
     if (a.k === b.k && g >= 0 && g <= 4) tally.set(g, (tally.get(g) ?? 0) + 1);
   }
-  const most = [...tally].sort((a, b) => b[1] - a[1] || Math.abs(a[0] - 1) - Math.abs(b[0] - 1))[0];
-  return { pen: most ? most[0] : 1, joined: pairs ? near / pairs : 0 };
+  /** @param {number} g */
+  const votes = g => (tally.get(g) ?? 0) + (g === 1 ? 2 : g ? +(g === thick) : 1.5);
+  return { pen: [1, 0, 2, 3, 4].reduce((a, b) => votes(b) > votes(a) ? b : a), joined: pairs ? near / pairs : 0 };
 }
 
 /** Dãy nến hợp nhau nhất. Trạng thái là (màu, hàng của giá đóng). Trả về màu và thân [b, c) của từng ô.
- * @param {readonly CellSlot[]} cells @param {Evidence} ev @param {{ up: 1 | 2, pen: number, cap: number }} cfg @returns {Array<{ k: 1 | 2, b: number, c: number }>} */
-function thread(cells, ev, { up, pen, cap }) {
+ * room, far: nhảy xa hơn room hàng thì mỗi hàng thêm bị phạt far. Logo hay chữ cùng màu nến nằm lạc xa cả dãy thì không thành nến được.
+ * @param {readonly CellSlot[]} cells @param {Evidence} ev @param {{ up: 1 | 2, pen: number, cap: number, room: number, far: number }} cfg @returns {Array<{ k: 1 | 2, b: number, c: number }>} */
+function thread(cells, ev, { up, pen, cap, room, far }) {
   const n = ev.paint.rows, thin = Math.max(1, pen);
   /** @type {Array<{ from: Uint32Array | null, open: [null, Uint16Array, Uint16Array] }>} */
   const back = [];
@@ -116,33 +136,34 @@ function thread(cells, ev, { up, pen, cap }) {
     const open = [null, new Uint16Array(n + 1), new Uint16Array(n + 1)];
     const T = new Float64Array(n + 1), from = new Uint32Array(n + 1);
     if (was) { // T[r]: điểm tốt nhất của các nến trước nếu nến này mở ở hàng r; from[r]: nến trước đóng ở đâu, màu gì
-      let top = -Infinity, far = 0;
       for (let r = 0; r <= n; r++) {
         const w1 = /** @type {number} */ (was[1][r]), w2 = /** @type {number} */ (was[2][r]), a = w1 >= w2;
-        const tr = a ? w1 : w2; T[r] = tr; from[r] = 2 * r + (a ? 0 : 1);
-        if (tr > top) { top = tr; far = /** @type {number} */ (from[r]); }
+        T[r] = a ? w1 : w2; from[r] = 2 * r + (a ? 0 : 1);
       }
-      for (let r = 1; r <= n; r++) { const prev = /** @type {number} */ (T[r - 1]) - SLIP; if (prev > /** @type {number} */ (T[r])) { T[r] = prev; from[r] = /** @type {number} */ (from[r - 1]); } }
-      for (let r = n - 1; r >= 0; r--) { const next = /** @type {number} */ (T[r + 1]) - SLIP; if (next > /** @type {number} */ (T[r])) { T[r] = next; from[r] = /** @type {number} */ (from[r + 1]); } }
-      for (let r = 0; r <= n; r++) if (top - cap > /** @type {number} */ (T[r])) { T[r] = top - cap; from[r] = far; }
+      const [reach, via] = within(T, from, room);
+      spread(reach, via, far);
+      spread(T, from, SLIP);
+      for (let r = 0; r <= n; r++) { const t = /** @type {number} */ (reach[r]) - cap; if (t > /** @type {number} */ (T[r])) { T[r] = t; from[r] = /** @type {number} */ (via[r]); } }
     }
     { // nến tăng: mở ở mép dưới, đóng ở mép trên
-      const e = k2[up]; let top = -Infinity, arg = 0;
-      for (let b = n - thin; b >= 0; b--) {
-        const c = b + thin, t = /** @type {number} */ (e.down[c]) + /** @type {number} */ (T[Math.max(0, c - pen)]);
+      const e = k2[up], least = Math.max(thin, ev.tall(up)); let top = -Infinity, arg = 0;
+      for (let b = n - least; b >= 0; b--) {
+        const c = b + least, t = /** @type {number} */ (e.down[c]) + /** @type {number} */ (T[Math.max(0, c - pen)]);
         if (t > top) { top = t; arg = c; }
         now[up][b] = /** @type {number} */ (e.up[b]) + top; open[up][b] = arg;
       }
+      for (let h = thin; h < least; h++) for (let b = 0; b + h <= n; b++) { const t = ev.score(up, b, b + h) + /** @type {number} */ (T[Math.max(0, b + h - pen)]); if (t > /** @type {number} */ (now[up][b])) { now[up][b] = t; open[up][b] = b + h; } }
     }
     { // nến giảm: mở ở mép trên, đóng ở mép dưới
       /** @type {1 | 2} */
-      const k = up === 1 ? 2 : 1, e = k2[k]; let top = -Infinity, arg = 0;
-      for (let c = thin; c <= n; c++) {
-        const b = c - thin, t = /** @type {number} */ (e.up[b]) + /** @type {number} */ (T[b]);
+      const k = up === 1 ? 2 : 1, e = k2[k], least = Math.max(thin, ev.tall(k)); let top = -Infinity, arg = 0;
+      for (let c = least; c <= n; c++) {
+        const b = c - least, t = /** @type {number} */ (e.up[b]) + /** @type {number} */ (T[b]);
         if (t > top) { top = t; arg = b; }
         const r = Math.max(0, c - pen), all = /** @type {number} */ (e.down[c]) + top;
         if (all > /** @type {number} */ (now[k][r])) { now[k][r] = all; open[k][r] = arg; }
       }
+      for (let h = thin; h < least; h++) for (let b = 0; b + h <= n; b++) { const t = ev.score(k, b, b + h) + /** @type {number} */ (T[b]), r = Math.max(0, b + h - pen); if (t > /** @type {number} */ (now[k][r])) { now[k][r] = t; open[k][r] = b; } }
     }
     back.push({ from: was ? from : null, open }); was = now;
   }
@@ -161,6 +182,25 @@ function thread(cells, ev, { up, pen, cap }) {
     if (from) { const code = /** @type {number} */ (from[first]); r = code >> 1; k = code & 1 ? 2 : 1; }
   }
   return path.reverse();
+}
+
+/** T[r] thành điểm cao nhất của mọi hàng khác sau khi trừ slope cho mỗi hàng cách xa; from đi theo.
+ * @param {Float64Array} T @param {Uint32Array} from @param {number} slope */
+function spread(T, from, slope) {
+  for (let r = 1; r < T.length; r++) { const t = /** @type {number} */ (T[r - 1]) - slope; if (t > /** @type {number} */ (T[r])) { T[r] = t; from[r] = /** @type {number} */ (from[r - 1]); } }
+  for (let r = T.length - 2; r >= 0; r--) { const t = /** @type {number} */ (T[r + 1]) - slope; if (t > /** @type {number} */ (T[r])) { T[r] = t; from[r] = /** @type {number} */ (from[r + 1]); } }
+}
+
+/** Điểm cao nhất trong vòng room hàng quanh mỗi hàng, và from của hàng đó.
+ * @param {Float64Array} T @param {Uint32Array} from @param {number} room @returns {[Float64Array, Uint32Array]} */
+function within(T, from, room) {
+  const n = T.length, top = new Float64Array(n), at = new Uint32Array(n), line = new Uint32Array(n); let a = 0, b = 0; // line[a..b): những hàng còn có thể là cao nhất, điểm giảm dần
+  for (let r = 0, i = 0; r < n; r++) {
+    for (; i < n && i <= r + room; i++) { while (b > a && /** @type {number} */ (T[/** @type {number} */ (line[b - 1])]) <= /** @type {number} */ (T[i])) b--; line[b++] = i; }
+    while (/** @type {number} */ (line[a]) < r - room) a++;
+    const q = /** @type {number} */ (line[a]); top[r] = /** @type {number} */ (T[q]); at[r] = /** @type {number} */ (from[q]);
+  }
+  return [top, at];
 }
 
 /** Đoạn hàng quanh at mà điểm gần như không đổi, trong khoảng [lo, hi].

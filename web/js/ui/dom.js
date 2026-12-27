@@ -78,6 +78,8 @@ export function numberBox(box, { min, none = null, now, set }) {
   return () => { if (document.activeElement !== box) box.value = face(now()); };
 }
 
+/** Đi xa hơn chừng này điểm mới là kéo, gần hơn là chạm tại chỗ: ngón tay thật không bao giờ đứng yên hẳn. @param {string} type kiểu con trỏ */
+export const slop = type => type === 'mouse' ? 2 : 8;
 /** Theo một con trỏ từ lúc chạm đến lúc nhấc. done(cách): 'tap' chạm tại chỗ, 'drag' đã kéo đi, 'cancel' trình duyệt cắt ngang để cuộn trang.
  * Mọi thao tác kéo phải đi qua đây: nó dọn sạch bộ nghe cả khi xong lẫn khi bị huỷ.
  * @param {HTMLElement} el @param {PointerEvent} start @param {(e: PointerEvent) => void} move @param {(how: 'tap' | 'drag' | 'cancel') => void} done */
@@ -86,7 +88,7 @@ export function track(el, { pointerId, pointerType, clientX, clientY }, move, do
   /** @param {'pointermove' | 'pointerup' | 'pointercancel'} type @param {(e: PointerEvent) => void} f */
   const on = (type, f) => el.addEventListener(type, e => { if (e.pointerId === pointerId) f(e); }, { signal: off.signal });
   let far = false;
-  on('pointermove', e => { far ||= Math.hypot(e.clientX - clientX, e.clientY - clientY) > (pointerType === 'mouse' ? 2 : 8); if (far) move(e); });
+  on('pointermove', e => { far ||= Math.hypot(e.clientX - clientX, e.clientY - clientY) > slop(pointerType); if (far) move(e); });
   on('pointerup', () => { off.abort(); done(far ? 'drag' : 'tap'); });
   on('pointercancel', () => { off.abort(); done('cancel'); });
 }

@@ -202,6 +202,7 @@ interface PreparedQuery {
 interface KernelLike {
   unpack(words: Int32Array): CandleBlock;
   hold(block: CandleBlock, tail?: CandleTail | null): CandleBlock;
+  fold(px: PriceSeries, head: number, many: number, count: number): CandleTail;
   fits(n: number): boolean;
   sift(
     q: PreparedQuery,
@@ -289,7 +290,7 @@ interface ScanJobSpec {
   first: number;
   n: number;
   starts: number | undefined;
-  open?: number | undefined;
+  open: number;
   tail: CandleTail | undefined;
   url?: string | undefined;
   hash?: string | undefined;
@@ -302,6 +303,16 @@ interface ScanJobSpec {
   scanStarts?: number | undefined;
   stand?: ContextStand | undefined;
   parts?: FoldRun[] | null | undefined;
+  cuts?: Array<[number, number]> | undefined;
+}
+
+/** Chỗ nối hai khối: quét những đoạn bắt đầu trong [from, from + starts). at: nến đầu của khối sau, không có thì đọc khúc này từ kho. */
+interface SeamSpec {
+  store: StoreLike;
+  tf: string;
+  from: number;
+  starts: number;
+  at?: number | undefined;
 }
 
 interface ShelfLike {
@@ -396,9 +407,16 @@ interface PaletteEntry {
   n: number;
 }
 
+/** Một cách hiểu màu nến. edges: màu viền của từng loại, null khi trùng màu ruột. shared: hai loại chung một màu viền, loại 1 ruột rỗng, loại 2 ruột đặc. */
+interface PairGuess {
+  pair: ColorPair;
+  edges: [RgbTuple | null, RgbTuple | null];
+  shared: boolean;
+}
+
 interface ColorPairsResult {
   bg: RgbTuple;
-  pairs: ColorPair[];
+  pairs: PairGuess[];
   vivid: RgbTuple[];
   gray: RgbTuple[];
 }
@@ -427,13 +445,21 @@ interface MaskState {
   w: number;
   h: number;
   at: Int32Array;
+  tone: Int32Array;
+  tints: Int32Array;
+  many: Uint32Array;
+  on: Int32Array;
+  n: number;
   lab: Uint8Array;
   ink: Uint8Array;
   run: Uint16Array;
-  stack: Int32Array;
+  rows: Int32Array;
+  head: Int32Array;
+  foot: Int32Array;
   blobs: MaskBlob[] | null;
   drop: Int32Array | null;
   purity: number;
+  shared: boolean;
 }
 
 interface GridSpec {
@@ -453,10 +479,14 @@ interface GridCandle {
   low: number;
   sure: boolean;
   slot: number;
+  /** Mảnh mực của ô, hàng đầu và hàng cuối. */
+  y0: number;
+  y1: number;
 }
 
 interface ReadingCandidate {
   quality: number;
+  rank: number;
   cover: number;
   fill: number;
   smooth: number;
@@ -464,6 +494,8 @@ interface ReadingCandidate {
   grid: GridSpec;
   band: MaskBand & { others: MaskBand[] };
   pair: ColorPair;
+  edges?: PairGuess['edges'];
+  shared?: boolean;
   up: 1 | 2;
   sureUp: boolean;
   drop: Int32Array | null;
@@ -479,6 +511,15 @@ interface FittedCandle {
   low: number;
   score: number;
   sure: boolean;
+}
+
+/** Một cách đọc đã đo hẳn. sum: tổng bằng chứng, đã trừ giá của mỗi màu; clear: bao nhiêu phần nến đọc rõ. */
+interface Measured {
+  r: ReadingCandidate;
+  cs: FittedCandle[];
+  bare: boolean;
+  sum: number;
+  clear: number;
 }
 
 interface ReadChartCandle {
@@ -528,6 +569,7 @@ interface ScanTaskInput {
   begin?: number | undefined;
   starts?: number | undefined;
   scanStarts?: number | undefined;
+  cuts?: Array<[number, number]> | undefined;
   open?: number | undefined;
   keep: number;
   floor: number;
@@ -538,6 +580,7 @@ interface ScanTaskInput {
 interface ScanBlockResult {
   kept: boolean | 'full' | undefined;
   folds: Record<string, FoldRun>;
+  cuts: CandleTail[];
   hits: ScanHit[];
   rise: Array<[number, number]>;
   fast: boolean;
@@ -656,7 +699,7 @@ interface ScratchRoom {
 }
 type ComplexPair = [F64, F64];
 type MixedSpectrum = [F64, F64, F64, F64, F64, F64, F64, F64, F64, F64];
-interface CandidateHit { i: number; most: number; cap?: number | undefined; score: number | undefined; }
+interface CandidateHit { i: number; most: number; score: number | undefined; left?: number; }
 interface MergeableHit { store?: StoreLike | string; tf?: string; i: number; score: number; }
 
 interface WasmExports {
@@ -669,7 +712,8 @@ interface WasmExports {
   within(live: number, room: number, out: number, sign: number): void;
   gaps(body: number, up: number, room: number, at: number, end: number, close: number, unit: number, px: number): void;
   state(): number;
-  sample(n: number, quiet: number, fine: number): void;
+  fold(head: number, many: number, count: number, out: number, quiet: number): void;
+  sample(n: number, quiet: number, fine: number, size: number): void;
   sieve(from: number, last: number, cut: number): number;
 }
 

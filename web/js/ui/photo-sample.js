@@ -58,11 +58,11 @@ export class PhotoSample {
   /** Phần này luôn ghi lên trang, kể cả khi người dùng đã sang nến trực tiếp trong lúc ảnh đang đọc: lúc quay lại phải thấy đúng ảnh vừa đọc.
    * @param {unknown} err @param {boolean} fresh */
   #took(err, fresh) {
-    const { candles, colors } = this.photo, n = candles.length, [a, b] = this.span, note = this.#note, guess = candles.filter(c => c.guess).length;
+    const { candles, colors, warnings = [] } = this.photo, n = candles.length, [a, b] = this.span, note = this.#note, guess = candles.filter(c => c.guess).length;
     this.err = err; this.#note = null;
     $('after-read').hidden = $('readout').hidden = !n && !colors;
     put($('read-count'), n ? `${n} nến` : 'Chưa đọc được nến');
-    put($('read-note'), !n ? '' : [note, guess ? `${guess} nến cam là đoán` : null].filter(Boolean).join(' · ') || 'Chạm vào nến để sửa'); $('unsure').hidden = !guess;
+    put($('read-note'), !n ? '' : [note, ...!guess ? [] : warnings.length ? warnings : [`${guess} nến cam là đoán`]].filter(Boolean).join(' · ') || 'Chạm vào nến để sửa'); $('unsure').hidden = !guess || !!warnings.length; // cả ảnh là đoán thì khỏi đi tìm từng nến đoán
     if (colors) (/** @type {const} */ (['up', 'down'])).forEach((way, i) => {
       const c = colors[i];
       if (c) $(`sw-${way}`).style.background = $(`sw-${way}-pop`).style.background = `rgb(${c.map(Math.round).join(',')})`;

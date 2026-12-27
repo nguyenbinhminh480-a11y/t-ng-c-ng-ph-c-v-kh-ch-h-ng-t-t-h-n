@@ -221,4 +221,3 @@ test('tìm trực tiếp có mốc before không bật nhầm quét biên phải
   await search([{ store: s, tf: '15m' }], spy, (await s.range('15m', 100, 40)).px, () => {}, undefined, { before: earlyBefore });
   assert.equal(seen.find(x => !x.raw && x.first === 0)?.open, 0, 'before dừng trong khối 0 thì khối 0 không có hàng xóm bên phải');
 });
-

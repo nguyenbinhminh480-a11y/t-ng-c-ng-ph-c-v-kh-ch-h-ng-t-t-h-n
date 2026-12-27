@@ -49,24 +49,34 @@ async function open(br, name, opt, site, first, host = home, at = '') {
   await (site ? site.attach(p) : offline(p));
   await first?.(p);
   await p.goto(host.url + at);
-  if (!first) await p.waitForFunction(() => document.getElementById('scope-summary')?.textContent.trim().length > 0);
+  if (!first) await opened(p);
   p.snap = s => OUT && p.screenshot({ path: `${OUT}/${name}-${s}.png` });
   p.done = async () => { assert.deepEqual(p.errors, []); await ctx.close(); };
   p.name = name;
   return p;
 }
 const upload = async (p, f) => { await p.setInputFiles('#file', path.join(FX, f)); await p.waitForSelector('#by-photo', { state: 'visible' }); await p.waitForFunction(() => document.getElementById('shot-wait').hidden); };
+const opened = p => p.waitForFunction(() => document.getElementById('scope-summary')?.textContent.trim().length > 0);
 const openScan = async p => {
-  if (await p.locator('#by-photo').isHidden()) await p.click('#src-photo');
+  await opened(p); if (await p.locator('#by-photo').isHidden()) await p.click('#src-photo'); // trang tự quay lại màn của lần trước, nên phải đợi nó dựng xong mới biết đang ở màn nào
   await p.waitForSelector('#by-photo', { state: 'visible' });
   await p.waitForFunction(() => document.getElementById('shot-wait').hidden && /nến/.test(document.getElementById('read-count').textContent));
 };
 const ready = p => p.waitForSelector('#find:enabled', { state: 'attached' }); // trang đã mở xong và tìm được
+// Vân tay của phần [từ, tới) chiều cao mỗi hình, tính bằng điểm của trang từ đáy lên: hình đổi thì số đổi. Hàng giờ dưới chân hình cao từ 22 tới 36.
+const prints = (p, sel, from = 0, to = Infinity) => p.$$eval(sel, (all, [from, to]) => all.map(c => { const k = c.width / c.clientWidth, z = Math.round(c.height - from * k), a = Math.max(0, Math.round(c.height - to * k)); let h = 7; for (const v of new Uint32Array(c.getContext('2d').getImageData(0, a, c.width, z - a).data.buffer)) h = Math.imul(h ^ v, 16777619); return h; }), [from, Math.min(to, 1e6)]);
+// Ngón tay thật của Chromium: đi từ [x, y] này tới [x, y] kia. Nhiều ngón: đưa vào nhiều cặp.
+const fingers = async p => {
+  const cdp = await p.context().newCDPSession(p), touch = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) });
+  return async (...paths) => { const at = f => paths.map(([[x0, y0], [x1, y1]]) => [x0 + (x1 - x0) * f, y0 + (y1 - y0) * f]); for (let k = 1; k <= paths.length; k++) await touch('touchStart', at(0).slice(0, k)); for (let k = 1; k <= 8; k++) { await touch('touchMove', at(k / 8)); await p.waitForTimeout(8); } await touch('touchEnd', []); };
+};
+const settle = async (p, look) => { for (let was = null, now = JSON.stringify(await look()); was !== now;) { await p.waitForTimeout(250); was = now; now = JSON.stringify(await look()); } return look(); }; // đợi hình trôi hết đà
 const noSideScroll = async p => assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'trang bị tràn ngang');
-// Ảnh PNG một màu w×h: tệp bé tí mà mở ra thì khổng lồ.
-const plain = (w, h) => {
+// Ảnh PNG. Không đưa điểm ảnh thì được ảnh một màu: tệp bé tí mà mở ra thì khổng lồ.
+const png = ({ width: w, height: h, data }) => {
   const u32 = (...a) => { const b = Buffer.alloc(4 * a.length); a.forEach((v, i) => b.writeUInt32BE(v, 4 * i)); return b; }, chunk = (kind, data) => { const b = Buffer.concat([Buffer.from(kind), data]); return Buffer.concat([u32(data.length), b, u32(zlib.crc32(b))]); };
-  return Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), chunk('IHDR', Buffer.concat([u32(w, h), Buffer.from([1, 0, 0, 0, 0])])), chunk('IDAT', zlib.deflateSync(Buffer.alloc((Math.ceil(w / 8) + 1) * h))), chunk('IEND', Buffer.alloc(0))]);
+  const rows = data ? Buffer.concat(Array.from({ length: h }, (_, y) => Buffer.from([0, ...data.subarray(4 * w * y, 4 * w * (y + 1))]))) : Buffer.alloc((Math.ceil(w / 8) + 1) * h);
+  return Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), chunk('IHDR', Buffer.concat([u32(w, h), Buffer.from(data ? [8, 6, 0, 0, 0] : [1, 0, 0, 0, 0])])), chunk('IDAT', zlib.deflateSync(rows)), chunk('IEND', Buffer.alloc(0))]);
 };
 // Mọi cách mà mã lạ có thể dùng để gửi một thứ tới địa chỉ khác, trong trang và trong worker.
 const LEAKS = {
@@ -169,9 +179,11 @@ const tests = {
     await p.mouse.click(box.x + box.width * 0.4, box.y + box.height * 0.5);
     await p.waitForSelector('#editor', { state: 'visible' });
     await p.snap('nen');
-    // Nến đoán thì nói bằng chữ và có nút tìm tới, không chỉ khác màu viền. Thêm hai nến, vì ảnh này nến nào cũng đọc rõ.
-    assert.ok(await p.isHidden('#unsure')); const name = () => text(p, '#ed-name'), at = +(await name()).match(/\d+/)[0]; await p.click('#ed-add'); await p.click('#ed-next'); await p.click('#ed-add'); assert.match(await text(p, '#read-note'), /^2 nến cam là đoán/); await p.click('#ed-next'); assert.equal(await name(), `Nến ${at + 4}/${n + 2}`);
-    for (const k of [at + 1, at + 3, at + 1]) { await p.click('#unsure'); assert.equal(await name(), `Nến ${k}/${n + 2} · đoán`); } await p.snap('doan'); await p.click('#ed-undo'); await p.click('#ed-undo'); assert.ok(await p.isHidden('#unsure')); assert.equal(await name(), `Nến ${at}/${n}`);
+    // Nến đoán thì nói bằng chữ và có nút tìm tới, không chỉ khác màu viền. Ảnh này có đúng một nến đoán: nến 1, đầu râu bị đường ngắm che. Thêm hai nến nữa.
+    const name = () => text(p, '#ed-name'), at = +(await name()).match(/\d+/)[0], guesses = async k => assert.match(await text(p, '#read-note'), new RegExp(`^${k} nến cam là đoán`));
+    await guesses(1); await p.click('#ed-add'); await p.click('#ed-next'); await p.click('#ed-add'); await guesses(3); await p.click('#ed-next'); assert.equal(await name(), `Nến ${at + 4}/${n + 2}`);
+    for (const k of [1, at + 1, at + 3, 1]) { await p.click('#unsure'); assert.equal(await name(), `Nến ${k}/${n + 2} · đoán`); } await p.snap('doan'); await p.click('#ed-undo'); await p.click('#ed-undo'); await guesses(1); assert.equal(await name(), `Nến ${at}/${n}`);
+    await p.click('#unsure'); await p.click('#ed-del'); assert.ok(await p.isHidden('#unsure'), 'không còn nến đoán thì nút tìm nến đoán phải ẩn'); await p.click('#ed-undo'); await guesses(1);
     await p.click('#ed-add'); assert.match(await text(p, '#read-count'), new RegExp(`${n + 1} nến`));
     await p.click('#ed-del'); await p.click('#ed-del'); assert.match(await text(p, '#read-count'), new RegExp(`${n - 1} nến`));
     for (let i = 0; i < 3; i++) await p.click('#ed-undo');
@@ -211,7 +223,7 @@ const tests = {
     await p.evaluate(() => { window.trail = []; addEventListener('focusin', e => trail.push(e.target.id)); });
     await p.focus('#find'); await key('Enter'); await p.waitForSelector('#find', { state: 'hidden' }); await p.waitForSelector('#find', { state: 'visible' }); assert.deepEqual(await p.evaluate(() => trail), ['find', 'stop', 'find']);
     await upload(p, '13.png'); const n = await count(), fx = JSON.parse(fs.readFileSync(path.join(FX, '13.json')));
-    await p.focus('#shot'); await key('ArrowRight'); assert.equal(await text(p, '#ed-name'), `Nến 1/${n}`);
+    await p.focus('#shot'); await key('ArrowRight'); assert.equal(await text(p, '#ed-name'), `Nến 1/${n} · đoán`);
     await key('ArrowRight', 2); assert.equal(await text(p, '#ed-name'), `Nến 3/${n}`); await key('End'); assert.equal(await text(p, '#ed-name'), `Nến ${n}/${n}`);
     await key('Enter'); assert.equal(await p.evaluate(() => document.activeElement.id), 'loupe', 'Enter đưa tới khung chỉnh');
     assert.ok(await p.isDisabled('#ed-undo')); await key('ArrowUp', 3); assert.match(await text(p, '#say'), /Cao/); assert.ok(await p.isEnabled('#ed-undo'));
@@ -264,7 +276,7 @@ const tests = {
     await p.setInputFiles('#file', { name: 'a.txt', mimeType: 'text/plain', buffer: Buffer.from('không phải ảnh') });
     await p.waitForSelector('#error', { state: 'visible' }); assert.match(await text(p, '#error'), /Không mở được tệp/);
     // Tệp 25 KB mà mở hẳn ra thì tốn 800 MB: phải từ chối trước khi mở, và ảnh đang có vẫn còn nguyên.
-    await p.setInputFiles('#file', { name: 'to.png', mimeType: 'image/png', buffer: plain(16320, 12240) }); await says(p, '#error', /quá lớn, 16\.320×12\.240 điểm/); assert.match(await text(p, '#read-count'), /^64 nến$/); assert.ok(await p.isEnabled('#find'));
+    await p.setInputFiles('#file', { name: 'to.png', mimeType: 'image/png', buffer: png({ width: 16320, height: 12240 }) }); await says(p, '#error', /quá lớn, 16\.320×12\.240 điểm/); assert.match(await text(p, '#read-count'), /^64 nến$/); assert.ok(await p.isEnabled('#find'));
     const blank = Buffer.from(await p.evaluate(async () => { const c = new OffscreenCanvas(400, 300), g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, 400, 300); return [...new Uint8Array(await (await c.convertToBlob()).arrayBuffer())]; }));
     await p.setInputFiles('#file', { name: 'b.png', mimeType: 'image/png', buffer: blank });
     await p.waitForFunction(() => /Không thấy hai màu/.test(document.getElementById('error').textContent)); assert.ok(await p.isDisabled('#find') || await p.isHidden('#find'));
@@ -274,6 +286,16 @@ const tests = {
     for (const k of await p.$$eval('#as-chips [aria-pressed=true]', l => l.map(b => b.dataset.asset))) await p.click(`#as-chips [data-asset="${k}"]`);
     assert.match(await text(p, '#tf-text'), /chưa chọn/); await p.click('#find'); assert.match(await text(p, '#error'), /ít nhất một đồng/);
     await p.done();
+  },
+  async 'điện thoại: chart thu nhỏ hết cỡ, nến chỉ còn là vạch: nói rõ giá mở, đóng là đoán, mà vẫn tìm ra đúng đoạn'(br) {
+    const { drawChart } = await import('./draw-chart.js'), { px, at } = await cut('BTC', '4h', '2021-09-03T00:00Z', 95), low = Math.min(...px), k = 600 / (Math.max(...px) - low), v = px.map(x => Math.round((x - low) * k));
+    const { img } = drawChart(Array.from({ length: 95 }, (_, i) => ({ o: v[4 * i], h: v[4 * i + 1], l: v[4 * i + 2], c: v[4 * i + 3] })), { pitch: 9, body: 3, pen: 3 });
+    const { defaultBrowserType, ...iphone } = devices['iPhone 14 Pro Max'], p = await open(br, 'vach', { ...iphone, colorScheme: 'dark' }); await openScan(p);
+    await p.setInputFiles('#file', { name: 'vach.png', mimeType: 'image/png', buffer: png(img) }); await says(p, '#read-note', /^Giá mở, đóng là đoán: phóng to chart rồi chụp lại$/); assert.equal(await text(p, '#read-count'), '95 nến');
+    assert.ok(await p.isHidden('#unsure'), 'cả ảnh là đoán thì không có nút đi tìm từng nến đoán'); assert.ok((await p.locator('#readout').boundingBox()).height < 24, 'lời nhắn phải nằm gọn trong một dòng'); await p.snap('doc');
+    await openPop(p, '#scope-btn', '#scope-pop'); await p.tap('#tf-sets button:nth-child(1)'); await p.tap('#find'); await p.waitForSelector('#hits li');
+    const day = new Intl.DateTimeFormat('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Asia/Ho_Chi_Minh' }).format(MAN.BTC.tf['4h'].start + at * MAN.BTC.tf['4h'].step), first = await text(p, '#hits li .where');
+    assert.ok(first.startsWith(`BTC 4 giờ${day}`), `hạng 1 là ${first}, đúng phải là BTC 4 giờ, ${day}`); await noSideScroll(p); await p.done();
   },
   async 'máy tính: chọn ảnh lúc phần đọc ảnh còn đang tải thì đọc đúng ảnh đó, ảnh mẫu không đè lên'(br) {
     await Promise.all([[1200, 0], [0, 1200]].map(async ([code, demo]) => { // mã về trễ hơn ảnh mẫu, rồi ngược lại
@@ -347,7 +369,7 @@ const tests = {
     await left.click('#src-photo'); await says(left, '#error', /^Chưa tải được phần đọc ảnh/); assert.ok(await left.isHidden('#shot-wait')); await left.context().close();
   },
   async 'máy tính: kho có bản mới trong lúc trang đang mở thì tự đọc lại, không ghi lệch ngày'(br) {
-    // Danh mục của bản trước: mỗi dãy ngắn hơn 100 nến (dãy quá ngắn thì bớt ít hơn), tệp cuối có mã băm khác.
+    // Danh mục của bản trước: mỗi dãy ngắn hơn 100 nến (dãy quá ngắn thì bớt ít hơn) và kết thúc sớm hơn đúng chừng ấy, tệp cuối có mã băm khác.
     const { timeOf } = await import('../web/js/core/frame.js');
     const old = JSON.parse(fs.readFileSync(path.join(WEB, 'data/manifest.json')));
     old.built = 1;
@@ -489,6 +511,30 @@ const tests = {
     await p.setViewportSize({ width: phone.viewport.height, height: phone.viewport.width }); await p.waitForFunction(() => [...document.querySelectorAll('#hits canvas')].every(c => Math.abs(c.width - c.clientWidth * devicePixelRatio) < 1)); assert.deepEqual(await took(), [0, 20], 'xoay ngang máy'); await p.setViewportSize(phone.viewport); await took();
     await p.fill('#lv-len', '700'); await p.keyboard.press('Enter'); await p.keyboard.press('Escape'); await p.waitForFunction(() => document.getElementById('scope-summary').textContent.startsWith('700→90 nến') && !document.getElementById('find').disabled); await took();
     await p.tap('#find'); await after(90, ''); assert.equal((await took())[0], 0, 'mẫu 700 nến, dài hơn phần chồng của hai khối'); await p.done();
+  },
+  async 'điện thoại: mẫu dài thì vuốt ngang để xem như TradingView: mọi hình cùng đi, vuốt dọc vẫn cuộn trang, và chạm liền sau cú vuốt vẫn ăn'(br) {
+    const p = await open(br, 'vuot', { viewport: { width: 402, height: 874 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true }, await market(), p => p.addInitScript(() => { localStorage.setItem('nen.live', JSON.stringify({ asset: 'BTC', tf: '1h', len: 300 })); localStorage.setItem('nen.tfs', '["1h","1d"]'); window.cancels = 0; addEventListener('pointercancel', () => { window.cancels++; }, true); }));
+    await ready(p); await says(p, '#lv-state', /Trực tiếp/); const swipe = await fingers(p), hours = () => prints(p, '#lv-chart', 22, 36), now = p.locator('#lv-now'), b = await p.locator('#lv-chart').boundingBox(), y = b.y + 90, home = await settle(p, hours); assert.ok(await now.isHidden());
+    await p.evaluate(() => { document.getElementById('lv-chart').style.willChange = 'transform'; }); // iPhone vẽ canvas bằng GPU thành một lớp riêng, đè lên phần tử thường cùng khung: dựng lại đúng cảnh đó
+    await swipe([[90, y], [330, y]]); await now.tap(); assert.ok(await now.isHidden(), 'chạm ngay sau cú vuốt mà không ăn'); assert.deepEqual(await settle(p, hours), home, 'nút này đưa về nến mới nhất'); await swipe([[90, y], [330, y]]); assert.notDeepEqual(await settle(p, hours), home, 'vuốt mà hình không đi'); assert.ok(await now.isVisible()); await p.snap('truc-tiep');
+    await p.tap('#find'); await p.waitForFunction(() => document.querySelectorAll('#hits li').length === 20, null, { timeout: 60000 }); await p.waitForSelector('#swipe', { state: 'visible' }); const all = () => prints(p, '#hits canvas'), top = () => p.evaluate(() => scrollY), at = async k => { const b = await p.locator('#hits canvas').nth(k).boundingBox(); return [b.x, b.y, b.height]; };
+    const first = await settle(p, all), scrolled = await top(), [x, y1, tall] = await at(0), mid = y1 + 60; await swipe([[90, mid], [330, mid + 30]]); const older = await settle(p, all); assert.ok(older.every((v, k) => v !== first[k]), 'mọi hình phải cùng đi'); assert.equal(await top(), scrolled, 'vuốt ngang mà trang cuộn'); await p.snap('ket-qua');
+    await swipe([[200, 700], [215, 300]]); await settle(p, top); assert.ok(await top() > scrolled + 200, 'vuốt dọc trên hình phải cuộn trang'); assert.deepEqual(await all(), older, 'vuốt dọc mà hình bị dời'); await p.evaluate(y => scrollTo(0, y), scrolled);
+    const tap = (dx, dy) => p.touchscreen.tap(x + dx, y1 + dy), twice = async () => { await tap(120, 50); await tap(120, 50); return settle(p, all); }; await tap(3, tall - 8); const start = await settle(p, all); assert.ok(start.every((v, k) => v !== older[k]), 'chạm đầu dải thu nhỏ'); assert.deepEqual(await twice(), first, 'đang xem chỗ khác mà chạm hai lần thì về như ban đầu');
+    const whole = await twice(); await p.snap('tron-doan'); assert.ok(whole.every((v, k) => v !== first[k]), 'chạm hai lần nữa thì xem trọn đoạn'); assert.deepEqual(await twice(), first);
+    await p.evaluate(() => { window.cancels = 0; }); await swipe([[190, mid - 5], [100, mid - 45]], [[215, mid + 5], [310, mid + 40]]); assert.notDeepEqual(await settle(p, all), first, 'chụm hai ngón phải phóng'); await p.snap('phong-to'); assert.deepEqual(await p.evaluate(() => [window.cancels, visualViewport.scale]), [0, 1], 'chụm trên hình mà trình duyệt giành lấy để cuộn hay phóng cả trang'); assert.equal(await top(), scrolled);
+    await p.setViewportSize({ width: 874, height: 402 }); await p.evaluate(() => scrollTo(0, 0)); const foot = await p.locator('#find').boundingBox(); assert.ok(foot.y + foot.height <= 402, `xoay ngang thì chart phải nằm gọn trong màn hình, mà nút Tìm ở tận ${foot.y}`);
+    await noSideScroll(p); await p.done();
+  },
+  async 'máy tính: dời và phóng chart bằng chuột và bằng phím; đang xem quá khứ thì nến mới tới cũng không kéo đi, vuốt hết nến thì tự lấy thêm từ kho'(br) {
+    const site = await market(), p = await open(br, 'keochart', { viewport: { width: 1360, height: 860 } }, site, p => p.addInitScript(() => { localStorage.setItem('nen.live', JSON.stringify({ asset: 'BTC', tf: '5m', len: 300 })); localStorage.setItem('nen.auto', 'false'); })); await ready(p); await says(p, '#lv-state', /Trực tiếp/);
+    const hours = () => prints(p, '#lv-chart', 22, 36), strip = () => prints(p, '#lv-chart', 0, 22), now = p.locator('#lv-now'), b = await p.locator('#lv-chart').boundingBox(), home = await settle(p, hours); await p.mouse.move(b.x + 200, b.y + 200); await p.mouse.down(); await p.mouse.move(b.x + 420, b.y + 230, { steps: 6 }); await p.waitForTimeout(120); await p.mouse.up();
+    const past = await settle(p, hours); assert.notDeepEqual(past, home); assert.ok(await now.isVisible()); await site.forward(p, 2 * M); await p.waitForFunction(() => document.getElementById('lv-left').textContent.startsWith('04:')); assert.deepEqual(await settle(p, hours), past, 'có nến mới mà chỗ đang xem bị kéo đi');
+    await p.keyboard.press('End'); await now.waitFor({ state: 'hidden' }); const fresh = await settle(p, hours); assert.notDeepEqual(fresh, home, 'về nến mới nhất thì phải thấy nến vừa đóng'); await p.keyboard.press('ArrowLeft'); await p.keyboard.press('ArrowRight'); assert.deepEqual(await settle(p, hours), fresh); await p.keyboard.press('+'); assert.notDeepEqual(await settle(p, hours), fresh); await p.keyboard.press('-'); assert.deepEqual(await settle(p, hours), fresh);
+    const short = await strip(); await Promise.all([p.waitForRequest(/btc\/5m-/), p.keyboard.press('Home')]); assert.notDeepEqual(await settle(p, strip), short, 'phải lấy thêm nến cũ từ kho'); await now.click(); assert.deepEqual(await settle(p, hours), fresh, 'thêm nến cũ rồi về nến mới nhất vẫn đúng chỗ');
+    await openPop(p, '#scope-btn', '#scope-pop'); await p.click('#tf-sets button:nth-child(1)'); await p.keyboard.press('Escape'); await p.click('#find'); await p.waitForFunction(() => document.querySelectorAll('#hits li').length === 20, null, { timeout: 60000 }); const all = () => prints(p, '#hits canvas'), first = await settle(p, all), list = await p.locator('#hits canvas').first().boundingBox(), top = () => p.$eval('#hits', e => e.scrollTop);
+    await p.mouse.move(list.x + 200, list.y + 60); await p.mouse.wheel(0, 120); await p.waitForFunction(() => document.getElementById('hits').scrollTop > 60); assert.deepEqual(await settle(p, all), first, 'lăn dọc là cuộn danh sách'); const seen = await p.locator('#hits canvas').nth(1).boundingBox(), down = await top(); await p.mouse.move(seen.x + 200, seen.y + 60); await p.mouse.wheel(90, 0); const side = await settle(p, all); assert.ok(side.every((v, k) => v !== first[k])); assert.equal(await top(), down);
+    await p.keyboard.down('Control'); await p.mouse.wheel(0, -100); await p.keyboard.up('Control'); const near = await settle(p, all); assert.ok(near.every((v, k) => v !== side[k]), 'giữ Ctrl mà lăn thì phóng'); assert.equal(await p.evaluate(() => visualViewport.scale), 1); await p.focus('#hits'); await p.keyboard.press('ArrowLeft'); assert.ok((await settle(p, all)).every((v, k) => v !== near[k]), 'mũi tên trái dời mọi hình'); await p.done();
   },
   async 'màn hình hẹp nhất: giá không còn mới thì nói rõ là giá của lúc nào: sàn nghỉ, mất mạng, hay chỉ có nến trong kho'(br) {
     const site = await market(), p = await open(br, 'giacu', { viewport: { width: 320, height: 640 }, isMobile: true, hasTouch: true }, site), vn = ms => new Date(ms + 7 * 60 * M).toISOString(), at = (ms, today) => `${vn(ms).slice(0, 10) === vn(today).slice(0, 10) ? '' : `${vn(ms).slice(8, 10)}/${vn(ms).slice(5, 7)} `}${vn(ms).slice(11, 16)}`;
@@ -714,7 +760,7 @@ for (const prefs of [{ tfs: '1h' }, { tfs: { a: 1 }, assets: 'BTC' }, { tfs: ['c
   await Promise.all(Array.from({ length: Math.max(2, os.availableParallelism()) }, async () => {
     for (let next; (next = queue.shift());) {
       const [name, f] = next, t = Date.now(), took = () => `${((Date.now() - t) / 1000).toFixed(1)} s`;
-      try { await f(br); console.log(`ok ${took()} ${name}`); } catch (e) { bad++; console.log(`HỎNG ${took()} ${name}\n${e.stack.split('\n').slice(0, 6).join('\n')}`); }
+      try { await f(br); console.log(`ok ${took()} ${name}`); } catch (e) { bad++; console.log(`HỎNG ${took()} ${name}\n${e.stack.split('\n').filter(l => !/^\s+at .*(?:node_modules|node:)/.test(l)).slice(0, 24).join('\n')}`); }
     }
   }));
   await br.close(); close(); process.exitCode = bad || !total ? 1 : 0;
