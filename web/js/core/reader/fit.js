@@ -32,7 +32,7 @@ export function fit(v, colors, best) {
     const [d0, d1] = tie(q => /** @type {number} */ (e.wick[q]) - /** @type {number} */ (e.out[q]) + IDLE * q, /** @type {number} */ (e.low[c]), c, rows);
     // Đầu râu nằm trong một đoạn không rõ thì lấy giữa đoạn; đoạn quá dài thì lấy đầu gần thân.
     const line = paint.w1 - paint.w0 + 1, zone = Math.max(4, Math.round(bw * 0.25), 8 * line), high = a1 - a0 <= zone ? (a0 + a1) / 2 : a1, low = d1 - d0 <= zone ? (d0 + d1) / 2 : d0;
-    const score = ev.score(k, b, c), sure = score >= CLEAR && score >= CLEAR_ROW * (Math.max(low, c) - Math.min(high, b)) && Math.max(a1 - a0, d1 - d0) <= HIDDEN * line;
+    const score = ev.score(k, b, c), sure = score >= CLEAR && score >= CLEAR_ROW * (Math.max(low, c) - Math.min(high, b)) && Math.max(a1 - a0, d1 - d0) <= HIDDEN * paint.thick;
     return { slot: s, x: L + bw / 2, k, top: y0 + b, bottom: y0 + c - pen, high: y0 + Math.min(high, b), low: y0 + Math.max(low, c) - pen, score, sure };
   });
 }

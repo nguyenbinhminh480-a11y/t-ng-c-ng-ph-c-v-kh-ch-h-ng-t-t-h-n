@@ -48,7 +48,7 @@ export class Paint {
     /** @type {[null, InkSpec | null, InkSpec | null]} */ this.edge = [null, rim(edges?.[0]), rim(edges?.[1])];
     /** @type {[number, number, number]} */ this.loose = [0, LOOSE, LOOSE];
     /** @type {[boolean, boolean, boolean]} */ this.hollow = [false, false, false];
-    this.w0 = 0; this.w1 = 0;
+    this.w0 = 0; this.w1 = 0; this.thick = 1; // cột của râu trong thân, và một nét râu thật ra dày mấy cột: vài nến lệch một cột thì w0..w1 rộng hơn nét
     this.line = new Uint8Array(this.rows);
     /** @type {Uint16Array} */ this.gap = new Uint16Array(0);
     this.#width(real, pair);
@@ -149,6 +149,8 @@ export class Paint {
   /** @param {readonly GridCandle[]} real @param {ColorPair} pair */
   #colors(real, pair) {
     const { w, bw, bg, d } = this, mid = Math.floor(bw / 2), reach = Math.max(1, Math.round(bw / 6)) + 1, lo = Math.max(0, mid - reach), hi = Math.min(bw - 1, mid + reach);
+    /** @type {number[]} */
+    const across = []; // từng hàng râu dày mấy cột
     const prof = new Float64Array(bw); // mực của râu trên từng cột trong bề rộng thân
     for (const k of /** @type {const} */ ([1, 2])) {
       const base = minus(/** @type {RgbTuple} */ (pair[k - 1]), bg), l2 = len2(base);
@@ -170,7 +172,9 @@ export class Paint {
           let most = 0, on = 0;
           for (let j = lo; j <= hi; j++) { const f = this.far(y * w + L + j); if (f > most) { most = f; on = y * w + L + j; } }
           if (most < l2 * 0.05) break;
-          for (let j = lo; j <= hi; j++) prof[j] = /** @type {number} */ (prof[j]) + Math.min(1, this.far(y * w + L + j) / most);
+          let wide = 0;
+          for (let j = lo; j <= hi; j++) { const f = this.far(y * w + L + j) / most; prof[j] = /** @type {number} */ (prof[j]) + Math.min(1, f); if (f > 0.25) wide++; }
+          across.push(wide);
           const diffOn = this.diff(on);
           thin[0].push(diffOn[0]); thin[1].push(diffOn[1]); thin[2].push(diffOn[2]);
         }
@@ -191,6 +195,7 @@ export class Paint {
       this.body[k] = { u: body, l2: len2(body) }; this.wick[k] = { u: wick, l2: zl }; this.hollow[k] = hollow;
       this.loose[k] = res.length > 12 ? Math.max(0.16, Math.min(LOOSE, /** @type {number} */ (res[Math.floor(res.length * 0.8)]) * 1.6)) : LOOSE;
     }
+    if (across.length) this.thick = median(across);
     const most = Math.max(...prof); this.w0 = Math.floor((bw - 1) / 2); this.w1 = Math.ceil((bw - 1) / 2); // cột của râu: như nhau ở mọi nến
     if (most > 0) {
       this.w0 = this.w1 = prof.indexOf(most);
