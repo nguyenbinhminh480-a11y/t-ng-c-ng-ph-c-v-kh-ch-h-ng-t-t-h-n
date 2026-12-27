@@ -198,7 +198,7 @@ test('mẫu dài không được chậm hơn mẫu ngắn nhiều lần, và nh�
 test('score() không truyền NaN khi dữ liệu lỗi và không bao giờ vượt 1 sát trần MOST', async () => {
   const { score } = await import('../web/js/core/score.js');
   const q = prepare([10, 12, 9, 11, 11, 14, 10, 13]);
-  assert.equal(score(q, [10, NaN, 9, 11, 11, 14, 10, 13], 0), -Infinity);
+  assert.equal(score(q, [10, Number.NaN, 9, 11, 11, 14, 10, 13], 0), -Infinity);
   const top = 2 ** 30 - 1;
   const near = [top - 100, top, top - 200, top - 50, top - 50, top - 10, top - 150, top - 20];
   const s = score(prepare(near), near, 0);
@@ -274,11 +274,11 @@ test('bảo vệ biên đầu vào hỏng (null, NaN, phẳng) cho contextMeta/p
   assert.equal(contextMeta(null, null, true), null);
   assert.equal(contextMeta([], null, true), null);
   assert.equal(contextMeta([100, 100, 100, 100], null, true), null);
-  assert.equal(contextMeta([100, NaN, 90, 95], null, true), null);
+  assert.equal(contextMeta([100, Number.NaN, 90, 95], null, true), null);
   // Nến mẫu hợp lệ nhưng nến bối cảnh phẳng hoàn toàn: chỉ giữ amp, không sinh rel=Infinity/NaN.
   const mFlatCtx = contextMeta([100, 110, 90, 105], [100, 100, 100, 100, 100, 100, 100, 100], true);
   assert.ok(mFlatCtx && mFlatCtx.amp > 0 && mFlatCtx.rel === 0);
-  assert.throws(() => prepare([100, NaN, 90, 95]), /phẳng/);
+  assert.throws(() => prepare([100, Number.NaN, 90, 95]), /phẳng/);
 
   // Tham số begin trong scan() bỏ đúng tiền tố [0, begin) nhưng vẫn dùng nó làm bối cảnh ATR cho [begin, starts).
   for (const [n, begin] of [[1, 14], [1, 5], [3, 14], [5, 14], [40, 33], [600, 1]]) {
@@ -334,7 +334,7 @@ test('scan(), merge() và Best không crash và không rò kết quả vô hạn
     { store: 'BTC', tf: '1m', i: 5, score: 0.8 },
     { store: 'BTC', tf: '1m', i: 10, score: 0.7 },
   ];
-  for (const badKeep of [0, -1, -100, 0.5, NaN, -Infinity, null]) {
+  for (const badKeep of [0, -1, -100, 0.5, Number.NaN, -Infinity, null]) {
     const edges = [];
     assert.deepEqual(scan(q, b, b.n, badKeep, -1, edges), [], `scan keep=${String(badKeep)}`);
     assert.deepEqual(edges, [], `scan edges keep=${String(badKeep)}`);
@@ -351,10 +351,10 @@ test('scan(), merge() và Best không crash và không rò kết quả vô hạn
 
 test('outcome() trả về null thay vì Infinity/NaN/đảo dấu/TypeError khi đầu vào không hợp lệ', () => {
   const valid = [1, 2, 0.5, 1.5];
-  for (const badClose of [0, -0, -10, NaN, Infinity, -Infinity, null, undefined, '10']) {
+  for (const badClose of [0, -0, -10, Number.NaN, Infinity, -Infinity, null, undefined, '10']) {
     assert.equal(outcome(badClose, valid), null, `close=${String(badClose)}`);
   }
-  for (const badAfter of [null, undefined, [], [1, 2, 0.5], [10, NaN, 9, 10], [10, 12, -Infinity, 10], [10, 12, 8, NaN]]) {
+  for (const badAfter of [null, undefined, [], [1, 2, 0.5], [10, Number.NaN, 9, 10], [10, 12, -Infinity, 10], [10, 12, 8, Number.NaN]]) {
     assert.equal(outcome(10, badAfter), null, `after=${String(badAfter)}`);
   }
   assert.equal(outcome(1e-308, [1, 1e308, 1, 1e308]), null, 'tràn số sang Infinity');
@@ -367,7 +367,7 @@ test('sizeFor() từ chối kích thước không hợp lệ hoặc tràn 32-bit
   assert.equal(sizeFor(512), 1024);
   assert.equal(sizeFor(513), 4096);
   assert.equal(sizeFor(2 ** 29), 1 << 30);
-  for (const bad of [-1, NaN, Infinity, -Infinity, 2 ** 29 + 1]) {
+  for (const bad of [-1, Number.NaN, Infinity, -Infinity, 2 ** 29 + 1]) {
     assert.throws(() => sizeFor(bad), RangeError, `sizeFor(${String(bad)})`);
   }
 });

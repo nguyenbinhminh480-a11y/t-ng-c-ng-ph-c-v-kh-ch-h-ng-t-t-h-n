@@ -157,7 +157,7 @@ export class Evidence {
   #edge(k, at, from, to) {
     let m = -1, dark = false;
     for (let x = Math.max(0, from); x <= to && x < this.paint.w; x++) { const t = this.paint.solid(at + x, k); if (t < 0) dark = true; else if (t > m) m = t; }
-    return m < 0 || (dark && m < 0.5) ? NaN : m;
+    return m < 0 || (dark && m < 0.5) ? Number.NaN : m;
   }
 
   /** Nến rỗng: thân cao thì được cộng viền trên và viền dưới, thân thấp hơn tall(k) thì chấm như nến đặc. @param {1 | 2} k */
@@ -196,13 +196,12 @@ export class Evidence {
   beside(by, near) {
     const { rows } = this.paint;
     /** @type {PeakCandle} */ let pick = { t: -Infinity, k: 1, b: 0, c: 0, a: 0, d: 0 };
+    /** @param {1 | 2} k @param {number} b @param {number} c */
+    const ask = (k, b, c) => { const t = this.score(k, b, c); if (t > pick.t) pick = { t, k, b, c, a: /** @type {number} */ (this.k[k].high[b]), d: /** @type {number} */ (this.k[k].low[c]) }; };
     for (const k of /** @type {const} */ ([1, 2])) {
-      const { high, low } = this.k[k];
-      /** @param {number} b @param {number} c */
-      const ask = (b, c) => { const t = this.score(k, b, c); if (t > pick.t) pick = { t, k, b, c, a: /** @type {number} */ (high[b]), d: /** @type {number} */ (low[c]) }; };
       for (const edge of [by.b, by.c]) for (let r = Math.max(0, edge - near); r <= Math.min(rows, edge + near); r++) {
-        for (let c = r + 1; c <= rows; c++) ask(r, c);
-        for (let b = 0; b < r; b++) ask(b, r);
+        for (let c = r + 1; c <= rows; c++) ask(k, r, c);
+        for (let b = 0; b < r; b++) ask(k, b, r);
       }
     }
     return pick;

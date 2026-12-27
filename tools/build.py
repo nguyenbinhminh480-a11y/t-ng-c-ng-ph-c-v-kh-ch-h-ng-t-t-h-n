@@ -83,7 +83,7 @@ def _parse_int_exact(raw, label):
     if not isinstance(raw, str):
         raise ValueError(f"{label}: giá trị nguyên không hợp lệ: {raw!r}")
     s = raw.strip()
-    digits = s[1:] if s.startswith("-") else s
+    digits = s.removeprefix("-")
     if not digits or not digits.isascii() or not digits.isdigit():
         raise ValueError(f"{label}: giá trị nguyên không hợp lệ: {raw!r}")
     return int(s)
@@ -508,19 +508,20 @@ def _commit_staged(stage_dir, manifest_path, updates, old):
                     replaced.append((bak, dst))
                 else:
                     created.append(dst)
-                os.replace(src, dst)
+                src.replace(dst)
             old.setdefault(a, {"tf": {}})["tf"][tf] = meta
         out = {"format": FORMAT, "block": BLOCK, "overlap": OVERLAP, "built": int(time.time() * 1000), "assets": {
             a: {"digits": ASSETS[a], "tf": {tf: old[a]["tf"][tf] for tf in GRID if tf in old[a]["tf"]}} for a in ASSETS if a in old}}
         save(manifest_path, json.dumps(out, separators=(",", ":")).encode())
-        return out
     except BaseException:
         for bak, dst in reversed(replaced):
             if bak.exists():
-                os.replace(bak, dst)
+                bak.replace(dst)
         for dst in reversed(created):
             dst.unlink(missing_ok=True)
         raise
+    else:
+        return out
 
 
 def main():

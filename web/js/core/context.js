@@ -286,7 +286,7 @@ export function aim(facts) {
     for (const name of NAMES) {
       const want = facts[name];
       const signal = SIGNALS[name];
-      if (want != null && signal) use.push({ name, want, signal });
+      if (want !== null && want !== undefined && signal) use.push({ name, want, signal });
     }
   }
   return use.length ? use : null;

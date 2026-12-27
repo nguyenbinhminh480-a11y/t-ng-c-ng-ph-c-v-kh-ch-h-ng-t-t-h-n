@@ -79,7 +79,7 @@ async function scanBlock(spec) {
   const hits = engine.scan(query, block, scanStarts ?? starts ?? block.n, keep, floor, edges, begin, open);
   const rise = aheads.map(bars => rises(closedBlock, starts ?? block.n, bars));
 
-  const includeNear = ahead != null && ahead + query.n <= MAX_INLINE_NEAR_BARS;
+  const includeNear = ahead !== undefined && ahead + query.n <= MAX_INLINE_NEAR_BARS;
   /** @param {ScanHit} hit @returns {ScanHit} */
   const enrichHit = hit => {
     /** @type {ScanHit} */

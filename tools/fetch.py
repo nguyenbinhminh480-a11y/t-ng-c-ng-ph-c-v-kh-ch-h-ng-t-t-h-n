@@ -67,6 +67,8 @@ def _require_https_url(url):
 
 
 def get(url, tries=6):
+    if tries < 1:
+        raise ValueError(f"số lần thử phải >= 1, đang là {tries}")
     url = _require_https_url(url)
     for attempt in range(tries):
         try:
@@ -81,6 +83,7 @@ def get(url, tries=6):
             busy = isinstance(e, urllib.error.HTTPError) and e.code in (418, 429)  # sàn bảo hỏi chậm lại
             hdr = e.headers.get("Retry-After") if busy and e.headers else None
             time.sleep(parse_retry_after(hdr, 60.0) if busy else 1.5 * 2**attempt)
+    raise RuntimeError(f"không tải được {url} sau {tries} lần thử")
 
 
 gate, due = threading.Lock(), [0.0]
@@ -108,7 +111,7 @@ def save(path, data):
             f.write(data)
             f.flush()
             os.fsync(f.fileno())
-        os.replace(tmp, path)
+        tmp.replace(path)
     except BaseException:
         with contextlib.suppress(OSError):
             tmp.unlink(missing_ok=True)

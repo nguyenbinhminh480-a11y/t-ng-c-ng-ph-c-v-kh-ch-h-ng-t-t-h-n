@@ -39,7 +39,7 @@ export class Store {
   /** @type {Record<string, TailBuffer>} */ tail = {};
   /** @type {Shelf | undefined} */ shelf;
   /** @type {(part: BlockPart, spans: BlockCutSpan[]) => Promise<BlockCutResult>} */ open = cut;
-  /** @type {(seen: number) => Promise<boolean>} */ renew = async () => false;
+  /** @type {(seen: number) => Promise<boolean>} */ renew = () => Promise.resolve(false);
 
   /** @param {string | URL} base @param {Manifest} manifest @param {string} asset */
   constructor(base, manifest, asset) {
@@ -56,12 +56,13 @@ export class Store {
     const all = Object.fromEntries(Object.keys(man.assets).map(a => [a, new Store(base, man, a)]));
     /** @type {Promise<boolean> | null} */
     let job = null;
+    const renewAll = () => (job ??= Store.#renew(all, base, tfs).finally(() => {
+      job = null;
+    }));
     for (const s of Object.values(all)) {
       s.shelf = shelf;
       s.open = open;
-      s.renew = async seen => s.built !== seen || (job ??= Store.#renew(all, base, tfs).finally(() => {
-        job = null;
-      }));
+      s.renew = seen => (s.built !== seen ? Promise.resolve(true) : renewAll());
     }
     await Store.#shelve(all);
     return all;

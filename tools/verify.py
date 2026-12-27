@@ -18,7 +18,19 @@ import numpy as np
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import codec
-from build import API, BLOCK, GRID, MOST, OUT, OVERLAP, SWITCH, _check_seam, slot, slot_time, units
+from build import (
+    API,
+    BLOCK,
+    GRID,
+    MOST,
+    OUT,
+    OVERLAP,
+    SWITCH,
+    _check_seam,
+    slot,
+    slot_time,
+    units,
+)
 from fetch import ASSETS, ask
 
 BITSTAMP = {"1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "12h", "1d"}

@@ -19,7 +19,7 @@ const { chromium } = createRequire(import.meta.url)('playwright');
 const S = import.meta.dirname, ROOT = path.resolve(S, '../..'), WEB = path.join(ROOT, 'web');
 const { BLOCKS, common, few, odd } = await import(`${S}/recipe.mjs`), { decode } = await import(`${WEB}/js/core/codec.js`), { scan } = await import(`${WEB}/js/core/match.js`), { prepare } = await import(`${WEB}/js/core/score.js`);
 
-const [mode, arg] = process.argv.slice(2), { SO, SEED = '1', LA, IT } = process.env, FIX = mode === 'fixtures', MOC = mode === 'moc', CAT = mode === 'cat', ONE = !FIX && arg != null;
+const [mode, arg] = process.argv.slice(2), { SO, SEED = '1', LA, IT } = process.env, FIX = mode === 'fixtures', MOC = mode === 'moc', CAT = mode === 'cat', ONE = !FIX && arg !== undefined;
 const seeds = SEED.split(',').map(Number), count = ONE ? 1 : +mode || (LA || IT ? 96 : 80), KHO = `${S}/anh`, KHAC = `${S}/khac`;
 const FIXTURES = ['1-1', '1-13', '1-24', '1-31', '1-44', '1-53', '1-59', '1-77', '5-37'].filter(k => !arg || k === arg || k === `1-${arg}`);
 const others = MOC ? (await readdir(KHAC)).map(f => ({ key: f.replace('.webp', ''), file: f, other: true })) : [];

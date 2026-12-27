@@ -64,30 +64,30 @@ export function parseServerTime(data) {
 const clock = new Clock(async () => parseServerTime(await get('time')));
 export const now = () => clock.now();
 export const sync = () => clock.sync();
-export const skew = () => (clock.off == null ? null : { off: clock.off, err: clock.err });
+export const skew = () => (clock.off === null ? null : { off: clock.off, err: clock.err });
 
-const DEC = /^\d+(?:\.\d+)?$/;
+const DEC = /^\d+(?:\.\d+)?$/, BAD = Number.NaN;
 /** @param {unknown} raw */
 const number = raw => {
-  if (typeof raw === 'number') return Number.isFinite(raw) ? raw : NaN;
-  if (typeof raw !== 'string') return NaN;
-  return DEC.test(raw) ? Number(raw) : NaN;
+  if (typeof raw === 'number') return Number.isFinite(raw) ? raw : BAD;
+  if (typeof raw !== 'string') return BAD;
+  return DEC.test(raw) ? Number(raw) : BAD;
 };
 /** Đổi chuỗi thập phân sang số nguyên 10^-digits không qua nhân float (tránh 1.005 * 100 === 100.49999999999999).
  * @param {unknown} raw @param {number} digits */
 function scaled(raw, digits) {
-  let text = '';
+  let text;
   if (typeof raw === 'string') text = raw;
   else if (typeof raw === 'number' && Number.isFinite(raw) && raw >= 0 && !/e/i.test(String(raw))) text = String(raw);
-  else return NaN;
-  if (!DEC.test(text)) return NaN;
+  else return BAD;
+  if (!DEC.test(text)) return BAD;
   const [whole = '0', frac = ''] = text.split('.');
   const pad = frac.padEnd(digits, '0');
   const base = Number(whole + pad.slice(0, digits));
   const tail = pad.slice(digits);
-  if (!Number.isSafeInteger(base)) return NaN;
+  if (!Number.isSafeInteger(base)) return BAD;
   const out = base + (tail.length > 0 && (tail[0] ?? '0') >= '5' ? 1 : 0);
-  return Number.isSafeInteger(out) ? out : NaN;
+  return Number.isSafeInteger(out) ? out : BAD;
 }
 /** Câu trả lời thô của sàn -> [{ t: giờ mở, closed, idle, px: [o, h, l, c] }], giá là số nguyên của 10^-digits USD.
  * clock: giờ sàn chắc chắn đã qua khi sàn đưa ra các số này. Nến đóng sau lúc đó thì coi như còn đang chạy.

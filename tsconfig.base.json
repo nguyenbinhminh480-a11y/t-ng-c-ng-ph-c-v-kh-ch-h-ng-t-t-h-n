@@ -31,7 +31,15 @@
     "isolatedModules": true,
     "erasableSyntaxOnly": true,
     "noUncheckedSideEffectImports": true,
+    "allowUmdGlobalAccess": false,
+    "resolvePackageJsonExports": true,
+    "resolvePackageJsonImports": true,
+    "libReplacement": false,
+    "stableTypeOrdering": true,
+    "deduplicatePackages": true,
+    "noErrorTruncation": true,
     "forceConsistentCasingInFileNames": true,
+    "skipDefaultLibCheck": false,
     "skipLibCheck": false
   }
 }

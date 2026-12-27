@@ -45,9 +45,10 @@ export class Pool {
   #onMessage(s, data) {
     s.missed = 0;
     const msg = /** @type {{ id?: number, ok?: unknown, error?: string, name?: string, code?: string }} */ (data);
-    const job = msg.id != null ? this.wait.get(msg.id) : undefined;
-    if (!job || msg.id == null) return;
-    this.wait.delete(msg.id);
+    const id = msg.id;
+    const job = id !== undefined ? this.wait.get(id) : undefined;
+    if (!job || id === undefined) return;
+    this.wait.delete(id);
     s.jobs--;
     if (msg.error) job.reject(Object.assign(new Error(msg.error), { name: msg.name ?? 'Error', code: msg.code }));
     else job.resolve(msg.ok);

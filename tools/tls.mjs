@@ -54,7 +54,7 @@ export function parseTarget(raw) {
     if (parsed.protocol !== 'https:') {
       throw new Error(`Chỉ hỗ trợ kiểm tra TLS trên giao thức https:// (nhận được ${parsed.protocol}).`);
     }
-    const host = parsed.hostname.replace(/^\[|\]$/g, '');
+    const host = parsed.hostname.replaceAll(/^\[|\]$/g, '');
     const port = parsed.port ? Number(parsed.port) : 443;
     return validateHostPort(host, port);
   }
@@ -154,8 +154,8 @@ export function auditCert(certInput, now = new Date(), { warnDays = WARN_EXPIRY_
 
   return {
     ok: issues.length === 0,
-    subject: cert.subject.replace(/\n/g, ', '),
-    issuer: cert.issuer.replace(/\n/g, ', '),
+    subject: cert.subject.replaceAll('\n', ', '),
+    issuer: cert.issuer.replaceAll('\n', ', '),
     validFrom: fromIso,
     validTo: toIso,
     daysLeft,
@@ -428,7 +428,7 @@ export function formatMarkdownSummary(title, chain, meta = null) {
   for (let i = 0; i < chain.certs.length; i++) {
     const c = /** @type {CertAudit} */ (chain.certs[i]);
     const role = i === 0 ? 'Leaf' : `CA#${i}`;
-    lines.push(`| ${role} | ${c.ok ? 'ĐẠT' : 'LỖI'} | ${c.keyDetail} | ${c.validTo.slice(0, 10)} (${c.daysLeft}d) | ${c.subject.replace(/\|/g, '/')} |`);
+    lines.push(`| ${role} | ${c.ok ? 'ĐẠT' : 'LỖI'} | ${c.keyDetail} | ${c.validTo.slice(0, 10)} (${c.daysLeft}d) | ${c.subject.replaceAll('|', '/')} |`);
   }
   if (chain.warnings.length) {
     lines.push('', '**Cảnh báo hạn chứng chỉ:**', ...chain.warnings.map(w => `- ${w}`));

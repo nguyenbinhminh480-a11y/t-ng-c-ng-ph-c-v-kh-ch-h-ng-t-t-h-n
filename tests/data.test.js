@@ -129,10 +129,10 @@ test('tìm xong là có sẵn nến của từng đoạn, đúng như trong kho,
 });
 
 test('nến kèm theo đoạn giống chỉ giữ cho những đoạn còn cơ vào danh sách, không giữ cho hàng nghìn đoạn mà các khối gửi về', async t => {
-  const { LINK } = await open(), list = Object.keys(LINK.tf).map(tf => ({ store: LINK, tf })), { px } = await LINK.range('1h', 21000, 300); let best, came = 0; binance = async () => { throw new TypeError('offline'); };
-  const { add } = Best.prototype; t.mock.method(Best.prototype, 'add', function (hits) { best = this; came += hits.filter(h => h.near).length; return add.call(this, hits); });
+  const { LINK } = await open(), list = Object.keys(LINK.tf).map(tf => ({ store: LINK, tf })), { px } = await LINK.range('1h', 21000, 300), seen = []; let came = 0; binance = async () => { throw new TypeError('offline'); };
+  const { add } = Best.prototype; t.mock.method(Best.prototype, 'add', function (hits) { seen.push(this); came += hits.filter(h => h.near).length; return add.call(this, hits); });
   const { hits } = await search(list, { run: async (op, args) => run({ op, args: args() }), stop() {} }, px, () => {}, undefined, { ahead: 300 });
-  assert.ok(came > 400 && hits.every(h => h.near), `${came} đoạn gửi về`); assert.ok(best.all.filter(h => h.near).length <= 40, `còn giữ nến của ${best.all.filter(h => h.near).length} đoạn`);
+  assert.ok(came > 400 && hits.every(h => h.near), `${came} đoạn gửi về`); assert.ok(seen.at(-1).all.filter(h => h.near).length <= 40, `còn giữ nến của ${seen.at(-1).all.filter(h => h.near).length} đoạn`);
 });
 
 test('nến kèm theo đoạn giống không gồm nến đang chạy: nến ấy đóng ở giá khác thì phần xem tiếp phải theo giá đã đóng', async () => {

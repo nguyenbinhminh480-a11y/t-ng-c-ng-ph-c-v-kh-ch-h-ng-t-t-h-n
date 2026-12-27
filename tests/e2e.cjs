@@ -119,7 +119,7 @@ const legible = async (p, sel) => p.locator(sel).first().evaluate(async (el, url
 }, `data:image/png;base64,${(await p.locator(sel).first().screenshot()).toString('base64')}`);
 // Những màu chiếm hơn least điểm ảnh của một hình, và màu của vài tên trong bảng giá trị chung như người xem thấy. -> ['r,g,b']
 const paints = (p, sel, least = 40) => p.$eval(sel, (c, least) => { const g = new OffscreenCanvas(c.width, c.height).getContext('2d'); g.drawImage(c, 0, 0); const d = g.getImageData(0, 0, c.width, c.height).data, n = new Map(); for (let i = 0; i < d.length; i += 4) { const k = `${d[i]},${d[i + 1]},${d[i + 2]}`; if (d[i + 3] > 250) n.set(k, (n.get(k) ?? 0) + 1); } return [...n].filter(([, v]) => v > least).map(([k]) => k); }, least);
-const inks = (p, ...names) => p.evaluate(names => { const i = document.body.appendChild(document.createElement('i')); i.style.forcedColorAdjust = 'none'; const out = names.map(n => { i.style.color = `var(--${n})`; return getComputedStyle(i).color.match(/\d+/g).join(); }); i.remove(); return out; }, names);
+const inks = (p, ...names) => p.evaluate(names => { const i = document.createElement('i'); document.body.append(i); i.style.forcedColorAdjust = 'none'; const out = names.map(n => { i.style.color = `var(--${n})`; return getComputedStyle(i).color.match(/\d+/g).join(); }); i.remove(); return out; }, names);
 // Mọi thứ đang hiện trên màn hình đạt WCAG 2.2 mức AA theo axe-core.
 const AXE = fs.readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8');
 const fair = async (p, where) => {
@@ -166,7 +166,7 @@ const tests = {
       const m = MAN.BTC.tf, tf = fx.block.split('-')[0], at = m[tf].start + (fx.index + (+fx.block.split('-')[1]) * 262144) * m[tf].step;
       const got = await p.evaluate(() => [...document.querySelectorAll('#hits li')].slice(0, 1).map(li => li.querySelector('.where').innerText + '|' + li.querySelector('.score').innerText)[0]);
       const want = new Intl.DateTimeFormat('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Asia/Ho_Chi_Minh' }).format(at);
-      console.log(`   ảnh ${f}: ${Date.now() - t} ms, hạng 1 = ${got.replace(/\n/g, ' ')} | thật: ${tf} ${want}`);
+      console.log(`   ảnh ${f}: ${Date.now() - t} ms, hạng 1 = ${got.replaceAll('\n', ' ')} | thật: ${tf} ${want}`);
       assert.ok(got.includes(want));
     }
     assert.equal(await p.locator('#hits li').count(), 20); await p.evaluate(ran); await p.waitForFunction(() => window.ran); assert.equal(await p.evaluate(() => window.ran), 'WebAssembly');
@@ -325,7 +325,7 @@ const tests = {
     await p.setInputFiles('#file', path.join(FX, '59.png')); await p.waitForSelector('#shot-wait', { state: 'visible' });
     await p.click('#src-live'); await p.waitForFunction(() => document.getElementById('shot-wait').hidden);
     assert.ok(await p.isHidden('#error')); assert.match(await text(p, '#scope-summary'), /^40 nến/, 'đang ở nến trực tiếp thì ô cấu hình nói về nến trực tiếp');
-    await p.click('#src-photo'); await says(p, '#read-count', /^\d+ nến$/); const n = parseInt(await text(p, '#read-count'), 10);
+    await p.click('#src-photo'); await says(p, '#read-count', /^\d+ nến$/); const n = Number.parseInt(await text(p, '#read-count'), 10);
     assert.ok(await p.isVisible('#tune-btn')); assert.match(await text(p, '#scope-summary'), new RegExp(`^${n} nến`)); assert.ok(await p.isEnabled('#find')); await p.done();
   },
   async 'máy tính: đổi số nến xem tiếp đúng lúc kết quả mới đang tải thì vẫn ra kết quả mới'(br) {
@@ -379,7 +379,7 @@ const tests = {
       const out = async () => { assert.ok(await p.isHidden('#view-match')); assert.equal(await p.locator('#hits li').count(), 0); assert.equal(await p.$eval('#lv-chart', c => c.width * c.height), 0, 'khoá rồi mà chart còn nằm lại trong trang'); assert.equal(await p.inputValue('#auth-pass'), ''); };
       const live = async () => { await says(p, '#lv-state', /^Trực tiếp$/); await p.waitForFunction(() => { const c = document.getElementById('lv-chart'); return c.width > 300 && new Set(new Uint32Array(c.getContext('2d').getImageData(0, 0, c.width, c.height).data.buffer)).size > 3; }); };
       await p.waitForFunction(() => document.activeElement?.id === 'auth-user'); assert.ok(await p.isHidden('#view-match')); await noSideScroll(p); await fair(p, 'màn đăng nhập'); await p.snap('cho');
-      if (who === 'dt') assert.deepEqual(await p.$$eval('input:not([type=file],[type=range],[type=checkbox],[tabindex="-1"]),select', all => all.filter(b => parseFloat(getComputedStyle(b).fontSize) < 16).map(b => b.id)), [], 'chữ trong ô nhập nhỏ hơn 16 thì iPhone tự phóng to cả trang');
+      if (who === 'dt') assert.deepEqual(await p.$$eval('input:not([type=file],[type=range],[type=checkbox],[tabindex="-1"]),select', all => all.filter(b => Number.parseFloat(getComputedStyle(b).fontSize) < 16).map(b => b.id)), [], 'chữ trong ô nhập nhỏ hơn 16 thì iPhone tự phóng to cả trang');
       await type(`${WHO.pass}!`); await says(p, '#auth-err', /^Sai tên tài khoản hoặc mật khẩu/); assert.ok(await p.isHidden('#view-match')); await fair(p, 'đăng nhập sai');
       await p.clock.fastForward(20000); await p.waitForTimeout(200); assert.deepEqual([site.calls.map(q => new URL(q).pathname.split('/').pop()).sort(), p.bins], [['klines', 'time'], []], 'chưa đăng nhập thì chỉ lấy sẵn một lượt nến mới, không hỏi sàn mãi, không tải tệp nến');
       await type(WHO.pass); await live(); assert.ok(await p.isHidden('#auth-gate')); await pickTf(p, '#lv-tf-btn', '#lv-tf-pop', '#lv-tf-grid', '15m'); await p.click('#find'); await p.waitForSelector('#hits li');
@@ -426,7 +426,7 @@ const tests = {
     const p = await open(br, 'tructiep', { viewport: { width: 1360, height: 860 } }, site), at = k => new Date(MAN.BTC.tf['5m'].start + (old.at + 110 + k) * 5 * M + 7 * 60 * M).toISOString();
     const top = k => new RegExp(`BTC 5 phút${at(k).slice(8, 10)}/${at(k).slice(5, 7)}/2021 ${at(k).slice(11, 16)}`), hit = () => p.textContent('#hits li:first-child .where');
     const perfect = async () => { // hình trùng khít, nên điểm chỉ bị bớt đúng phần của những tín hiệu lệch
-      const [score, fits, miss] = await p.$eval('#hits li:first-child', li => [parseFloat(li.querySelector('.score').textContent.replace(',', '.')), li.querySelector('.fit').parentElement.textContent, li.querySelector('.miss')?.textContent ?? '']), ok = +fits.match(/tín hiệu (\d+)\/13/)[1];
+      const [score, fits, miss] = await p.$eval('#hits li:first-child', li => [Number.parseFloat(li.querySelector('.score').textContent.replace(',', '.')), li.querySelector('.fit').parentElement.textContent, li.querySelector('.miss')?.textContent ?? '']), ok = +fits.match(/tín hiệu (\d+)\/13/)[1];
       assert.match(fits, /khớp dáng 40\/40/); assert.ok(miss.replace(/^lệch: /, '').split(', ').every(x => ['', 'hôm trước', 'phiên trước', 'số tròn'].includes(x)), miss); assert.ok(Math.abs(score - 100 * (1 - (13 - ok) / 26)) < 0.2, `${score}% khi khớp ${ok}/13`);
     };
     await pickAsset(p, '#lv-asset-btn', '#lv-asset-pop', '#lv-assets', 'ETH');
@@ -572,7 +572,7 @@ const tests = {
   async 'điện thoại: tự tìm lại không bao giờ tự tải một kho nến lớn mà chưa hỏi, bật tiết kiệm dữ liệu thì không tự tải gì'(br) {
     const { defaultBrowserType, ...phone } = devices['Pixel 7'], site = await market(), p = await open(br, 'tietkiem', phone, site, p => p.addInitScript(() => { window.thrift = false; Object.defineProperty(NetworkInformation.prototype, 'saveData', { get: () => window.thrift }); }));
     await ready(p); await openPop(p, '#scope-btn', '#scope-pop'); await p.tap('#tf-sets button:nth-child(1)'); await p.tap('#find'); await p.waitForFunction(() => document.querySelectorAll('#hits li').length === 20); await p.waitForSelector('#find', { state: 'visible' });
-    const passes = async () => { const was = p.bins.length; await site.forward(p, 5 * M); await p.waitForTimeout(2500); await p.waitForSelector('#find', { state: 'visible' }); return p.bins.length - was; }, size = async () => parseFloat((await p.textContent('#find')).replace(/[^\d,]/g, '').replace(',', '.')) || 0;
+    const passes = async () => { const was = p.bins.length; await site.forward(p, 5 * M); await p.waitForTimeout(2500); await p.waitForSelector('#find', { state: 'visible' }); return p.bins.length - was; }, size = async () => Number.parseFloat((await p.textContent('#find')).replaceAll(/[^\d,]/g, '').replace(',', '.')) || 0;
     await openPop(p, '#scope-btn', '#scope-pop'); await p.tap('#tf-sets button:nth-child(4)'); assert.ok(await size() > 20); assert.equal(await passes(), 0, 'nút còn ghi mấy chục MB mà trang đã tự tải'); assert.ok(await p.isHidden('#lv-auto-badge'));
     await p.tap('#tf-sets button:nth-child(1)'); await p.tap('#tf-chips [data-tf="30m"]'); const few = await size(); assert.ok(few > 0 && few < 5, `${few} MB`);
     await p.evaluate(() => { window.thrift = true; }); assert.equal(await passes(), 0, 'đang tiết kiệm dữ liệu'); await p.evaluate(() => { window.thrift = false; }); assert.ok(await passes() > 0); assert.equal(await size(), 0); assert.ok(await p.isVisible('#lv-auto-badge')); await p.done();
@@ -700,7 +700,7 @@ const tests = {
     assert.ok(await p.isHidden('#signs')); await p.tap('#find'); await p.waitForSelector('#hits li'); await idle();
     assert.equal(await text(p, '#signs summary'), '13 tín hiệu của mẫu'); assert.equal(await p.isVisible('#signs li'), false, 'bấm mới mở ra, để danh sách nằm ngay bên dưới'); await fair(p, 'dòng tín hiệu đang gập');
     await p.tap('#signs summary'); await p.waitForSelector('#signs li', { state: 'visible' }); assert.deepEqual(await list(), await told(site, 'BTC', '5m')); await noSideScroll(p); await fair(p, 'dòng tín hiệu đang mở'); await p.snap('mo');
-    const all = (await hits()).map(([score, name, fit, miss]) => { const [, ok, of] = fit.match(/^tín hiệu (\d+)\/(\d+)$/), off = miss ? miss.match(/^lệch: (.+)$/)[1].split(', ') : []; return { score: parseFloat(score.replace(',', '.')), name, ok: +ok, of: +of, off }; });
+    const all = (await hits()).map(([score, name, fit, miss]) => { const [, ok, of] = fit.match(/^tín hiệu (\d+)\/(\d+)$/), off = miss ? miss.match(/^lệch: (.+)$/)[1].split(', ') : []; return { score: Number.parseFloat(score.replace(',', '.')), name, ok: +ok, of: +of, off }; });
     assert.equal(all.length, 20); for (const { name, ok, of, off } of all) { assert.equal(of, 13); assert.equal(off.length, 13 - ok - (off.includes('nến khung lớn') ? 1 : 0), name); }
     assert.ok(all.every((x, k) => !k || x.score <= all[k - 1].score));
     // Nến mới đóng thì cả tín hiệu lẫn danh sách cùng đổi, chỗ đang mở vẫn mở và không đẩy danh sách đi.

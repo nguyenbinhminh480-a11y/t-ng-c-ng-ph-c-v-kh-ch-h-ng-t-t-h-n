@@ -188,10 +188,10 @@ export class LiveSample {
   tick() {
     const { dated, stale, left, latest } = this.feed;
     const cur = latest?.px;
-    const move = cur && cur[OPEN] > 0 && dated === null ? (cur[CLOSE] / cur[OPEN] - 1) * 100 : NaN;
+    const move = cur && cur[OPEN] > 0 && dated === null ? (cur[CLOSE] / cur[OPEN] - 1) * 100 : Number.NaN;
     const up = pctClass(move);
     const el = $('lv-left');
-    const wait = left == null ? '' : countdown(left / 1000);
+    const wait = left === null ? '' : countdown(left / 1000);
     const old = dated !== null ? `${stale ? 'sàn nghỉ từ' : 'giá lúc'} ${since(dated)}` : '';
     put($('lv-move'), pct(move));
     if ($('lv-move').className !== up) $('lv-move').className = up;

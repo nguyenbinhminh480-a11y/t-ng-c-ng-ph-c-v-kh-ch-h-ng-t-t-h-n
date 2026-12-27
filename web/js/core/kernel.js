@@ -33,6 +33,9 @@ const maxOf = (T, map, g0, g1, V, L, shift, sign) => {
   return m;
 };
 
+/** @param {WebAssembly.Exports} r @returns {r is WasmExports & WebAssembly.Exports} */
+const isWasm = r => r['memory'] instanceof WebAssembly.Memory && 'heap slot block begin ranges within gaps state fold sample sieve'.split(' ').every(k => typeof r[k] === 'function');
+
 const NEVER = /^(?:Compile|Link|Reference)Error$/; // máy này không chạy được mã máy: thôi hẳn. Lỗi khác, như hết bộ nhớ, thì lần sau thử lại
 /** @type {Promise<Kernel | null> | undefined} */
 let job;
@@ -43,7 +46,8 @@ export const kernel = () => job ??= make().catch((/** @type {unknown} */ e) => {
 export async function make() {
   const packed = new Blob([Uint8Array.from(atob(CODE), c => c.charCodeAt(0))]).stream();
   const { instance } = await WebAssembly.instantiate(await new Response(packed.pipeThrough(new DecompressionStream('deflate'))).arrayBuffer());
-  return new Kernel(/** @type {WasmExports} */ (/** @type {unknown} */ (instance.exports)));
+  if (!isWasm(instance.exports)) throw new Error('Mã máy tăng tốc bị thiếu hàm cần thiết');
+  return new Kernel(instance.exports);
 }
 
 /** @implements {KernelLike} */
@@ -92,9 +96,9 @@ class Kernel {
   /** @param {I32} words */
   unpack(words) {
     const f = header(words), { n, live, S, R, W, T, map } = f;
-    let maxR = 0, maxG = 0, maxSpan = 0, checkSteps = false;
+    let maxG = 0, maxSpan = 0, checkSteps = false;
     if (live > 0) {
-      maxR = maxOf(T, map, 0, 1, ONE[0], ONE[1], 0, 0);
+      const maxR = maxOf(T, map, 0, 1, ONE[0], ONE[1], 0, 0);
       const maxD1 = maxOf(T, map, 1, 2, SIGN[0], SIGN[1], 1, 1);
       const maxD2 = maxOf(T, map, 2, 3, PAIR[0], PAIR[1], 1, 0);
       maxG = maxOf(T, map, 3, 5, PAIR[0], PAIR[1], 1, 0);

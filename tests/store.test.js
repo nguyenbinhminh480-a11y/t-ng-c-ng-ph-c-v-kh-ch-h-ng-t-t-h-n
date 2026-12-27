@@ -194,6 +194,7 @@ test('đang tải thì mạng nghẽn: bỏ sau 20 giây im lặng rồi thử l
   how = hang; ended = null;
   job = s.range('1h', 600, 20).catch(e => { ended = e; });
   for (let k = 0; k < 60 && !ended; k++) { mock.timers.tick(1500); await rest(); }
+  await job;
   assert.match(ended?.message ?? 'vẫn chờ', /mạng/i);
   mock.timers.reset();
 });
@@ -482,7 +483,7 @@ test('manifest.json bị hỏng (HTML captive portal, JSON cụt, HTTP 204 hoặ
     }), { status: 200 }),
     () => new Response(JSON.stringify({
       block: 500, overlap: 40, built: 1,
-      assets: { BTC: { digits: 2, tf: { '1h': { start: START, step: HOUR, count: 10, seam: [1, 2, NaN, 4], blocks: [{ file: 'btc/1h-00.bin', hash: '0123456789abcdef', bytes: 1 }] } } } },
+      assets: { BTC: { digits: 2, tf: { '1h': { start: START, step: HOUR, count: 10, seam: [1, 2, Number.NaN, 4], blocks: [{ file: 'btc/1h-00.bin', hash: '0123456789abcdef', bytes: 1 }] } } } },
     }), { status: 200 }),
     () => new Response(JSON.stringify({
       block: 500, overlap: 40, built: 1,

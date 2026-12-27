@@ -164,12 +164,12 @@ function read(v, colors, at, uncut) {
   const pal = palette(v), mainBg = pal[0];
   if (!mainBg || mainBg.n < 0.25 * v.w * v.h) throw new ReadError('Ảnh này không giống ảnh chụp màn hình chart: không có nền một màu. Hãy khoanh sát phần nến, hoặc chọn ảnh khác.'); // ảnh chart thật: nền chiếm ít nhất 77%
   const m = spots(v, mainBg.c), found = colorPairs(pal, v.d, m), { bg, vivid } = found;
-  if (colors != null) {
+  if (colors) {
     const why = checkColorPair(colors, bg);
     if (why) throw new ReadError(COLOR_ERR[why]);
   }
   /** @type {PairGuess[]} */
-  const tries = colors != null ? [{ pair: colors, edges: [null, null], shared: false }] : found.pairs;
+  const tries = colors ? [{ pair: colors, edges: [null, null], shared: false }] : found.pairs;
   if (!tries.length) throw new ReadError('Không thấy hai màu nến trong ảnh. Hãy khoanh sát phần nến, hoặc tự chỉ màu nến.');
   /** @type {ReadingCandidate[]} */ const all = []; let top = 0;
   for (const cand of tries) for (const r of readings(m, v, bg, cand, vivid, top * WORTH)) { all.push(r); top = Math.max(top, r.rank); }

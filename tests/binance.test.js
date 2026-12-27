@@ -59,7 +59,7 @@ test('parseKlines chặn mọi bất thường OHLC, NaN/Inf, giá <= 0, tràn s
   // Giờ mở không nằm đúng vạch của khung thì cũng không nhận: ghi vào là lệch cả dãy phía sau.
   assert.throws(() => parseKlines([row(BASE_TIME + 1000)], 2, clock, t => t % STEP === BASE_TIME % STEP), /Mốc thời gian nến từ Binance không hợp lệ/);
   assert.throws(() => parseKlines([], -1, clock), RangeError);
-  assert.throws(() => parseKlines([], 2, NaN), RangeError);
+  assert.throws(() => parseKlines([], 2, Number.NaN), RangeError);
   // Chặn chuỗi hex/octal/binary/khoa học cho cả giá lẫn khối lượng, và nến khối lượng 0 nhưng OHLC không phẳng.
   for (const [label, payload] of [
     ['giá hex', [row(BASE_TIME, ['0x10', '0x10', '0x10', '0x10'])]],
@@ -81,7 +81,7 @@ test('parseKlines chặn mọi bất thường OHLC, NaN/Inf, giá <= 0, tràn s
 });
 
 test('parseServerTime và sync() chặn giờ máy chủ hỏng và không đầu độc now()', async () => {
-  for (const bad of [null, {}, { serverTime: '123' }, { serverTime: NaN }, { serverTime: 0 }, { serverTime: -5 }, { serverTime: 1.5 }]) {
+  for (const bad of [null, {}, { serverTime: '123' }, { serverTime: Number.NaN }, { serverTime: 0 }, { serverTime: -5 }, { serverTime: 1.5 }]) {
     assert.throws(() => parseServerTime(bad), /không hợp lệ/);
   }
   // Cho sync() thành công trước để thiết lập độ lệch sạch, sau đó ép so lại giờ với phản hồi hỏng.
@@ -197,7 +197,7 @@ test('Feed.poll() từ chối nến hỏng từ sàn và giữ nguyên dãy nế
 
 test('Retry-After trên phản hồi 429/418 được tôn trọng có trần 300 giây và rest() bỏ qua NaN/Infinity', async () => {
   const { rest, resting } = await import('../web/js/io/binance.js');
-  rest(NaN);
+  rest(Number.NaN);
   rest(Infinity);
   rest(-5000);
   assert.equal(resting(), 0, 'giá trị không hữu hạn hoặc âm không được bật cooling');

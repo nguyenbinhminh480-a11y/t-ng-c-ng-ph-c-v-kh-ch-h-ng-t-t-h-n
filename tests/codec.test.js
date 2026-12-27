@@ -51,7 +51,7 @@ test('nến vô lý thì không nén và nói rõ vì sao, vì giải ra sẽ th
   const bad = (why, px, idle = [0, 0]) => assert.throws(() => encode({ n: 2, px, idle: Uint8Array.from(idle) }), why), ok = [10, 10, 10, 10];
   bad(/bao trùm/, [10, 9, 8, 10, ...ok]); bad(/bao trùm/, [10, 12, 11, 10, ...ok]);
   bad(/không có giao dịch mà giá đổi/, [...ok, 11, 11, 11, 11], [0, 1]);
-  for (const p of [TOP + 1, 0.5, NaN, 0, -3]) bad(/số nguyên/, [...ok, p, p, p, p]);
+  for (const p of [TOP + 1, 0.5, Number.NaN, 0, -3]) bad(/số nguyên/, [...ok, p, p, p, p]);
   bad(/số nến/, ok);
 });
 
@@ -124,7 +124,7 @@ test('header/spread/place hỏng dù checksum khớp: báo "Tệp nến bị h�
   }
 
   // 4. spread() từ chối mảng rỗng, tổng 0, trọng số âm, NaN/Infinity, tràn số hoặc vượt quá SLOTS ký hiệu khác 0.
-  for (const w of [[], [0, 0], [1, -1], [1, NaN], [1, Infinity], [Number.MAX_VALUE / 1000, 1], [1e308, 1e308], Array(1025).fill(1)]) bad(() => spread(w));
+  for (const w of [[], [0, 0], [1, -1], [1, Number.NaN], [1, Infinity], [Number.MAX_VALUE / 1000, 1], [1e308, 1e308], Array(1025).fill(1)]) bad(() => spread(w));
 
   // 5. place() chặn chạy quá runs, OHLC đảo, nến idle không phẳng ở giá đóng trước, hoặc first !== px[0] khi runs[0] > 0.
   bad(() => place({ n: 3, first: 100, runs: [1], live: 1 }, LOW, new Int32Array([100, 110, 90, 100, 0, 0, 0, 0, 0, 0, 0, 0]), new Uint8Array(3)));

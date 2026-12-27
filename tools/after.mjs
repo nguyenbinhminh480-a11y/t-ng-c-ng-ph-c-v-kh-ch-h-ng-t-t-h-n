@@ -62,6 +62,7 @@ export async function inspect(home) {
     man = { block: obj.block, assets };
     return '';
   });
+  const blockSize = man.block ?? 0;
   for (const [name, asset] of Object.entries(man.assets)) { // mỗi đồng một tệp: đủ biết kho đi cùng bản này
     if (typeof asset !== 'object' || asset === null || typeof asset.tf !== 'object' || asset.tf === null) {
       wrong.push(`data/manifest.json: đồng ${name} sai cấu trúc`);
@@ -74,7 +75,7 @@ export async function inspect(home) {
       wrong.push(`data/manifest.json: khối cuối 1h của ${name} sai cấu trúc`);
       continue;
     }
-    await look(`data/${blk.file}`, file => decode(file, blk.hash).n === tf1h.count - k * (man.block ?? 0) ? '' : 'thiếu nến');
+    await look(`data/${blk.file}`, file => decode(file, blk.hash).n === tf1h.count - k * blockSize ? '' : 'thiếu nến');
   }
   return wrong;
 }
