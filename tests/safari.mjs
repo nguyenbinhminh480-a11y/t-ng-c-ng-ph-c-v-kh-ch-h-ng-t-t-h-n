@@ -82,7 +82,7 @@ try {
   await tap('#lv-now'); await until('chạm nút thì về nến mới nhất', () => document.getElementById('lv-now').hidden, 10000);
   const live = async () => { await press('find'); await until('tìm theo nến trực tiếp, ra 20 đoạn', () => document.querySelectorAll('#hits li').length === 20); log((await hits())[0]); };
   await live();
-  const first = await photo(); assert.equal(new Set(first).size, 20, first.join('\n'));
+  const first = await photo(); assert.equal(new Set(first).size, 20, first.join('\n')); await run(site.ran); assert.equal(await until('biết lượt tìm vừa rồi chạy bằng gì', () => window.ran), 'WebAssembly');
   assert.ok(await run(() => document.documentElement.scrollWidth <= innerWidth), 'trang bị tràn ngang'); assert.equal(await run(() => document.getElementById('error').hidden ? '' : document.getElementById('error').textContent), '');
   await until('service worker đã giữ trọn trang', () => navigator.serviceWorker.controller || (navigator.serviceWorker.getRegistration().then(r => { window.held = r?.active; }), window.held?.state === 'activated'));
   await run(() => { window.old = true; }); host.close(); await go('/url', { url: host.url }); log('mở lại khi mất mạng'); await ready();

@@ -64,6 +64,7 @@ export function parseServerTime(data) {
 const clock = new Clock(async () => parseServerTime(await get('time')));
 export const now = () => clock.now();
 export const sync = () => clock.sync();
+export const skew = () => (clock.off == null ? null : { off: clock.off, err: clock.err });
 
 const DEC = /^\d+(?:\.\d+)?$/;
 /** @param {unknown} raw */

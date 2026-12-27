@@ -199,6 +199,49 @@ interface PreparedQuery {
   blame: number;
 }
 
+interface FeatureVector {
+  readonly schema: number;
+  readonly bars: number;
+  readonly values: Float64Array;
+  readonly normL2: number;
+}
+
+interface EngineCapabilities {
+  readonly wasm: boolean;
+  readonly contextSignals: number;
+  readonly featureDims: number;
+}
+
+interface AnalysisEngineSpec {
+  readonly id: string;
+  readonly version: string;
+  readonly schema: number;
+  readonly capabilities: EngineCapabilities;
+  extractFeatures(px: PriceSeries, meta?: ContextMeta | null): FeatureVector;
+  prepare(px: PriceSeries, meta?: ContextMeta | null, facts?: ContextFacts | null): PreparedQuery;
+  scan(q: PreparedQuery, block: CandleBlock, starts: number, keep?: number, floor?: number, edges?: ScanHit[] | null, begin?: number, open?: number): ScanHit[];
+  score(q: PreparedQuery, px: PriceSeries, i: number, cut?: number, where?: ContextPlace | null, left?: number): number;
+  leadBars(q: PreparedQuery, hasAround: boolean): number;
+  explainMisses(q: PreparedQuery, px: PriceSeries, endIndex: number, where: ContextPlace | null | undefined): string[] | undefined;
+}
+
+interface EngineRegistryLike {
+  register(spec: AnalysisEngineSpec): AnalysisEngineSpec;
+  get(id: string): AnalysisEngineSpec | null;
+  has(id: string): boolean;
+  list(): readonly AnalysisEngineSpec[];
+}
+
+interface EngineRunMeta {
+  readonly id: string;
+  readonly version: string;
+  readonly schema: number;
+  readonly accelerated: boolean;
+  readonly candidatesScanned: number;
+  readonly hitsReturned: number;
+  readonly featureDims: number;
+}
+
 interface KernelLike {
   unpack(words: Int32Array): CandleBlock;
   hold(block: CandleBlock, tail?: CandleTail | null): CandleBlock;
@@ -612,6 +655,7 @@ interface ScanTaskInput {
   floor: number;
   aheads: number[];
   ahead?: number | undefined;
+  engineId?: string | undefined;
 }
 
 interface ScanBlockResult {
@@ -644,6 +688,7 @@ interface SearchOptions {
   meta?: ContextMeta | null | undefined;
   around?: AroundInput | null | undefined;
   watch?: StopwatchLike | null | undefined;
+  engineId?: string | undefined;
 }
 
 interface SearchResult {
@@ -653,6 +698,7 @@ interface SearchResult {
   total: number;
   spent: Record<string, number>;
   fast?: boolean | undefined;
+  engine?: EngineRunMeta | undefined;
   rise: (store: StoreLike, tf: string, ahead: number) => [number, number] | undefined;
 }
 
@@ -839,9 +885,16 @@ interface AuthServiceLike {
   readonly idleMs: number;
   remainingLockMs(): number;
   signIn(username: string, password: string): Promise<AuthSignInResult>;
+  recordStrike?(): AuthSignInResult;
   signOut(reason?: AuthLockReason, broadcast?: boolean): Promise<void>;
   wipeAll(): Promise<void>;
   touch(): void;
 }
 
-
+interface PrewarmedMatchData {
+  pool: WorkerPoolLike & { stop(): void };
+  reader: WorkerPoolLike & { stop(): void };
+  openBlock: (part: BlockPart, spans: BlockCutSpan[]) => Promise<BlockCutResult>;
+  stores: Record<string, StoreLike>;
+  feeds: { of(asset: string, tf: string): LiveFeedLike };
+}

@@ -1,9 +1,8 @@
 // Lượt tìm: dựng kế hoạch DAG (JobGraph O(V+E)), chia việc cho worker và tự chạy lại khi kho đổi bản.
 import { ErrorCode, OHLC, isErrorCode, join } from '../core/candles.js';
-import { LEAD } from '../core/context.js';
 import { JobGraph } from '../core/ds.js';
+import { resolveEngine, summarizeEngineRun } from '../core/engine.js';
 import { Best, RIGHT, outcome } from '../core/match.js';
-import { CTX_LEN, prepare } from '../core/score.js';
 import { survey } from './around.js';
 
 const { STRIDE } = OHLC;
@@ -97,7 +96,7 @@ function buildPlan(list, n, before, lead, shift, stand) {
   return { jobs, roots, urls, graph, total, stopAt };
 }
 
-/** Những chỗ nối hai khối có đoạn vắt qua mà không khối nào chứa trọn.
+/** Chỗ nối giữa hai khối có đoạn vắt qua.
  * @param {SearchTarget[]} list @param {number} n @param {number} lead @param {number} shift @param {(item: SearchTarget) => number} stopAt @returns {SeamSpec[]} */
 function findSeams(list, n, lead, shift, stopAt) {
   const first = list[0]?.store;
@@ -123,8 +122,7 @@ function findSeams(list, n, lead, shift, stopAt) {
   }).filter(x => x.starts > 0);
 }
 
-/** Khối quét xong thì trả luôn phần nến ở đầu, ở cuối nó (cuts): có đủ hai bên là ghép lại rồi quét, khỏi mở khối lần nữa.
- * Mẫu dài hơn cả một khối, hay phần cần dùng nằm ngoài hai khối, thì để vào loose: đọc từng khúc từ kho.
+/** Ghép hai đầu khối qua cuts; mẫu dài hơn khối để vào loose.
  * @param {SeamSpec[]} seams @param {ScanJobSpec[]} jobs @param {number} n @param {number} lead */
 function pairSeams(seams, jobs, n, lead) {
   /** @type {JobGraph<ScanJobSpec, CandleTail, SeamSpec>} */
@@ -148,15 +146,16 @@ function pairSeams(seams, jobs, n, lead) {
 }
 
 /** @param {Promise<never>} stopped @param {SearchTarget[]} list @param {WorkerPoolLike} pool @param {PriceSeries} sample @param {(done: number, total: number) => void} onProgress @param {AbortSignal | null | undefined} signal @param {SearchOptions} [opts] @returns {Promise<SearchResult>} */
-async function once(stopped, list, pool, sample, onProgress, signal, { before, keep = 20, aheads = [], ahead, meta = null, around, watch } = {}) {
+async function once(stopped, list, pool, sample, onProgress, signal, { before, keep = 20, aheads = [], ahead, meta = null, around, watch, engineId } = {}) {
   const firstEntry = list[0];
   if (!firstEntry) return empty();
-  const q = prepare(sample, meta);
+  const engine = resolveEngine(engineId);
+  const q = engine.prepare(sample, meta);
   const { n } = q;
   /** @type {Best<SearchHit>} */
   const best = new Best(n, keep);
   const { shelf, overlap } = firstEntry.store;
-  const lead = Math.max(q.weight > 0 && q.rel > 0 ? CTX_LEN : 0, around ? LEAD + 1 - n : 0);
+  const lead = engine.leadBars(q, Boolean(around));
   const shift = lead && overlap >= lead + n - 1 ? lead : 0;
 
   let stale = 0;
@@ -182,10 +181,10 @@ async function once(stopped, list, pool, sample, onProgress, signal, { before, k
   /** @type {boolean | undefined} */
   let fast;
 
-  /** @param {Omit<ScanTaskInput, 'sample' | 'meta' | 'facts' | 'ahead' | 'keep' | 'floor'>} task @param {boolean} soon */
+  /** @param {Omit<ScanTaskInput, 'sample' | 'meta' | 'facts' | 'ahead' | 'keep' | 'floor' | 'engineId'>} task @param {boolean} soon */
   const ask = async (task, soon) => {
     const found = await /** @type {Promise<ScanBlockResult>} */ (
-      pool.run('scan', () => [{ ...task, sample, meta, facts, ahead, keep: 2 * keep, floor: best.floor }], soon)
+      pool.run('scan', () => [{ ...task, sample, meta, facts, ahead, engineId: engine.id, keep: 2 * keep, floor: best.floor }], soon)
     );
     for (let idx = 0; idx < spentKeys.length; idx++) {
       const k = /** @type {string} */ (spentKeys[idx]);
@@ -203,7 +202,7 @@ async function once(stopped, list, pool, sample, onProgress, signal, { before, k
     for (const h of all) if (!held.has(h)) h.near = null;
   };
 
-  /** Quét một chỗ nối: ghép hai bên đã có sẵn, hoặc đọc từ kho. @param {SeamSpec} seam @param {CandleTail[]} [sides] */
+  /** @param {SeamSpec} seam @param {CandleTail[]} [sides] */
   const sew = async ({ store, tf, from, starts }, [a, b] = []) => {
     const begin = Math.min(lead, from);
     const i = from - begin;
@@ -230,7 +229,7 @@ async function once(stopped, list, pool, sample, onProgress, signal, { before, k
     if (j.url && shelf) void shelf.note(j.url, found.kept, urls);
     if (!signal?.aborted) onProgress(done += weight(j), total);
     j.parts = null;
-    let side = 0; // các chỗ nối của khối này đợi theo đúng thứ tự trong cuts
+    let side = 0;
     await Promise.all([
       ...pairs.complete(j, () => found.cuts[side++]).map(({ node, parts }) => sew(node, parts)),
       ...graph.complete(j, d => found.folds[d.tf]).map(({ node, parts }) => {
@@ -245,13 +244,15 @@ async function once(stopped, list, pool, sample, onProgress, signal, { before, k
 
   watch?.lap('quét');
   shelf?.tell();
+  const hits = best.list();
   return {
-    hits: best.list(),
+    hits,
     facts,
     stale,
     total,
     spent,
     fast,
+    engine: summarizeEngineRun(engine, { fast, total, hits: hits.length }),
     rise: (store, tf, a) => table.get(pairKey(store, tf))?.[aheads.indexOf(a)],
   };
 }

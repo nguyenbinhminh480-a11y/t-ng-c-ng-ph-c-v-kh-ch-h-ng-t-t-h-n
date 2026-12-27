@@ -1,44 +1,55 @@
-// Điểm vào của trang: dựng cổng đăng nhập bảo mật trước, chỉ nạp và mở giao diện chính sau khi xác thực thành công.
+// Điểm vào: dựng cổng đăng nhập, khoá phóng to di động, tải trước nền và mở giao diện chính sau xác thực.
 import * as edition from './io/edition.js';
-import { thrifty } from './io/page.js';
+import { hidden, thrifty } from './io/page.js';
 import * as prefs from './io/prefs.js';
 import { script } from './io/trust.js';
 import { AuthService } from './service/auth.js';
 import { oops } from './service/journal.js';
 import { AuthGate } from './ui/auth-gate.js';
+import { lockMobileZoom } from './ui/dom.js';
 
-const worker = {
-  url: script('js/worker.js'),
-  here: async () => (await import('./service/jobs.js')).run,
-};
+lockMobileZoom();
+
+const worker = { url: script('js/worker.js'), here: async () => (await import('./service/jobs.js')).run };
+const dataUrl = new URL('../data/', import.meta.url);
 const demo = async () => {
-  try {
-    const res = await fetch(new URL('../sample.webp', import.meta.url));
-    return res.ok ? await res.blob() : null;
-  } catch {
-    return null;
-  }
+  try { const res = await fetch(new URL('../sample.webp', import.meta.url)); return res.ok ? await res.blob() : null; }
+  catch { return null; }
 };
 const free = () => (thrifty() ? 0 : 5e6);
 
-/** @type {{ stop: () => void, resume: (reopen: boolean) => void } | null} */
-let runtime = null;
-let needsReopen = false;
+/** @type {{ stop: () => void, resume: (reopen: boolean) => void } | null} */ let runtime = null;
+let needsReopen = false, settled = false, intentSeen = false;
+/** @type {Promise<typeof import('./ui/match-screen.js')> | null} */ let matchModPromise = null;
+/** @type {Promise<PrewarmedMatchData> | null} */ let prewarmPromise = null;
+
+const loadMatchModule = () => (matchModPromise ??= import('./ui/match-screen.js').catch(err => { matchModPromise = null; throw err; }));
+
+function startPrewarm() {
+  if (!settled || runtime || auth.remainingLockMs() > 0) return null;
+  if (!prewarmPromise) {
+    prewarmPromise = loadMatchModule()
+      .then(mod => mod.prewarmMatchData({ worker, dataUrl, prefetchLive: !thrifty() && !hidden() }))
+      .catch(err => { prewarmPromise = null; throw err; });
+    prewarmPromise.catch(() => {});
+  }
+  return prewarmPromise;
+}
 
 addEventListener('error', e => oops(e.error ?? e.message, 'trang'));
 addEventListener('unhandledrejection', e => oops(e.reason, 'trang'));
 
-/** @type {AuthGate | null} */
-let gate = null;
+/** @type {AuthGate | null} */ let gate = null;
 const auth = new AuthService({
   onLock: reason => {
     runtime?.stop();
-    if (reason === 'wipe') needsReopen = true;
+    if (reason === 'wipe') { needsReopen = true; prewarmPromise = null; }
     gate?.lock(reason);
   },
 });
 
 gate = new AuthGate(auth, {
+  onIntent: () => { intentSeen = true; startPrewarm(); },
   onUnlock: () => {
     if (!runtime) return;
     const reopen = needsReopen;
@@ -48,24 +59,29 @@ gate = new AuthGate(auth, {
 });
 
 await edition.settle();
-edition.keep(() => {
-  void import('./ui/fresh.js').then(({ offer }) => offer(edition.swap)).catch(() => {});
-}).catch(() => {});
+settled = true;
+edition.keep(() => { void import('./ui/fresh.js').then(({ offer }) => offer(edition.swap)).catch(() => {}); }).catch(() => {});
+
+if (intentSeen) {
+  startPrewarm();
+} else if (!auth.signedIn && auth.remainingLockMs() === 0) {
+  const schedule = typeof requestIdleCallback === 'function'
+    ? (/** @type {() => void} */ fn) => requestIdleCallback(fn, { timeout: 600 })
+    : (/** @type {() => void} */ fn) => setTimeout(fn, 120);
+  schedule(() => { if (!runtime && !auth.signedIn) startPrewarm(); });
+}
 
 await gate.waitUnlock();
 
-// Phần lớn mã tải ở đây, sau khi đăng nhập. Thiếu một tệp thì để guard.js nói ra, nên tới đây mới báo là trang đã chạy được.
-const { bootMatchScreen } = await import('./ui/match-screen.js').catch(e => {
-  dispatchEvent(new ErrorEvent('error', { error: e }));
-  throw e;
-});
+const pendingPrewarm = prewarmPromise;
+prewarmPromise = null;
+// Phần lớn mã tải ở đây. Thiếu một tệp thì guard.js nói ra, nên tải xong mới báo là trang đã chạy được.
+const { bootMatchScreen } = await loadMatchModule();
 window.started?.();
 runtime = await bootMatchScreen({
-  prefs,
-  demo,
-  free,
-  worker,
-  dataUrl: new URL('../data/', import.meta.url),
+  prefs, demo, free, worker, dataUrl,
   rescue: edition.rescue,
   isSignedIn: () => auth.signedIn,
+  prewarmed: pendingPrewarm,
+  onOnline: cb => addEventListener('online', cb),
 });

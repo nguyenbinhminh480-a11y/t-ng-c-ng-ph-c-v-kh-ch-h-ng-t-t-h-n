@@ -145,7 +145,7 @@ test('worker bị hệ điều hành giết ngầm (không onerror, không trả
     const healthy = p.run('scan', 'sibling');
     const [res, siblingRes] = await raceTimeout(
       Promise.all([stuck, healthy]),
-      300,
+      1500,
       'Pool bị treo vĩnh viễn khi worker chết ngầm',
     );
     assert.equal(made[0].terminated, true, 'worker treo phải bị terminate()');

@@ -18,8 +18,7 @@ const PHOTO_LABEL = 'đọc ảnh';
 const SETTLE_MS = 600;
 const PHOTO_CHUNK_RE = /^\.\/(?:photo-sample|chunks\/photo-sample-[\w-]+)\.js$/;
 
-/** Nạp mô-đun đọc ảnh; khi thử lại sau lỗi mạng gắn ?r=N để vượt cache lỗi của trình duyệt.
- * @param {number} attempt @returns {Promise<{ PhotoSample: PhotoSampleCtor }>} */
+/** @param {number} attempt @returns {Promise<{ PhotoSample: PhotoSampleCtor }>} */
 function loadPhotoModule(attempt) {
   if (!attempt) return import('./photo-sample.js');
   const raw = document.querySelector?.('script[data-photo]')?.getAttribute('data-photo') ?? '';
@@ -28,17 +27,8 @@ function loadPhotoModule(attempt) {
   return /** @type {Promise<{ PhotoSample: PhotoSampleCtor }>} */ (import(url.href));
 }
 
-/** Nguồn ảnh rỗng dùng trước khi người dùng mở chế độ ảnh (Null Object Pattern). @type {PhotoSourceLike} */
-const UNOPENED_PHOTO = {
-  blank: true,
-  filled: false,
-  ready: false,
-  err: null,
-  summary: '',
-  show() {},
-  quit: () => false,
-  take: () => null,
-};
+/** @type {PhotoSourceLike} */
+const UNOPENED_PHOTO = { blank: true, filled: false, ready: false, err: null, summary: '', show() {}, quit: () => false, take: () => null };
 
 export class MatchScreen {
   /** @type {PrefsLike} */ #prefs;
@@ -306,15 +296,40 @@ export class MatchScreen {
   }
 }
 
-/** Khởi chạy toàn bộ cụm màn hình chính, kho nến và nến trực tiếp sau khi phiên đã đăng nhập.
- * @param {{ prefs: MatchScreenOpts['prefs'], demo: () => Promise<Blob | null>, free: () => number, worker: PoolOpts, dataUrl: URL, rescue: () => Promise<boolean>, isSignedIn: () => boolean }} cfg */
-export async function bootMatchScreen({ prefs, demo, free, worker, dataUrl, rescue, isSignedIn }) {
+const PREWARM_ASSET = 'BTC';
+const PREWARM_TF = '5m';
+
+/** @param {PoolOpts} worker */
+function createPools(worker) {
   const cores = navigator.hardwareConcurrency || 2;
   const pool = new Pool(Math.min(4, (navigator.deviceMemory ?? 8) <= 2 ? 1 : cores - 1), { ...worker, rescue: true });
   const reader = new Pool(1, worker);
+  const openBlock = (/** @type {BlockPart} */ part, /** @type {BlockCutSpan[]} */ spans) => (
+    /** @type {Promise<BlockCutResult>} */ (pool.run('cut', [part, spans], true))
+  );
+  return { pool, reader, openBlock };
+}
+
+/** @param {{ worker: PoolOpts, dataUrl: URL, prefetchLive?: boolean }} cfg @returns {Promise<PrewarmedMatchData>} */
+export async function prewarmMatchData({ worker, dataUrl, prefetchLive = false }) {
+  const { pool, reader, openBlock } = createPools(worker);
+  const stores = await Store.open(dataUrl, TFS, openBlock);
+  const feeds = new Feeds(stores);
+  if (prefetchLive && stores[PREWARM_ASSET]) void feeds.of(PREWARM_ASSET, PREWARM_TF).poll().catch(() => undefined);
+  return { pool, reader, openBlock, stores, feeds };
+}
+
+/** @param {{ prefs: MatchScreenOpts['prefs'], demo: () => Promise<Blob | null>, free: () => number, worker: PoolOpts, dataUrl: URL, rescue: () => Promise<boolean>, isSignedIn: () => boolean, prewarmed?: Promise<PrewarmedMatchData> | null, onOnline?: (cb: () => void) => void }} cfg */
+export async function bootMatchScreen({ prefs, demo, free, worker, dataUrl, rescue, isSignedIn, prewarmed = null, onOnline }) {
+  /** @type {PrewarmedMatchData | null} */
+  let pendingWarm = prewarmed ? await prewarmed.catch(() => null) : null;
+  const { pool, reader, openBlock } = pendingWarm ?? createPools(worker);
 
   /** @type {Live | null} */
   let live = null;
+  let opened = false;
+  /** @type {Promise<void> | null} */
+  let opening = null;
   const match = new MatchScreen({
     pool,
     reader,
@@ -329,34 +344,52 @@ export async function bootMatchScreen({ prefs, demo, free, worker, dataUrl, resc
     if (!match.locked) match.paint();
   }).observe(document.documentElement, { attributeFilter: ['data-theme'] });
 
-  async function openStores() {
-    try {
-      const openBlock = (/** @type {BlockPart} */ part, /** @type {BlockCutSpan[]} */ spans) => (
-        /** @type {Promise<BlockCutResult>} */ (pool.run('cut', [part, spans], true))
-      );
-      const stores = await Store.open(dataUrl, TFS, openBlock);
-      const feeds = new Feeds(stores);
-      const status = () => put($('status'), summarizeStores(Object.values(stores), live?.ok ?? null, match.live?.feed.stale ?? false));
-      match.open(stores, (asset, tf) => feeds.of(asset, tf), {
-        canRefresh: () => live?.ok === true && !live.cooling,
-        onRateLimit: () => live?.pauseForRateLimit(),
-      });
-      if (!live) {
-        live = new Live(() => {
-          status();
-          return !match.locked ? match.beat(live?.ok ?? null) : undefined;
+  /** @param {boolean} [fresh] */
+  function openStores(fresh = false) {
+    if (opening) return opening;
+    const initial = fresh ? null : pendingWarm;
+    pendingWarm = null;
+    opening = (async () => {
+      try {
+        const stores = initial?.stores ?? await Store.open(dataUrl, TFS, openBlock);
+        const feeds = initial?.feeds ?? new Feeds(stores);
+        const status = () => put($('status'), summarizeStores(Object.values(stores), live?.ok ?? null, match.live?.feed.stale ?? false));
+        match.open(stores, (asset, tf) => feeds.of(asset, tf), {
+          canRefresh: () => live?.ok === true && !live.cooling,
+          onRateLimit: () => live?.pauseForRateLimit(),
         });
+        opened = true;
+        clear('mở kho nến');
+        if (!live) {
+          live = new Live(() => {
+            status();
+            return !match.locked ? match.beat(live?.ok ?? null) : undefined;
+          });
+        }
+        if (match.focus?.live) {
+          live.ok = true;
+          match.live?.state(true);
+        }
+        status();
+        live.set(match.locked ? null : match.focus);
+        await match.start();
+      } catch (e) {
+        if (!await rescue()) {
+          put($('status'), 'Không mở được dữ liệu nến');
+          fail(e, 'mở kho nến');
+          const box = $('error');
+          box.append(' ', h('button', { type: 'button', onclick: () => { void openStores(true); } }, 'Thử lại'));
+        }
+      } finally {
+        opening = null;
       }
-      status();
-      live.set(match.locked ? null : match.focus);
-      await match.start();
-    } catch (e) {
-      if (!await rescue()) {
-        put($('status'), 'Không mở được dữ liệu nến');
-        fail(e, 'mở kho nến');
-      }
-    }
+    })();
+    return opening;
   }
+
+  onOnline?.(() => {
+    if (!opened && !match.locked && isSignedIn()) void openStores(true);
+  });
 
   const stop = () => {
     live?.set(null);
@@ -368,11 +401,12 @@ export async function bootMatchScreen({ prefs, demo, free, worker, dataUrl, resc
   /** @param {boolean} reopen */
   const resume = reopen => {
     match.resume();
-    if (reopen) void openStores();
+    if (reopen || !opened) void openStores(reopen);
   };
 
   if (!isSignedIn()) stop();
-  else await openStores();
+  else await openStores(false);
 
   return { stop, resume };
 }
+

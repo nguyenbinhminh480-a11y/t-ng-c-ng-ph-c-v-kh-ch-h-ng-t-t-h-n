@@ -219,3 +219,71 @@ test('parsePort kiểm chặt cổng TCP [0, 65535] và máy chủ dọn luồng
   }
 });
 
+test('máy chủ tĩnh chặn AI crawler trái phép, đường dẫn dò, trả robots.txt và giới hạn tần suất theo IP', async () => {
+  const send = (port, reqPath, headers = {}) => new Promise((resolve, reject) => {
+    const req = http.request({ host: '127.0.0.1', port, path: reqPath, method: 'GET', headers }, res => {
+      const chunks = [];
+      res.on('data', c => chunks.push(c));
+      res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks).toString('utf8') }));
+    });
+    req.on('error', reject);
+    req.end();
+  });
+
+  const tmp = await mkdtemp(path.join(os.tmpdir(), 'soi-nen-guard-'));
+  await writeFile(path.join(tmp, 'index.html'), '<!doctype html><title>ok</title>');
+  const server = createStaticServer(tmp, { csp: true, rateLimit: { max: 12, windowMs: 10_000 } });
+  const devServer = createStaticServer(tmp, { rateLimit: { max: 3, windowMs: 10_000 } });
+  await Promise.all([
+    new Promise(ok => server.listen(0, '127.0.0.1', ok)),
+    new Promise(ok => devServer.listen(0, '127.0.0.1', ok)),
+  ]);
+
+  try {
+    const port = server.address().port;
+    const devPort = devServer.address().port;
+
+    const okHome = await send(port, '/', { 'user-agent': 'Mozilla/5.0' });
+    assert.equal(okHome.status, 200);
+    assert.equal(okHome.headers['x-robots-tag'], 'noindex, nofollow, noarchive, noai, noimageai');
+    assert.equal(okHome.headers['x-frame-options'], undefined);
+    assert.equal(okHome.headers['cross-origin-opener-policy'], 'same-origin');
+    assert.equal(okHome.headers['cross-origin-resource-policy'], 'same-origin');
+    assert.equal(okHome.headers['x-permitted-cross-domain-policies'], 'none');
+
+    const devHome = await send(devPort, '/');
+    assert.equal(devHome.status, 200);
+    assert.equal(devHome.headers['x-frame-options'], undefined, 'không ép X-Frame-Options để giữ đúng hợp đồng nhúng của dự án');
+
+    const robots = await send(port, '/robots.txt');
+    assert.equal(robots.status, 200);
+    assert.match(robots.body, /Disallow: \//);
+
+    for (const bot of ['GPTBot/1.0', 'ClaudeBot/1.0', 'CCBot/2.0', 'Bytespider', 'sqlmap/1.7']) {
+      const blocked = await send(port, '/', { 'user-agent': bot });
+      assert.equal(blocked.status, 403, `phải chặn bot/scanner ${bot}`);
+    }
+
+    for (const probe of ['/.env', '/.git/config', '/wp-login.php', '/phpinfo.php']) {
+      const blocked = await send(port, probe);
+      assert.equal(blocked.status, 403, `phải chặn đường dẫn dò ${probe}`);
+    }
+
+    // Kiểm chứng giới hạn tần suất theo IP (devServer cho tối đa 3 lượt/10s; đã dùng 1 lượt ở trên)
+    assert.equal((await send(devPort, '/')).status, 200);
+    assert.equal((await send(devPort, '/')).status, 200);
+    const limited = await send(devPort, '/');
+    assert.equal(limited.status, 429, 'vượt quá ngưỡng tần suất phải trả HTTP 429');
+    assert.ok(Number(limited.headers['retry-after']) >= 1);
+  } finally {
+    server.closeAllConnections?.();
+    devServer.closeAllConnections?.();
+    await Promise.all([
+      new Promise(ok => server.close(ok)),
+      new Promise(ok => devServer.close(ok)),
+    ]);
+    await rm(tmp, { recursive: true, force: true });
+  }
+});
+
+

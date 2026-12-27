@@ -300,7 +300,7 @@ test('nút Tìm ngắn gọn và luôn nằm chung 1 hàng với ô phạm vi tr
   const html = read('web/index.html'), css = read('web/style.css'), appJs = screen();
   assert.match(html, /id="find"[^>]*>Tìm<\/button>/, 'nút tìm mặc định chỉ ghi "Tìm"');
   assert.doesNotMatch(appJs, /`Tìm đoạn giống/, 'giao diện không được ghi lại chữ dài "Tìm đoạn giống" lên nút');
-  assert.match(css, /\.act-row\{[^}]*grid-template-columns:auto minmax\(0,1fr\) auto/, 'hàng hành động phải đặt nút bảo mật + ô phạm vi + nút Tìm trên cùng 1 hàng');
+  assert.match(css, /\.act-row\{[^}]*grid-template-columns:minmax\(0,1fr\) auto/, 'hàng hành động phải đặt ô phạm vi + nút Tìm trên cùng 1 hàng');
   assert.doesNotMatch(css, /\.big\{[^}]*width:100%/, 'nút Tìm không kéo dãn full chiều rộng tạo khoảng trống thừa');
   const mobile = css.match(/@media\(max-width:560px\)\{([\s\S]*?)\n@media/)?.[1] ?? '';
   assert.doesNotMatch(mobile, /\.act-row\{grid-template-columns:minmax\(0,1fr\)/, 'trên điện thoại không được bẻ .act-row xuống 2 hàng khi đang chờ bấm Tìm');
