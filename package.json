@@ -7,7 +7,7 @@
     "typecheck": "node tools/typecheck.mjs",
     "build": "node tools/check.mjs tsc oxlint bundle",
     "lint": "node tools/check.mjs oxlint tsc",
-    "test": "node tools/check.mjs js py",
+    "test": "node tools/check.mjs js py pyopt",
     "check": "node tools/check.mjs",
     "browser": "npm i --no-save --ignore-scripts playwright@1.63.0 && playwright install --with-deps chromium"
   },

@@ -106,7 +106,7 @@ try {
     await host.open(); await press('src-live'); await live(); await pause(1500); await run(() => scrollTo({ top: 0, behavior: 'instant' })); await pause(500); assert.equal(await scrolled(), 0);
     const [x, y] = await spot('#hits canvas'), before = shoot(udid), k = before.w / await run(() => innerWidth); let after = before, far = 0;
     held = true; await put([x, y], [x + 8, y - 160]); log(`vuốt dọc trên hình từ ${x},${y} đi 8,-160`);
-    for (let t = Date.now(); far < 80 && Date.now() - t < 20000;) { after = shoot(udid); const s = slide(before, after); far = s.by / k; log(`màn hình đã trôi ${far.toFixed(1)}, chỗ khớp nhất còn lệch ${s.off.toFixed(2)} mức sáng, đứng yên thì lệch ${s.still.toFixed(2)}`); }
+    for (const t = Date.now(); far < 80 && Date.now() - t < 20000;) { after = shoot(udid); const s = slide(before, after); far = s.by / k; log(`màn hình đã trôi ${far.toFixed(1)}, chỗ khớp nhất còn lệch ${s.off.toFixed(2)} mức sáng, đứng yên thì lệch ${s.still.toFixed(2)}`); }
     if (far < 80) log(`màn hình trước và sau khi vuốt:\n${small(before)}\n${small(after)}`);
     assert.ok(far >= 80 && far <= 160, `vuốt dọc 160 trên hình kết quả mà trang trôi ${far.toFixed(1)}`);
   }

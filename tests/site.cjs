@@ -24,6 +24,31 @@ async function publish(change) {
   change?.(dir); await stamp(dir);
   return dir;
 }
+// Một bản đóng gói sản xuất esbuild (dist/) đã đóng dấu như pages.yml triển khai lên GitHub Pages.
+async function publishDist(change) {
+  const [{ buildWeb }, { stamp }] = await Promise.all([import('../tools/build-web.mjs'), import('../tools/stamp.mjs')]);
+  const dir = fs.mkdtempSync(path.join(TMP, 'dist-')), data = path.join(WEB, 'data');
+  await buildWeb({ outDir: dir, stampOutput: false, includeData: false });
+  const authSrc = fs.readFileSync(path.join(WEB, 'js/core/auth.js'), 'utf8');
+  const prodHex = authSrc.match(/export const AUTH_VERIFIER_HEX = '([0-9a-f]{64})';/)?.[1];
+  const testHex = guest(authSrc).match(/export const AUTH_VERIFIER_HEX = '([0-9a-f]{64})';/)?.[1];
+  if (!prodHex || !testHex || prodHex === testHex) throw new Error('Không tính được mã kiểm khách cho bản đóng gói dist/');
+  let replaced = 0;
+  for (const entry of fs.readdirSync(path.join(dir, 'js'), { recursive: true, withFileTypes: true })) {
+    if (!entry.isFile() || !entry.name.endsWith('.js')) continue;
+    const full = path.join(entry.parentPath, entry.name);
+    const src = fs.readFileSync(full, 'utf8');
+    if (src.includes(prodHex)) {
+      fs.writeFileSync(full, src.replaceAll(prodHex, testHex));
+      replaced += src.split(prodHex).length - 1;
+    }
+  }
+  if (replaced !== 1) throw new Error(`Kỳ vọng đúng 1 mã kiểm xác thực trong dist/js/, nhưng thấy ${replaced}`);
+  fs.mkdirSync(`${dir}/data`);
+  for (const f of fs.readdirSync(data)) fs.symlinkSync(path.join(data, f), `${dir}/data/${f}`);
+  change?.(dir); await stamp(dir);
+  return dir;
+}
 // Máy chủ như GitHub Pages: trang nằm trong một thư mục con, tệp nào cũng cho trình duyệt nhớ tạm 10 phút. Đổi dir là vừa đăng bản khác, close() là mất mạng.
 class Host {
   static all = []; // kịch bản hỏng giữa chừng thì không tự đóng máy chủ của nó, và máy chủ còn mở thì tiến trình không bao giờ thoát
@@ -43,4 +68,4 @@ const close = () => { for (const h of Host.all) h.close(); };
 process.on('exit', () => fs.rmSync(TMP, { recursive: true, force: true })); // cả khi hỏng giữa chừng
 /** Chạy ngay trong trang, đáp án nằm ở window.ran: lượt tìm gần nhất chạy bằng gì. Nhân WebAssembly mà hỏng thì trang lặng lẽ dùng JavaScript, vẫn ra đúng nhưng lâu gấp đôi: nhìn màn hình không biết được, sổ ghi của trang thì biết. */
 const ran = () => { window.ran = ''; import(new URL('js/service/journal.js', document.baseURI).href).then(({ notes }) => { window.ran = notes().find(x => x.text.startsWith('Tìm ')).more.fast ? 'WebAssembly' : 'JavaScript'; }, e => { window.ran = String(e); }); };
-module.exports = { WEB, WHO, Host, publish, guest, enter, ran, close };
+module.exports = { WEB, WHO, Host, publish, publishDist, guest, enter, ran, close };

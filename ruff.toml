@@ -6,6 +6,8 @@ select = [
   "E", "W", "F", "I", "B", "UP", "RUF", "SIM",
   "S", "PGH", "PERF", "C4", "PIE", "ISC", "DTZ", "NPY", "T10", "LOG", "G", "A", "BLE", "PLE", "PLW", "PLC",
   "FURB", "RSE", "FLY", "ARG", "RET", "YTT", "SLOT", "TC", "TID", "PTH", "TRY",
+  "ASYNC", "EXE", "FA", "INT",
+  "PLR0124", "PLR0133", "PLR0206", "PLR0402", "PLR1704", "PLR1711", "PLR1714", "PLR1716", "PLR1722", "PLR1730", "PLR1733", "PLR1736",
 ]
 ignore = [
   "E402",                        # các tệp trong tools/ nạp lẫn nhau sau khi thêm chính thư mục đó vào sys.path
