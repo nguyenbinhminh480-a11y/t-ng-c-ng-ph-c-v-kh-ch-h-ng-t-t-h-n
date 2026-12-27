@@ -5,8 +5,8 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { ink } from '../web/js/ui/draw.js';
 
 const file = f => readFileSync(new URL(`../web/${f}`, import.meta.url), 'utf8');
-const CSS = file('style.css').replace(/\/\*[^]*?\*\/|@font-face\{[^}]*\}/g, '');
-const JS = readdirSync(new URL('../web/js/', import.meta.url), { recursive: true }).filter(f => f.endsWith('.js')).map(f => [f, file(`js/${f}`).replace(/^\s*\/\/.*$/gm, '')]);
+const CSS = file('style.css').replaceAll(/\/\*[^]*?\*\/|@font-face\{[^}]*\}/g, '');
+const JS = readdirSync(new URL('../web/js/', import.meta.url), { recursive: true }).filter(f => f.endsWith('.js')).map(f => [f, file(`js/${f}`).replaceAll(/^\s*\/\/.*$/gm, '')]);
 const rules = [...CSS.matchAll(/([^{}]*)\{([^{}]*)\}/g)].map(([, who, body]) => ({
   who: who.trim(),
   all: body.split(/;(?![^(]*\))/).map(d => d.match(/^\s*([\w-]+)\s*:\s*([^]*?)\s*$/)).filter(Boolean).map(m => [m[1], m[2]]),
@@ -15,7 +15,7 @@ const varsOf = who => Object.fromEntries(rules.filter(r => r.who === who).flatMa
 const DARK = varsOf(':root'), LIGHT_OWN = varsOf(':root[data-theme=light]'), LIGHT = { ...DARK, ...LIGHT_OWN };
 
 // Tương phản theo WCAG 2.2, và khoảng cách hai màu trong OKLab (nhân 100) như người mù màu nhìn thấy, theo mô phỏng của Machado 2009.
-const rgb = s => [1, 3, 5].map(i => parseInt(s.slice(i, i + 2), 16) / 255).map(v => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+const rgb = s => [1, 3, 5].map(i => Number.parseInt(s.slice(i, i + 2), 16) / 255).map(v => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
 const dot = (a, b) => a.reduce((s, v, i) => s + v * b[i], 0);
 const light = c => dot(rgb(c), [0.2126, 0.7152, 0.0722]);
 const contrast = (a, b) => { const [x, y] = [light(a), light(b)]; return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };

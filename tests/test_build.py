@@ -18,6 +18,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).parent.parent / "tools"))
 import build
 import codec
 import fetch
+import vendor
 import verify
 
 
@@ -286,7 +287,7 @@ class Assets(unittest.TestCase):
         wrong[24:48], at[60] = 1, t[60] + 7000
         have = np.arange(96) != 70
 
-        def api(asset, tf, a, b=None, until=None):
+        def api(_asset, _tf, a, b=None, _until=None):
             asked.append((a, b))
             k = (t >= a) & (t < (b or 0))
             return t[k], right[k], idle[k]
@@ -543,7 +544,7 @@ class ArchiveAndApi(unittest.TestCase):
         rev = np.array([4, 2, 0, 3, 1])
         asked = []
 
-        def api(asset, tf, a, b=None, until=None):
+        def api(_asset, _tf, a, b=None, _until=None):
             asked.append((a, b))
             return np.empty(0, np.int64), np.empty((0, 4), np.int64), np.empty(0, bool)
 
@@ -778,8 +779,6 @@ class ToolingSecurityHardening(unittest.TestCase):
     """Kiểm toàn vẹn vendor.py dưới python3 -O, kiểm định bitstamp_minutes và bảo vệ manifest khi mọi job thất bại."""
 
     def test_vendor_package_rejects_bad_integrity_even_under_optimize(self):
-        import vendor
-
         class _FakeResp:
             def __enter__(self):
                 return self
@@ -869,13 +868,16 @@ class ToolingSecurityHardening(unittest.TestCase):
             fetch._s3_page("<!doctype html><ListBucketResult/>")
 
     def test_vendor_package_rejects_traversal_and_bad_url(self):
-        import vendor
-
         with mock.patch.object(vendor.urllib.request, "urlopen") as open_mock:
             for bad in ("../evil@1.0.0", "pkg/../../evil@1.0.0", "pkg@1.0.0?x=1", "pkg@1.0.0#frag", "@1.0.0", "pkg@"):
                 with self.assertRaisesRegex(ValueError, "không hợp lệ"):
                     vendor.package(bad, "sha512-x")
             open_mock.assert_not_called()
+
+    def test_fetch_get_rejects_non_positive_tries(self):
+        for bad in (0, -1):
+            with self.assertRaisesRegex(ValueError, "số lần thử"):
+                fetch.get("https://data-api.binance.vision/api/v3/time", tries=bad)
 
 
 if __name__ == "__main__":

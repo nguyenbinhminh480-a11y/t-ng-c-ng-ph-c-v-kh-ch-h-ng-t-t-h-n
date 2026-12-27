@@ -194,7 +194,7 @@ test('Feed.ensure() gọi nối tiếp khi đang tải (500 rồi 1500) vẫn m�
 
   // Đầu vào không hợp lệ không được làm hỏng keep (NaN/Infinity/âm/lẻ).
   const kept = f.keep;
-  for (const bad of [NaN, Infinity, -Infinity, 0, -5, 1.5, '100']) {
+  for (const bad of [Number.NaN, Infinity, -Infinity, 0, -5, 1.5, '100']) {
     assert.equal(await f.ensure(bad), false);
     assert.equal(f.keep, kept);
   }
@@ -316,7 +316,7 @@ test('sàn ngừng cập nhật 45 phút dù vẫn trả HTTP 200: đánh dấu 
   assert.equal(isFeedStale(stores.BTC, '1M', { t: tM }, endM + STALE_GRACE_MS), false);
   assert.equal(isFeedStale(stores.BTC, '1M', { t: tM }, endM + STALE_GRACE_MS + 1), true);
   assert.equal(isFeedStale(stores.BTC, '5m', null, end5), true);
-  assert.equal(isFeedStale(stores.BTC, '5m', { t: t5 }, NaN), true);
+  assert.equal(isFeedStale(stores.BTC, '5m', { t: t5 }, Number.NaN), true);
 });
 
 test('khung tháng 1M (step=0): poll() hỏi tăng dần bằng startTime và giữ nguyên phần lịch sử Bitstamp đã nạp bởi ensure()', async () => {

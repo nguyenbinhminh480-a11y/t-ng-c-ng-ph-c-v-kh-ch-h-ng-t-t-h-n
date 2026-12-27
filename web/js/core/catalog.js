@@ -28,50 +28,46 @@ export function catalog(text, tfs = []) {
   if (man['format'] !== FORMAT) {
     throw codedError('Kho nến trên máy chủ đã đổi cách ghi mà trang này còn là bản cũ. Hãy tải lại trang.', ErrorCode.OLD);
   }
-  const block = man['block'];
-  const overlap = man['overlap'];
-  const built = man['built'];
-  const assets = man['assets'];
+  const { block, overlap, built, assets } = man;
   need(whole(block, 1) && whole(overlap) && whole(built, 1), 'thiếu cỡ khối hoặc ngày dựng');
   need(obj(assets) && Object.keys(assets).length, 'không có đồng nào');
-  /** @type {Set<string>} */
-  const seenFiles = new Set();
+  /** @type {Set<string>} */ const seen = new Set();
+  /** @type {Record<string, ManifestAsset>} */ const out = {};
   for (const [name, a] of Object.entries(assets)) {
     need(ASSET.test(name) && obj(a) && whole(a['digits'], 0, 8) && obj(a['tf']) && Object.keys(a['tf']).length, name);
     const tfMap = a['tf'];
     for (const tf of tfs) need(Object.hasOwn(tfMap, tf), `${name} thiếu khung ${tf}`);
+    /** @type {Record<string, ManifestTf>} */ const tfOut = {};
     for (const [tf, t] of Object.entries(tfMap)) {
-      const at = `${name} ${tf}`;
+      const at = `${name} ${tf}`, endErr = `${at}, chỗ đổi sàn hoặc mốc kết thúc`;
+      need(TF.test(tf) && obj(t), at);
+      const { count, idle, start, step, binanceFrom: bf, close, end, seam: raw, blocks: blks } = t;
       need(
-        TF.test(tf) && obj(t) && whole(t['count'], 1) && whole(t['idle'], 0, t['count'])
-        && whole(t['start']) && whole(t['step']) && t['step'] % 60000 === 0
-        && (tf === '1M' ? t['step'] === 0 : t['step'] > 0)
-        && whole(t['binanceFrom'], 0, t['count']) && whole(t['close'], 1, MOST),
+        whole(count, 1) && whole(idle, 0, count) && whole(start) && whole(step) && step % 60000 === 0
+        && (tf === '1M' ? step === 0 : step > 0) && whole(bf, 0, count) && whole(close, 1, MOST),
         at,
       );
-      const start = t['start'];
-      const step = t['step'];
-      const count = t['count'];
-      const seam = t['seam'];
-      const validSeam = seam === undefined || (
-        name === 'BTC' && Array.isArray(seam) && seam.length === 4
-        && whole(seam[0], 1, MOST) && whole(seam[1], 1, MOST)
-        && whole(seam[2], 1, MOST) && whole(seam[3], 1, MOST)
-        && sane(seam[0], seam[1], seam[2], seam[3]) && t['binanceFrom'] > 0
-      );
-      need(whole(t['end'], start + 1) && timeOf({ start, step }, count) === t['end'] && validSeam, `${at}, chỗ đổi sàn hoặc mốc kết thúc`);
-      const blocks = t['blocks'];
-      need(Array.isArray(blocks) && blocks.length === Math.ceil(count / block), `${at}, số khối`);
-      for (const b of blocks) {
-        need(
-          obj(b) && typeof b['file'] === 'string' && FILE.test(b['file'])
-          && typeof b['hash'] === 'string' && HASH.test(b['hash']) && whole(b['bytes'], 1),
-          `${at}, tên tệp`,
-        );
-        need(!seenFiles.has(b['file']), `${at}, trùng tên tệp ${b['file']}`);
-        seenFiles.add(b['file']);
+      /** @type {OhlcTuple | undefined} */ let seam;
+      if (raw !== undefined) {
+        need(name === 'BTC' && Array.isArray(raw) && raw.length === 4 && bf > 0, endErr);
+        const [o, h, l, c] = /** @type {unknown[]} */ (raw);
+        need(whole(o, 1, MOST) && whole(h, 1, MOST) && whole(l, 1, MOST) && whole(c, 1, MOST) && sane(o, h, l, c), endErr);
+        seam = [o, h, l, c];
       }
+      need(whole(end, start + 1) && timeOf({ start, step }, count) === end, endErr);
+      need(Array.isArray(blks) && blks.length === Math.ceil(count / block), `${at}, số khối`);
+      /** @type {ManifestBlock[]} */ const list = [];
+      for (const b of blks) {
+        need(obj(b), `${at}, tên tệp`);
+        const { file, hash, bytes } = b;
+        need(typeof file === 'string' && FILE.test(file) && typeof hash === 'string' && HASH.test(hash) && whole(bytes, 1), `${at}, tên tệp`);
+        need(!seen.has(file), `${at}, trùng tên tệp ${file}`);
+        seen.add(file);
+        list.push({ file, hash, bytes });
+      }
+      tfOut[tf] = { start, step, count, idle, end, binanceFrom: bf, close, blocks: list, ...(seam && { seam }) };
     }
+    out[name] = { digits: a['digits'], tf: tfOut };
   }
-  return /** @type {Manifest} */ (/** @type {unknown} */ (man));
+  return { format: FORMAT, block, overlap, built, assets: out };
 }

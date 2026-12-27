@@ -18,7 +18,7 @@ test('OHLC, sane, isFlatCandle và ErrorCode giữ đúng hợp đồng bất bi
   assert.equal(sane(0, 10, 0, 5), false);
   assert.equal(sane(100, MOST + 1, 90, 110), false);
   assert.equal(sane(100, 95, 90, 110), false);
-  assert.equal(sane(NaN, 100, 90, 100), false);
+  assert.equal(sane(Number.NaN, 100, 90, 100), false);
 
   assert.equal(isFlatCandle(500, 500, 500, 500, 500), true);
   assert.equal(isFlatCandle(500, 500, 500, 500, -1), true);
@@ -152,7 +152,7 @@ test('CandleDocument: chỉnh mức OHLC giữ đúng bất biến, hỗ trợ t
   assert.equal(c.h, 200);
   // Giá trị không hữu hạn (NaN/Infinity) bị bỏ qua, không làm hỏng nến.
   const beforeBad = { ...c };
-  doc.adjustLevel(c, false, 0, NaN);
+  doc.adjustLevel(c, false, 0, Number.NaN);
   doc.adjustLevel(c, false, 1, Infinity);
   doc.adjustLevel(c, false, 3, -Infinity);
   assert.deepEqual(c, beforeBad);

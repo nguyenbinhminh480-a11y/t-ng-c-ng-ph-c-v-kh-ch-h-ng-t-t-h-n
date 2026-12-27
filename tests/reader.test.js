@@ -59,10 +59,10 @@ test('ảnh không phải chart thì báo lỗi, không bịa nến', () => {
   for (const [name, f] of Object.entries(cases)) assert.throws(() => readChart(flat(600, 400, f)), ReadError, name);
   for (const crop of [
     { x: 5, y: 5, w: 8, h: 8 },
-    { x: NaN, y: 0, w: 25, h: 25 },
-    { x: 0, y: NaN, w: 25, h: 25 },
-    { x: 0, y: 0, w: NaN, h: 25 },
-    { x: 0, y: 0, w: 25, h: NaN },
+    { x: Number.NaN, y: 0, w: 25, h: 25 },
+    { x: 0, y: Number.NaN, w: 25, h: 25 },
+    { x: 0, y: 0, w: Number.NaN, h: 25 },
+    { x: 0, y: 0, w: 25, h: Number.NaN },
     { x: Infinity, y: 0, w: 25, h: 25 },
   ]) {
     assert.throws(() => readChart(flat(600, 400, () => [0, 0, 0]), crop), err => err instanceof ReadError && /quá nhỏ/.test(err.message));
@@ -339,7 +339,7 @@ test('màu chỉ tay trùng nền, giống nhau hoặc sai định dạng bị t
   }
 
   // 4. Đầu vào colors sai định dạng / không hữu hạn: phải ném ReadError, không nổ TypeError
-  for (const bad of [[], [up], [null, dn], [[NaN, 0, 0], dn], [[Infinity, 0, 0], dn], [[-1, 0, 0], dn], [[256, 0, 0], dn], [[1, 2], dn]]) {
+  for (const bad of [[], [up], [null, dn], [[Number.NaN, 0, 0], dn], [[Infinity, 0, 0], dn], [[-1, 0, 0], dn], [[256, 0, 0], dn], [[1, 2], dn]]) {
     assert.throws(() => readChart(img, null, bad), e => e instanceof ReadError && /không hợp lệ/.test(e.message));
   }
 

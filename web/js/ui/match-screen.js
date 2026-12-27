@@ -21,8 +21,10 @@ const PHOTO_CHUNK_RE = /^\.\/(?:photo-sample|chunks\/photo-sample-[\w-]+)\.js$/;
 /** @param {number} attempt @returns {Promise<{ PhotoSample: PhotoSampleCtor }>} */
 function loadPhotoModule(attempt) {
   if (!attempt) return import('./photo-sample.js');
-  const raw = document.querySelector?.('script[data-photo]')?.getAttribute('data-photo') ?? '';
-  const url = new URL(PHOTO_CHUNK_RE.test(raw) ? raw : './photo-sample.js', import.meta.url);
+  const el = document.querySelector?.('script[data-photo]'), raw = el?.getAttribute('data-photo') ?? '';
+  const url = PHOTO_CHUNK_RE.test(raw)
+    ? new URL(raw, new URL(el?.getAttribute('src') || 'js/', document.baseURI))
+    : new URL('./photo-sample.js', import.meta.url);
   url.searchParams.set('r', String(attempt));
   return /** @type {Promise<{ PhotoSample: PhotoSampleCtor }>} */ (import(url.href));
 }

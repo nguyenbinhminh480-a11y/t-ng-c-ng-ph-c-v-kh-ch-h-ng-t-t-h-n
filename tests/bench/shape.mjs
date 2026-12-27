@@ -37,7 +37,7 @@ if (isMainThread) {
     let s = id * 7919 + n * 104729 + 13;
     const r = () => { s |= 0; s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }, pick = a => a[Math.floor(r() * a.length)];
     const asset = pick(['BTC', 'ETH', 'BNB', 'SOL', 'LINK']), tf = pick(TFS), i = Math.floor(r() * (count[`${asset}/${tf}`] - n)), px = cut(asset, tf, i, n);
-    try { todo.push({ n, asset, tf, i, px, q: Object.assign(prepare(px), TRU == null ? {} : { fine: +TRU }), best: new Best(n, 21) }); } catch { /* mẫu phẳng */ }
+    try { todo.push({ n, asset, tf, i, px, q: Object.assign(prepare(px), TRU === undefined ? {} : { fine: +TRU }), best: new Best(n, 21) }); } catch { /* mẫu phẳng */ }
   }
   for (const p of parts) {
     const held = wasm.hold(p);

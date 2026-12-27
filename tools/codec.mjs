@@ -123,7 +123,8 @@ export function encode(src) {
       const c = made.get(i); symbol(FLAG, c ? 1 : 0);
       if (c) {
         const sum = c.reduce((a, b) => a + b, 0), now = Array.from(c.subarray(0, c.findLastIndex(v => v > 0) + 1), v => v ? Math.max(1, Math.min(44, Math.round(4 * Math.log2(2048 * v / sum) + 1))) : 0); // nấc gần nhất
-        take(8, now.length); now.forEach((v, s) => { const d = v - ((old[s] ?? 0) || (s ? /** @type {number} */ (now[s - 1]) : 0)); symbol(STEP, d < 0 ? -2 * d - 1 : 2 * d); });
+        take(8, now.length);
+        for (let s = 0; s < now.length; s++) { const v = /** @type {number} */ (now[s]), d = v - ((old[s] ?? 0) || (s ? /** @type {number} */ (now[s - 1]) : 0)); symbol(STEP, d < 0 ? -2 * d - 1 : 2 * d); }
         let a = 0; cells = spread(now.map(v => /** @type {number} */ (GRADES[v]))).map(f => /** @type {[number, number]} */ ([f, (a += f) - f])); old = now;
       }
       use.push(cells);

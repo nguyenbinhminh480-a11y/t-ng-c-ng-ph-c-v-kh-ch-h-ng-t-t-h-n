@@ -40,7 +40,7 @@ export function odd(blocks, seed, id) {
   const c = { ma: r() < .5, vol: r() < .5, line: r() < .7, scale: 1, q: r() < .25 ? pick(r, [.7, .8, .9]) : 0 };
   if (kind === 'nhỏ') { gap = pick(r, [3, 4, 5]); c.q = 0; }
   if (kind === 'sắc') {
-    const [a, b] = pick(r, [['#131722', '#2a3350'], ['#0b0e11', '#23303f'], ['#ffffff', '#dfe8f5'], ['#1b1030', '#0b1a2b'], ['#f7f2e8', '#e4dcc8'], ['#181c27', '#131722']]), dark = parseInt(a.slice(1, 3), 16) < 128;
+    const [a, b] = pick(r, [['#131722', '#2a3350'], ['#0b0e11', '#23303f'], ['#ffffff', '#dfe8f5'], ['#1b1030', '#0b1a2b'], ['#f7f2e8', '#e4dcc8'], ['#181c27', '#131722']]), dark = Number.parseInt(a.slice(1, 3), 16) < 128;
     lib = 'lwc'; t = { ...(dark ? tvDark : tvLight), bg: a, bg2: b, grid: dark ? '#ffffff14' : '#00000012' };
   }
   if (kind === 'đen trắng') {
@@ -64,12 +64,12 @@ export function odd(blocks, seed, id) {
   if (kind === 'lẻ') { dpr = pick(r, [.8, .9, 1.1, 1.25, 1.75, 2.6]); if (r() < .6) { c.scale = pick(r, [.45, .55, .7, .8, .9]); if (dpr * c.scale < .8) c.scale = 1; } c.q = r() < .6 ? pick(r, [.6, .7, .8, .9]) : 0; }
   const n = Math.min(Math.floor((w - 90) / gap), 320), { i, bars } = slice(r, f, blocks[f], n, id);
   Object.assign(c, { id, seed, f, i, n, w, h, lib, t, dpr, bars, cross: lib === 'lwc' && r() < .35 ? Math.floor(r() * n) : null, nogrid: r() < .25 });
-  const tag = `${kind}${c.look ? ' ' + c.look : ''} ${lib} ${t.bg}${t.bg2 ? '→' + t.bg2 : ''} ${t.up}/${t.down} ${w}x${h}@${dpr}${c.scale < 1 ? '×' + c.scale : ''}${c.q ? ' jpg' + c.q : ''}${marks(c, ['ma', 'vol', 'line', 'boll', 'border', 'nogrid', 'mark'])}${c.cross == null ? '' : ' ngắm' + c.cross} n=${n} ô=${gap}`;
+  const tag = `${kind}${c.look ? ' ' + c.look : ''} ${lib} ${t.bg}${t.bg2 ? '→' + t.bg2 : ''} ${t.up}/${t.down} ${w}x${h}@${dpr}${c.scale < 1 ? '×' + c.scale : ''}${c.q ? ' jpg' + c.q : ''}${marks(c, ['ma', 'vol', 'line', 'boll', 'border', 'nogrid', 'mark'])}${c.cross === null ? '' : ' ngắm' + c.cross} n=${n} ô=${gap}`;
   return { ...c, tag, key: `la${seed}-${id}` };
 }
 
 /** Ảnh phóng to chỉ còn 5 đến 15 nến, một nửa thường gặp một nửa kiểu lạ. Càng ít nến thì càng ít chỗ dựa để đoán màu, nhịp và mép. */
 export function few(blocks, seed, id) {
-  const c = (id % 2 ? odd : common)(blocks, seed, id >> 1), n = Math.min(c.n, 5 + Math.floor(rng(id * 7919 + seed * 104729 + 5)() * 11)), w = Math.min(c.w, 700), cross = c.cross == null ? c.cross : c.cross % n;
+  const c = (id % 2 ? odd : common)(blocks, seed, id >> 1), n = Math.min(c.n, 5 + Math.floor(rng(id * 7919 + seed * 104729 + 5)() * 11)), w = Math.min(c.w, 700), cross = c.cross === null ? c.cross : c.cross % n;
   return { ...c, id, n, w, cross, bars: c.bars.slice(0, n), tag: c.tag.replace(/ \d+x/, ` ${w}x`).replace(/ngắm\d+/, `ngắm${cross}`).replace(/n=\d+/, `n=${n}`), key: `it${seed}-${id}` };
 }

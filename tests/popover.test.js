@@ -106,7 +106,7 @@ test('bảng màu đen OKX đạt tương phản WCAG 2.2 AA (>= 4.5:1) cho ch�
     return m[1];
   };
   const lum = h => {
-    const [r, g, b] = [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255)
+    const [r, g, b] = [1, 3, 5].map(i => Number.parseInt(h.slice(i, i + 2), 16) / 255)
       .map(v => v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
     return 0.2126 * r + 0.7152 * g + 0.0722 * b;
   };
@@ -204,7 +204,7 @@ test('drawHit không phát sinh NaN với mẫu phẳng và giới hạn bề r�
 
 test('mọi quy tắc :hover trong style.css đều nằm trong @media(hover:hover) để tránh kẹt hover tối chữ trên cảm ứng', () => {
   const css = read('web/style.css');
-  const outside = css.replace(/@media\(hover:hover\)\{[\s\S]*?\}\}/g, '');
+  const outside = css.replaceAll(/@media\(hover:hover\)\{[\s\S]*?\}\}/g, '');
   assert.doesNotMatch(outside, /:hover\b/, 'không được có quy tắc :hover bên ngoài @media(hover:hover)');
   assert.match(css, /:hover:not\(:disabled\):not\(\[aria-pressed=true\]\)/, 'hover mặc định phải loại trừ nút đang chọn [aria-pressed=true]');
 });
@@ -251,7 +251,7 @@ test('cô lập vùng chạm: mọi phần tử position:absolute đều không 
 });
 
 test('countdown và liveStatus gọn sạch: bỏ chữ "đóng nến sau" và chỉ hiển thị chấm trạng thái/cảnh báo', () => {
-  assert.equal(countdown(NaN), '');
+  assert.equal(countdown(Number.NaN), '');
   assert.equal(countdown(Infinity), '');
   assert.equal(countdown(-12), '00:00');
   assert.equal(countdown(0), '00:00');
@@ -323,7 +323,7 @@ test('parseIntRange hỗ trợ không giới hạn trên (từ 1 trở lên) và
   assert.equal(parseIntRange('1e3', 1), null);
   assert.equal(parseIntRange(null, 1), null);
   assert.equal(parseIntRange(undefined, 1), null);
-  assert.equal(parseIntRange(NaN, 1), null);
+  assert.equal(parseIntRange(Number.NaN, 1), null);
 });
 
 test('drawHit vẽ an toàn với mẫu 1 nến và gộp theo cột điểm ảnh O(width) khi số nến lên tới hàng nghìn', () => {
@@ -441,7 +441,7 @@ test('pct, pctClass và rangePct không bao giờ hiện +0,00% / −0,00% kèm 
   assert.equal(rangePct(9.995), '10,0%');
 
   // Giá trị không hữu hạn không bao giờ lọt chữ "NaN%" hay "∞%" ra giao diện.
-  for (const bad of [NaN, Infinity, -Infinity, undefined]) {
+  for (const bad of [Number.NaN, Infinity, -Infinity, undefined]) {
     assert.equal(pct(bad), '');
     assert.equal(pctClass(bad), '');
     assert.equal(rangePct(bad), '');
@@ -492,13 +492,13 @@ test('tín hiệu của mẫu và tín hiệu bị lệch được ghi bằng l�
 });
 
 test('price, int, score và mb trả chuỗi rỗng với đầu vào không hữu hạn hoặc digits không hợp lệ', () => {
-  for (const bad of [NaN, Infinity, -Infinity, undefined, null, '12']) {
+  for (const bad of [Number.NaN, Infinity, -Infinity, undefined, null, '12']) {
     assert.equal(price(bad, 2), '', `price(${String(bad)}, 2)`);
     assert.equal(int(bad), '', `int(${String(bad)})`);
     assert.equal(score(bad), '', `score(${String(bad)})`);
     assert.equal(mb(bad), '', `mb(${String(bad)})`);
   }
-  for (const badDigits of [NaN, Infinity, -1, 1.5, 400, '2']) {
+  for (const badDigits of [Number.NaN, Infinity, -1, 1.5, 400, '2']) {
     assert.equal(price(12345, badDigits), '', `price(12345, ${String(badDigits)})`);
   }
   // Giữ nguyên hoàn toàn hành vi hợp lệ hiện có.
@@ -539,7 +539,7 @@ test('LiveSample.paint() không hiển thị đơn vị " USDT" mồ côi khi gi
     paint([{ t: 0, px: [10000, 10100, 9900, 10050] }]);
     assert.equal(els['lv-num'].textContent, '100,50');
     assert.equal(els['lv-unit'].textContent, ' USDT');
-    paint([{ t: 0, px: [10000, 10100, 9900, NaN] }]);
+    paint([{ t: 0, px: [10000, 10100, 9900, Number.NaN] }]);
     assert.equal(els['lv-num'].textContent, 'Đang tải…');
     assert.equal(els['lv-unit'].textContent, '');
     paint([{ t: 0, px: [10000, 10100, 9900, Infinity] }], new Error('offline'));

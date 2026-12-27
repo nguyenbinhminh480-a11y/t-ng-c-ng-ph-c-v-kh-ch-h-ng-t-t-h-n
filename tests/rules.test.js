@@ -25,7 +25,7 @@ const LAYERS = {
 };
 const ENTRIES = ['web/js/main.js', 'web/js/worker.js', 'web/js/guard.js', 'web/sw.js'], OURS = WEB.filter(f => f.endsWith('.js')), layer = f => f.match(/^web\/js\/(\w+)\//)?.[1];
 const needs = (f, lazy = true) => [...text(f).matchAll(/^(?:import|export)[^'"]*?from ['"](\.[^'"]+)['"]|^import ['"](\.[^'"]+)['"]|\bimport\(['"](\.[^'"]+)['"]\)/gm)].filter(m => lazy || !m[3]).map(m => path.posix.join(path.posix.dirname(f), m[1] ?? m[2] ?? m[3])); // lazy: kể cả mã chỉ tải khi cần
-const plain = f => text(f).replace(/\/\*[^]*?\*\/|(?<![:'"])\/\/.*$/gm, ''); // bỏ lời chú
+const plain = f => text(f).replaceAll(/\/\*[^]*?\*\/|(?<![:'"])\/\/.*$/gm, ''); // bỏ lời chú
 
 test('mỗi tệp mã thuộc một tầng, và tầng chỉ gọi những tầng bên dưới', () => {
   const wrong = [];
@@ -246,7 +246,7 @@ test('khóa gói (package-lock.json) khớp package.json, ghim mã băm toàn v�
   const competing = ['bun.lock', 'bun.lockb', 'yarn.lock', 'pnpm-lock.yaml'].filter(f => existsSync(at(f)));
   assert.deepEqual(competing, [], `chỉ dùng một nguồn khóa gói duy nhất là package-lock.json, không giữ khóa trùng: ${competing.join(', ')}`);
 
-  const declaredSteps = [...text('tools/check.mjs').matchAll(/^  (\w+): \{ what:/gm)].map(m => m[1]);
+  const declaredSteps = [...text('tools/check.mjs').matchAll(/^ {2}(\w+): \{ what:/gm)].map(m => m[1]);
   const matrixRaw = text('.github/workflows/check.yml').match(/matrix: \{ steps: \[([^\]]+)\] \}/)?.[1] ?? assert.fail('check.yml thiếu matrix.steps');
   const ciSteps = matrixRaw.split(/[,\s]+/).filter(Boolean);
   assert.deepEqual(declaredSteps.filter(s => !ciSteps.includes(s)), [], 'CI check.yml bỏ sót bước kiểm của tools/check.mjs');

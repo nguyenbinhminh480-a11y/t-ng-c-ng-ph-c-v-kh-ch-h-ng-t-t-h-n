@@ -1,8 +1,9 @@
 // Kiểm định hợp đồng chuỗi công cụ biên dịch, kiểm kiểu TS 7 và đóng gói sản xuất esbuild.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { buildWeb, BUILD_TARGET } from '../tools/build-web.mjs';
@@ -15,7 +16,7 @@ const walk = dir => readdirSync(dir, { withFileTypes: true }).flatMap(e => {
   return e.isDirectory() ? walk(full) : e.isFile() ? [full] : [];
 });
 
-test('cấu hình TypeScript giữ toàn bộ cờ nghiêm ngặt cao nhất, khớp mục tiêu esbuild và không tắt kiểm tra thư viện', () => {
+test('cấu hình TypeScript giữ toàn bộ cờ nghiêm ngặt cao nhất, khớp mục tiêu esbuild và bao phủ 100% mã nguồn', () => {
   const base = JSON.parse(readFileSync(at('tsconfig.base.json'), 'utf8'));
   const co = base.compilerOptions;
   const requiredTrue = [
@@ -37,32 +38,72 @@ test('cấu hình TypeScript giữ toàn bộ cờ nghiêm ngặt cao nhất, kh
     'isolatedModules',
     'erasableSyntaxOnly',
     'noUncheckedSideEffectImports',
+    'resolvePackageJsonExports',
+    'resolvePackageJsonImports',
+    'stableTypeOrdering',
+    'deduplicatePackages',
+    'noErrorTruncation',
     'forceConsistentCasingInFileNames',
   ];
   for (const flag of requiredTrue) assert.equal(co[flag], true, `tsconfig.base.json thiếu ${flag}: true`);
-  assert.equal(co.allowUnreachableCode, false);
-  assert.equal(co.allowUnusedLabels, false);
-  assert.equal(co.skipLibCheck, false);
+  for (const flag of ['allowUnreachableCode', 'allowUnusedLabels', 'allowUmdGlobalAccess', 'libReplacement', 'skipDefaultLibCheck', 'skipLibCheck']) {
+    assert.equal(co[flag], false, `tsconfig.base.json thiếu ${flag}: false`);
+  }
   assert.equal(co.target, 'ES2024');
   assert.ok(BUILD_TARGET.includes(co.target.toLowerCase()), `BUILD_TARGET phải chứa mục tiêu ${co.target.toLowerCase()}`);
 
-  const workerCfg = JSON.parse(readFileSync(at('tsconfig.worker.json'), 'utf8'));
-  assert.ok(workerCfg.include.includes('web/js/io/tabs.js'), 'tsconfig.worker.json phải bao phủ toàn bộ nhánh worker kể cả io/tabs.js');
+  const tscBin = at('node_modules/typescript/bin/tsc');
+  const listFiles = cfg => new Set(
+    execFileSync(process.execPath, [tscBin, '-p', cfg, '--listFiles'], { cwd: ROOT, encoding: 'utf8' })
+      .trim().split('\n').map(f => path.relative(ROOT, f).split(path.sep).join('/')),
+  );
+  const browserFiles = listFiles('tsconfig.json');
+  const workerFiles = listFiles('tsconfig.worker.json');
+  const toolsFiles = listFiles('tsconfig.tools.json');
+  const checked = new Set([...browserFiles, ...workerFiles, ...toolsFiles]);
+
+  const prodTargets = [
+    ...walk(at('web/js')).filter(f => f.endsWith('.js')),
+    at('web/sw.js'),
+    ...walk(at('tools')).filter(f => f.endsWith('.mjs')),
+  ].map(f => path.relative(ROOT, f).split(path.sep).join('/'));
+  assert.deepEqual(prodTargets.filter(f => !checked.has(f)), [], 'Mọi tệp JS/MJS sản xuất và công cụ phải được tsc kiểm kiểu');
+
+  // Toàn bộ đồ thị phụ thuộc thực tế của web/js/worker.js phải nằm trong tsconfig.worker.json
+  const needs = f => [...readFileSync(at(f), 'utf8').matchAll(/^(?:import|export)[^'"]*?from ['"](\.[^'"]+)['"]|^import ['"](\.[^'"]+)['"]|\bimport\(['"](\.[^'"]+)['"]\)/gm)]
+    .map(m => path.posix.join(path.posix.dirname(f), m[1] ?? m[2] ?? m[3]));
+  const workerGraph = new Set();
+  const visit = f => { if (workerGraph.has(f)) return; workerGraph.add(f); for (const g of needs(f)) visit(g); };
+  visit('web/js/worker.js');
+  assert.deepEqual([...workerGraph].filter(f => !workerFiles.has(f)), [], 'tsconfig.worker.json phải bao phủ toàn bộ đồ thị phụ thuộc của worker.js');
 });
 
-test('cấu hình Oxlint và Ruff bật đầy đủ danh mục SAST/hiệu năng/chống né lỗi', () => {
+test('cấu hình Oxlint và Ruff tách biệt env, bật đầy đủ danh mục SAST/hiệu năng/chống né lỗi', () => {
   const oxlint = JSON.parse(readFileSync(at('.oxlintrc.json'), 'utf8'));
   assert.equal(oxlint.categories.correctness, 'error');
   assert.equal(oxlint.categories.suspicious, 'error');
   assert.equal(oxlint.categories.perf, 'error');
+  assert.equal(oxlint.env.browser, undefined, 'root .oxlintrc.json không được trộn env browser vào mọi tệp');
+  assert.equal(oxlint.env.worker, undefined, 'root .oxlintrc.json không được trộn env worker vào mọi tệp');
+  assert.equal(oxlint.env.node, undefined, 'root .oxlintrc.json không được trộn env node vào mọi tệp');
   for (const plugin of ['unicorn', 'oxc', 'typescript', 'import', 'promise', 'jsdoc', 'node']) {
     assert.ok(oxlint.plugins.includes(plugin), `.oxlintrc.json thiếu plugin ${plugin}`);
   }
+  for (const rule of ['eqeqeq', 'no-eq-null', 'no-useless-assignment', 'no-loop-func', 'typescript/ban-ts-comment', 'typescript/no-explicit-any', 'unicorn/no-abusive-eslint-disable', 'unicorn/prefer-number-properties']) {
+    assert.ok(oxlint.rules[rule], `.oxlintrc.json thiếu luật nghiêm ngặt ${rule}`);
+  }
+  const webOverride = oxlint.overrides.find(o => o.files.includes('web/js/**') && o.rules?.['no-restricted-properties']);
+  assert.ok(webOverride, '.oxlintrc.json phải cấm XSS sink qua no-restricted-properties cho web/js/**');
+  const prodOverride = oxlint.overrides.find(o => o.files.includes('web/js/**') && o.files.includes('tools/**'));
+  assert.equal(prodOverride?.rules?.['require-await'], 'error');
+  assert.equal(prodOverride?.rules?.['import/no-commonjs'], 'error');
+  assert.ok(prodOverride?.rules?.['import/extensions']);
+
   const checkSrc = readFileSync(at('tools/check.mjs'), 'utf8');
   assert.ok(checkSrc.includes('--report-unused-disable-directives-severity=error'), 'tools/check.mjs phải cấm chỉ thị disable thừa ở mức error');
 
   const ruffSrc = readFileSync(at('ruff.toml'), 'utf8');
-  for (const code of ['"S"', '"PERF"', '"DTZ"', '"NPY"', '"BLE"', '"PLE"', '"PLW"']) {
+  for (const code of ['"W"', '"I"', '"S"', '"PGH"', '"PERF"', '"DTZ"', '"NPY"', '"BLE"', '"PLE"', '"PLW"', '"PLC"', '"FURB"', '"PTH"', '"RET"', '"ARG"', '"TRY"']) {
     assert.ok(ruffSrc.includes(code), `ruff.toml thiếu nhóm quy tắc ${code}`);
   }
 });
@@ -101,6 +142,8 @@ test('bản đóng gói esbuild tất định từng byte, UTF-8 gọn, tách g�
     assert.ok(BUILD_TARGET.includes('es2024'));
     assert.deepEqual(repA.files, repB.files);
     assert.ok(repA.lazyChunks.length >= 1, 'phải tách ít nhất một gói tải lười cho bộ đọc ảnh');
+    const staticSet = new Set(repA.staticPreloads.map(f => `js/${f}.js`));
+    assert.deepEqual(repA.lazyChunks.filter(p => staticSet.has(p.slice(p.indexOf('js/')))), [], 'lazyChunks không được lẫn gói tải đầu tĩnh');
     const moc = JSON.parse(readFileSync(at('tests/moc.json'), 'utf8'));
     const budgetKb = moc['trang']['trần tải lần mở đầu, đã nén (KB)'];
     assert.ok(repA.firstLoadGzipKb > 10 && repA.firstLoadGzipKb <= budgetKb, `tải đầu vượt trần: ${repA.firstLoadGzipKb} KB > ${budgetKb} KB`);
@@ -109,6 +152,7 @@ test('bản đóng gói esbuild tất định từng byte, UTF-8 gọn, tách g�
     // Đầu ra JS dùng UTF-8 thuần (không phình chuỗi tiếng Việt thành \uXXXX) và HTML gắn đúng data-photo
     const mainJs = readFileSync(path.join(dirA, 'js/main.js'), 'utf8');
     assert.doesNotMatch(mainJs, /\\u[0-9a-fA-F]{4}/, 'js/main.js không được mã hóa ASCII \\uXXXX làm phình chuỗi tiếng Việt');
+    assert.doesNotMatch(mainJs, /sourceMappingURL=/, 'js/main.js không được rò rỉ sourceMappingURL nội tuyến');
     const rawDistHtml = readFileSync(path.join(dirA, 'index.html'), 'utf8');
     assert.match(rawDistHtml, /<script type="module" src="js\/main\.js" data-photo="\.\/chunks\/photo-sample-[\w-]+\.js">/);
 
@@ -119,17 +163,24 @@ test('bản đóng gói esbuild tất định từng byte, UTF-8 gọn, tách g�
       assert.equal(hashA, hashB, `tệp không tất định giữa hai lần đóng gói: ${rel}`);
     }
 
-    // Mọi tệp JS/CSS/SW xuất ra đều có source map tách rời hợp lệ chuẩn v3
+    // Mọi tệp JS/CSS/SW xuất ra đều có source map tách rời hợp lệ chuẩn v3 và trỏ đúng tệp nguồn có thật
     const mapped = ['js/main.js', 'js/worker.js', 'js/guard.js', 'sw.js', 'style.css', ...repA.files.filter(f => f.startsWith('js/chunks/') && f.endsWith('.js'))];
     for (const rel of mapped) {
       assert.ok(repA.files.includes(`${rel}.map`), `thiếu source map cho ${rel}`);
-      const mapJson = JSON.parse(readFileSync(path.join(dirA, `${rel}.map`), 'utf8'));
+      const mapAbs = path.join(dirA, `${rel}.map`);
+      const mapJson = JSON.parse(readFileSync(mapAbs, 'utf8'));
       assert.equal(mapJson.version, 3, `source map không phải chuẩn v3: ${rel}.map`);
       assert.ok(Array.isArray(mapJson.sources), `source map thiếu trường sources: ${rel}.map`);
       if (!rel.startsWith('js/chunks/chunk-')) {
         assert.ok(mapJson.sources.length >= 1, `source map rỗng: ${rel}.map`);
       }
+      for (const src of mapJson.sources) {
+        assert.ok(!path.isAbsolute(src), `source map ${rel}.map rò rỉ đường dẫn tuyệt đối: ${src}`);
+        assert.ok(existsSync(path.resolve(path.dirname(mapAbs), src)), `source map ${rel}.map trỏ tới tệp nguồn không tồn tại: ${src}`);
+      }
     }
+    const swMap = JSON.parse(readFileSync(path.join(dirA, 'sw.js.map'), 'utf8'));
+    assert.ok(swMap.sources.every(s => s.endsWith('/web/sw.js') && !s.includes('/web/web/')), `sw.js.map sai đường dẫn nguồn: ${swMap.sources.join(', ')}`);
 
     // Đóng dấu bản sản xuất phải gắn CSP, số hiệu bản và loại trừ .map khỏi danh sách bộ nhớ đệm ngoại tuyến của SW
     const version = await stamp(dirA);
@@ -152,17 +203,25 @@ test('bản đóng gói esbuild tất định từng byte, UTF-8 gọn, tách g�
   }
 });
 
-test('bản đóng gói dist/ phục vụ đầy đủ kho nến qua máy chủ tĩnh mà không vi phạm ranh giới realpath', async () => {
+test('bản đóng gói dist/ phục vụ đầy đủ kho nến và đường dẫn thử lại data-photo đúng HTTP 200 qua máy chủ tĩnh', async () => {
   const { createStaticServer } = await import('../tools/serve.mjs');
   const distDir = at('dist');
   await buildWeb({ outDir: distDir, stampOutput: false, includeData: true });
+  const html = readFileSync(path.join(distDir, 'index.html'), 'utf8');
+  const scriptMatch = html.match(/<script type="module" src="([^"]+)" data-photo="([^"]+)">/);
+  assert.ok(scriptMatch, 'dist/index.html thiếu thẻ main.js kèm data-photo');
+  const [, mainSrc, dataPhoto] = scriptMatch;
   const server = createStaticServer(distDir);
   await new Promise(ok => server.listen(0, '127.0.0.1', ok));
   try {
     const { port } = server.address();
-    for (const reqPath of ['/', '/js/main.js', '/js/worker.js', '/data/manifest.json']) {
-      const res = await fetch(`http://127.0.0.1:${port}${reqPath}`);
-      assert.equal(res.status, 200, `dist${reqPath} phải trả HTTP 200`);
+    const base = `http://127.0.0.1:${port}/`;
+    const retryPhotoUrl = new URL(dataPhoto, new URL(mainSrc, base));
+    retryPhotoUrl.searchParams.set('r', '1');
+    assert.doesNotMatch(retryPhotoUrl.pathname, /\/chunks\/chunks\//, 'URL thử lại data-photo không được lặp /chunks/chunks/');
+    for (const reqUrl of [`${base}`, `${base}js/main.js`, `${base}js/worker.js`, `${base}data/manifest.json`, retryPhotoUrl.href]) {
+      const res = await fetch(reqUrl);
+      assert.equal(res.status, 200, `${reqUrl} phải trả HTTP 200`);
     }
   } finally {
     server.closeAllConnections?.();

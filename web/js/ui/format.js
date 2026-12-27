@@ -87,7 +87,7 @@ export function ticks(a, z, time, need) {
   };
   /** @type {Array<[number, string]>} */
   const out = [];
-  for (let i = a, lastMark = NaN, lastDay = NaN; i < z; i++) {
+  for (let i = a, lastMark = Number.NaN, lastDay = Number.NaN; i < z; i++) {
     const raw = time(i);
     if (!Number.isFinite(raw)) continue;
     const t = wall(raw);
@@ -223,7 +223,7 @@ function signalInlineName(key, tf) {
 /** Chuyển các tín hiệu bối cảnh đọc được thành cặp [nhãn, mô tả].
  * @param {ContextFacts} facts @param {string} tf @param {number} closed @returns {Array<[string, string]>} */
 export const signs = (facts, tf, closed) => Object.keys(SIGNS)
-  .filter(key => facts[key] != null)
+  .filter(key => facts[key] !== null && facts[key] !== undefined)
   .map(key => {
     const [, heading, formatVal] = /** @type {SignSpec} */ (SIGNS[key]);
     const label = heading ?? signalInlineName(key, tf);

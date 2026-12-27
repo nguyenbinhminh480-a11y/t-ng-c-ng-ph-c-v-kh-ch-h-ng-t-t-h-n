@@ -44,6 +44,7 @@ interface ManifestBlock {
 
 interface ManifestTf extends FrameGrid {
   count: number;
+  idle?: number;
   end: number;
   binanceFrom: number;
   close: number;

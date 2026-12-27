@@ -199,6 +199,6 @@ test('eight.start lệch lưới 8 giờ thì session và day trả về null, k
 test('hour() chuẩn hóa mốc giờ âm trước 1970 về [0, 1440) và trả null khi time không hữu hạn', () => {
   const px = Int32Array.of(100, 110, 95, 105);
   assert.equal(read(px, 0, { step: H, eight: null, ups: [], time: () => -5 * H }).hour, 1200);
-  assert.equal(read(px, 0, { step: H, eight: null, ups: [], time: () => NaN }).hour, null);
+  assert.equal(read(px, 0, { step: H, eight: null, ups: [], time: () => Number.NaN }).hour, null);
   assert.equal(read(px, 0, { step: H, eight: null, ups: [], time: () => Infinity }).hour, null);
 });

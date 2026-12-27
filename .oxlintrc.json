@@ -1,7 +1,7 @@
 {
   "ignorePatterns": ["web/vendor/**", "tests/bench/vendor/**"],
   "plugins": ["unicorn", "oxc", "typescript", "import", "promise", "jsdoc", "node"],
-  "env": { "browser": true, "worker": true, "node": true, "es2024": true },
+  "env": { "es2024": true, "builtin": true },
   "categories": {
     "correctness": "error",
     "suspicious": "error",
@@ -12,7 +12,24 @@
     "no-unused-vars": ["error", { "ignoreRestSiblings": true }],
     "no-unused-expressions": ["error", { "allowTernary": true, "allowShortCircuit": true }],
     "no-unused-private-class-members": "error",
+    "no-useless-assignment": "error",
     "no-var": "error",
+    "eqeqeq": ["error", "always"],
+    "no-eq-null": "error",
+    "array-callback-return": "error",
+    "accessor-pairs": "error",
+    "no-case-declarations": "error",
+    "no-fallthrough": "error",
+    "no-loop-func": "error",
+    "no-redeclare": "error",
+    "no-prototype-builtins": "error",
+    "no-object-constructor": "error",
+    "no-regex-spaces": "error",
+    "no-div-regex": "error",
+    "radix": "error",
+    "prefer-promise-reject-errors": "error",
+    "symbol-description": "error",
+    "unicode-bom": ["error", "never"],
     "no-eval": "error",
     "no-implied-eval": "error",
     "no-new-func": "error",
@@ -34,13 +51,21 @@
     "no-useless-call": "error",
     "no-useless-concat": "error",
     "no-useless-constructor": "error",
+    "no-useless-return": "error",
     "default-case-last": "error",
     "grouped-accessor-pairs": "error",
     "no-await-in-loop": "off",
+    "typescript/ban-ts-comment": "error",
+    "typescript/no-explicit-any": "error",
+    "typescript/no-unsafe-function-type": "error",
+    "typescript/no-non-null-assertion": "error",
     "import/no-cycle": "error",
     "import/no-self-import": "error",
     "import/no-duplicates": "error",
     "import/no-mutable-exports": "error",
+    "import/no-dynamic-require": "error",
+    "import/export": "error",
+    "import/named": "error",
     "import/first": "error",
     "import/no-amd": "error",
     "import/no-webpack-loader-syntax": "error",
@@ -49,6 +74,7 @@
     "promise/no-new-statics": "error",
     "promise/no-multiple-resolved": "error",
     "promise/no-return-in-finally": "error",
+    "promise/no-callback-in-promise": "error",
     "promise/param-names": "off",
     "node/no-new-require": "error",
     "node/no-exports-assign": "error",
@@ -57,10 +83,33 @@
     "oxc/no-map-spread": "error",
     "oxc/branches-sharing-code": "error",
     "oxc/bad-bitwise-operator": "error",
+    "unicorn/no-abusive-eslint-disable": "error",
     "unicorn/no-document-cookie": "error",
     "unicorn/no-instanceof-array": "error",
+    "unicorn/no-new-buffer": "error",
+    "unicorn/no-object-as-default-parameter": "error",
+    "unicorn/no-this-assignment": "error",
+    "unicorn/no-typeof-undefined": "error",
+    "unicorn/no-unnecessary-array-flat-depth": "error",
+    "unicorn/no-unnecessary-array-splice-count": "error",
+    "unicorn/no-unnecessary-slice-end": "error",
+    "unicorn/no-useless-promise-resolve-reject": "error",
+    "unicorn/no-useless-switch-case": "error",
+    "unicorn/no-useless-iterator-to-array": "error",
+    "unicorn/no-negation-in-equality-check": "error",
+    "unicorn/consistent-empty-array-spread": "error",
     "unicorn/prefer-includes": "error",
     "unicorn/prefer-array-flat-map": "error",
+    "unicorn/prefer-number-properties": "error",
+    "unicorn/prefer-date-now": "error",
+    "unicorn/prefer-blob-reading-methods": "error",
+    "unicorn/prefer-regexp-test": "error",
+    "unicorn/prefer-dom-node-append": "error",
+    "unicorn/prefer-dom-node-remove": "error",
+    "unicorn/prefer-string-replace-all": "error",
+    "unicorn/prefer-string-slice": "error",
+    "unicorn/prefer-type-error": "error",
+    "unicorn/require-number-to-fixed-digits-argument": "error",
     "unicorn/throw-new-error": "error",
     "unicorn/error-message": "error",
     "unicorn/prefer-add-event-listener": "off",
@@ -71,11 +120,40 @@
   },
   "overrides": [
     {
+      "files": ["web/js/**"],
+      "env": { "browser": true },
+      "rules": {
+        "no-restricted-properties": [
+          "error",
+          { "property": "innerHTML", "message": "Cấm XSS sink innerHTML; hãy dùng h()/put() trong web/js/ui/dom.js." },
+          { "property": "outerHTML", "message": "Cấm XSS sink outerHTML; hãy dùng h()/put() trong web/js/ui/dom.js." },
+          { "property": "insertAdjacentHTML", "message": "Cấm XSS sink insertAdjacentHTML; hãy dùng h()/put() trong web/js/ui/dom.js." },
+          { "object": "document", "property": "write", "message": "Cấm document.write." },
+          { "object": "document", "property": "writeln", "message": "Cấm document.writeln." },
+          { "property": "createContextualFragment", "message": "Cấm createContextualFragment." }
+        ]
+      }
+    },
+    {
+      "files": ["web/js/worker.js"],
+      "env": { "browser": false, "worker": true },
+      "rules": {
+        "unicorn/require-post-message-target-origin": "off"
+      }
+    },
+    {
+      "files": ["web/sw.js"],
+      "env": { "browser": false, "serviceworker": true }
+    },
+    {
       "files": ["web/js/**", "web/sw.js", "tools/**"],
       "rules": {
         "no-shadow": "error",
         "no-unmodified-loop-condition": "error",
         "no-promise-executor-return": "error",
+        "require-await": "error",
+        "import/no-commonjs": "error",
+        "import/extensions": ["error", "ignorePackages"],
         "unicorn/prefer-set-has": "error",
         "jsdoc/require-yields": "error",
         "promise/always-return": "error"
@@ -83,12 +161,13 @@
     },
     {
       "files": ["tools/**"],
+      "env": { "node": true },
       "rules": {
         "unicorn/prefer-node-protocol": "error"
       }
     },
     {
-      "files": ["web/js/worker.js", "web/js/service/pool.js"],
+      "files": ["web/js/service/pool.js"],
       "rules": {
         "unicorn/require-post-message-target-origin": "off"
       }
@@ -101,6 +180,7 @@
     },
     {
       "files": ["tests/**"],
+      "env": { "node": true, "browser": true },
       "rules": {
         "no-shadow": "off",
         "no-new": "off",

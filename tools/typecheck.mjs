@@ -21,8 +21,10 @@ function checkProject(config) {
       cwd: ROOT,
       env: { ...process.env, FORCE_COLOR: '0', NO_COLOR: '1' },
     });
+    /** @param {string} chunk */
+    const append = chunk => { output += chunk; };
     for (const stream of [child.stdout, child.stderr]) {
-      stream.setEncoding('utf8').on('data', chunk => { output += chunk; });
+      stream.setEncoding('utf8').on('data', append);
     }
     child.on('error', err => resolve({ config, ok: false, output: `${err.message}\n` }));
     child.on('close', code => resolve({ config, ok: code === 0, output }));

@@ -26,7 +26,7 @@ const entry = () => sw ? sw.getRegistration().catch(() => undefined) : Promise.r
 export const held = async () => !!sw && !!(await entry())?.active; // đã giữ trọn một bản trên máy, nên mở lại được khi mất mạng
 const install = () => {
   if (!sw) throw new Error('Trình duyệt không hỗ trợ chạy ngoại tuyến');
-  return sw.register(/** @type {string} */ (/** @type {unknown} */ (script('sw.js'))), { updateViaCache: 'none' });
+  return sw.register(script('sw.js'), { updateViaCache: 'none' });
 };
 /** @param {ServiceWorker} w @param {...ServiceWorkerState} states @returns {Promise<boolean>} */
 const past = (w, ...states) => new Promise(ok => {

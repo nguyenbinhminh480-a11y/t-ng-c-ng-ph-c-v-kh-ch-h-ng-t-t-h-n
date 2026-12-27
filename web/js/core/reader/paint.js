@@ -96,7 +96,7 @@ export class Paint {
   /** @param {Memo} memo @param {number} q @param {1 | 2} k @param {boolean} wick @returns {number} */
   #recall({ key, ink, off }, q, k, wick) {
     const c = /** @type {number} */ (this.px[q]), s = Math.imul(c, 0x9e3779b1) >>> SEAT;
-    if (key[s] !== c) { const was = this.off; this.off = NaN; ink[s] = wick ? this.ink(q, this.wick[k], this.loose[k] ** 2) : this.blend(q, k); off[s] = this.off; key[s] = c; this.off = was; }
+    if (key[s] !== c) { const was = this.off; this.off = Number.NaN; ink[s] = wick ? this.ink(q, this.wick[k], this.loose[k] ** 2) : this.blend(q, k); off[s] = this.off; key[s] = c; this.off = was; }
     const o = /** @type {number} */ (off[s]);
     if (!Number.isNaN(o)) this.off = o;
     return /** @type {number} */ (ink[s]);

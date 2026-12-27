@@ -16,20 +16,13 @@ export function h(tag, props, ...kids) {
   if (name === 'button') /** @type {HTMLButtonElement} */ (el).type = 'button';
   if (cls.length) el.className = cls.join(' ');
   for (const [k, v] of Object.entries(props ?? {})) {
-    if (v != null) {
+    if (v !== null && v !== undefined) {
       if (k.startsWith('on')) Reflect.set(el, k, v);
       else el.setAttribute(k, String(v));
     }
   }
-  /** @type {Array<Node | string>} */
-  const flat = [];
-  for (const item of kids) {
-    if (Array.isArray(item)) {
-      for (const c of item) if (c != null && c !== false) flat.push(c);
-    } else if (item != null && item !== false) {
-      flat.push(item);
-    }
-  }
+  /** @type {Array<Node | string>} */ const flat = [];
+  for (const c of kids.flat()) if (c !== null && c !== undefined && c !== false) flat.push(c);
   el.append(...flat);
   return el;
 }

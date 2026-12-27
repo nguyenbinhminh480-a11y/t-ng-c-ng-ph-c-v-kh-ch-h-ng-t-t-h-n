@@ -50,7 +50,7 @@ export const search = async (list, pool, sample, onProgress, signal, opts) => {
 /** @param {SearchTarget[]} list @param {number} n @param {number | undefined} before @param {number} lead @param {number} shift @param {StandFn | undefined} stand */
 function buildPlan(list, n, before, lead, shift, stand) {
   /** @param {SearchTarget} item */
-  const stopAt = ({ store, tf }) => (before == null ? Infinity : store.slot(tf, before) - n + 1);
+  const stopAt = ({ store, tf }) => (before === undefined ? Infinity : store.slot(tf, before) - n + 1);
   const jobs = list.flatMap(({ store, tf }) => {
     const tfs = list.filter(x => x.store === store).map(x => x.tf);
     const all = store.jobs(tf, tfs);
@@ -60,12 +60,12 @@ function buildPlan(list, n, before, lead, shift, stand) {
       const { starts, first } = j;
       /** @param {number} more */
       const upto = more => Math.max(0, Math.min((starts ?? Infinity) + more, cutoff - first));
-      if (before != null) j.starts = upto(0);
+      if (before !== undefined) j.starts = upto(0);
       // Không được tìm tới khối sau thì khối này là khối cuối.
       if (cutoff <= first + block + Math.min(0, overlap - n + 1)) j.open &= ~RIGHT;
       if (lead && all.length > 1) {
         j.begin = first > 0 ? lead : 0;
-        j.scanStarts = starts == null ? j.starts : upto(shift);
+        j.scanStarts = starts === undefined ? j.starts : upto(shift);
       }
       j.stand = stand?.(store, tf, first, j.n + (j.tail?.idle.length ?? 0));
     }

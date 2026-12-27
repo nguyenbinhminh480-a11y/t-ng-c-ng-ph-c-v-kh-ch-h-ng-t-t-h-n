@@ -104,7 +104,7 @@ export class Feed {
     const { store, tf } = this;
     const last = this.rows.at(-1);
     const gap = last ? store.slot(tf, now()) - store.slot(tf, last.t) : Infinity;
-    const near = last != null && gap >= 0 && gap < NEAR_SLOTS;
+    const near = last !== undefined && gap >= 0 && gap < NEAR_SLOTS;
     const query = near ? `startTime=${last.t}&limit=${PAGE}` : `limit=${Math.min(PAGE, this.keep + 1)}`;
     const got = await klines(store.asset, tf, query);
     this.#take(store.read(tf, got), got.asked, near);
@@ -116,7 +116,7 @@ export class Feed {
     const page = this.store.read(this.tf, got);
     const firstPage = page[0];
     const lastRow = this.rows.at(-1);
-    if (got.asked < this.asked || !firstPage || (this.live ? (lastRow != null && firstPage.t > lastRow.t) : page.length <= this.keep)) return;
+    if (got.asked < this.asked || !firstPage || (this.live ? (lastRow !== undefined && firstPage.t > lastRow.t) : page.length <= this.keep)) return;
     this.#take(page, got.asked, this.live);
     this.shared = performance.now();
   }
@@ -164,10 +164,10 @@ export class Feed {
   }
 
   /** @param {number} want @param {{ refresh?: boolean, onRateLimit?: () => void }} [opts] */
-  async ensure(want, { refresh = true, onRateLimit } = {}) {
-    if (!Number.isSafeInteger(want) || want <= 0) return false;
+  ensure(want, { refresh = true, onRateLimit } = {}) {
+    if (!Number.isSafeInteger(want) || want <= 0) return Promise.resolve(false);
     this.keep = Math.max(this.keep, want);
-    if (!this.rows.length || this.rows.length >= this.keep) return false;
+    if (!this.rows.length || this.rows.length >= this.keep) return Promise.resolve(false);
     return this.fillJob ??= this.#fill(refresh, onRateLimit).finally(() => {
       this.fillJob = null;
     });
@@ -191,7 +191,7 @@ export class Feed {
       if (head > store.count(tf)) break;
       const old = rowsOf(store, tf, await store.range(tf, from, head - from));
       const first = this.rows[0]?.t;
-      if (first == null) break;
+      if (first === undefined) break;
       const older = old.filter(r => r.t < first);
       const lastOlder = older.at(-1);
       if (!lastOlder || after(store, tf, lastOlder) !== first) break;
@@ -289,7 +289,7 @@ export class Live {
       this.ok = err ? false : focus.live || this.ok;
       this.why = slow ? 'slow' : isErrorCode(err, ErrorCode.ODD) ? 'odd' : null;
       this.fails = err ? this.fails + 1 : 0;
-      (async () => this.onBeat())().catch(e => oops(e, 'nhịp hỏi sàn'));
+      Promise.resolve().then(() => this.onBeat()).catch(e => oops(e, 'nhịp hỏi sàn'));
     }
     this.busy = false;
     clearTimeout(this.timer);

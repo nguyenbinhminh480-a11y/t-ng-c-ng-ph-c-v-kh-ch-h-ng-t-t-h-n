@@ -3,19 +3,22 @@ target-version = "py312"
 
 [lint]
 select = [
-  "E", "F", "B", "UP", "RUF", "SIM",
-  "S", "PERF", "C4", "PIE", "ISC", "DTZ", "NPY", "T10", "LOG", "G", "A", "BLE", "PLE", "PLW",
+  "E", "W", "F", "I", "B", "UP", "RUF", "SIM",
+  "S", "PGH", "PERF", "C4", "PIE", "ISC", "DTZ", "NPY", "T10", "LOG", "G", "A", "BLE", "PLE", "PLW", "PLC",
+  "FURB", "RSE", "FLY", "ARG", "RET", "YTT", "SLOT", "TC", "TID", "PTH", "TRY",
 ]
 ignore = [
   "E402",                        # các tệp trong tools/ nạp lẫn nhau sau khi thêm chính thư mục đó vào sys.path
   "E501", "E731", "E741",        # trình bày: dòng dài, hàm một dòng, biến tên l (giá thấp nhất)
   "RUF001", "RUF002", "RUF003",  # chữ có dấu trong chuỗi và lời chú không phải là gõ nhầm
   "SIM905",                      # BAD_DAYS viết thành cột cho dễ đối chiếu
+  "TRY003",                      # thông báo lỗi tiếng Việt cụ thể nằm ngay tại ValueError/RuntimeError
+  "TRY004",                      # kiểm tra kiểu đầu vào thống nhất ném ValueError theo hợp đồng tests/test_build.py
 ]
 
 [lint.per-file-ignores]
 "tools/codec.py" = ["S603"]            # gọi đường dẫn tuyệt đối của node (shutil.which) với tệp CLI cố định, không shell=True
 "tools/fetch.py" = ["S310", "S314"]    # URL đã kiểm _require_https_url(); XML đã chặn DOCTYPE/ENTITY trước ET.fromstring()
-"tools/vendor.py" = ["S310"]           # URL đã kiểm _require_npm_registry_url() bắt buộc https://registry.npmjs.org/
+"tools/vendor.py" = ["S310", "PLC0415"] # URL đã kiểm _require_npm_registry_url(); fontTools chỉ cài ở bước dựng phông chữ
 "tools/verify.py" = ["S311"]           # lấy mẫu đối chiếu ngẫu nhiên theo seed cố định, không dùng cho mật mã
 "tests/test_build.py" = ["S101", "S603"]  # bài kiểm dùng assert và gọi node tuyệt đối qua shutil.which

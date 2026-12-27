@@ -105,10 +105,10 @@ test('SpacingFilter: lọc không chồng lấn O(1) khớp tuyệt đối với
   const free = new SpacingFilter(0);
   assert.equal(free.accept('BTC', '1h', 10), true);
   assert.equal(free.accept('BTC', '1h', 10), true);
-  assert.equal(free.accept('BTC', '1h', NaN), false);
+  assert.equal(free.accept('BTC', '1h', Number.NaN), false);
   assert.equal(free.accept('BTC', '1h', Infinity), false);
   const strict = new SpacingFilter(5);
-  assert.equal(strict.accept('BTC', '1h', NaN), false);
+  assert.equal(strict.accept('BTC', '1h', Number.NaN), false);
   assert.equal(strict.accept('BTC', '1h', -Infinity), false);
 });
 

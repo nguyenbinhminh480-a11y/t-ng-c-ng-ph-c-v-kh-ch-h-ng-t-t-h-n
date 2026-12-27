@@ -41,7 +41,9 @@ function step(name) {
       done(ok);
     };
     const p = spawn(cmd, args, { cwd: ROOT, env: { ...process.env, FORCE_COLOR: '0', NO_COLOR: '1' } });
-    for (const s of [p.stdout, p.stderr]) s.setEncoding('utf8').on('data', d => { out += d; });
+    /** @param {string} d */
+    const append = d => { out += d; };
+    for (const s of [p.stdout, p.stderr]) s.setEncoding('utf8').on('data', append);
     p.on('error', e => { out += `${e.message}\n`; end(1); }); p.on('close', code => { if (p.pid) end(code ?? 1); });
   });
 }

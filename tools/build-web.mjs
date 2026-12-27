@@ -18,10 +18,16 @@ const SW_MARKER = "const FILES = {}, CSP = '';";
 
 export const BUILD_TARGET = /** @type {const} */ (['es2024', 'chrome120', 'safari17.4', 'firefox128']);
 const CSS_TARGET = /** @type {const} */ (['chrome120', 'safari17.4', 'firefox128']);
+const TSCONFIG_RAW = Object.freeze({ compilerOptions: { target: 'ES2024', useDefineForClassFields: true } });
 const LAZY_ONLY_PATTERN = /(?:^|\/)(?:core\/reader\/|ui\/(?:photo|editor))/;
 const WORKER_UI_PATTERN = /(?:^|\/)web\/js\/ui\//;
-const FORBIDDEN_SINK = /\b(?:innerHTML|outerHTML|insertAdjacentHTML|document\.write)\b|\beval\s*\(|\bnew\s+Function\b/;
+const FORBIDDEN_INPUT_PATTERN = /(?:^|\/)node_modules\/|^node:/;
+const FORBIDDEN_JS_SINK = /\b(?:innerHTML|outerHTML|insertAdjacentHTML|createContextualFragment|document\.writeln?)\b|\beval\s*\(|\b(?:new\s+)?Function\s*\(|javascript:/;
+const FORBIDDEN_CSS_SINK = /\bexpression\s*\(|javascript:|@import\s+(?:url\s*\(\s*)?['"]?https?:/i;
 const ALLOWED_HOSTS = new Set(['data-api.binance.vision', 'www.w3.org']);
+
+/** @param {string} p */
+const toPosix = p => p.split(path.sep).join('/');
 
 /** @param {string} label @param {esbuild.BuildResult} result */
 function assertZeroWarnings(label, result) {
@@ -30,10 +36,18 @@ function assertZeroWarnings(label, result) {
   throw new Error(`esbuild cảnh báo ở bước ${label} (không cho phép bỏ qua):\n${formatted}`);
 }
 
-/** @param {string} label @param {esbuild.Metafile} metafile */
-function assertZeroExternalImports(label, metafile) {
+/** Cấm mọi import ngoài và mọi đầu vào từ node_modules/ hay node:* (chặn polyfill câm và phụ thuộc runtime ngoài).
+ * @param {string} label @param {esbuild.Metafile} metafile @param {{ allowCssUrlTokens?: boolean }} [opts] */
+function assertPureBrowserMetafile(label, metafile, { allowCssUrlTokens = false } = {}) {
+  for (const inputPath of Object.keys(metafile.inputs)) {
+    const norm = toPosix(inputPath);
+    if (FORBIDDEN_INPUT_PATTERN.test(norm)) {
+      throw new Error(`Gói ${label} kéo theo đầu vào/polyfill bị cấm: ${norm}`);
+    }
+  }
   for (const [outPath, meta] of Object.entries(metafile.outputs)) {
     for (const imp of meta.imports) {
+      if (allowCssUrlTokens && imp.kind === 'url-token') continue;
       if (imp.external) {
         throw new Error(`Gói ${label} (${outPath}) rò rỉ import bên ngoài: ${imp.path}`);
       }
@@ -41,7 +55,7 @@ function assertZeroExternalImports(label, metafile) {
   }
 }
 
-/** Đóng gói một mục JS bằng cấu hình sản xuất thống nhất (UTF-8, cắt debugger, tree-shaking, source map tách rời, 0 cảnh báo, 0 external).
+/** Đóng gói một mục JS bằng cấu hình sản xuất thống nhất (UTF-8, cắt debugger, tree-shaking, source map tách rời, 0 cảnh báo, 0 external/polyfill).
  * @param {string} label @param {esbuild.BuildOptions} opts */
 async function buildJs(label, opts) {
   const result = await esbuild.build({
@@ -54,27 +68,128 @@ async function buildJs(label, opts) {
     sourcemap: 'external',
     target: [...BUILD_TARGET],
     platform: 'browser',
+    tsconfigRaw: TSCONFIG_RAW,
     legalComments: 'none',
     logLevel: 'silent',
     ...opts,
     metafile: true,
   });
   assertZeroWarnings(label, result);
-  assertZeroExternalImports(label, result.metafile);
+  assertPureBrowserMetafile(label, result.metafile);
   return result;
 }
 
-/** Quét lại toàn bộ tệp JS sản xuất đã xuất: cấm XSS/eval sink và chỉ cho phép tên miền thuộc danh sách trắng.
+/** Thu thập toàn bộ khóa đầu ra tĩnh đạt được theo chiều sâu (BFS) qua import-statement từ entry.
+ * @param {esbuild.Metafile} metafile @param {string} entryKey @returns {string[]} */
+function collectStaticGraph(metafile, entryKey) {
+  /** @type {Set<string>} */
+  const visited = new Set([entryKey]);
+  const queue = [entryKey];
+  for (let i = 0; i < queue.length; i++) {
+    const key = /** @type {string} */ (queue[i]);
+    const meta = metafile.outputs[key];
+    if (!meta) continue;
+    for (const imp of meta.imports) {
+      if (imp.kind !== 'import-statement' || imp.external) continue;
+      if (!visited.has(imp.path)) {
+        visited.add(imp.path);
+        queue.push(imp.path);
+      }
+    }
+  }
+  return [...visited];
+}
+
+/** Quét an toàn SAST trên toàn bộ tệp JS xuất ra: cấm XSS/eval sink, cấm rò rỉ sourceMappingURL và chỉ cho phép host trắng.
  * @param {string} outDir @param {string[]} jsFiles */
 async function assertEmittedJsSafety(outDir, jsFiles) {
   await Promise.all(jsFiles.map(async rel => {
     const code = await readFile(path.join(outDir, rel), 'utf8');
-    const sink = code.match(FORBIDDEN_SINK);
+    const sink = code.match(FORBIDDEN_JS_SINK);
     if (sink) throw new Error(`Tệp sản xuất ${rel} chứa hàm nguy hiểm: ${sink[0]}`);
+    if (code.includes('sourceMappingURL=')) {
+      throw new Error(`Tệp sản xuất ${rel} rò rỉ liên kết sourceMappingURL nội tuyến`);
+    }
     for (const match of code.matchAll(/https?:\/\/([\w.-]+)/g)) {
       const host = match[1];
       if (!host || !ALLOWED_HOSTS.has(host)) {
         throw new Error(`Tệp sản xuất ${rel} chứa địa chỉ ngoài danh sách trắng: ${match[0]}`);
+      }
+    }
+  }));
+}
+
+/** Quét an toàn SAST cho dist/index.html: cấm inline script/handler và xác minh mọi tài nguyên/preload đều tồn tại trong dist/.
+ * @param {string} outDir @param {string} html @param {Set<string>} fileSet */
+function assertEmittedHtmlSafety(outDir, html, fileSet) {
+  if (/<script(?![^>]*\bsrc=)[^>]*>/i.test(html)) {
+    throw new Error('dist/index.html chứa thẻ <script> nội tuyến không có src');
+  }
+  if (/\son[a-z]+\s*=/i.test(html)) {
+    throw new Error('dist/index.html chứa thuộc tính sự kiện nội tuyến on*=');
+  }
+  if (/javascript:/i.test(html)) {
+    throw new Error('dist/index.html chứa liên kết javascript:');
+  }
+  for (const [, ref] of html.matchAll(/(?:src|href)="(?!data:|#|https?:)([^"]+)"/g)) {
+    const clean = (ref ?? '').split(/[?#]/)[0] ?? '';
+    if (!clean || clean.startsWith('/') || !fileSet.has(clean)) {
+      throw new Error(`dist/index.html tham chiếu tệp không tồn tại trong ${outDir}: ${ref}`);
+    }
+  }
+  const nextList = html.match(/data-next="([^"]*)"/)?.[1]?.split(' ').filter(Boolean) ?? [];
+  for (const item of nextList) {
+    if (!fileSet.has(`js/${item}.js`)) {
+      throw new Error(`dist/index.html data-next trỏ tới tệp không tồn tại: js/${item}.js`);
+    }
+  }
+  const photoAttr = html.match(/data-photo="([^"]+)"/)?.[1] ?? '';
+  const photoRel = path.posix.normalize(path.posix.join('js', photoAttr));
+  if (!photoAttr || !fileSet.has(photoRel)) {
+    throw new Error(`dist/index.html data-photo trỏ tới tệp không tồn tại: ${photoRel}`);
+  }
+}
+
+/** Quét an toàn SAST cho dist/style.css: cấm expression/javascript/@import ngoài, rò rỉ sourceMappingURL và kiểm tra url() có thật.
+ * @param {string} outDir @param {Set<string>} fileSet */
+async function assertEmittedCssSafety(outDir, fileSet) {
+  const css = await readFile(path.join(outDir, 'style.css'), 'utf8');
+  const sink = css.match(FORBIDDEN_CSS_SINK);
+  if (sink) throw new Error(`dist/style.css chứa quy tắc nguy hiểm: ${sink[0]}`);
+  if (css.includes('sourceMappingURL=')) {
+    throw new Error('dist/style.css rò rỉ liên kết sourceMappingURL nội tuyến');
+  }
+  for (const [, raw] of css.matchAll(/url\(([^)]+)\)/g)) {
+    const clean = (raw ?? '').trim().replaceAll(/^['"]|['"]$/g, '').split(/[?#]/)[0] ?? '';
+    if (!clean || clean.startsWith('data:')) continue;
+    if (clean.startsWith('/') || !fileSet.has(clean)) {
+      throw new Error(`dist/style.css tham chiếu tài nguyên không tồn tại: ${clean}`);
+    }
+  }
+}
+
+/** Xác minh mọi source map tách rời đều hợp lệ chuẩn v3, không lộ đường dẫn tuyệt đối và trỏ đúng tệp nguồn có thật.
+ * @param {string} outDir @param {string[]} mapFiles */
+async function assertSourceMapsValid(outDir, mapFiles) {
+  await Promise.all(mapFiles.map(async rel => {
+    const mapAbs = path.join(outDir, rel);
+    const parsed = /** @type {unknown} */ (JSON.parse(await readFile(mapAbs, 'utf8')));
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+      throw new Error(`Source map hỏng cấu trúc: ${rel}`);
+    }
+    const map = /** @type {{ version?: unknown, sources?: unknown }} */ (parsed);
+    if (map.version !== 3 || !Array.isArray(map.sources)) {
+      throw new Error(`Source map không đạt chuẩn v3: ${rel}`);
+    }
+    const mapDir = path.dirname(mapAbs);
+    for (const src of map.sources) {
+      if (typeof src !== 'string' || !src) throw new Error(`Source map ${rel} chứa mục nguồn rỗng`);
+      if (path.isAbsolute(src) || /^[a-zA-Z]:/.test(src)) {
+        throw new Error(`Source map ${rel} rò rỉ đường dẫn tuyệt đối: ${src}`);
+      }
+      const resolved = path.resolve(mapDir, src);
+      if (!existsSync(resolved)) {
+        throw new Error(`Source map ${rel} trỏ tới tệp nguồn không tồn tại: ${src}`);
       }
     }
   }));
@@ -85,7 +200,7 @@ async function listFiles(dir) {
   const entries = await readdir(dir, { recursive: true, withFileTypes: true });
   return entries
     .filter(e => e.isFile())
-    .map(e => path.relative(dir, path.join(e.parentPath, e.name)).split(path.sep).join('/'))
+    .map(e => toPosix(path.relative(dir, path.join(e.parentPath, e.name))))
     .filter(f => !f.startsWith('data/'))
     .sort();
 }
@@ -171,7 +286,7 @@ export async function buildWeb(options = {}) {
     }),
     // 4. Service worker: nén tối đa nhưng giữ nguyên mốc khai báo FILES/CSP cho tools/stamp.mjs
     buildJs('sw', {
-      stdin: { contents: swBody, resolveDir: WEB_DIR, sourcefile: 'web/sw.js', loader: 'js' },
+      stdin: { contents: swBody, resolveDir: WEB_DIR, sourcefile: 'sw.js', loader: 'js' },
       outfile: path.join(outDir, 'sw.js'),
       format: 'iife',
       banner: { js: SW_MARKER },
@@ -197,43 +312,55 @@ export async function buildWeb(options = {}) {
     cp(path.join(WEB_DIR, 'sample.webp'), path.join(outDir, 'sample.webp')),
   ]);
   assertZeroWarnings('css', cssResult);
+  assertPureBrowserMetafile('css', cssResult.metafile, { allowCssUrlTokens: true });
 
-  // Xác minh ranh giới gói chính (không lẫn mã đọc ảnh/sửa nến) và gói worker (không lẫn tầng ui/)
+  // Xác minh ranh giới gói chính + màn hình chính (không lẫn mã đọc ảnh/sửa nến) và gói worker (không lẫn tầng ui/)
   const mainMetaEntry = Object.entries(mainResult.metafile.outputs)
-    .find(([outPath]) => outPath.split(path.sep).join('/').endsWith('/js/main.js') || outPath.split(path.sep).join('/') === 'js/main.js');
+    .find(([outPath]) => toPosix(outPath).endsWith('/js/main.js') || toPosix(outPath) === 'js/main.js');
   if (!mainMetaEntry) throw new Error('Không tìm thấy tệp đầu ra js/main.js trong metafile');
-  const [, mainMeta] = mainMetaEntry;
-  for (const inputPath of Object.keys(mainMeta.inputs)) {
-    const normalized = inputPath.split(path.sep).join('/');
-    if (LAZY_ONLY_PATTERN.test(normalized)) {
-      throw new Error(`Gói chính bị lẫn mã tải lười: ${normalized}`);
+  const [mainKey] = mainMetaEntry;
+  const staticGraphKeys = collectStaticGraph(mainResult.metafile, mainKey);
+  const matchScreenKey = Object.keys(mainResult.metafile.outputs)
+    .find(outPath => /\/js\/chunks\/match-screen-[\w-]+\.js$/.test(toPosix(outPath)));
+  const eagerKeys = new Set([
+    ...staticGraphKeys,
+    ...(matchScreenKey ? collectStaticGraph(mainResult.metafile, matchScreenKey) : []),
+  ]);
+  for (const outKey of eagerKeys) {
+    const meta = mainResult.metafile.outputs[outKey];
+    if (!meta) continue;
+    for (const inputPath of Object.keys(meta.inputs)) {
+      const normalized = toPosix(inputPath);
+      if (LAZY_ONLY_PATTERN.test(normalized)) {
+        throw new Error(`Gói tải đầu (${toPosix(outKey)}) bị lẫn mã tải lười: ${normalized}`);
+      }
     }
   }
   const workerMetaEntry = Object.entries(workerResult.metafile.outputs)
-    .find(([outPath]) => outPath.split(path.sep).join('/').endsWith('/js/worker.js') || outPath.split(path.sep).join('/') === 'js/worker.js');
+    .find(([outPath]) => toPosix(outPath).endsWith('/js/worker.js') || toPosix(outPath) === 'js/worker.js');
   if (!workerMetaEntry) throw new Error('Không tìm thấy tệp đầu ra js/worker.js trong metafile');
   for (const inputPath of Object.keys(workerMetaEntry[1].inputs)) {
-    const normalized = inputPath.split(path.sep).join('/');
+    const normalized = toPosix(inputPath);
     if (WORKER_UI_PATTERN.test(normalized)) {
       throw new Error(`Gói worker bị lẫn tầng giao diện: ${normalized}`);
     }
   }
 
-  const jsDirRel = path.relative(ROOT, path.join(outDir, 'js')).split(path.sep).join('/');
-  const staticPreloads = mainMeta.imports
-    .filter(imp => imp.kind === 'import-statement' && !imp.external)
-    .map(imp => {
-      const norm = imp.path.split(path.sep).join('/');
-      const rel = path.posix.relative(jsDirRel, norm);
+  const jsDirRel = toPosix(path.relative(ROOT, path.join(outDir, 'js')));
+  const staticGraphSet = new Set(staticGraphKeys.map(toPosix));
+  const staticPreloads = staticGraphKeys
+    .filter(k => k !== mainKey)
+    .map(k => {
+      const rel = path.posix.relative(jsDirRel, toPosix(k));
       return rel.endsWith('.js') ? rel.slice(0, -3) : rel;
     })
     .sort();
   const lazyChunks = Object.keys(mainResult.metafile.outputs)
-    .map(p => p.split(path.sep).join('/'))
-    .filter(p => p.includes('/js/chunks/') && p.endsWith('.js'))
+    .map(toPosix)
+    .filter(p => p.includes('/js/chunks/') && p.endsWith('.js') && !staticGraphSet.has(p))
     .sort();
 
-  // Cập nhật index.html với data-next đúng chunk tĩnh và data-photo fail-closed cho nhánh tải lười
+  // Cập nhật index.html với data-next đúng đồ thị chunk tĩnh và data-photo fail-closed cho nhánh tải lười
   const nextAttrPattern = /(<script src="js\/guard\.js" data-next=")[^"]*(")/;
   if (!nextAttrPattern.test(rawHtml)) {
     throw new Error('web/index.html thiếu thẻ guard.js với thuộc tính data-next');
@@ -263,9 +390,16 @@ export async function buildWeb(options = {}) {
     version = await stamp(outDir);
   }
 
-  // 7. Quét an toàn SAST trên toàn bộ tệp JS xuất ra và đo trần ngân sách tải lần đầu (gzip mức 6)
+  // 7. Quét an toàn SAST trên toàn bộ tệp JS/HTML/CSS/source map xuất ra và đo trần ngân sách tải lần đầu (gzip mức 6)
   const allFiles = await listFiles(outDir);
-  await assertEmittedJsSafety(outDir, allFiles.filter(f => f.endsWith('.js')));
+  const fileSet = new Set(allFiles);
+  const finalHtml = await readFile(path.join(outDir, 'index.html'), 'utf8');
+  await Promise.all([
+    assertEmittedJsSafety(outDir, allFiles.filter(f => f.endsWith('.js'))),
+    assertEmittedCssSafety(outDir, fileSet),
+    assertSourceMapsValid(outDir, allFiles.filter(f => f.endsWith('.map'))),
+  ]);
+  assertEmittedHtmlSafety(outDir, finalHtml, fileSet);
 
   const firstLoadFiles = new Set([
     'index.html',

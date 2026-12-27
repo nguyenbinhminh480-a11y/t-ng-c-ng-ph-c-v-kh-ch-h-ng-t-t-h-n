@@ -289,7 +289,7 @@ test('worker đã bị stop() chấm dứt mà bắn onerror hay onmessageerror 
 });
 
 test('số worker xin là 0, âm hay không phải số thì vẫn có một worker', () => {
-  for (const [size, want] of [[0, 1], [-3, 1], [NaN, 1], [undefined, 1], [2.9, 2], [6, 6]]) assert.equal(pool(size).size, want);
+  for (const [size, want] of [[0, 1], [-3, 1], [Number.NaN, 1], [undefined, 1], [2.9, 2], [6, 6]]) assert.equal(pool(size).size, want);
 });
 
 test('stop() khi Pool đang chạy dự phòng trên luồng chính (#alone) phải từ chối ngay việc đang chạy bằng AbortError và giữ nguyên việc khác loại', async () => {

@@ -97,7 +97,7 @@ test('mốc giờ dưới hình: giờ chẵn theo giờ máy người xem, đ�
     assert.deepEqual(ticks(5, 6, () => 0, 10), []); assert.deepEqual(ticks(5, 5, () => 0, 10), []);
     assert.deepEqual(ticks(0, 10, () => t0, 5), [], 'mốc phẳng (each=0) phải trả rỗng');
     assert.deepEqual(ticks(0, 10, i => t0 - i * H, 5), [], 'mốc ngược chiều (each<0) phải trả rỗng');
-    assert.deepEqual(ticks(0, 10, () => NaN, 5), [], 'mốc NaN không được ném RangeError');
+    assert.deepEqual(ticks(0, 10, () => Number.NaN, 5), [], 'mốc NaN không được ném RangeError');
     assert.deepEqual(ticks(0, 10, i => t0 + i * H, 0), [], 'need<=0 phải trả rỗng');
   } finally { if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone; }
 });

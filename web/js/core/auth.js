@@ -41,7 +41,7 @@ export function validatePassword(raw) {
 export function hexToBytes(hex) {
   if (typeof hex !== 'string' || !hex || (hex.length & 1) !== 0 || !/^[0-9a-f]+$/i.test(hex)) return null;
   const out = new Uint8Array(hex.length / 2);
-  for (let i = 0; i < out.length; i++) out[i] = parseInt(hex.slice(2 * i, 2 * i + 2), 16);
+  for (let i = 0; i < out.length; i++) out[i] = Number.parseInt(hex.slice(2 * i, 2 * i + 2), 16);
   return out;
 }
 

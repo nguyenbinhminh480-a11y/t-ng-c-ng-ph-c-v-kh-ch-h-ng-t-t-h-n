@@ -13,6 +13,10 @@ interface TrustedTypePolicyFactory {
   createPolicy(name: string, options: { createScriptURL?: (input: string) => string }): TrustedTypePolicy;
 }
 
+interface ServiceWorkerContainer {
+  register(scriptURL: string | URL | TrustedScriptURL, options?: RegistrationOptions): Promise<ServiceWorkerRegistration>;
+}
+
 interface NetworkInformation {
   readonly saveData?: boolean;
 }

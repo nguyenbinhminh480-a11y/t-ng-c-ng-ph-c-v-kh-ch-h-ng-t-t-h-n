@@ -111,7 +111,7 @@ export class Results {
     const list = $('hits');
     const all = this.#canvases;
     const width = list.clientWidth;
-    const firstW = all[0]?.clientWidth ?? NaN;
+    const firstW = all[0]?.clientWidth ?? Number.NaN;
     /** @type {Array<[HTMLCanvasElement, DisplayHit]>} */
     const todo = [];
     for (let idx = 0; idx < all.length; idx++) {
@@ -125,7 +125,7 @@ export class Results {
       todo.push([canvas, hit]);
     }
     this.#drawn = width;
-    list.classList.toggle('long', firstW / (n + (hits[0]?.ahead ?? NaN)) < CLEAR);
+    list.classList.toggle('long', firstW / (n + (hits[0]?.ahead ?? Number.NaN)) < CLEAR);
     for (const [canvas, hit] of todo) drawHit(canvas, hit, sample, this.#view);
   }
 }
