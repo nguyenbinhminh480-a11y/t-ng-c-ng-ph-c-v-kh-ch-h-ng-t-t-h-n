@@ -86,6 +86,30 @@ export class MatchScreen {
     this.finder.reload(); this.draw(); this.paint(); this.onFollow();
   }
 
+  // Tháo dỡ đồng bộ LiveSample/Scope cũ và xoá giao diện tồn dư ngay khi kho bị huỷ sau wipe.
+  close() {
+    ++this.#beatSeq;
+    clearTimeout(this.#calmTimer); this.#calmTimer = undefined;
+    closePopovers();
+    this.finder.forget();
+    this.live?.destroy?.(); this.live = null;
+    this.scope.close();
+    put($('scope-summary'), '');
+    put($('lv-num'), '');
+    put($('lv-unit'), '');
+    put($('lv-move'), '');
+    put($('lv-left'), '');
+    hide($('lv-now'), true);
+    const dot = $('lv-state');
+    attr(dot, 'data-state', 'init');
+    attr(dot, 'title', 'Đang kết nối…');
+    if (dot.firstElementChild) put(dot.firstElementChild, 'Đang kết nối…');
+    const canvas = /** @type {HTMLCanvasElement} */ ($('lv-chart'));
+    canvas.getContext?.('2d')?.clearRect(0, 0, canvas.width, canvas.height);
+    this.onFollow();
+    this.draw();
+  }
+
   /** @returns {SampleSourceLike | null} */
   get source() { return this.mode === 'live' ? this.live : this.photo; }
   get focus() { return this.mode === 'live' ? this.live?.feed ?? null : null; }
@@ -318,6 +342,8 @@ export async function bootMatchScreen({ prefs, demo, free, worker, dataUrl, resc
       ++openGen; opening = null; openingFresh = false; opened = false; started = false;
       if (pendingWarm) { releaseBundle(pendingWarm.stores, pendingWarm.feeds); pendingWarm = null; }
       releaseBundle(activeStores, activeFeeds); activeFeeds = null; activeStores = null;
+      match.close();
+      put($('status'), 'Đang mở dữ liệu nến…');
     }
     match.resume();
     if (reopen || !opened) void openStores(reopen);
