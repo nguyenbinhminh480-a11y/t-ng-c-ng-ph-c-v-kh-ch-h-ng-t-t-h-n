@@ -37,8 +37,8 @@ export class Paint {
   constructor({ w, h, d }, { bg, vivid, gray }, { band, cs, grid, pair, drop, edges, shared }) {
     const real = cs.filter(c => c.sure), first = (/** @type {GridCandle} */ (cs[0])).slot, last = (/** @type {GridCandle} */ (cs[cs.length - 1])).slot, room = Math.round((band.y1 - band.y0) * 0.35) + 4;
     // Nến có thể vươn ra ngoài dải đã thấy (bị che, bị phai) nhưng không lấn sang ô khác của chart.
-    const y0 = Math.max(0, band.y0 - room, ...band.others.filter(b => b.y1 < band.y0).map(b => b.y1 + 1));
-    const y1 = Math.min(h - 1, band.y1 + room, ...band.others.filter(b => b.y0 > band.y1).map(b => b.y0 - 1));
+    const least = Math.max(0, ...band.others.filter(b => b.y1 < band.y0).map(b => b.y1 + 1)), most = Math.min(h - 1, ...band.others.filter(b => b.y0 > band.y1).map(b => b.y0 - 1));
+    const y0 = Math.max(least, band.y0 - room), y1 = Math.min(most, band.y1 + room);
     this.w = w; this.d = d; this.px = whole(d); this.bg = bg; this.drop = drop; this.shared = !!shared; this.y0 = y0; this.rows = y1 - y0 + 1;
     this.first = first; this.last = last; this.p = grid.p; this.x0 = grid.x0; this.bw = grid.bw; this.q = 0.5 - grid.bw / 2; this.off = 0;
     /** @type {[null, InkSpec, InkSpec]} */ this.body = [null, { u: [0, 0, 0], l2: 0 }, { u: [0, 0, 0], l2: 0 }];
@@ -53,6 +53,7 @@ export class Paint {
     /** @type {Uint16Array} */ this.gap = new Uint16Array(0);
     this.#width(real, pair);
     this.#colors(real, pair);
+    this.#stretch(cs, least, most);
     this.#lines();
     // Thứ khác có thể che lên nến: đường màu, chữ và đường ngắm màu xám. Chỉ kể những màu thật sự phân biệt được với chính màu nến đó.
     // JPEG làm râu mảnh xám đi, nên ảnh đã nén thì không dám coi màu xám là thứ khác.
@@ -202,6 +203,20 @@ export class Paint {
       while (this.w0 > 0 && /** @type {number} */ (prof[this.w0 - 1]) > most * 0.5) this.w0--;
       while (this.w1 < bw - 1 && /** @type {number} */ (prof[this.w1 + 1]) > most * 0.5) this.w1++;
     }
+  }
+
+  /** Râu khác màu thân, như râu xám hay râu bị JPEG làm xám đi, không nằm trong dải đã thấy. Tới mép vùng đang xét mà cột râu của nến nào còn mực thì nới vùng tới chỗ hết mực.
+   * @param {readonly GridCandle[]} cs @param {number} least @param {number} most */
+  #stretch(cs, least, most) {
+    const { w, bw, w0, w1, y0 } = this, y1 = y0 + this.rows - 1, ink = 0.25 * Math.min(this.wick[1].l2, this.wick[2].l2); let a = y0, b = y1;
+    /** @param {number} q */
+    const on = q => { for (let j = w0; j <= w1; j++) if (this.far(q + j) > ink) return true; return false; };
+    for (const { slot } of cs) {
+      const L = this.left(slot); if (L < 0 || L + bw > w) continue;
+      let y = y0; while (y > least && on(y * w + L)) y--; a = Math.min(a, y);
+      y = y1; while (y < most && on(y * w + L)) y++; b = Math.max(b, y);
+    }
+    this.y0 = a; this.rows = b - a + 1;
   }
 
   // Hàng có vạch ngang chạy suốt (vạch giá, đường ngắm): khe giữa các nến cũng có mực.

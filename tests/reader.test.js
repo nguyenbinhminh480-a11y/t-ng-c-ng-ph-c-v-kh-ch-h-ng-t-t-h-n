@@ -151,6 +151,22 @@ test('cột khối lượng pha loãng đông điểm ảnh hơn nến cùng s�
   assert.deepEqual([colors.up, colors.down].map(c => c.map(Math.round)), [WHITE, BLUE]);
 });
 
+test('râu khác màu thân, dài gấp mấy lần khoảng dao động của thân nến, vẫn được đọc tới tận đầu', () => {
+  const gray = [115, 115, 117], look = { up: { fill: [38, 166, 154], wick: gray }, down: { fill: [239, 83, 80], wick: gray } };
+  for (const [n, many] of [[12, 1], [40, 3]]) for (const dark of [true, false]) for (const way of ['h', 'l']) {
+    const cs = market(n), edge = cs.reduce((a, b) => (way === 'l' ? b.l < a.l : b.h > a.h) ? b : a), span = Math.max(...cs.map(c => c.h)) - Math.min(...cs.map(c => c.l)); edge[way] += (way === 'l' ? -1 : 1) * many * span;
+    exact(cs, { pitch: 16, body: 11, dark, look }, `${n} nến, râu ${way} dài gấp ${many} lần`);
+  }
+});
+
+test('râu chạm vào cột khối lượng cùng màu với nến thì thân nến vẫn là thân, không thành cột', () => {
+  const look = { up: { fill: [255, 255, 255] }, down: { fill: [120, 123, 134] } }; // cột trắng trong suốt một nửa trông y như nến xám
+  for (const sheer of ['sau nến', 'trước nến']) for (const seed of [7, 8, 9]) for (const [pitch, body] of [[12, 7], [20, 15]]) {
+    const cs = market(40, dice(seed)), low = Math.min(...cs.map(c => c.l)); cs.forEach((c, i) => { if (i % 5 === 2) c.l = low - 40; });
+    exact(cs, { pitch, body, look, volume: { gap: -30, tall: 30, sheer } }, `cột ${sheer}, dãy ${seed}, nhịp ${pitch}`);
+  }
+});
+
 test('không có lưới lẫn nhãn giá thì đường kẻ dọc là chỗ trục giá bắt đầu; hai đường trở lên là lưới', () => {
   const bg = BLACK, ruled = at => { const { data: d } = flat(600, 300, x => at.includes(x) ? [60, 60, 70] : bg); return axis({ w: 600, h: 300, d }, bg); };
   assert.deepEqual([ruled([500]), ruled([500, 501]), ruled([100]), ruled([200, 500]), ruled([])], [500, 500, 600, 600, 600]);
