@@ -1,5 +1,5 @@
 // Thử toàn bộ thao tác trong trình duyệt thật, khổ máy tính và điện thoại.   node tests/e2e.cjs [thư mục ảnh chụp] [lọc theo tên] [chromium | firefox | webkit]
-const { devices, ...engines } = require('playwright'), assert = require('assert/strict'), fs = require('fs'), os = require('os'), path = require('path'), zlib = require('zlib'), { WEB, Host, publish, close } = require('./site.cjs');
+const { devices, ...engines } = require('playwright'), assert = require('assert/strict'), fs = require('fs'), os = require('os'), path = require('path'), zlib = require('zlib'), { WEB, WHO, Host, publish, enter, ran, close } = require('./site.cjs');
 const FX = path.resolve(__dirname, 'fixtures'), OUT = process.argv[2], ENGINE = process.argv[4] || 'chromium';
 let home; // máy chủ chung của các kịch bản: trang đã đóng dấu như lúc đăng thật
 const MAN = JSON.parse(fs.readFileSync(path.join(WEB, 'data/manifest.json'))).assets, API = 'https://data-api.binance.vision/**', M = 60000;
@@ -21,7 +21,8 @@ async function market() {
   x.serve = async p => {
     await p.route(API, r => { if (x.down) return r.abort(); const { status, body } = x.reply(new URL(r.request().url())); return r.fulfill({ status, json: body, headers: { 'access-control-allow-origin': '*' } }); });
   };
-  x.forward = async (p, ms) => { x.skip += ms; await p.clock.fastForward(ms); }; // cả sàn lẫn máy người xem cùng nhảy tới
+  // Cả sàn lẫn máy người xem cùng nhảy tới. Người xem vẫn ngồi đó, thỉnh thoảng chạm vào máy: không ai chạm trong 30 phút thì trang tự khoá.
+  x.forward = async (p, ms) => { for (let left = ms; left > 0; left -= 20 * M) { const jump = Math.min(left, 20 * M); await p.keyboard.press('Shift'); x.skip += jump; await p.clock.fastForward(jump); } };
   return x;
 }
 
@@ -35,20 +36,10 @@ async function told(site, asset, tf) {
   return signs(facts, tf, 0).map(([name, text]) => [name, name.startsWith('Giờ') ? new Date(start + end * step + 7 * 60 * M).toISOString().slice(11, 16) : text]);
 }
 
-const AUTH_USER = process.env.AUTH_USER || '145462415minh';
-const AUTH_PASS = process.env.AUTH_PASS || 'Minh1454!';
-const signIn = async p => {
-  await p.waitForSelector('#auth-gate', { state: 'visible' });
-  await p.fill('#auth-user', AUTH_USER);
-  await p.fill('#auth-pass', AUTH_PASS);
-  await p.click('#auth-submit');
-  await p.waitForSelector('#view-match', { state: 'visible' });
-};
-
-// first(p): việc cần làm trước khi trang mở, ví dụ chặn một tệp. host: máy chủ riêng, khi kịch bản cần đổi bản hay cắt mạng.
-async function open(br, name, opt, site, first, host = home, at = '', skipAuth = false) {
+// first(p): việc cần làm trước khi trang mở, ví dụ chặn một tệp. host: máy chủ riêng, khi kịch bản cần đổi bản hay cắt mạng. opt.stranger: không tự đăng nhập.
+async function open(br, name, { stranger = false, ...opt }, site, first, host = home, at = '') {
   if (ENGINE === 'firefox') { opt = { ...opt }; delete opt.isMobile; } // Firefox của Playwright không có kiểu điện thoại, chỉ có khổ màn hình và ngón tay
-  const ctx = await br.newContext({ locale: 'vi-VN', timezoneId: 'Asia/Ho_Chi_Minh', proxy: NOWHERE, ...opt }), p = await ctx.newPage();
+  const ctx = await br.newContext({ locale: 'vi-VN', timezoneId: 'Asia/Ho_Chi_Minh', proxy: NOWHERE, ...opt }), p = await ctx.newPage(); if (!stranger) await ctx.addInitScript(enter, WHO);
   p.setDefaultTimeout(12000);
   p.errors = [];
   p.on('pageerror', e => p.errors.push(e.message));
@@ -59,8 +50,7 @@ async function open(br, name, opt, site, first, host = home, at = '', skipAuth =
   await (site ? site.attach(p) : offline(p));
   await first?.(p);
   await p.goto(host.url + at);
-  if (!skipAuth) await signIn(p);
-  if (!first && !skipAuth) await opened(p);
+  if (!first && !stranger) await opened(p);
   p.snap = s => OUT && p.screenshot({ path: `${OUT}/${name}-${s}.png` });
   p.done = async () => { assert.deepEqual(p.errors, []); await ctx.close(); };
   p.name = name;
@@ -179,7 +169,7 @@ const tests = {
       console.log(`   ảnh ${f}: ${Date.now() - t} ms, hạng 1 = ${got.replace(/\n/g, ' ')} | thật: ${tf} ${want}`);
       assert.ok(got.includes(want));
     }
-    assert.equal(await p.locator('#hits li').count(), 20);
+    assert.equal(await p.locator('#hits li').count(), 20); await p.evaluate(ran); await p.waitForFunction(() => window.ran); assert.equal(await p.evaluate(() => window.ran), 'WebAssembly');
     await p.snap('ketqua'); await noSideScroll(p); await p.done();
   },
   async 'máy tính: sửa nến, đổi màu, chọn đoạn mẫu'(br) {
@@ -273,7 +263,7 @@ const tests = {
   },
   async 'máy tính: worker không nạp được thì trang tự làm, vẫn bấm được, dừng được, và lần sau thử worker lại'(br) {
     const p = await open(br, 'khongworker', {}, null, p => p.route('**/js/worker.js', r => r.abort()));
-    const list = () => p.$$eval('#hits .where', a => a.map(e => e.innerText).join('|')), find = async set => { await openPop(p, '#scope-btn', '#scope-pop'); await p.click(`#tf-sets [data-set="${set}"]`); await p.click('#find'); }, done = () => p.waitForSelector('#find', { state: 'visible', timeout: 60000 });
+    const list = () => p.$$eval('#hits .where', a => a.map(e => e.textContent).join('|')), find = async set => { await openPop(p, '#scope-btn', '#scope-pop'); await p.click(`#tf-sets [data-set="${set}"]`); await p.click('#find'); }, done = () => p.waitForSelector('#find', { state: 'visible', timeout: 60000 });
     await p.waitForFunction(() => document.getElementById('scope-summary')?.textContent.trim().length > 0);
     await openScan(p); await p.waitForTimeout(100); assert.equal(p.workers().length, 0); // đọc nến trong ảnh mẫu và tìm đều chạy ngay trên trang
     await find(3); await says(p, '#bar-text', /Đã so [1-9]/); const t = Date.now(); await p.click('#stop'); await done(); assert.ok(Date.now() - t < 2000, `bấm Dừng mà ${Date.now() - t} ms sau mới dừng`);
@@ -363,8 +353,11 @@ const tests = {
     assert.ok(await p.isHidden('#error')); await p.done();
   },
   async 'máy tính: thiếu một tệp mã hay không tải được nến thì nói rõ ở màn đang xem'(br) {
-    const lost = await open(br, 'thieuma', {}, null, p => p.route('**/js/ui/popover.js', r => r.abort()), home, '', true);
-    await says(lost, '#auth-err', /tải lại trang/); assert.ok(await lost.isDisabled('#find'), 'mã chưa chạy thì nút Tìm không được trông như bấm được'); await lost.context().close();
+    // Một tệp cần cho màn đăng nhập, và một tệp chỉ tải sau khi đăng nhập xong.
+    for (const [f, box] of [['ui/popover', '#auth-err'], ['ui/finder', '#error']]) {
+      const lost = await open(br, 'thieuma', {}, null, p => p.route(`**/js/${f}.js`, r => r.abort()));
+      await says(lost, box, /tải lại trang/); assert.ok(await lost.isDisabled('#find'), 'mã chưa chạy thì nút Tìm không được trông như bấm được'); await lost.context().close();
+    }
     const p = await open(br, 'thieunen', { viewport: { width: 1200, height: 800 } });
     await p.route('**/*.bin?*', r => r.abort());
     await openPop(p, '#scope-btn', '#scope-pop'); await p.click('#tf-sets button:nth-child(1)'); await p.click('#find');
@@ -378,6 +371,23 @@ const tests = {
     const left = await open(br, 'thieuanhtre', { serviceWorkers: 'block' }, null, p => p.route('**/js/ui/photo.js', async r => { await new Promise(ok => { setTimeout(ok, 600); }); await r.abort(); }));
     await ready(left); await left.click('#src-photo'); await left.click('#src-live'); await left.waitForTimeout(1000); assert.ok(await left.isHidden('#error'), 'đã quay lại nến trực tiếp thì lỗi của màn ảnh không được hiện ở đây');
     await left.click('#src-photo'); await says(left, '#error', /^Chưa tải được phần đọc ảnh/); assert.ok(await left.isHidden('#shot-wait')); await left.context().close();
+  },
+  async 'hai khổ màn hình: phải đăng nhập mới vào được, sai thì nói ngay, khoá lại thì không còn gì trên màn hình'(br) {
+    const { defaultBrowserType, ...phone } = devices['iPhone 13'];
+    await Promise.all([['pc', { viewport: { width: 1360, height: 860 } }], ['dt', phone]].map(async ([who, opt]) => {
+      const site = await market(), p = await open(br, `cong-${who}`, { ...opt, stranger: true }, site), type = async pass => { await p.fill('#auth-user', WHO.user); await p.fill('#auth-pass', pass); await p.press('#auth-pass', 'Enter'); };
+      const out = async () => { assert.ok(await p.isHidden('#view-match')); assert.equal(await p.locator('#hits li').count(), 0); assert.equal(await p.$eval('#lv-chart', c => c.width * c.height), 0, 'khoá rồi mà chart còn nằm lại trong trang'); assert.equal(await p.inputValue('#auth-pass'), ''); };
+      const live = async () => { await says(p, '#lv-state', /^Trực tiếp$/); await p.waitForFunction(() => { const c = document.getElementById('lv-chart'); return c.width > 300 && new Set(new Uint32Array(c.getContext('2d').getImageData(0, 0, c.width, c.height).data.buffer)).size > 3; }); };
+      await p.waitForFunction(() => document.activeElement?.id === 'auth-user'); assert.ok(await p.isHidden('#view-match')); await noSideScroll(p); await fair(p, 'màn đăng nhập'); await p.snap('cho');
+      if (who === 'dt') assert.deepEqual(await p.$$eval('input:not([type=file],[type=range],[type=checkbox],[tabindex="-1"]),select', all => all.filter(b => parseFloat(getComputedStyle(b).fontSize) < 16).map(b => b.id)), [], 'chữ trong ô nhập nhỏ hơn 16 thì iPhone tự phóng to cả trang');
+      await type(`${WHO.pass}!`); await says(p, '#auth-err', /^Sai tên tài khoản hoặc mật khẩu/); assert.ok(await p.isHidden('#view-match')); await fair(p, 'đăng nhập sai'); 
+      await p.clock.fastForward(20000); await p.waitForTimeout(200); assert.deepEqual([site.calls.map(q => new URL(q).pathname.split('/').pop()).sort(), p.bins], [['klines', 'time'], []], 'chưa đăng nhập thì chỉ lấy sẵn một lượt nến mới, không hỏi sàn mãi, không tải tệp nến');
+      await type(WHO.pass); await live(); assert.ok(await p.isHidden('#auth-gate')); await pickTf(p, '#lv-tf-btn', '#lv-tf-pop', '#lv-tf-grid', '15m'); await p.click('#find'); await p.waitForSelector('#hits li');
+      await p.waitForFunction(() => Object.entries(localStorage).filter(([k]) => /^nen\.[^_]/.test(k)).length > 0 && Object.entries(localStorage).every(([k, v]) => !/^nen\.[^_]/.test(k) || v.startsWith('v1:')), null, { timeout: 3000 });
+      await openPop(p, '#sec-btn', '#sec-pop'); assert.equal(await text(p, '#sec-user'), WHO.user); await fair(p, 'bảng bảo mật'); await p.snap('bang'); await p.click('#sec-lock'); await says(p, '#auth-msg', /đăng xuất/); await out();
+      await type(WHO.pass); await live(); assert.equal(await text(p, '#lv-tf-btn .pop-v'), '15m', 'mở lại thì vẫn đúng khung đang xem');
+      await p.clock.fastForward(31 * M); await says(p, '#auth-msg', /tự khoá sau 30 phút/); await out(); await p.reload(); await p.waitForSelector('#auth-gate', { state: 'visible' }); assert.ok(await p.isHidden('#view-match')); await p.done();
+    }));
   },
   async 'máy tính: kho có bản mới trong lúc trang đang mở thì tự đọc lại, không ghi lệch ngày'(br) {
     // Danh mục của bản trước: mỗi dãy ngắn hơn 100 nến (dãy quá ngắn thì bớt ít hơn) và kết thúc sớm hơn đúng chừng ấy, tệp cuối có mã băm khác.
@@ -466,7 +476,7 @@ const tests = {
     await p.waitForSelector('#find', { state: 'visible', timeout: 20000 }); assert.equal(await p.locator('#hits li').count(), 20); assert.ok(await p.isHidden('#error')); await p.done();
   },
   async 'điện thoại: cài được ra màn hình chính; mất mạng vẫn mở được trang, đọc được ảnh và tìm được'(br) {
-    const { defaultBrowserType, ...phone } = devices['Pixel 7'], site = await new Host(home.dir).open(), p = await open(br, 'caidat', phone, BARE, null, site), hits = () => p.$$eval('#hits .where', l => l.map(e => e.innerText));
+    const { defaultBrowserType, ...phone } = devices['Pixel 7'], site = await new Host(home.dir).open(), p = await open(br, 'caidat', phone, BARE, null, site), hits = () => p.$$eval('#hits .where', l => l.map(e => e.textContent)); // đoạn ngoài màn hình thì trình duyệt chưa dựng, nên innerText của nó rỗng
     await ready(p); await p.tap('#find'); await p.waitForSelector('#hits li'); const before = await hits(); assert.equal(before.length, 20); await held(p);
     const cdp = await p.context().newCDPSession(p), { installabilityErrors: bad } = await cdp.send('Page.getInstallabilityErrors'), { errors } = await cdp.send('Page.getAppManifest');
     assert.deepEqual([...bad.map(b => b.errorId).filter(id => id !== 'in-incognito'), ...errors.map(e => e.message)], []);
@@ -611,9 +621,10 @@ const tests = {
     await p.evaluate(async () => { const { offer } = await import('./js/ui/fresh.js'); offer(async () => {}); }); await p.waitForSelector('#fresh .main');
     for (const [width, height] of [[1920, 1000], [1280, 800], [961, 700], [960, 700], [393, 660], [320, 568], [800, 380]]) {
       await p.setViewportSize({ width, height }); await p.evaluate(() => new Promise(ok => { scrollTo(0, 0); requestAnimationFrame(() => requestAnimationFrame(ok)); }));
-      const wide = width > 960, hit = await p.evaluate(wide => { // hai khung có đè lên nhau không
+      const wide = width > 960, hit = await p.evaluate(async wide => { // hai khung có đè lên nhau không
         const box = s => document.querySelector(s).getBoundingClientRect(), f = box('#fresh'), over = r => r.left < f.right && r.right > f.left && r.top < f.bottom && r.bottom > f.top, bad = wide ? ['#find', '#scope-btn', '#src-photo'].filter(s => over(box(s))) : [];
-        document.getElementById('hits').scrollTop = 1e6; scrollTo(0, 1e6); if (over(box('#hits li:last-child .then'))) bad.push('đoạn cuối cùng'); if (f.left < 0 || f.right > innerWidth) bad.push('tràn ngang'); return bad;
+        const list = document.getElementById('hits'); for (let was = -1; was !== list.scrollHeight;) { was = list.scrollHeight; list.scrollTop = 1e6; scrollTo(0, 1e6); await new Promise(ok => { requestAnimationFrame(() => requestAnimationFrame(ok)); }); } // đoạn nào tới gần màn hình mới được dựng, nên danh sách còn dài thêm một chút lúc đang cuộn
+        if (over(box('#hits li:last-child .then'))) bad.push('đoạn cuối cùng'); if (f.left < 0 || f.right > innerWidth) bad.push('tràn ngang'); return bad;
       }, wide);
       assert.deepEqual(hit, [], `màn ${width}×${height}`);
     }
@@ -704,20 +715,7 @@ const tests = {
     await p.tap('#tf-sets button:nth-child(1)'); await p.tap('#find'); await p.waitForSelector('#hits li'); assert.match(await text(p, '#scope-summary'), /^60 nến/);
     const gaps = await p.$$eval('#hits li', all => all.map(li => { const [a, b] = [...li.querySelectorAll('.fit')].map(x => x.getBoundingClientRect()); return Math.abs(a.top - b.top) < 4 ? b.left - a.right : Infinity; })); assert.ok(Math.min(...gaps) >= 6, `"khớp dáng" và "tín hiệu" chỉ cách nhau ${Math.min(...gaps)} điểm`);
     await p.waitForTimeout(700); await p.snap('ketqua'); await noSideScroll(p); await p.evaluate(() => scrollTo(0, 0)); await p.waitForTimeout(200); await p.snap('chon');
-    await pickTf(p, '#lv-tf-btn', '#lv-tf-pop', '#lv-tf-grid', '1w'); await p.reload(); await signIn(p); await p.waitForFunction(() => /USDT/.test(document.getElementById('lv-price').textContent)); assert.ok(await inView(p, '#lv-tf-btn'), 'thấy được khung đã nhớ'); assert.match(await text(p, '#lv-tf-btn'), /1w/);
-    await p.done();
-  },
-  async 'máy tính: cổng đăng nhập chặn truy cập khi chưa xác thực và mở khoá khi đúng tài khoản'(br) {
-    const p = await open(br, 'dangnhap', { viewport: { width: 1360, height: 860 } }, await market(), null, home, '', true);
-    await p.waitForSelector('#auth-gate', { state: 'visible' });
-    assert.ok(await p.isHidden('#view-match'), 'chưa đăng nhập thì màn hình chính phải ẩn');
-    await p.fill('#auth-user', AUTH_USER); await p.fill('#auth-pass', 'sai-mat-khau'); await p.click('#auth-submit');
-    await says(p, '#auth-err', /Sai tên tài khoản hoặc mật khẩu/);
-    assert.ok(await p.isHidden('#view-match'));
-    await signIn(p); await opened(p);
-    await p.click('#sec-btn'); await p.waitForSelector('#sec-pop.is-open');
-    await p.click('#sec-lock'); await p.waitForSelector('#auth-gate', { state: 'visible' });
-    assert.ok(await p.isHidden('#view-match'));
+    await pickTf(p, '#lv-tf-btn', '#lv-tf-pop', '#lv-tf-grid', '1w'); await p.reload(); await p.waitForFunction(() => /USDT/.test(document.getElementById('lv-price').textContent)); assert.ok(await inView(p, '#lv-tf-btn'), 'thấy được khung đã nhớ'); assert.match(await text(p, '#lv-tf-btn'), /1w/);
     await p.done();
   },
   async 'điện thoại: chạm để sửa, giao diện tối, đổi số nến xem tiếp'(br) {

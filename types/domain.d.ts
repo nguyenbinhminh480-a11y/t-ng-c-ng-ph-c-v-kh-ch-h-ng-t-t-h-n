@@ -432,6 +432,9 @@ interface ReaderView {
   d: Uint8ClampedArray;
 }
 
+/** Những điểm ảnh của một vùng, chưa cần biết vùng đó nằm đâu trong ảnh. */
+type Pixels = Pick<ReaderView, 'w' | 'h' | 'd'>;
+
 interface ImagePixels {
   width: number;
   height: number;
@@ -556,13 +559,47 @@ interface FittedCandle {
   sure: boolean;
 }
 
-/** Một cách đọc đã đo hẳn. sum: tổng bằng chứng, đã trừ giá của mỗi màu; clear: bao nhiêu phần nến đọc rõ. */
+/** Một cách đọc đã đo hẳn. sum: tổng bằng chứng, đã trừ giá của mỗi màu; clear: bao nhiêu phần nến đọc rõ; joined: các nến nối liền nhau tới đâu, từ 0 tới 1. ev: cách cân đã học được từ ảnh này. */
 interface Measured {
   r: ReadingCandidate;
   cs: FittedCandle[];
   bare: boolean;
+  ev: import('../web/js/core/reader/evidence.js').Evidence;
   sum: number;
   clear: number;
+  joined: number;
+}
+
+/** Nến hợp lý nhất của một ô nhịp: t là điểm, thân ở các hàng [b, c), đầu râu ở a và d. */
+interface PeakCandle {
+  t: number;
+  k: 1 | 2;
+  b: number;
+  c: number;
+  a: number;
+  d: number;
+}
+
+/** Bằng chứng của một màu trong một ô nhịp, đánh số theo hàng.
+ * out, wick, body: tổng điểm cộng dồn tới từng hàng. up[b], high[b]: râu trên tốt nhất và đầu râu nếu thân bắt đầu ở hàng b.
+ * down[c], low[c]: râu dưới tốt nhất và đầu râu nếu thân hết trước hàng c. slimUp, slimDown: như up, down, cho nến rỗng mà thân thấp hơn Evidence.tall(). */
+interface ChannelEvidence {
+  out: F64;
+  wick: F64;
+  body: F64;
+  up: F64;
+  down: F64;
+  slimUp: F64;
+  slimDown: F64;
+  high: I32;
+  low: I32;
+}
+
+/** Màu của một nét vẽ, đã trừ nền; l2 là bình phương độ dài. rivals: những màu khác có thể che lên nét này. */
+interface InkSpec {
+  u: RgbTuple;
+  l2: number;
+  rivals?: Array<{ u: RgbTuple; l2: number }>;
 }
 
 interface ReadChartCandle {

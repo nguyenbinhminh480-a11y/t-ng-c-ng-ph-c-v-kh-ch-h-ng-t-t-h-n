@@ -144,6 +144,10 @@ test('README nói đúng những con số đã đo', () => {
     assert.match(readme, new RegExp(`^\\| ${name}[^|]*\\| ${found}/${n} \\| ${good}/${n} \\|`, 'm'), `README phải ghi đúng mốc "${mark}"`);
     assert.equal(kept.filter(d => first.test(d.key)).length, n, `số ảnh trong mốc "${mark}" phải đúng với số ảnh đang cất`);
   }
+  for (const [mark, name] of [['khoanh sát vài nến', 'Khoanh sát'], ['vùng không có nến', 'Khoanh nhầm'], ['ảnh không phải chart nến', 'Đưa ảnh không phải chart nến']]) {
+    const { 'đo bao nhiêu': n, 'đạt': good } = MOC[mark]; assert.match(readme, new RegExp(`^\\| ${name}[^|]*\\| ${good}/${n} \\|`, 'm'), `README phải ghi đúng mốc "${mark}"`);
+  }
+  assert.equal(files('tests/bench/khac').length, MOC['ảnh không phải chart nến']['đo bao nhiêu']);
   assert.equal(kept.length, all); says(readme, `Đo trên ${all} ảnh`); says(readme, `trên ${all} ảnh cất sẵn`);
   const [measured] = text('web/index.html').match(/Thử ở [\d.]+ thời điểm[^.]*số lần/) ?? assert.fail('trang phải nói rõ đã đo khả năng dự báo');
   says(readme, measured);

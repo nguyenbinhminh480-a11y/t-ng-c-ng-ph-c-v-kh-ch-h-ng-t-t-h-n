@@ -1,12 +1,26 @@
 // Trang đã đóng dấu như lúc đăng thật, và một máy chủ cư xử như GitHub Pages: dùng chung cho mọi bài chạy trên trình duyệt thật.
-const http = require('http'), fs = require('fs'), os = require('os'), path = require('path');
+const http = require('http'), fs = require('fs'), os = require('os'), path = require('path'), crypto = require('crypto');
 const WEB = path.resolve(__dirname, '../web'), TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'soi-nen-'));
 const mime = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.webp': 'image/webp', '.woff2': 'font/woff2' };
+// Trang đứng sau màn đăng nhập, mà repo này ai cũng đọc được nên bài thử không được biết mật khẩu thật. Bản đem thử nhận một tài khoản riêng: nó khác bản đăng thật đúng một dòng, mã kiểm trong js/core/auth.js.
+const WHO = { user: 'nguoi-thu', pass: 'chỉ để chạy thử' };
+function guest(code) {
+  const of = name => code.match(new RegExp(`export const ${name} = '?(\\w+)'?;`))[1], salt = of('AUTH_SALT_HEX');
+  const key = crypto.pbkdf2Sync(WHO.pass, `minhno1:auth:v1:${salt}:${WHO.user}`, Number(of('AUTH_ITERATIONS').replaceAll('_', '')), 32, 'sha256');
+  return code.replace(of('AUTH_VERIFIER_HEX'), Buffer.from(crypto.hkdfSync('sha256', key, 'minhno1:verify:v1', salt, 32)).toString('hex'));
+}
+// Chạy trong trang, mỗi lần trang mở ra: đợi màn đăng nhập dựng xong rồi điền và gửi, như trình duyệt đã nhớ sẵn mật khẩu.
+function enter({ user, pass }) {
+  const form = document.getElementById('auth-form'); if (window !== top) return;
+  if (!form?.onsubmit) { setTimeout(enter, 15, { user, pass }); return; }
+  document.getElementById('auth-user').value = user; document.getElementById('auth-pass').value = pass; form.requestSubmit();
+}
 // Một bản đã đóng dấu như lúc đăng thật. change(thư mục): sửa gì trước khi đóng dấu. -> thư mục
 async function publish(change) {
   const { stamp } = await import('../tools/stamp.mjs'), dir = fs.mkdtempSync(path.join(TMP, 'ban-')), data = path.join(WEB, 'data');
   fs.cpSync(WEB, dir, { recursive: true, filter: f => f !== data }); fs.mkdirSync(`${dir}/data`);
   for (const f of fs.readdirSync(data)) fs.symlinkSync(path.join(data, f), `${dir}/data/${f}`);
+  const auth = `${dir}/js/core/auth.js`; fs.writeFileSync(auth, guest(fs.readFileSync(auth, 'utf8')));
   change?.(dir); await stamp(dir);
   return dir;
 }
@@ -27,4 +41,6 @@ class Host {
 }
 const close = () => { for (const h of Host.all) h.close(); };
 process.on('exit', () => fs.rmSync(TMP, { recursive: true, force: true })); // cả khi hỏng giữa chừng
-module.exports = { WEB, Host, publish, close };
+/** Chạy ngay trong trang, đáp án nằm ở window.ran: lượt tìm gần nhất chạy bằng gì. Nhân WebAssembly mà hỏng thì trang lặng lẽ dùng JavaScript, vẫn ra đúng nhưng lâu gấp đôi: nhìn màn hình không biết được, sổ ghi của trang thì biết. */
+const ran = () => { window.ran = ''; import(new URL('js/service/journal.js', document.baseURI).href).then(({ notes }) => { window.ran = notes().find(x => x.text.startsWith('Tìm ')).more.fast ? 'WebAssembly' : 'JavaScript'; }, e => { window.ran = String(e); }); };
+module.exports = { WEB, WHO, Host, publish, guest, enter, ran, close };

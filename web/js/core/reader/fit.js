@@ -12,16 +12,15 @@ const FAR = 0.6; // nhảy xa hơn một nến thường thì mỗi hàng thêm 
 const GROW = 7; // bằng chứng tối thiểu để nhận thêm một nến ở mép
 const KEEP = 4; // nến ở hai đầu dãy đo lại mà dưới mức này là chữ hay vạch: trong 638 nến như thế có 168 cây thừa, 463 cây sai giá, 7 cây đúng
 const BREAK = 10; // đoạn đầu dãy đứng rời hẳn khỏi dãy phải có thêm chừng này: đo trên 4.405 ảnh, mức 10 bỏ 16 cây thừa mà không mất cây đúng nào, mức 20 mới mất 1
+const EMPTY = -10; // ô chỉ có nền thì điểm từ -30 trở xuống, ô có gì đó thì chưa thấy cây nào dưới -10
 // Một nến là rõ khi đủ bằng chứng, đủ trên từng hàng, và không đầu râu nào khuất dài quá HIDDEN lần bề dày nét râu. Ba mức này chọn theo
 // phép đo trên 44.510 nến: nến rõ đúng 99,4%, nến không rõ chỉ đúng 67%.
 const CLEAR = 10, CLEAR_ROW = 1.5, HIDDEN = 4;
 
-/** Trả về các nến theo hàng của ảnh: k là màu, top và bottom là mép thân, high và low là đầu râu. bare: thân mảnh bằng râu, nên top và bottom không nói gì về giá mở, giá đóng.
- * @param {ReaderView} v @param {ColorPairsResult} colors @param {ReadingCandidate} best @returns {{ cs: FittedCandle[], bare: boolean }} */
+/** Trả về các nến theo hàng của ảnh: k là màu, top và bottom là mép thân, high và low là đầu râu. bare: thân mảnh bằng râu, nên top và bottom không nói gì về giá mở, giá đóng. ev: cách cân đã học từ ảnh này.
+ * @param {ReaderView} v @param {ColorPairsResult} colors @param {ReadingCandidate} best @returns {{ cs: FittedCandle[], bare: boolean, ev: Evidence }} */
 export function fit(v, colors, best) {
-  const paint = new Paint(v, colors, best), ev = new Evidence(paint), known = new Map(best.cs.map(c => [c.slot, c])), { y0, rows, bw } = paint;
-  /** @param {number} s */
-  const place = s => { const c = known.get(s); return c ? ev.align(s, c.high, c.low) : ev.settle(s); };
+  const paint = new Paint(v, colors, best), ev = new Evidence(paint), place = placer(ev, best.cs), { y0, rows, bw } = paint;
   if (bw >= 5 && !paint.shared) ev.hollow = pickHollow(ev, place);
   /** @type {CellSlot[]} */
   let cells = Array.from({ length: paint.last - paint.first + 1 }, (_, i) => ({ s: paint.first + i, L: place(paint.first + i) }));
@@ -40,13 +39,40 @@ export function fit(v, colors, best) {
   });
   // Chỗ gãy: thân hai nến liền nhau cách xa nhau, trong khi cả ảnh thì nến nào cũng nối liền nến trước.
   const breaks = all.slice(1).map((c, i) => { const p = /** @type {FittedCandle} */ (all[i]); return Math.max(c.top - p.bottom, p.top - c.bottom) > Math.max(4, 2 * thick) ? BREAK * trust : 0; });
-  /** Số nến đầu nên bỏ: phần bị bỏ có bằng chứng ít nhất so với mức KEEP cho mỗi nến, và mức BREAK nếu ngay sau nó là chỗ gãy.
-   * @param {readonly FittedCandle[]} cs @param {readonly number[]} gaps @returns {number} */
+  /** Số nến đầu nên bỏ: phần bị bỏ có ít bằng chứng nhất so với mức KEEP cho mỗi nến, và mức BREAK nếu ngay sau nó là chỗ gãy. @param {readonly FittedCandle[]} cs @param {readonly number[]} gaps */
   const weak = (cs, gaps) => { let sum = 0, least = 0, cut = 0; cs.forEach((c, i) => { sum += c.score - KEEP; const t = sum - (gaps[i] ?? 0); if (t < least) { least = t; cut = i + 1; } }); return Math.min(cut, cs.length - 1); };
   const a = weak(all, breaks), b = all.length - weak(all.slice(a).reverse(), breaks.slice(a).reverse());
-  const cs = all.slice(a, b), bare = sticks(paint, cs);
+  const kept = all.slice(a, b), cs = paint.p >= 5 ? whole(kept) : kept, bare = sticks(paint, cs);
   if (bare) for (const c of cs) c.low += pen - 1; // không có thân thì bề dày nét mép dưới đo được cũng không có thật
-  return { cs, bare };
+  return { cs, bare, ev };
+}
+
+/** Tiền điện tử giao dịch 24/7 nên dãy nến không có ô nào trống trơn: gặp ô trống thì đứt ở đó, chỉ giữ phần nhiều bằng chứng nhất. Phần kia là vạch dọc của trục giá, số hay chữ.
+ * Nhịp dưới 5 điểm thì đừng hỏi: cây đứng giá ở đó chỉ còn một chấm, trông như ô trống. @param {readonly FittedCandle[]} cs */
+function whole(cs) {
+  /** @type {FittedCandle[]} */ let best = [];
+  /** @type {FittedCandle[]} */ let part = [];
+  let top = -Infinity, sum = 0;
+  for (const c of [...cs, null]) {
+    if (c && c.score > EMPTY) { part.push(c); sum += c.score; continue; }
+    if (sum > top) { top = sum; best = part; }
+    part = []; sum = 0;
+  }
+  return best;
+}
+
+/** Những nến mọc thêm sau cây cuối cùng khi đo cách đọc known trên ảnh chưa cắt trục giá, kèm cây đứng ngay trước chúng. Hầu hết ảnh không có gì mọc thêm, và khi đó khỏi đo cả dãy.
+ * @param {ReaderView} v @param {ColorPairsResult} colors @param {Measured} known @returns {FittedCandle[]} */
+export function further(v, colors, { r, cs, ev }) {
+  const place = placer(ev, r.cs), last = cs[cs.length - 1]?.slot ?? 0; ev.paint.over(v);
+  if (grow([{ s: last, L: place(last) }], 1, ev, place, r).length < 2) return [];
+  const all = fit(v, colors, { ...r, drop: null }).cs; return all.slice(Math.max(0, all.findLastIndex(c => c.slot <= last)));
+}
+
+/** Nến của ô thứ s bắt đầu từ cột nào. @param {Evidence} ev @param {readonly GridCandle[]} cs @returns {(s: number) => number} */
+function placer(ev, cs) {
+  const known = new Map(cs.map(c => [c.slot, c]));
+  return s => { const c = known.get(s); return c ? ev.align(s, c.high, c.low) : ev.settle(s); };
 }
 
 /** Nến đặc hay chỉ có viền: thử cả hai cách trên vài chục nến rải đều, cách nào hợp hơn hẳn thì theo.
@@ -81,22 +107,23 @@ function grow(cells, dir, ev, place, { cs }) {
     if (x >= 0 && x < w) for (let i = b; i < c; i++) if (!line[i]) { all++; if (Math.max(paint.ink((y0 + i) * w + x, body[1]), paint.ink((y0 + i) * w + x, body[2])) > 0.7) n++; }
     return all ? n / all : 0;
   };
+  /** nến q nối được với nến e bên cạnh @param {PeakCandle} q @param {PeakCandle} e */
+  const meets = (q, e) => q.a <= e.d + 2 && q.d >= e.a - 2 && Math.min(Math.abs(q.b - e.b), Math.abs(q.b - e.c), Math.abs(q.c - e.b), Math.abs(q.c - e.c)) <= near;
+  const end = dir < 0 ? out[0] : out[out.length - 1]; if (!end) return out;
+  ev.weigh(end.s, end.L); let e = ev.strongest(), at = end.s; // cây ngoài cùng, và ô của nó
   for (let more = true; more;) {
     more = false;
-    const end = dir < 0 ? out[0] : out[out.length - 1];
-    if (!end) break;
     /** @type {CellSlot[]} */
     const fresh = [];
-    ev.weigh(end.s, end.L); const e = ev.strongest();
     for (let t = 1; t <= 3 && !more; t++) {
-      const s = end.s + dir * t, L = place(s);
+      const s = at + dir * t, L = place(s);
       if (L + w0 < 0 || L < -bw * 0.5 || L + bw > w) break; // mép phải là trục giá nên nến bị cắt ở đó là nhãn
-      ev.weigh(s, L); const q = ev.strongest(); fresh.push({ s, L });
+      ev.weigh(s, L); let q = ev.strongest(); fresh.push({ s, L });
+      if (t === 1 && q.t >= GROW && !meets(q, e)) q = ev.beside(e, near); // ngay ô kế bên có gì đó rõ nhưng hở xa: hỏi xem ô ấy có cây nào nối được không
       const alone = spill(L - 2, q) <= 0.35 && spill(L + bw + 1, q) <= 0.35 && (bw + 4 >= p || spill(L + bw + 3, q) <= 0.35); // mực tràn sang hai bên thì là chữ hay nhãn
-      const meets = q.a <= e.d + 2 && q.d >= e.a - 2 && Math.min(Math.abs(q.b - e.b), Math.abs(q.b - e.c), Math.abs(q.c - e.b), Math.abs(q.c - e.c)) <= near;
-      if (q.t < GROW * t || q.d - q.a < least || !alone || !meets) continue;
+      if (q.t < GROW * t || q.d - q.a < least || !alone || !meets(q, e)) continue;
       if (dir < 0) out.unshift(...fresh.reverse()); else out.push(...fresh);
-      more = true;
+      more = true; e = q; at = s;
     }
   }
   return out;
@@ -125,28 +152,28 @@ function pens(real, up, thick) {
 function thread(cells, ev, { up, pen, cap, room, far }) {
   const n = ev.paint.rows;
   const thin = Math.max(1, pen);
-  /** @type {Array<{ from: Uint32Array | null, open: [null, Uint16Array, Uint16Array] }>} */
+  /** @type {Array<{ from: U32 | null, open: [null, U16, U16] }>} */
   const back = [];
-  // Tái sử dụng toàn bộ bộ đệm quy hoạch động (T, cặp ping-pong now/was, và 3 mảng trung gian của within) thay vì cấp phát mới ở mỗi nến.
+  // Các bộ đệm dùng lại cho mọi nến: T, ba mảng của within, và hai bảng điểm thay phiên nhau làm now, was.
   const T = new Float64Array(n + 1);
   const reach = new Float64Array(n + 1);
   const via = new Uint32Array(n + 1);
   const line = new Uint32Array(n + 1);
-  /** @type {[null, Float64Array, Float64Array]} */
-  const bufA = [null, new Float64Array(n + 1), new Float64Array(n + 1)];
-  /** @type {[null, Float64Array, Float64Array]} */
-  const bufB = [null, new Float64Array(n + 1), new Float64Array(n + 1)];
-  /** @type {[null, Float64Array, Float64Array] | null} */
+  /** @returns {[null, F64, F64]} */
+  const table = () => [null, new Float64Array(n + 1), new Float64Array(n + 1)];
+  const bufA = table();
+  const bufB = table();
+  /** @type {[null, F64, F64] | null} */
   let was = null;
   for (const { s, L } of cells) {
     const k2 = ev.weigh(s, L);
-    /** @type {[null, Float64Array, Float64Array]} */
+    /** @type {[null, F64, F64]} */
     const now = was === bufA ? bufB : bufA;
     now[1].fill(-Infinity);
     now[2].fill(-Infinity);
-    /** @type {[null, Uint16Array, Uint16Array]} */
+    /** @type {[null, U16, U16]} */
     const open = [null, new Uint16Array(n + 1), new Uint16Array(n + 1)];
-    /** @type {Uint32Array | null} */
+    /** @type {U32 | null} */
     let from = null;
     if (was) { // T[r]: điểm tốt nhất của các nến trước nếu nến này mở ở hàng r; from[r]: nến trước đóng ở đâu, màu gì
       from = new Uint32Array(n + 1);
@@ -261,7 +288,7 @@ function thread(cells, ev, { up, pen, cap, room, far }) {
 }
 
 /** T[r] thành điểm cao nhất của mọi hàng khác sau khi trừ slope cho mỗi hàng cách xa; from đi theo.
- * @param {Float64Array} T @param {Uint32Array} from @param {number} slope */
+ * @param {F64} T @param {U32} from @param {number} slope */
 function spread(T, from, slope) {
   for (let r = 1; r < T.length; r++) {
     const t = /** @type {number} */ (T[r - 1]) - slope;
@@ -279,8 +306,8 @@ function spread(T, from, slope) {
   }
 }
 
-/** Điểm cao nhất trong vòng room hàng quanh mỗi hàng, ghi vào top và at (tái sử dụng bộ đệm).
- * @param {Float64Array} T @param {Uint32Array} from @param {number} room @param {Float64Array} top @param {Uint32Array} at @param {Uint32Array} line */
+/** Điểm cao nhất trong vòng room hàng quanh mỗi hàng, ghi vào top và at.
+ * @param {F64} T @param {U32} from @param {number} room @param {F64} top @param {U32} at @param {U32} line */
 function within(T, from, room, top, at, line) {
   const n = T.length;
   let a = 0;

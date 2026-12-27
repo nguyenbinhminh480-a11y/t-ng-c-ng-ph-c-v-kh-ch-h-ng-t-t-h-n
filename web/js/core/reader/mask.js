@@ -1,19 +1,18 @@
 // Tô nhãn điểm ảnh theo một cặp màu nến, bỏ những thứ không phải nến (trục giá, vạch giá, cột khối lượng), rồi gom thành mảnh và dải.
-import { len2, median, minus, others, whole } from './color.js';
+import { apart, len2, median, minus, others, whole } from './color.js';
 
 const MISS = 0.33; // độ lệch màu cho phép, so với độ tương phản của nến
 
 const SPOT = 144; // khác nền từ mức này (bình phương khoảng cách màu) mới kể là có gì đó
-const NEAR = 2500; // khác nhau dưới mức này (bình phương khoảng cách màu) thì kể là một màu
+const NEAR = 2500; // dưới mức này thì kể là một màu
 
-/** Những điểm khác màu nền: nền chiếm phần lớn ảnh, nên mọi bước sau chỉ đi trên danh sách này. Cả trăm nghìn điểm như thế cũng chỉ mang vài nghìn màu,
- * nên các màu được đánh số để mỗi màu chỉ phải xét một lần: tone là số màu của từng điểm, tints là nơi gặp mỗi màu lần đầu, many là số điểm của mỗi màu.
- * @param {Pick<ReaderView, 'w' | 'h' | 'd'>} view @param {RgbTuple} bg @returns {MaskState} */
+/** Những điểm khác màu nền: mọi bước sau chỉ đi trên danh sách này. Cả trăm nghìn điểm cũng chỉ mang vài nghìn màu, nên các màu được đánh số để mỗi màu chỉ xét một lần:
+ * tone là số màu của từng điểm, tints là nơi gặp mỗi màu lần đầu, many là số điểm của mỗi màu. @param {Pixels} view @param {RgbTuple} bg @returns {MaskState} */
 export function spots({ w, h, d }, bg) {
-  const [r, g, b] = bg, px = whole(d), room = new Int32Array(w * h); let n = 0;
+  const px = whole(d), room = new Int32Array(w * h); let n = 0;
   for (let i = 0, last = -1, on = false; i < room.length; i++) {
     const c = /** @type {number} */ (px[i]);
-    if (c !== last) { const p = 4 * i; last = c; on = (/** @type {number} */ (d[p]) - r) ** 2 + (/** @type {number} */ (d[p + 1]) - g) ** 2 + (/** @type {number} */ (d[p + 2]) - b) ** 2 >= SPOT; }
+    if (c !== last) { last = c; on = apart(d, 4 * i, bg) >= SPOT; }
     if (on) room[n++] = i;
   }
   const at = room.slice(0, n), tone = new Int32Array(n), tints = new Int32Array(n), many = new Uint32Array(n); let k = 0;
@@ -32,7 +31,7 @@ export function spots({ w, h, d }, bg) {
 }
 
 /** m.lab: 0 không phải nến, 1 hoặc 2 theo màu; m.on: những điểm có nhãn. m.ink: độ khác nền từ 0 đến 255, so với độ tương phản của nến.
- * edges: màu viền của từng loại, khi khác màu ruột. enough: xem số điểm có nhãn và phần đúng hẳn màu nến rồi nói cặp màu này có đáng tô không; không đáng thì trả về false.
+ * edges: màu viền của từng loại, khi khác màu ruột. enough: với chừng này điểm có nhãn, chừng này phần đúng hẳn màu nến thì có đáng tô không; không đáng thì trả về false.
  * @param {MaskState} m @param {Uint8ClampedArray} d @param {RgbTuple} bg @param {ColorPair} pair @param {readonly RgbTuple[]} vivid @param {PairGuess['edges'] | undefined} [edges] @param {(n: number, purity: number) => boolean} [enough] @returns {boolean} */
 export function label(m, d, bg, pair, vivid, edges, enough = () => true) {
   const { tints, many } = m, u = minus(pair[0], bg), z = minus(pair[1], bg), kind = new Uint8Array(tints.length), shade = new Uint8Array(tints.length); // nhãn và mực của từng màu
@@ -43,7 +42,7 @@ export function label(m, d, bg, pair, vivid, edges, enough = () => true) {
     const [e1, e2] = edges ?? [null, null];
     if (!m.shared && (e1 || e2) && !(e1 && e2 && len2(minus(e1, e2)) < NEAR)) {
       /** @param {RgbTuple | null} e @param {number} p */
-      const off = (e, p) => e ? (/** @type {number} */ (d[p]) - e[0]) ** 2 + (/** @type {number} */ (d[p + 1]) - e[1]) ** 2 + (/** @type {number} */ (d[p + 2]) - e[2]) ** 2 : Infinity;
+      const off = (e, p) => e ? apart(d, p, e) : Infinity;
       for (let t = 0; t < tints.length; t++) if (!kind[t]) { const p = 4 * /** @type {number} */ (tints[t]), f1 = off(e1, p), f2 = off(e2, p); if (Math.min(f1, f2) < NEAR) { kind[t] = f1 <= f2 ? 1 : 2; all += /** @type {number} */ (many[t]); } }
     }
     if (!enough(all, m.purity)) return false;
@@ -51,7 +50,7 @@ export function label(m, d, bg, pair, vivid, edges, enough = () => true) {
   m.n = stamp(m, kind, shade); return true;
 }
 
-/** Xét từng màu trong ảnh: gần màu nến nào thì mang nhãn đó. u, z, rivals: hai màu nến và những màu khác, đã trừ nền. Trả về số điểm có nhãn, và trong đó bao nhiêu điểm đúng hẳn màu nến.
+/** Xét từng màu trong ảnh: gần màu nến nào thì mang nhãn đó. u, z, rivals: hai màu nến và những màu khác, đã trừ nền. all, pure: số điểm có nhãn, và số điểm đúng hẳn màu nến.
  * @param {MaskState} m @param {Uint8ClampedArray} d @param {RgbTuple} bg @param {RgbTuple} u @param {RgbTuple} z @param {readonly RgbTuple[]} rivals @param {Uint8Array} kind @param {Uint8Array} shade @returns {{ all: number, pure: number }} */
 function judge({ tints, many }, d, [br, bg, bb], u, z, rivals, kind, shade) {
   const [ur, ug, ub] = u, [zr, zg, zb] = z, ul = len2(u), zl = len2(z), scale = 200 / Math.sqrt(Math.min(ul, zl)); let pure = 0, all = 0;
@@ -82,34 +81,32 @@ function stamp({ at, tone, on, lab, ink }, kind, shade) {
   return n;
 }
 
-/** Trục giá bắt đầu ở cột nào: chỗ các vạch lưới ngang (liền hay đứt) cùng dừng lại, và đúng từng điểm thì là mép trái của nhãn giá.
- * Không có cả lưới lẫn nhãn thì tìm đường kẻ dọc ngăn trục. Từ cột này sang phải chỉ có số và nhãn. Không thấy gì thì trả về bề rộng ảnh.
- * @param {Pick<ReaderView, 'w' | 'h' | 'd'>} v @param {RgbTuple} bg @returns {number} */
-export function axis(v, bg) {
-  const x = gridEnd(v, bg), t = tag(v, bg);
-  return x === v.w && t === v.w ? fence(v, bg) : x === v.w || (t < v.w && Math.abs(t - x) <= Math.max(32, v.w * 0.06)) ? t : x;
+/** Trục giá bắt đầu ở cột nào: chỗ các vạch lưới ngang cùng dừng lại, đúng từng điểm thì là mép trái của nhãn giá; không có cả hai thì là đường kẻ dọc ngăn trục. Không thấy gì thì trả về bề rộng ảnh.
+ * past: trước cột này chắc chắn là nến, nên trục giá không thể bắt đầu ở đó. @param {Pixels} v @param {RgbTuple} bg @param {number} [past] @returns {number} */
+export function axis(v, bg, past = 0) {
+  /** @param {number} x */
+  const after = x => x < past ? v.w : x, x = after(gridEnd(v, bg)), t = tag(v, bg, past);
+  return x === v.w && t === v.w ? after(fence(v, bg)) : x === v.w || (t < v.w && Math.abs(t - x) <= Math.max(32, v.w * 0.06)) ? t : x;
 }
 
-/** Đường kẻ dọc ngăn trục giá: cột duy nhất trong ảnh có mực gần suốt chiều cao, nằm ở phần bên phải. Hai cột như thế trở lên thì là lưới.
- * @param {Pick<ReaderView, 'w' | 'h' | 'd'>} v @param {RgbTuple} bg @returns {number} */
-function fence({ w, h, d }, [r, g, b]) {
+/** Đường kẻ dọc ngăn trục giá: cột duy nhất có mực gần suốt chiều cao, nằm ở phần bên phải. Hai cột như thế trở lên thì là lưới. @param {Pixels} v @param {RgbTuple} bg @returns {number} */
+function fence({ w, h, d }, bg) {
   const tall = new Uint32Array(w);
-  for (let i = 0, p = 0; i < w * h; i++, p += 4) if ((/** @type {number} */ (d[p]) - r) ** 2 + (/** @type {number} */ (d[p + 1]) - g) ** 2 + (/** @type {number} */ (d[p + 2]) - b) ** 2 >= SPOT) tall[i % w] = /** @type {number} */ (tall[i % w]) + 1;
+  for (let i = 0; i < w * h; i++) if (apart(d, 4 * i, bg) >= SPOT) tall[i % w] = /** @type {number} */ (tall[i % w]) + 1;
   /** @type {number[]} */
   const at = []; tall.forEach((n, x) => { if (n >= h * 0.85 && !(x && /** @type {number} */ (tall[x - 1]) >= h * 0.85)) at.push(x); });
   const [x] = at;
   return at.length === 1 && x !== undefined && x > w * 0.6 ? x : w;
 }
 
-/** Chỗ lưới hết. Ở đó có kẻ vạch dọc đậm hơn lưới thì lấy đúng vạch ấy. Ảnh không có lưới thì trả về bề rộng ảnh.
- * @param {Pick<ReaderView, 'w' | 'h' | 'd'>} v @param {RgbTuple} bg @returns {number} */
+/** Chỗ lưới hết. Ở đó có kẻ vạch dọc đậm hơn lưới thì lấy đúng vạch ấy. Ảnh không có lưới thì trả về bề rộng ảnh. @param {Pixels} v @param {RgbTuple} bg @returns {number} */
 function gridEnd(v, bg) {
-  const { w, h, d } = v, [r, g, b] = bg, half = w >> 1, reach = Math.max(16, Math.round(w * 0.03)), tall = new Uint32Array(w), dots = new Uint32Array(h), px = whole(d); // tall, dots: mỗi cột, mỗi nửa hàng bên trái có bao nhiêu điểm khác nền
+  const { w, h, d } = v, half = w >> 1, reach = Math.max(16, Math.round(w * 0.03)), tall = new Uint32Array(w), dots = new Uint32Array(h), px = whole(d); // tall, dots: mỗi cột, mỗi nửa hàng bên trái có bao nhiêu điểm khác nền
   /** @type {number[]} */ const rows = [];
   /** @type {number[]} */ const faint = [];
   const sum = new Float64Array(w + 1);
   /** điểm này khác nền bao nhiêu, 0 khi coi như nền @param {number} i */
-  const far = i => { const p = 4 * i, f = (/** @type {number} */ (d[p]) - r) ** 2 + (/** @type {number} */ (d[p + 1]) - g) ** 2 + (/** @type {number} */ (d[p + 2]) - b) ** 2; return f >= SPOT ? Math.sqrt(f) : 0; };
+  const far = i => { const f = apart(d, 4 * i, bg); return f >= SPOT ? Math.sqrt(f) : 0; };
   for (let y = 0, i = 0, last = -1, on = false; y < h; y++) for (let x = 0; x < w; x++, i++) {
     const c = /** @type {number} */ (px[i]); if (c !== last) { last = c; on = far(i) > 0; }
     if (on) { tall[x] = /** @type {number} */ (tall[x]) + 1; if (x < half) dots[y] = /** @type {number} */ (dots[y]) + 1; }
@@ -147,29 +144,29 @@ function gridEnd(v, bg) {
   return x;
 }
 
-/** Nhãn giá: ô chữ nhật một màu ở sát mép phải, hàng trên và hàng dưới kín mít, ở giữa có chữ. Trả về mép trái của ô, hoặc bề rộng ảnh.
- * @param {Pick<ReaderView, 'w' | 'h' | 'd'>} view @param {RgbTuple} bg @returns {number} */
-function tag({ w, h, d }, [r, g, b]) {
+/** Nhãn giá: ô chữ nhật một màu ở sát mép phải, hàng trên và hàng dưới kín mít, ở giữa có chữ. Trả về mép trái của ô, hoặc bề rộng ảnh. Ô nào bắt đầu trước cột past thì là thứ khác, như nút Mua, nút Bán.
+ * @param {Pixels} view @param {RgbTuple} bg @param {number} past @returns {number} */
+function tag({ w, h, d }, bg, past) {
   /** @type {Array<{ p: number, x0: number, x1: number, y0: number, y1: number, rows: number, first: number, last: number }>} */
   const boxes = [];
   const least = Math.max(24, w * 0.025), px = whole(d); let plain = -1; // màu vừa xét xong là gần nền
-  /** @param {number} p @param {number} q @param {number} limit */
-  const near = (p, q, limit) => (/** @type {number} */ (d[p]) - /** @type {number} */ (d[q])) ** 2 + (/** @type {number} */ (d[p + 1]) - /** @type {number} */ (d[q + 1])) ** 2 + (/** @type {number} */ (d[p + 2]) - /** @type {number} */ (d[q + 2])) ** 2 < limit;
+  /** @param {number} p @param {number} q */
+  const near = (p, q) => (/** @type {number} */ (d[p]) - /** @type {number} */ (d[q])) ** 2 + (/** @type {number} */ (d[p + 1]) - /** @type {number} */ (d[q + 1])) ** 2 + (/** @type {number} */ (d[p + 2]) - /** @type {number} */ (d[q + 2])) ** 2 < 1600;
   for (let y = 0; y < h; y++) for (let x = Math.floor(w * 0.6), from = x; x < w; from = ++x) {
     const c = /** @type {number} */ (px[y * w + from]); if (c === plain) continue;
-    const p = 4 * (y * w + from); if ((/** @type {number} */ (d[p]) - r) ** 2 + (/** @type {number} */ (d[p + 1]) - g) ** 2 + (/** @type {number} */ (d[p + 2]) - b) ** 2 < 2500) { plain = c; continue; } // khác nền nhiều hơn mức sai số ở dòng dưới, kẻo nền cũng thành ô
-    while (x + 1 < w && near(p, 4 * (y * w + x + 1), 1600)) x++;
+    const p = 4 * (y * w + from); if (apart(d, p, bg) < NEAR) { plain = c; continue; } // khác nền nhiều hơn mức sai số của near, kẻo nền cũng thành ô
+    while (x + 1 < w && near(p, 4 * (y * w + x + 1))) x++;
     if (x - from < least || x - from > w / 4 || w - x > (x - from) * 0.4) continue;
     const slip = Math.max(3, (x - from) * 0.04), rise = Math.max(least, (x - from) * 0.3); // góc bo tròn làm hàng trên và hàng dưới ngắn đi; chữ ở giữa cao tới rise
-    const box = boxes.find(o => Math.abs(o.x0 - from) <= 3 && Math.abs(o.x1 - x) <= slip && y - o.y1 <= rise && near(p, o.p, 1600));
+    const box = boxes.find(o => Math.abs(o.x0 - from) <= 3 && Math.abs(o.x1 - x) <= slip && y - o.y1 <= rise && near(p, o.p));
     if (box) { box.last = y === box.y1 + 1 ? box.last + 1 : 1; if (box.last === y - box.y0 + 1) box.first = box.last; box.y1 = y; box.rows++; } else boxes.push({ p, x0: from, x1: x, y0: y, y1: y, rows: 1, first: 1, last: 1 }); // first, last: số hàng kín liền nhau ở trên cùng và dưới cùng
   }
-  const real = boxes.filter(o => { const tall = o.y1 - o.y0 + 1; return tall >= 7 && o.first >= 2 && o.last >= 2 && tall - o.rows >= tall * 0.25; });
+  const real = boxes.filter(o => { const tall = o.y1 - o.y0 + 1; return o.x0 >= past && tall >= 7 && o.first >= 2 && o.last >= 2 && tall - o.rows >= tall * 0.25; });
   return real.length ? Math.min(...real.map(o => o.x0)) : w;
 }
 
-/** Xoá vạch giá hiện tại: một hàng mực mỏng chạy suốt bề ngang, liền hay đứt nét. Để nguyên thì nó nối các nến lại, hoặc mỗi nét đứt thành một cây nến.
- * Nến của chart đi ngang cũng xếp thành hàng mỏng như thế, nên phải đủ ba dấu hiệu: không hở quãng nào dài, các mẩu cùng một dáng, các nét cùng một màu.
+/** Xoá vạch giá hiện tại: một hàng mực mỏng chạy suốt bề ngang, liền hay đứt nét, kẻo nó nối các nến lại hay mỗi nét đứt thành một cây nến.
+ * Chart đi ngang cũng xếp thành hàng mỏng, nên phải đủ ba dấu hiệu: không hở quãng nào dài, các mẩu cùng một dáng, các nét cùng một màu.
  * @param {MaskState} m */
 export function dropPriceLine({ w, h, on, n, lab, ink, run }) {
   const T = Math.max(4, Math.round(h / 250)), thin = new Uint32Array(h), form = new Uint16Array(w); // mẩu dọc cao tới T điểm là mỏng; thin: mỗi hàng có bao nhiêu điểm thuộc mẩu mỏng
@@ -207,11 +204,11 @@ export function dropPriceLine({ w, h, on, n, lab, ink, run }) {
   }
 }
 
-/** Gom các điểm cùng nhãn dính nhau thành mảnh: m.blobs, mảnh nào có điểm cao nhất thì đứng trước. Đếm luôn số điểm mỗi hàng (m.rows), hàng đầu và hàng cuối có điểm ở mỗi cột (m.head, m.foot).
+/** Gom các điểm cùng nhãn dính nhau thành mảnh: m.blobs, mảnh nào có điểm cao nhất thì đứng trước. m.rows: số điểm mỗi hàng; m.head, m.foot: hàng đầu, hàng cuối có điểm ở mỗi cột.
  * @param {MaskState} m */
 export function gather(m) {
   const { w, h, on, n, lab, rows, head, foot } = m; rows.fill(0); head.fill(h); foot.fill(-1);
-  // Vệt là các điểm cùng nhãn liền nhau trên một hàng. Hai vệt chạm nhau ở hai hàng kề nhau thì về chung một mảnh, mang số của vệt đứng trước.
+  // Vệt là các điểm cùng nhãn liền nhau trên một hàng. Hai vệt chạm nhau thì về chung một mảnh, mang số của vệt đứng trước.
   const from = new Int32Array(n), to = new Int32Array(n), own = new Int32Array(n);
   /** @param {number} r */
   const root = r => { while (own[r] !== r) r = own[r] = /** @type {number} */ (own[/** @type {number} */ (own[r])]); return r; };
@@ -238,7 +235,7 @@ export function gather(m) {
   m.blobs = blobs;
 }
 
-/** Mảnh đứng ở đáy dải này là cột (khối lượng, biểu đồ cột): nó cao hẳn lên, hoặc phía trên còn cây nến của nó. Nến của chart đi ngang cũng chung một đáy, nhưng lùn và phía trên trống trơn.
+/** Mảnh đứng ở đáy dải này là cột (khối lượng, biểu đồ cột): nó cao hẳn lên, hoặc phía trên còn cây nến của nó. Chart đi ngang cũng chung một đáy, nhưng nến lùn và phía trên trống trơn.
  * @param {MaskState} m @param {MaskBand} band @param {MaskBlob} b @returns {boolean} */
 function column({ h, head }, { y0, y1 }, b) {
   if (b.h > Math.max(4, h / 250, (y1 - y0) * 0.05)) return true;

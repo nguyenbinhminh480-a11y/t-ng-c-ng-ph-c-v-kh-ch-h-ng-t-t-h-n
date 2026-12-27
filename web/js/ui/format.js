@@ -1,6 +1,5 @@
-// Định dạng chữ và số hiển thị trên trang: ngày giờ, giá, phần trăm, dung lượng, dáng nến và tín hiệu bối cảnh.
+// Định dạng chữ và số hiển thị trên trang: ngày giờ, giá, phần trăm, dung lượng và tín hiệu bối cảnh.
 import { BreakoutSide, RoundProximity, UPPER } from '../core/context.js';
-import { BIG, ENGULF, HAMMER, INSIDE, SOLID, STAR, TINY, UP } from '../core/shape.js';
 
 /** @type {Record<string, string>} */
 export const TF_NAME = {
@@ -140,17 +139,6 @@ export const mb = bytes => (
 
 /** @param {number} bytes */
 export const big = bytes => (bytes >= 1e9 ? `${FMT_DEC1.format(bytes / 1e9)} GB` : mb(bytes));
-
-/** Mô tả hình dáng một cây nến từ mặt nạ cờ của core/shape.js.
- * @param {number} f */
-export const shapeName = f => [
-  f & ENGULF && `nhấn chìm ${f & UP ? 'tăng' : 'giảm'}`,
-  f & INSIDE && 'nằm trong nến trước',
-  f & TINY && 'doji',
-  f & BIG ? 'thân rất lớn' : f & SOLID && 'thân lớn',
-  f & HAMMER && 'râu dưới dài',
-  f & STAR && 'râu trên dài',
-].filter(Boolean).join(', ') || 'bình thường';
 
 /** @param {number} v */
 const formatWholePct = v => `${FMT_INT.format(100 * v)}%`;

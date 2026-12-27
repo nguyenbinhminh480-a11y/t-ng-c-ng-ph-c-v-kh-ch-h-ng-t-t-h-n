@@ -101,7 +101,9 @@ test('bảng màu dự phòng của canvas trong draw.js khớp từng mã hex v
 
 test('di động: khoá chống phóng to khung hình, ô nhập >=16px ở mọi hướng cảm ứng và tối ưu mượt cuộn', async () => {
   const html = file('index.html');
-  assert.match(html, /<meta name="viewport" content="[^"]*maximum-scale=1[^"]*user-scalable=no[^"]*viewport-fit=cover[^"]*">/);
+  assert.match(html, /<meta name="viewport" content="[^"]*viewport-fit=cover[^"]*">/);
+  // Khoá bằng touch-action chứ không bằng user-scalable=no trong thẻ viewport: Safari trên iPhone bỏ qua thẻ đó, còn chuẩn tiếp cận thì coi nó là lỗi.
+  assert.match(CSS, /html,body\{[^}]*touch-action:pan-x pan-y/, 'chụm hai ngón hay chạm đúp ở đâu cũng không được phóng to khung hình');
   assert.match(CSS, /@media\(pointer:coarse\)\{[^\n]*font-size:16px/, 'mọi thiết bị cảm ứng phải giữ ô nhập >= 16px để Safari không tự phóng to');
   assert.match(CSS, /@media\(pointer:coarse\)\{[^\n]*min-height:44px/, 'nút chính trên cảm ứng phải đạt vùng chạm tối thiểu 44px');
   assert.match(CSS, /touch-action:manipulation/, 'phải chặn trễ và phóng to chạm đúp bằng touch-action:manipulation');

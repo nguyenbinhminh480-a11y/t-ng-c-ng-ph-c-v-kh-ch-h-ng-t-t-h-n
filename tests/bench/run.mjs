@@ -1,5 +1,6 @@
 // Đo độ chính xác của bộ đọc ảnh trên chart vẽ bằng Lightweight Charts (TradingView) và KLineChart (kiểu Binance). Mỗi ảnh vẽ gì: recipe.mjs.
 //   node tests/bench/run.mjs moc [2-56]                           những ảnh đã cất trong tests/bench/anh so với tests/moc.json: kém mốc là hỏng (hoặc xem kỹ một ảnh)
+//                                                                 mỗi ảnh còn được khoanh hai vùng, xem parts(); tests/bench/khac là ảnh không phải chart nến, phải bị từ chối
 //   SO=HEAD node tests/bench/run.mjs moc                          cũng những ảnh đó, mã đang sửa so với bản đã commit: ảnh nào tốt lên, ảnh nào kém đi
 //   SO=HEAD SEED=16,17,18 node tests/bench/run.mjs 80             mã đang sửa so với bản đã commit, trên cùng những ảnh, từng ảnh một
 //   SEED=2 node tests/bench/run.mjs 80                            bộ 2, in từng ảnh chưa đúng
@@ -12,15 +13,17 @@ import http from 'node:http';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { execFileSync } from 'node:child_process';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { dice } from '../draw-chart.js';
 const { chromium } = createRequire(import.meta.url)('playwright');
 const S = import.meta.dirname, ROOT = path.resolve(S, '../..'), WEB = path.join(ROOT, 'web');
 const { BLOCKS, common, few, odd } = await import(`${S}/recipe.mjs`), { decode } = await import(`${WEB}/js/core/codec.js`), { scan } = await import(`${WEB}/js/core/match.js`), { prepare } = await import(`${WEB}/js/core/score.js`);
 
 const [mode, arg] = process.argv.slice(2), { SO, SEED = '1', LA, IT } = process.env, FIX = mode === 'fixtures', MOC = mode === 'moc', CAT = mode === 'cat', ONE = !FIX && arg != null;
-const seeds = SEED.split(',').map(Number), count = ONE ? 1 : +mode || (LA || IT ? 96 : 80), KHO = `${S}/anh`;
+const seeds = SEED.split(',').map(Number), count = ONE ? 1 : +mode || (LA || IT ? 96 : 80), KHO = `${S}/anh`, KHAC = `${S}/khac`;
 const FIXTURES = ['1-1', '1-13', '1-24', '1-31', '1-44', '1-53', '1-59', '1-77', '5-37'].filter(k => !arg || k === arg || k === `1-${arg}`);
-const jobs = MOC ? JSON.parse(await readFile(`${KHO}/de.json`, 'utf8')).filter(d => !arg || d.key === arg) : FIX ? FIXTURES.map(k => k.split('-').map(Number)) : seeds.flatMap(s => ONE ? [[s, +arg]] : [...Array(count).keys()].map(id => [s, id]));
+const others = MOC ? (await readdir(KHAC)).map(f => ({ key: f.replace('.webp', ''), file: f, other: true })) : [];
+const jobs = MOC ? [...JSON.parse(await readFile(`${KHO}/de.json`, 'utf8')), ...others].filter(d => !arg || d.key === arg) : FIX ? FIXTURES.map(k => k.split('-').map(Number)) : seeds.flatMap(s => ONE ? [[s, +arg]] : [...Array(count).keys()].map(id => [s, id]));
 
 const OLD = SO && `/goc/js/${execFileSync('git', ['ls-tree', '--name-only', SO, 'web/js/core/reader.js'], { cwd: ROOT }).length ? 'core/' : ''}reader.js`; // bản cũ hơn để bộ đọc ngay trong web/js
 const shots = new Map(), mime = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp' };
@@ -34,6 +37,16 @@ await new Promise(r => srv.on('listening', r));
 
 const blocks = {}, P = ['o', 'h', 'l', 'c'];
 for (const f of BLOCKS) blocks[f] = decode(await readFile(`${WEB}/data/btc/${f}.bin`));
+
+// Trên mỗi ảnh đã cất, hai vùng khoanh luôn ở một chỗ: một vùng ôm sát vài nến nguyên vẹn, mép vùng hay cắt ngang nến bên cạnh như khi khoanh bằng ngón tay; một vùng không có nến nào, là trục giá hoặc dải chữ phía trên nến.
+function parts({ key, tag }, T, K) {
+  const [W, H] = tag.match(/(\d+)x(\d+)@/).slice(1).map(v => Math.round(v * K)), rnd = dice([...key].reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) % 1e9, 7)); for (let i = 0; i < 5; i++) rnd();
+  const p = (T.at(-1).x - T[0].x) / (T.length - 1), sizes = [3, 4, 5, 6, 8, 12, 20, 40].filter(k => k <= T.length), k = sizes[Math.floor(rnd() * sizes.length)], from = Math.floor(rnd() * (T.length - k + 1)), some = T.slice(from, from + k);
+  const box = (x0, y0, x1, y1) => { const x = Math.max(0, Math.round(x0)), y = Math.max(0, Math.round(y0)); return { x, y, w: Math.min(W, Math.round(x1)) - x, h: Math.min(H, Math.round(y1)) - y }; }, away = () => (5 + 35 * rnd()) * K;
+  const left = some[0].x - p * (0.5 + 0.95 * rnd()), right = some.at(-1).x + p * (0.5 + 0.95 * rnd()), tight = rnd() < 0.6, high = Math.max(...some.map(t => t.h)), low = Math.min(...some.map(t => t.l));
+  const axis = box(T.at(-1).x + p + 6 * K, 0, W, H), above = box(0, 0, W, -Math.max(...T.map(t => t.h)) - 6 * K), bare = (rnd() < 0.5 ? [axis, above] : [above, axis]).find(b => b.w >= 40 && b.h >= 24);
+  return [{ T: some, box: tight ? box(left, -high - away(), right, -low + away()) : box(left, 0, right, H) }, ...bare ? [{ T: [], box: bare }] : []];
+}
 
 // Đưa ảnh lên máy chủ thử, kèm toạ độ thật của từng nến trên ảnh cuối cùng. Ảnh đã cất thì có sẵn, ảnh mới thì vẽ.
 async function sheet(p, c) {
@@ -51,7 +64,7 @@ function rank(c, T, cs) {
 }
 
 // Chấm một lần đọc: bao nhiêu nến đúng cả bốn giá trong khoảng 2 pixel, và nến đọc được có tìm lại đúng đoạn gốc không.
-function grade(c, T, K, o) {
+function grade(c, T, K, o, search = true) {
   const out = { key: c.key, tag: c.tag, ms: o.ms, err: o.error, hit: 0, rank: -1 };
   if (!o.candles) return out;
   const near = x => o.candles.reduce((a, b) => Math.abs(b.x - x) < Math.abs(a.x - x) ? b : a), bad = [];
@@ -66,13 +79,26 @@ function grade(c, T, K, o) {
     sum += d; seen++;
   });
   Object.assign(out, { got: o.candles.length, extra: o.candles.length - T.length, hit: hit / T.length, px: sum / seen, bad: bad.slice(0, 6) });
-  out.rank = rank(c, T, o.candles); return out;
+  if (search) out.rank = rank(c, T, o.candles); return out;
 }
 
-const res = [], old = [], de = [], lost = [], t0 = Date.now(); let chrome = '';
+// Chấm một vùng khoanh. Không có nến thì phải báo lỗi. Có nến thì mọi nến nguyên vẹn trong vùng phải đúng cả bốn giá, và không có cây nào đứng ở chỗ vốn trống; nến bên cạnh bị mép vùng cắt ngang thì đọc ra hay không cũng được.
+function whole(c, T, some, K, o) {
+  if (!some.length || !o.candles) return !some.length && !!o.error;
+  const own = o.candles.filter(g => !T.some(t => !some.includes(t) && Math.abs(t.x - g.x) <= o.pitch * .45)), g = grade(c, some, K, { ...o, candles: own }, false); return own.length > 0 && g.hit === 1 && !g.extra;
+}
+
+const res = [], old = [], de = [], lost = [], more = [], t0 = Date.now(); let chrome = ''; // more: vùng khoanh và ảnh không phải chart, mỗi thứ chỉ có đạt hay không
 async function one(p, c) {
-  const { url, K, T } = await sheet(p, c), found = r => r.rank === 0;
-  const [o, was] = await p.evaluate(a => window.read(...a), [url, c.scale ?? 1, c.q ?? 0, CAT ? 'tệp' : FIX || ONE, ['/web/js/core/reader.js', ...SO ? [OLD] : []]]), g = grade(c, T, K, o), before = SO ? grade(c, T, K, was) : g;
+  const readers = ['/web/js/core/reader.js', ...SO ? [OLD] : []];
+  if (c.other) { const [o, was = o] = await p.evaluate(a => window.read(...a), [`/khac/${c.file}`, 1, 0, false, readers]); more.push({ kind: 'ảnh không phải chart nến', key: c.key, ok: !!o.error, was: !!was.error }); return; }
+  const { url, K, T } = await sheet(p, c), found = r => r.rank === 0, cuts = MOC ? parts(c, T, K) : [];
+  const [o, was = o] = await p.evaluate(a => window.read(...a), [url, c.scale ?? 1, c.q ?? 0, CAT ? 'tệp' : FIX || ONE, readers, cuts.map(x => x.box)]);
+  cuts.forEach(({ T: some, box }, i) => {
+    const now = whole(c, T, some, K, o.parts[i]);
+    more.push({ kind: some.length ? 'khoanh sát vài nến' : 'vùng không có nến', key: `${c.key} @${Object.values(box)}`, ok: now, was: was === o ? now : whole(c, T, some, K, was.parts[i]) });
+  });
+  const g = grade(c, T, K, o), before = SO ? grade(c, T, K, was) : g;
   shots.delete(url);
   if (!MOC && !FIX && !(found(g) && found(before)) && rank(c, T, T)) { lost.push(c.key); return; } // chính những nến thật cũng không tìm lại được đoạn này, như lúc sàn bảo trì giá nằm yên: đề không có lời giải
   res.push(g); old.push(before);
@@ -114,15 +140,18 @@ if (SO) {
   for (const k of Object.keys(got).slice(1)) console.log(`${k}: ${was[k]} -> ${got[k]}`);
   const ms = a => Math.round(a.reduce((s, r) => s + r.ms, 0) / a.length); console.log(`thời gian đọc một ảnh: ${ms(old)} -> ${ms(res)} ms`);
   for (const [k, a] of Object.entries(rows)) console.log(`${k}: ${a.length}${a.length ? '\n' : ''}${a.join('\n')}`);
+  for (const [name, a] of Map.groupBy(more, r => r.kind)) { const list = f => a.filter(f).map(r => r.key).sort().join('  ') || '—'; console.log(`${name}: đạt ${a.filter(r => r.was).length} -> ${a.filter(r => r.ok).length} trong ${a.length}. Hỏng đi: ${list(r => r.was && !r.ok)}. Đạt thêm: ${list(r => !r.was && r.ok)}`); }
 } else if (MOC && !ONE) {
   const marks = JSON.parse(await readFile(`${ROOT}/tests/moc.json`, 'utf8')), better = [], worse = [];
   console.log(`tìm lại đúng đoạn gốc: ${res.filter(found).length}/${res.length} ảnh`);
-  for (const [name, a] of Map.groupBy(res.sort(byKey), kind)) for (const [k, v] of Object.entries(tally(a))) {
-    const base = marks[name][k]; console.log(`${name}, ${k}: ${v} (mốc ${base})`);
+  const all = [...[...Map.groupBy(res.sort(byKey), kind)].map(([name, a]) => [name, tally(a)]), ...[...Map.groupBy(more, r => r.kind)].map(([name, a]) => [name, { 'đo bao nhiêu': a.length, 'đạt': a.filter(r => r.ok).length }])];
+  for (const [name, marked] of all) for (const [k, v] of Object.entries(marked)) {
+    const base = marks[name]?.[k]; console.log(`${name}, ${k}: ${v} (mốc ${base})`);
     if (v > base) better.push(`${name}, ${k}`); else if (!(v >= base)) worse.push(`${name}, ${k}`);
   }
   if (better.length) console.log(`TỐT HƠN MỐC. Hãy ghi số mới vào tests/moc.json và README để lần sau không ai làm kém đi: ${better.join('; ')}`);
   if (worse.length) { console.log(`KÉM HƠN MỐC: ${worse.join('; ')}. Ảnh nào kém đi: SO=HEAD node tests/bench/run.mjs moc`); process.exitCode = 1; }
+  for (const [name, a] of Map.groupBy(more.filter(r => !r.ok).sort(byKey), r => r.kind)) console.log(`${name}, chưa đạt: ${a.map(r => r.key).join('  ')}`);
   console.log(`Chromium ${chrome}, ${((Date.now() - t0) / 1000).toFixed(0)} giây. Không tìm ra: ${res.sort(byKey).filter(r => !found(r)).map(r => r.key).join(' ')}. Đọc chưa đủ 95%: ${res.filter(r => !good(r)).map(r => r.key).join(' ')}`);
 } else if (!ONE && !FIX) {
   console.log(`${Object.entries(got).map(e => e.join(': ')).join(', ')}; ${((Date.now() - t0) / 1000).toFixed(0)} giây. Những ảnh chưa đúng:`);

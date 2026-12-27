@@ -126,6 +126,14 @@ Vì vậy trang chỉ cho xem từng đoạn đã diễn ra thế nào, không �
 
 Nến lệch thường chỉ sai vài điểm ảnh ở đầu râu. Cột cuối đáng tin hơn hai cột đầu, vì 432 ảnh kia đã được xem đi xem lại khi chỉnh bộ đọc.
 
+Khoanh vùng cũng được đo, vì không có nến mà vẫn ra nến thì tệ hơn báo lỗi:
+
+| Thử gì | Đạt |
+|---|---|
+| Khoanh sát 3 đến 40 nến trên mỗi ảnh: mọi nến nguyên vẹn trong vùng đều đúng cả bốn giá | 362/432 |
+| Khoanh nhầm vào trục giá hay dòng chữ phía trên nến: báo lỗi, không bịa nến | 430/432 |
+| Đưa ảnh không phải chart nến (sổ lệnh, bảng giá, lịch lãi lỗ, bản đồ nhiệt, tin nhắn…): báo lỗi, không bịa nến | 30/31 |
+
 Chưa đo trên ảnh chụp màn hình thật của người dùng; kết quả ở đó có thể kém hơn.
 
 ### Dành cho người phát triển

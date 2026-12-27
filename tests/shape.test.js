@@ -4,11 +4,14 @@ import assert from 'node:assert/strict';
 import { TINY, BIG, UP, DOWN, SOLID, ENGULF, INSIDE, HAMMER, STAR, looks, banned, clashes, against, unlike } from '../web/js/core/shape.js';
 import { scan } from '../web/js/core/match.js';
 import { prepare } from '../web/js/core/score.js';
-import { shapeName } from '../web/js/ui/format.js';
 import { clashes as judge, shapes, named } from './oracle.js';
 
 const NAMES = { doji: TINY, lớn: BIG, đặc: SOLID, 'nhấn chìm': ENGULF, 'nằm trong': INSIDE, búa: HAMMER, 'sao băng': STAR, tăng: UP, giảm: DOWN };
 const say = f => Object.keys(NAMES).filter(k => f & NAMES[k]).join(', ');
+const shapeName = f => [ // như named() của oracle.js, nhưng đọc từ cờ của core/shape.js
+  f & ENGULF && `nhấn chìm ${f & UP ? 'tăng' : 'giảm'}`, f & INSIDE && 'nằm trong nến trước', f & TINY && 'doji',
+  f & BIG ? 'thân rất lớn' : f & SOLID && 'thân lớn', f & HAMMER && 'râu dưới dài', f & STAR && 'râu trên dài',
+].filter(Boolean).join(', ') || 'bình thường';
 // Nến nền: biên độ 100, thân 50, để biên độ trung bình của đoạn xấp xỉ 100.
 const FILL = [[1000, 1075, 975, 1050], [1050, 1125, 1025, 1100], [1100, 1125, 1025, 1050], [1050, 1075, 975, 1000]], plain = [...FILL, ...FILL];
 const last = (...tail) => looks([...plain, ...tail].flat(), 0, plain.length + tail.length).at(-1);
@@ -28,7 +31,7 @@ test('gọi đúng tên từng dáng nến dựng tay', () => {
   ]) assert.equal(say(last(...candles)), name);
 });
 
-test('tên dáng ghi trên trang đúng với hình: nhấn chìm không thành nằm trong, doji không thành nến lớn', () => {
+test('mỗi cây một tên, đúng với lời giải viết lại trong oracle.js: nhấn chìm không thành nằm trong, doji không thành nến lớn', () => {
   const r = dice(21), seen = new Set();
   for (let round = 0; round < 3000; round++) {
     const n = 5 + Math.floor(r() * 16), a = tiny(n, r), want = shapes(a).map(named), got = [...looks(a, 0, n)].map(shapeName);

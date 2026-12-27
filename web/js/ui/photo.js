@@ -14,7 +14,7 @@ const PICK_RADIUS_PX = 4;
 const MOST = 60e6; // MOST điểm ảnh: ảnh chụp 50 triệu điểm của điện thoại vẫn mở được
 /** @type {Record<'null' | 'crop' | 'pick', readonly string[]>} */
 const HINT = {
-  null: ['Dán (Ctrl+V) hoặc thả ảnh · xử lý tại máy'],
+  null: [globalThis.matchMedia?.('(hover:hover)').matches ? 'Dán (Ctrl+V) hoặc thả ảnh · xử lý tại máy' : 'Ảnh được đọc ngay trên máy này'], // máy cảm ứng không có Ctrl, không thả ảnh vào được
   crop: ['Kéo trên ảnh hoặc chạm hai góc đối diện để khoanh vùng có nến.', 'Chạm vào góc đối diện.'],
   pick: ['Chạm vào thân nến TĂNG, rồi chạm vào thân nến GIẢM.', 'Đã nhận màu tăng · chạm vào thân nến GIẢM.'],
 };
@@ -118,6 +118,7 @@ export class Photo {
     this.picks = [];
     this.cursor = null;
     this.editor.reset();
+    this.#ask(0);
   }
   /** @returns {[number, number]} */
   #middle() {
