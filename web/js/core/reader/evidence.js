@@ -9,7 +9,7 @@ import { median } from './color.js';
 const BODY = 1.4; // hai bên râu có mực hay không nói rõ hơn chính cột râu
 export const IDLE = 0.03; // hoà nhau thì coi là ngoài nến, không phải râu
 const ROWS = 3; // ít hàng hơn thế thì không đủ để nói râu lệch
-const VOID = 30; // nến không đứt quãng: khe trống dày hơn nét râu là hết nến, thứ ở bên kia khe là mũi tên hay chữ
+const VOID = 30; // nến không đứt quãng: gặp hàng trống là hết nến, thứ ở bên kia là mũi tên hay chữ. Nét vẽ càng dày thì hàng trống càng nặng ký
 /** mức mực 0..1 thành điểm -1..1 @param {number} x */
 const sure = x => Math.max(-1, Math.min(1, (x - 0.5) * 3));
 
@@ -73,7 +73,7 @@ export class Evidence {
    * @param {number} L @returns {[number, number]} râu lệch mấy cột, và cột bên cạnh giữ phần mực còn lại: -1, 1 hoặc 0 */
   #lean(L) {
     const { paint } = this, { w, y0, rows, bw, w0, w1, gap } = paint, pad = bw > 9 ? 3 : 1;
-    if (w0 < 2 + pad || w1 > bw - 3 - pad || L < 0 || L + bw > w) return [0, 0];
+    if (w0 < 1 + pad || w1 > bw - 2 - pad || L < 0 || L + bw > w) return [0, 0];
     /** @type {[number, number, number]} */
     const sum = [0, 0, 0]; let n = 0; // mực trong nét râu nếu nét lệch trái một cột, không lệch, lệch phải một cột
     for (let i = 0; i < rows; i++) {

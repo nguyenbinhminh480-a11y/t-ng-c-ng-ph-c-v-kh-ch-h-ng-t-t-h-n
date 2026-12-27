@@ -70,9 +70,9 @@ test('ảnh không phải chart thì báo lỗi, không bịa nến', () => {
 });
 
 const prices = list => list.flatMap(c => [c.o, c.h, c.l, c.c]);
-// Đọc ảnh vẽ từ candles theo kiểu how: phải ra đủ nến, mỗi số lệch không quá một điểm ảnh.
-function exact(candles, how, say) {
-  const { img, truth } = drawChart(candles, how), { candles: got, colors } = readChart(img);
+// Đọc ảnh vẽ từ candles theo kiểu how: phải ra đủ nến, mỗi số lệch không quá một điểm ảnh. more: vẽ thêm gì lên ảnh trước khi đọc.
+function exact(candles, how, say, more = () => {}) {
+  const { img, truth } = drawChart(candles, how); more(img, truth); const { candles: got, colors } = readChart(img);
   assert.equal(got.length, truth.length, `${say}: số nến`);
   got.forEach((g, i) => { for (const k of ['x', 'o', 'h', 'l', 'c']) assert.ok(Math.abs(g[k] - truth[i][k]) <= 1.01, `${say}: nến ${i + 1} (${candles[i].name ?? 'thường'}): ${k} đọc ra ${g[k].toFixed(1)}, đúng là ${truth[i][k]}`); });
   return { got, truth, colors };
@@ -111,6 +111,20 @@ test('chữ hay logo cùng màu nến nằm lạc xa cả dãy thì không thàn
 test('dòng chữ đứng ngay trước nến đầu thì không thành nến, dù cùng màu nến và đều như nhịp nến', () => {
   for (const ink of [ASH, GREEN]) for (const [n, pitch, body] of [[6, 8, 7], [8, 16, 13], [12, 8, 5]]) for (const many of [6, 9]) for (const y of [220, 240])
     exact(market(n, dice(2)), { pitch, body, pad: 200, dark: false, text: { ink, n: many, x: 194 - 8 * many, y } }, `${n} nến nhịp ${pitch}, ${many} chữ ${ink === ASH ? 'xám' : 'màu nến'}, hàng ${y}`);
+});
+
+test('nhãn giá viết ngay trước nến đầu, chữ số cao thấp khác nhau, thì không thành nến', () => {
+  const glyphs = [[[0, 0, 8, 2], [5, 2, 2, 6], [3, 8, 2, 8]], [[1, 0, 5, 2], [0, 2, 2, 12], [1, 14, 6, 2], [6, 8, 2, 6]], [[0, 14, 2, 5]], [[0, 0, 7, 2], [6, 2, 2, 5], [2, 7, 5, 2], [6, 9, 2, 5], [0, 14, 7, 2]], [[1, 0, 6, 2], [0, 2, 2, 5], [6, 2, 2, 12], [1, 7, 6, 2], [1, 14, 5, 2]]]; // 7 6 , 3 9
+  for (const [n, seed] of [[7, 7], [9, 7], [12, 8]]) for (const rise of [30, 80]) for (const before of [5, 6, 7]) { // chữ đen nét mềm: mép chữ pha với nền thành màu gần giống nến xanh
+    const cs = market(n, dice(seed)).map(c => ({ o: c.o * 4, h: c.h * 4, l: c.l * 4, c: c.c * 4 }));
+    exact(cs, { pitch: 16, body: 14, pen: 2, dark: false, pad: 200 }, `${n} nến, dãy ${seed}, nhãn cao hơn ${rise}, trước ${before} nhịp`, (img, truth) => glyphs.forEach((parts, i) => parts.forEach(([x, y, w, h]) => {
+      for (let j = 0; j < h; j++) for (let q = 0; q < w; q++) img.data.set(j && q && j < h - 1 && q < w - 1 ? [19, 23, 34, 255] : [137, 139, 144, 255], 4 * ((6 - truth[0].l - rise + y + j) * img.width + 200 + (i - before) * 16 + x + q));
+    })));
+  }
+});
+
+test('màn hình phóng to theo số lẻ: vài nến có râu lệch một cột thì vẫn đọc đủ râu, thân hẹp cũng vậy', () => {
+  for (const body of [5, 6, 7, 8, 9, 10, 11, 12]) for (const [pen, side] of [[1, 1], [1, -1], [2, 1], [2, -1]]) if (body >= 5 * pen) exact(market(60, dice(body)), { pitch: body + 3, body, pen, lean: i => i % 4 === 1 ? side : 0 }, `thân ${body}, nét ${pen}, lệch ${side}`);
 });
 
 test('nến cuối thân mỏng nằm ngay trên vạch giá vẫn được nhận', () => {
