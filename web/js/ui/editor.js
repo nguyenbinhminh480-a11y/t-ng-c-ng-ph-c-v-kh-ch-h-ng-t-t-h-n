@@ -188,6 +188,7 @@ export class Editor {
       }
     };
     $('ed-undo').onclick = () => {
+      this.nudge = null;
       const prevSel = this.doc.popUndo();
       if (prevSel !== null) {
         this.sel = prevSel;
@@ -362,6 +363,7 @@ export class Editor {
     const way = WAY[e.key];
     if (this.sel < 0 || e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key === 'Escape' || e.key === 'Enter') {
+      this.nudge = null;
       if (e.key === 'Escape') this.select(-1);
       this.leave();
     } else if (way?.[0]) {
