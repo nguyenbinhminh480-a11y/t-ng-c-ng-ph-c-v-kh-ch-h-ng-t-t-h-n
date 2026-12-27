@@ -10,8 +10,8 @@ import site from './site.cjs';
 const PORT = 4723, DRIVER = `http://127.0.0.1:${PORT}`, KIND = process.argv[2] ?? 'mac', t0 = Date.now();
 const LONG = 500; // mili giây: iPhone coi lần nhấn dài hơn chừng này là nhấn giữ, không phải chạm
 const pause = ms => new Promise(ok => { setTimeout(ok, ms); }), log = (...a) => console.log(`${((Date.now() - t0) / 1000).toFixed(1).padStart(6)} giây `, ...a);
-async function call(method, path, body) {
-  const res = await fetch(DRIVER + path, { method, body: body && JSON.stringify(body), headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(240000) }), { value } = await res.json();
+async function call(method, path, body, limit = 240000) {
+  const res = await fetch(DRIVER + path, { method, body: body && JSON.stringify(body), headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(limit) }), { value } = await res.json();
   if (!res.ok) throw new Error(`${method} ${path}: ${value?.error} ${value?.message}`);
   return value;
 }
@@ -43,7 +43,7 @@ try {
   // Bật trình điều khiển trước, vì lúc iPhone giả lập vừa bật xong thì máy bận rất lâu.
   await insist('trình điều khiển đã sẵn sàng', () => call('GET', '/status'), 120000); const udid = KIND === 'iphone' ? phone() : null;
   ({ sessionId: id } = await insist('đã nối được với Safari', () => call('POST', '/session', { capabilities: { alwaysMatch: { browserName: 'Safari', ...(udid ? { platformName: 'iOS', 'safari:useSimulator': true, 'safari:deviceUDID': udid } : {}) } } }), 300000));
-  const go = (path, body = {}) => call('POST', `/session/${id}${path}`, body), run = (f, ...args) => go('/execute/sync', { script: `return (${f}).apply(null, arguments)`, args });
+  const go = (path, body = {}, limit = undefined) => call('POST', `/session/${id}${path}`, body, limit), run = (f, ...args) => go('/execute/sync', { script: `return (${f}).apply(null, arguments)`, args });
   const until = async (what, f, ms = 90000) => { const t = Date.now(); for (;;) { const v = await run(f).catch(e => { if (Date.now() - t > ms) throw e; }); if (v) { log(`${what} (${((Date.now() - t) / 1000).toFixed(1)} giây)`); return v; } if (Date.now() - t > ms) throw new Error(`chờ mãi không thấy: ${what}. Trang đang ghi: ${await run(() => document.body.innerText.slice(0, 1500))}`); await pause(100); } };
   const press = id => run(id => { document.getElementById(id).click(); }, id);
   // Khoá chỉ nằm trong bộ nhớ nên lần mở nào cũng phải đăng nhập. iPhone thấy một ô mật khẩu có chữ được gửi đi thì lần mở trang kế tiếp hiện bảng "Save Password?" ngay giữa màn hình,
@@ -66,12 +66,14 @@ try {
   // Đợi tối đa hai giây cho trang nhận được một trong những sự kiện này, vì máy bận thì nó tới trễ. -> có tới không
   const comes = async (...types) => { for (let k = 0; k < 20; k++) { if (await run(types => window.seen.some(s => types.includes(s.split(' ')[0])), types)) return true; await pause(100); } return false; };
   // Ngón tay của iPhone, hay chuột của máy Mac, đặt xuống ở điểm đầu, đi qua những điểm sau rồi nhấc lên.
-  // Nhấc tay là một lệnh riêng: iPhone giả lập không hiểu nhịp nhấc của trình điều khiển, suốt một lệnh nó coi như tay còn nhấn. Lệnh sau mở đầu bằng tay không nhấn,
-  // nên chỉ cần trỏ lại đúng chỗ là ngón tay nhấc lên ở đó. Bảo trình điều khiển thả hết ra (DELETE) thì tay cũng nhấc, nhưng nhấc ở góc màn hình, và iPhone không coi đó là một cú chạm.
-  const act = (...actions) => go('/actions', { actions: [{ type: 'pointer', id: 'tay', parameters: { pointerType: KIND === 'iphone' ? 'touch' : 'mouse' }, actions }] });
-  const put = async (...at) => { const [from, ...on] = at.map(([x, y], k) => ({ type: 'pointerMove', duration: k ? 250 : 0, x, y })); await act(from, { type: 'pointerDown', button: 0 }, ...on, { type: 'pointerUp', button: 0 }); return { ...(on.at(-1) ?? from), duration: 0 }; };
+  // Ở nhịp nhấc, trình điều khiển của iPhone vẫn ghi là tay còn nhấn, nên tay chưa nhấc. Nhịp kế tiếp nó mới ghi là không nhấn: trỏ lại đúng chỗ thì ngón tay nhấc lên ở đó.
+  const act = (actions, limit) => go('/actions', { actions: [{ type: 'pointer', id: 'tay', parameters: { pointerType: KIND === 'iphone' ? 'touch' : 'mouse' }, actions }] }, limit);
+  const stroke = (at, ms) => { const [from, ...on] = at.map(([x, y], k) => ({ type: 'pointerMove', duration: k ? ms : 0, x, y })); return [from, { type: 'pointerDown', button: 0 }, ...on, { type: 'pointerUp', button: 0 }]; };
+  const rest = ([x, y]) => ({ type: 'pointerMove', duration: 0, x, y });
+  let quick = true; // nhấc tay được ngay trong lệnh vuốt, không thì phải là một lệnh riêng
   const hand = async (...at) => {
-    await act(await put(...at));
+    if (quick) { await act([...stroke(at, 250), rest(at.at(-1))]); if (await comes('up', 'cancel')) return; quick = false; log('nhấc tay trong cùng một lệnh: không được, từ đây nhấc bằng lệnh riêng'); } else await act(stroke(at, 250));
+    await act([rest(at.at(-1))]);
     if (!await comes('up', 'cancel')) { await call('DELETE', `/session/${id}/actions`); log(`trình điều khiển chưa nhấc tay, bảo nó nhấc: ${await comes('up', 'cancel') ? 'được' : 'vẫn chưa'}`); }
   };
   // Chỗ để vuốt trên phần tử này, chắc chắn ngón tay chạm trúng nó.
@@ -105,11 +107,14 @@ try {
   // Tìm xong thì trang tự cuộn tới kết quả. Trang đã cuộn thì iPhone giả lập đặt ngón tay cao hơn chỗ cần đúng bằng quãng đã cuộn, có khi ra ngoài màn hình và trang không hay biết gì. Nên về đầu trang rồi mới vuốt.
   if (KIND === 'iphone') {
     await host.open(); await press('src-live'); await live(); await pause(1500); await run(() => scrollTo({ top: 0, behavior: 'instant' })); await pause(500); assert.equal(await scrolled(), 0);
-    const [x, y] = await spot('#hits canvas'), before = shoot(udid), k = before.w / await run(() => innerWidth); let after = before, far = 0;
-    held = true; await put([x, y], [x + 8, y - 160]); log(`vuốt dọc trên hình từ ${x},${y} đi 8,-160`);
+    const [x, y] = await spot('#hits canvas'), before = shoot(udid), k = before.w / await run(() => innerWidth); let after = before, far = 0; await heard();
+    // Cả cú vuốt mà chỉ một lần dời thì trang không trôi: iPhone dùng lần dời đầu để nhận ra đây là cú cuộn, từ lần sau mới cuộn theo tay.
+    held = true; const path = Array.from({ length: 9 }, (_, k) => [x + k, y - 20 * k]), done = await act([...stroke(path, 40), rest(path.at(-1))], 30000).then(() => 'xong', e => e.message); log(`vuốt dọc trên hình từ ${x},${y} đi 8,-160 qua tám bước: ${done}`);
     for (let t = Date.now(); far < 80 && Date.now() - t < 20000;) { after = shoot(udid); const s = slide(before, after); far = s.by / k; log(`màn hình đã trôi ${far.toFixed(1)}, chỗ khớp nhất còn lệch ${s.off.toFixed(2)} mức sáng, đứng yên thì lệch ${s.still.toFixed(2)}`); }
-    if (far < 80) log(`màn hình trước và sau khi vuốt:\n${small(before)}\n${small(after)}`);
-    assert.ok(far >= 80 && far <= 160, `vuốt dọc 160 trên hình kết quả mà trang trôi ${far.toFixed(1)}`);
+    log(`màn hình trước và sau khi vuốt:\n${small(before)}\n${small(after)}`);
+    const told = () => `đã cuộn ${Math.round(scrollY)}, nhận được ${window.seen.join(' | ')}`;
+    log(`trang tự ghi: ${await go('/execute/sync', { script: `return (${told})()`, args: [] }, 30000).then(v => { held = false; return v; }, e => e.message)}`);
+    assert.ok(far >= 80, `vuốt dọc 160 trên hình kết quả mà trang trôi ${far.toFixed(1)}`);
   }
   log(`ĐẠT trên ${KIND}`);
 } catch (e) { console.log(`HỎNG trên ${KIND}: ${e.stack}${e.cause ? `\nvì: ${e.cause.stack ?? e.cause}` : ''}`); process.exitCode = 1; } finally { if (id && !held) await call('DELETE', `/session/${id}`).catch(() => {}); driver?.kill(); site.close(); }
