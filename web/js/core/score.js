@@ -44,46 +44,32 @@ export function contextMeta(sample, before = null, real = false) {
 /** @param {number | undefined} v */
 const sure = v => (v !== undefined && Number.isFinite(v) && v > 0 ? v : 0);
 
+const FLAT_ERR = 'Mẫu phẳng hoặc không hữu hạn, không có hình dạng để so';
+
 /** @param {PriceSeries} px @param {ContextMeta | null} [meta] @param {ContextFacts | null} [facts] @returns {PreparedQuery} */
 export function prepare(px, meta = null, facts = null) {
-  const m = px.length;
-  const n = m / STRIDE;
+  const m = px.length, n = m / STRIDE;
   if (!Number.isInteger(n) || n < MIN_LEN) throw new RangeError(`Mẫu cần ít nhất ${MIN_LEN} nến`);
   const x0 = px[OPEN] ?? 0;
-  let mean = 0;
+  let mean = 0, ss = 0;
   for (const v of px) mean += v - x0;
   mean /= m;
-  let ss = 0;
   const path = new Float64Array(m);
-  for (let i = 0; i < m; i++) {
-    const d = (px[i] ?? 0) - x0 - mean;
-    path[i] = d;
-    ss += d * d;
-  }
-  const h0 = px[HIGH] ?? 0;
-  const l0 = px[LOW] ?? 0;
-  if (!(ss > 0) || (n === 1 && !(h0 > l0))) throw new RangeError('Mẫu phẳng, không có hình dạng để so');
+  for (let i = 0; i < m; i++) { const d = (px[i] ?? 0) - x0 - mean; path[i] = d; ss += d * d; }
+  const h0 = px[HIGH] ?? 0, l0 = px[LOW] ?? 0;
+  if (!Number.isFinite(ss) || !(ss > 0) || (n === 1 && !(h0 > l0))) throw new RangeError(FLAT_ERR);
   ss = Math.sqrt(ss);
   for (let i = 0; i < m; i++) path[i] = (path[i] ?? 0) / ss;
 
   const shape = new Float64Array(n * 3);
   let st = 0;
   for (let k = 0; k < n; k++) {
-    const b = STRIDE * k;
-    const o = px[b + OPEN] ?? 0;
-    const h = px[b + HIGH] ?? 0;
-    const l = px[b + LOW] ?? 0;
-    const c = px[b + CLOSE] ?? 0;
-    const top = o > c ? o : c;
-    const bot = o > c ? c : o;
-    const body = c - o;
-    const up = h - top;
-    const down = bot - l;
-    shape[3 * k] = body;
-    shape[3 * k + 1] = up;
-    shape[3 * k + 2] = down;
+    const b = STRIDE * k, o = px[b + OPEN] ?? 0, h = px[b + HIGH] ?? 0, l = px[b + LOW] ?? 0, c = px[b + CLOSE] ?? 0;
+    const top = o > c ? o : c, bot = o > c ? c : o, body = c - o, up = h - top, down = bot - l;
+    shape[3 * k] = body; shape[3 * k + 1] = up; shape[3 * k + 2] = down;
     st += body * body + up * up + down * down;
   }
+  if (!Number.isFinite(st)) throw new RangeError(FLAT_ERR);
   const geo = n === 1 ? Array.from(shape, v => v / (h0 - l0)) : null;
   st = Math.sqrt(st) || 1;
   for (let k = 0; k < shape.length; k++) shape[k] = (shape[k] ?? 0) / st;

@@ -16,30 +16,18 @@ const GROW_BY = 1500; // mỗi lần lấy thêm chừng này
 export class LiveSample {
   /** @type {Set<string>} */ #asked = new Set(); // những lần đã xin thêm nến cũ: chỗ hổng không lấp được thì đừng xin mãi
   /** @type {() => void} */ #len;
+  /** @type {ResizeObserver | null} */ #ro = null;
+  #ac = new AbortController();
+  dead = false;
   view = new View(); // đang xem chỗ nào của dãy nến
   /** @type {boolean | null} */ ok = null;
-  /** @type {Record<string, StoreLike>} */ stores;
-  /** @type {(asset: string, tf: string) => LiveFeedLike} */ feedOf;
-  /** @type {(pick: LivePick, moved: boolean) => void} */ onPick;
-  /** @type {() => boolean} */ canRefresh;
-  /** @type {() => void} */ onRateLimit;
-  /** @type {string} */ asset;
-  /** @type {string} */ tf;
-  /** @type {number} */ len;
-  /** @type {AssetPicker} */ assetPicker;
-  /** @type {TimeframePicker} */ tfPicker;
   frameSig = '';
 
   /** @param {Record<string, StoreLike>} stores @param {(asset: string, tf: string) => LiveFeedLike} feedOf
    * @param {LivePickInput} pick @param {(pick: LivePick, moved: boolean) => void} onPick @param {LiveSampleAsk} [opts] */
   constructor(stores, feedOf, pick, onPick, { canRefresh = () => true, onRateLimit = () => {} } = {}) {
-    const names = Object.keys(stores);
-    const { asset, tf, len } = pick;
-    this.stores = stores;
-    this.feedOf = feedOf;
-    this.onPick = onPick;
-    this.canRefresh = canRefresh;
-    this.onRateLimit = onRateLimit;
+    const names = Object.keys(stores), { asset, tf, len } = pick;
+    this.stores = stores; this.feedOf = feedOf; this.onPick = onPick; this.canRefresh = canRefresh; this.onRateLimit = onRateLimit;
     this.asset = typeof asset === 'string' && names.includes(asset) ? asset : (names[0] ?? '');
     this.tf = typeof tf === 'string' && Object.hasOwn(TF_NAME, tf) ? tf : '5m';
     this.len = typeof len === 'number' && Number.isSafeInteger(len) && len >= MIN_LEN ? len : 40;
@@ -47,14 +35,15 @@ export class LiveSample {
     this.tfPicker = new TimeframePicker($('lv-tf-btn'), $('lv-tf-pop'), $('lv-tf-grid'), v => this.#set({ tf: v }));
     this.#len = numberBox(/** @type {HTMLInputElement} */ ($('lv-len')), { min: MIN_LEN, now: () => this.len, set: v => this.#set({ len: v }) });
     const parent = $('lv-chart').parentElement;
-    if (parent) new ResizeObserver(() => this.paint()).observe(parent);
-    steer($('lv-chart'), this.view, { foot: FOOT, paint: () => this.draw(), ends: true });
-    $('lv-now').onclick = () => {
-      this.view.home();
-      this.draw();
-      $('lv-chart').focus({ preventScroll: true });
-    };
+    if (parent) { this.#ro = new ResizeObserver(() => this.paint()); this.#ro.observe(parent); }
+    steer($('lv-chart'), this.view, { foot: FOOT, paint: () => this.draw(), ends: true, signal: this.#ac.signal });
+    $('lv-now').onclick = () => { this.view.home(); this.draw(); $('lv-chart').focus({ preventScroll: true }); };
     this.#controls();
+  }
+
+  destroy() {
+    this.dead = true; this.#ro?.disconnect(); this.#ro = null; this.#ac.abort();
+    this.assetPicker.destroy(); this.tfPicker.destroy();
   }
 
   get feed() { return this.feedOf(this.asset, this.tf); }
@@ -69,9 +58,10 @@ export class LiveSample {
 
   async load() {
     const { feed } = this;
+    if (this.dead) return false;
     if (this.key) return true;
     await feed.stored();
-    if (this.feed !== feed) return false;
+    if (this.dead || this.feed !== feed) return false;
     this.show();
     return true;
   }
@@ -99,6 +89,7 @@ export class LiveSample {
 
   /** @param {Partial<LivePick>} pick */
   #set(pick) {
+    if (this.dead) return;
     const was = this.feed;
     if (pick.asset !== undefined) this.asset = pick.asset;
     if (pick.tf !== undefined) this.tf = pick.tf;
@@ -122,7 +113,7 @@ export class LiveSample {
   #grow(want = this.len) {
     const { feed, n } = this;
     const head = feed.rows[0];
-    if (want <= feed.rows.length || !head) return;
+    if (this.dead || want <= feed.rows.length || !head) return;
     const refresh = this.canRefresh();
     const key = `${this.asset}/${this.tf}/${want}/${head.t}/${refresh}`;
     if (this.#asked.has(key)) return;
@@ -130,86 +121,63 @@ export class LiveSample {
     void (async () => {
       try {
         const grew = await feed.ensure(want, { refresh, onRateLimit: this.onRateLimit });
-        if (this.feed !== feed) return;
+        if (this.dead || this.feed !== feed) return;
         this.show();
         if (grew && this.n !== n) this.#tell(false);
       } catch { /* giữ nến đang có khi kho tạm lỗi */ }
     })();
   }
 
-  #controls() {
-    this.assetPicker.set(this.asset);
-    this.tfPicker.set(this.tf);
-    this.#len();
-  }
-
+  #controls() { this.assetPicker.set(this.asset); this.tfPicker.set(this.tf); this.#len(); }
   show() { this.paint(true); }
 
   /** @param {boolean} [force] */
   paint(force = false) {
-    const { feed, n, stores, asset, tf } = this;
-    const { rows, form } = feed;
+    if (this.dead) return;
+    const { feed, n, stores, asset, tf } = this, { rows, form } = feed;
     const canvas = /** @type {HTMLCanvasElement} */ ($('lv-chart'));
     this.tick();
     if (rows.length && this.len > rows.length) this.#grow();
     if (!canvas.clientWidth) return;
     const store = stores[asset];
     if (!store) return;
-    const cur = (form ?? rows.at(-1))?.px;
-    const shown = cur ? price(cur[CLOSE], store.digits) : '';
+    const cur = (form ?? rows.at(-1))?.px, shown = cur ? price(cur[CLOSE], store.digits) : '';
     put($('lv-num'), shown || (feed.storedErr ? 'Chưa có dữ liệu' : 'Đang tải…'));
     put($('lv-unit'), shown ? ' USDT' : '');
     const sig = `${canvas.clientWidth}x${canvas.clientHeight}|${asset}|${tf}|${n}|${rows.at(-1)?.t ?? ''}|${form ? form.px.join(',') : ''}`;
     if (!force && sig === this.frameSig) return;
-    this.frameSig = sig;
-    this.draw();
+    this.frameSig = sig; this.draw();
     attr(canvas, 'aria-label', `Biểu đồ ${this.name}, ${n} nến gần nhất. Mũi tên trái, phải để xem nến cũ hơn, mới hơn; phím cộng, trừ để phóng; End để về nến mới nhất.`);
   }
 
   /** Vẽ phần nến đang thấy qua khung nhìn. Ô của từng nến tính theo vị trí thật trong lịch sử, nên có nến mới hay lấy thêm nến cũ thì chỗ đang xem vẫn đứng yên. */
   draw() {
-    const { feed, n, asset, tf, view } = this;
-    const { rows, form } = feed;
-    const store = this.stores[asset];
-    const head = rows[0];
+    const { feed: { rows, form }, n, asset, tf, view } = this, store = this.stores[asset], head = rows[0];
     if (!store) return;
     drawLive(/** @type {HTMLCanvasElement} */ ($('lv-chart')), {
-      rows,
-      form: form?.px,
-      n,
-      digits: store.digits,
-      more: Math.min(80, Math.max(8, Math.round(n * 0.3))),
-      first: head ? store.slot(tf, head.t) : 0,
+      rows, form: form?.px, n, digits: store.digits,
+      more: Math.min(80, Math.max(8, Math.round(n * 0.3))), first: head ? store.slot(tf, head.t) : 0,
     }, view);
     hide($('lv-now'), !view.moved);
     if (view.moved && view.left - view.from < 2 * view.vis) this.#grow(Math.max(this.len, Math.min(MAX_HELD, rows.length + GROW_BY)));
   }
 
   tick() {
-    const { dated, stale, left, latest } = this.feed;
-    const cur = latest?.px;
-    const move = cur && cur[OPEN] > 0 && dated === null ? (cur[CLOSE] / cur[OPEN] - 1) * 100 : Number.NaN;
-    const up = pctClass(move);
-    const el = $('lv-left');
-    const wait = left === null ? '' : countdown(left / 1000);
+    const { dated, stale, left, latest } = this.feed, cur = latest?.px;
+    const move = cur && cur[OPEN] > 0 && dated === null ? (cur[CLOSE] / cur[OPEN] - 1) * 100 : Number.NaN, up = pctClass(move);
+    const el = $('lv-left'), wait = left === null ? '' : countdown(left / 1000);
     const old = dated !== null ? `${stale ? 'sàn nghỉ từ' : 'giá lúc'} ${since(dated)}` : '';
     put($('lv-move'), pct(move));
     if ($('lv-move').className !== up) $('lv-move').className = up;
-    put(el, old || wait);
-    attr(el, 'data-old', !!old);
+    put(el, old || wait); attr(el, 'data-old', !!old);
     attr(el, 'title', old ? 'Chưa có giá mới hơn' : 'Thời gian còn lại tới lúc đóng nến');
-    if (wait && !old) attr(el, 'aria-label', `Đóng nến sau ${wait}`);
-    else el.removeAttribute('aria-label');
+    if (wait && !old) attr(el, 'aria-label', `Đóng nến sau ${wait}`); else el.removeAttribute('aria-label');
   }
 
   /** @param {boolean | null} ok */
   state(ok) {
-    const { feed } = this;
-    const [state, text] = liveStatus(ok, feed.live, feed.stale, this.empty && !!feed.storedErr);
-    const dot = $('lv-state');
-    this.ok = ok;
-    attr(dot, 'data-state', state);
-    attr(dot, 'title', text);
+    const { feed } = this, [state, text] = liveStatus(ok, feed.live, feed.stale, this.empty && !!feed.storedErr), dot = $('lv-state');
+    this.ok = ok; attr(dot, 'data-state', state); attr(dot, 'title', text);
     if (dot.firstElementChild) put(dot.firstElementChild, text);
   }
 }

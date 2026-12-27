@@ -50,6 +50,9 @@ test('kiểm trang sau khi đăng hỗ trợ bản đóng gói esbuild (dist/) �
       ['mảng', '[]'],
       ['assets null', '{"block":262144,"assets":null}'],
       ['thiếu block', '{"assets":{"BTC":{"tf":{}}}}'],
+      ['tf là mảng', '{"block":262144,"assets":{"BTC":{"tf":[]}}}'],
+      ['thiếu khung 1h', '{"block":262144,"assets":{"BTC":{"tf":{}}}}'],
+      ['1h rỗng blocks', '{"block":262144,"assets":{"BTC":{"tf":{"1h":{"count":10,"blocks":[]}}}}}'],
     ]) {
       writeFileSync(manPath, body);
       const errs = await inspect(host.url);
@@ -60,5 +63,3 @@ test('kiểm trang sau khi đăng hỗ trợ bản đóng gói esbuild (dist/) �
     rmSync(tmp, { recursive: true, force: true });
   }
 });
-
-

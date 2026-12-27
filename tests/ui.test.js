@@ -593,4 +593,53 @@ test('numberBox() bỏ qua phím Enter khi đang gõ tổ hợp IME (isComposing
   assert.equal(blurs, 1);
 });
 
+test('Finder.find() huỷ gọn khi forget() xảy ra giữa lúc chờ from.load(), không chạy search hay hiện lỗi cũ', async () => {
+  const stubEl = () => ({
+    hidden: true, disabled: false, checked: true, value: '', textContent: '', clientWidth: 300, style: {},
+    classList: { toggle() {}, add() {}, remove() {} },
+    addEventListener() {}, removeEventListener() {},
+    setAttribute() {}, getAttribute: () => null, removeAttribute() {},
+    replaceChildren() {}, querySelector: () => null, querySelectorAll: () => [],
+    matches: () => false, focus() {},
+  });
+  const els = new Proxy({}, { get: (o, id) => o[id] ??= stubEl() });
+  const prevDoc = globalThis.document;
+  globalThis.document = { activeElement: null, hidden: false, getElementById: id => els[id], addEventListener() {}, removeEventListener() {} };
+  try {
+    const { Finder } = await import('../web/js/ui/finder.js');
+    let releaseLoad = () => {}, rejectLoad = () => {};
+    let took = 0, refreshed = 0;
+    const src = {
+      key: 'BTC/5m/40/1000',
+      load: () => new Promise((ok, bad) => { releaseLoad = ok; rejectLoad = bad; }),
+      take: () => { took++; return { key: 'BTC/5m/40/1000', px: [100, 110, 90, 105] }; },
+    };
+    const store = { asset: 'BTC', block: 100, overlap: 10, built: 1, shelf: null, refresh: async () => { refreshed++; }, jobs: () => [], slot: () => 0, count: () => 10, size: () => 10 };
+    const finder = new Finder({
+      pool: { stop() {}, run: async () => ({ hits: [], folds: {}, rise: [], spent: [0, 0, 0, 0], fast: false, kept: true }) },
+      scope: { list: [{ store, tf: '5m' }], bytes: 0, shelf: undefined },
+      results: { show: async () => true, clear() {} },
+      prefs: { get: (_, __, d) => d, set() {} },
+      source: () => src,
+      ahead: () => 0, free: () => 5e6, onIdle() {},
+    });
 
+    // Ca 1: forget() trước khi from.load() resolve -> không gọi take() hay refresh().
+    const p1 = finder.find(true);
+    finder.forget();
+    releaseLoad(true);
+    await p1;
+    assert.equal(took, 0, 'forget() giữa lúc load() phải huỷ trước khi gọi take()');
+    assert.equal(refreshed, 0, 'forget() giữa lúc load() không được bắt đầu tìm kiếm');
+    assert.equal(finder.running, false);
+
+    // Ca 2: forget() trước khi from.load() reject -> không hiển thị lỗi cũ sau khi đã khoá/chuyển.
+    const p2 = finder.find(true);
+    finder.forget();
+    rejectLoad(new Error('Không tải được dữ liệu nến.'));
+    await p2;
+    assert.equal(els.error.hidden, true, 'lỗi từ lượt load() đã bị forget() không được hiện ra màn hình');
+  } finally {
+    globalThis.document = prevDoc;
+  }
+});

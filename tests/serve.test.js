@@ -286,4 +286,40 @@ test('máy chủ tĩnh chặn AI crawler trái phép, đường dẫn dò, trả
   }
 });
 
+test('máy chủ tĩnh bắt lỗi bất đồng bộ ngoài dự kiến và trả 500 thay vì phát unhandledRejection', async () => {
+  const server = createStaticServer();
+  let unhandled = null;
+  const onUnhandled = err => { unhandled = err; };
+  process.on('unhandledRejection', onUnhandled);
+  try {
+    let status = 0;
+    let headers = {};
+    let body = '';
+    const done = new Promise(resolve => {
+      const fakeReq = {
+        method: 'GET',
+        url: '/',
+        socket: { remoteAddress: '127.0.0.1' },
+        get headers() { throw new Error('header lỗi'); },
+      };
+      const fakeRes = {
+        destroyed: false,
+        headersSent: false,
+        writeHead(code, hdrs) { status = code; headers = hdrs; this.headersSent = true; },
+        end(chunk = '') { body = String(chunk); resolve(); },
+        destroy() { this.destroyed = true; resolve(); },
+      };
+      server.emit('request', fakeReq, fakeRes);
+    });
+    await done;
+    await new Promise(r => setImmediate(r));
+    assert.equal(unhandled, null, 'không được để lọt unhandledRejection');
+    assert.equal(status, 500);
+    assert.equal(headers['x-content-type-options'], 'nosniff');
+    assert.equal(body, 'Internal Server Error\n');
+  } finally {
+    process.off('unhandledRejection', onUnhandled);
+  }
+});
+
 

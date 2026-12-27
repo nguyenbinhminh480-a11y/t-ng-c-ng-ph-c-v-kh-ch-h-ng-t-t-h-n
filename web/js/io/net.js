@@ -59,7 +59,8 @@ async function once(url, init) {
   const outer = init?.signal;
   const stop = new AbortController();
   const quit = () => stop.abort(outer?.reason);
-  outer?.addEventListener('abort', quit, { once: true });
+  if (outer?.aborted) quit();
+  else outer?.addEventListener('abort', quit, { once: true });
   /** @type {ReturnType<typeof setTimeout> | undefined} */
   let timer;
   const alive = () => {

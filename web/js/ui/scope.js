@@ -16,20 +16,10 @@ const flip = (all, now, x) => all.filter(y => (y === x) !== now.includes(y));
 export class Scope {
   /** @type {Record<string, StoreLike> | null} */ stores = null;
   /** @type {string[]} */ assets = [];
-  /** @type {PrefsLike} */ prefs;
-  /** @type {() => string | null} */ own;
-  /** @type {string[]} */ tfs;
-  /** @type {() => void} */ onChange;
 
   /** @param {PrefsLike} prefs @param {() => void} onChange @param {() => string | null} own */
   constructor(prefs, onChange, own) {
-    const saved = prefs.get('tfs', Array.isArray, /** @type {unknown[]} */ ([]))
-      .filter(t => typeof t === 'string' && TFS.includes(t));
-    const fallback = SETS[2] ? [...SETS[2][1]] : [...TFS];
-    this.prefs = prefs;
-    this.own = own;
-    this.tfs = saved.length ? /** @type {string[]} */ (saved) : fallback;
-    this.onChange = onChange;
+    this.prefs = prefs; this.own = own; this.tfs = this.#readTfs(); this.onChange = onChange;
 
     /** @param {'assets' | 'tfs'} key @param {string[]} list */
     const pick = (key, list) => {
@@ -46,10 +36,17 @@ export class Scope {
     onChip($('tf-chips'), 'tf', t => pick('tfs', flip(TFS, this.tfs, t)));
   }
 
+  #readTfs() {
+    const saved = this.prefs.get('tfs', Array.isArray, /** @type {unknown[]} */ ([]))
+      .filter(t => typeof t === 'string' && TFS.includes(t));
+    return saved.length ? /** @type {string[]} */ (saved) : (SETS[2] ? [...SETS[2][1]] : [...TFS]);
+  }
+
   /** @param {Record<string, StoreLike>} stores */
   open(stores) {
     const last = this.prefs.get('assets', Array.isArray, /** @type {unknown[]} */ ([]));
     this.stores = stores;
+    this.tfs = this.#readTfs();
     this.assets = this.names.filter(a => last.includes(a));
     if (!this.assets.length) this.assets = this.names;
     if (this.shelf) this.shelf.onChange = this.onChange;

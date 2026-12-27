@@ -13,10 +13,10 @@ import { bindPopover, closePopovers } from './popover.js';
 import { Results } from './results.js';
 import { Scope } from './scope.js';
 
-const FEED_LABEL = 'nến trực tiếp';
-const PHOTO_LABEL = 'đọc ảnh';
-const SETTLE_MS = 600;
+const FEED_LABEL = 'nến trực tiếp', PHOTO_LABEL = 'đọc ảnh', SETTLE_MS = 600;
 const PHOTO_CHUNK_RE = /^\.\/(?:photo-sample|chunks\/photo-sample-[\w-]+)\.js$/;
+/** @param {unknown} v */
+const okAhead = v => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;
 
 /** @param {number} attempt @returns {Promise<{ PhotoSample: PhotoSampleCtor }>} */
 function loadPhotoModule(attempt) {
@@ -43,141 +43,88 @@ export class MatchScreen {
   /** @type {'live' | 'photo'} */ mode = 'live';
   /** @type {PhotoSourceLike} */ photo = UNOPENED_PHOTO;
   /** @type {LiveSample | null} */ live = null;
+  locked = false;
 
   /** @param {MatchScreenOpts} opts */
   constructor({ pool, reader, prefs, demo, free, onFollow, loadPhoto = loadPhotoModule }) {
-    this.reader = reader;
-    this.demo = demo;
-    this.onFollow = onFollow;
-    this.#loadPhoto = loadPhoto;
-    this.#prefs = prefs;
-    this.ahead = prefs.get('ahead', v => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0, 0);
-
+    this.reader = reader; this.demo = demo; this.onFollow = onFollow; this.#loadPhoto = loadPhoto; this.#prefs = prefs;
+    this.ahead = prefs.get('ahead', okAhead, 0);
     this.results = new Results();
     this.scope = new Scope(prefs, () => this.draw(), () => (this.mode === 'live' ? this.live?.asset ?? null : null));
     this.finder = new Finder({
-      pool,
-      prefs,
-      scope: this.scope,
-      results: this.results,
-      source: () => this.source,
-      ahead: () => this.ahead,
-      free,
-      onIdle: () => this.draw(),
+      pool, prefs, scope: this.scope, results: this.results,
+      source: () => this.source, ahead: () => this.ahead, free, onIdle: () => this.draw(),
     });
     this.#aheadBox = numberBox(/** @type {HTMLInputElement} */ ($('ahead')), {
-      min: 0,
-      none: 0,
-      now: () => this.ahead,
+      min: 0, none: 0, now: () => this.ahead,
       set: v => {
         if (!Number.isSafeInteger(v) || v < 0) return;
-        this.ahead = v;
-        prefs.set('ahead', v);
-        this.draw();
-        this.results.again(v).catch(fail);
+        this.ahead = v; prefs.set('ahead', v); this.draw(); this.results.again(v).catch(fail);
       },
     });
-
     bindPopover($('scope-btn'), $('scope-pop'));
-    $('src-photo').onclick = () => {
-      this.use('photo');
-      void this.#greetPhoto();
-    };
+    $('src-photo').onclick = () => { this.use('photo'); void this.#greetPhoto(); };
     $('src-live').onclick = () => this.use('live');
     intake($('view-match'), {
       onImage: file => void this.show(file),
       onWrong: () => fail(new Error('Hãy thả một tệp ảnh vào đây.'), PHOTO_LABEL),
     });
-    document.addEventListener('keydown', e => {
-      if (e.key === 'Escape' && !e.defaultPrevented && this.photo.quit()) e.preventDefault();
-    });
-    setInterval(() => {
-      if (!this.locked && this.mode === 'live' && !document.hidden) this.live?.tick();
-    }, 1000);
+    document.addEventListener('keydown', e => { if (!this.locked && e.key === 'Escape' && !e.defaultPrevented && this.photo.quit()) e.preventDefault(); });
+    setInterval(() => { if (!this.locked && this.mode === 'live' && !document.hidden) this.live?.tick(); }, 1000);
     this.draw();
   }
 
-  locked = false;
-
   pause() {
-    this.locked = true;
-    ++this.#beatSeq;
-    clearTimeout(this.#calmTimer);
-    this.#calmTimer = undefined;
-    closePopovers();
-    clear();
-    this.finder.forget();
-    this.photo.clear?.();
+    this.locked = true; ++this.#beatSeq;
+    clearTimeout(this.#calmTimer); this.#calmTimer = undefined;
+    closePopovers(); clear(); this.finder.forget(); this.photo.clear?.();
   }
 
   resume() {
     this.locked = false;
-    this.ahead = this.#prefs.get('ahead', v => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0, 0);
-    this.draw();
-    this.paint();
-    this.onFollow();
+    this.ahead = this.#prefs.get('ahead', okAhead, 0);
+    this.finder.reload(); this.draw(); this.paint(); this.onFollow();
   }
 
   /** @returns {SampleSourceLike | null} */
-  get source() {
-    return this.mode === 'live' ? this.live : this.photo;
-  }
-
-  get focus() {
-    return this.mode === 'live' ? this.live?.feed ?? null : null;
-  }
+  get source() { return this.mode === 'live' ? this.live : this.photo; }
+  get focus() { return this.mode === 'live' ? this.live?.feed ?? null : null; }
 
   /** @param {Record<string, StoreLike>} stores @param {(asset: string, tf: string) => LiveFeedLike} feedOf
    * @param {{ canRefresh?: () => boolean, onRateLimit?: () => void }} ask */
   open(stores, feedOf, ask) {
-    this.scope.open(stores);
+    this.live?.destroy?.();
+    this.scope.open(stores); this.finder.reload();
     const saved = this.#prefs.get('live', v => v !== null && typeof v === 'object', /** @type {{ asset?: unknown, tf?: unknown, len?: unknown }} */ ({}));
-    this.live = new LiveSample(stores, feedOf, saved, (pick, moved) => {
-      this.#prefs.set('live', pick);
-      clear();
-      this.finder.forget();
-      this.draw();
+    const live = new LiveSample(stores, feedOf, saved, (pick, moved) => {
+      if (this.locked || this.live !== live) return;
+      this.#prefs.set('live', pick); clear(); this.finder.forget(); this.draw();
       if (moved) this.onFollow();
       clearTimeout(this.#calmTimer);
-      this.#calmTimer = setTimeout(() => {
-        this.#calmTimer = undefined;
-        if (this.source) this.finder.auto();
-      }, SETTLE_MS);
+      this.#calmTimer = setTimeout(() => { this.#calmTimer = undefined; if (!this.locked && this.source) this.finder.auto(); }, SETTLE_MS);
     }, ask);
-    this.draw();
-    this.paint();
+    this.live = live; this.draw();
+    if (!this.locked) this.paint();
     this.onFollow();
   }
 
   async start() {
+    if (this.locked) return;
     const savedMode = this.#prefs.get('mode', v => v === 'photo' || v === 'live', /** @type {'live' | 'photo'} */ ('live'));
-    if (savedMode === 'photo') this.use('photo');
+    if (savedMode !== this.mode) this.use(savedMode);
     await this.#greetPhoto();
   }
 
   /** @param {'live' | 'photo'} mode */
   use(mode) {
-    if (mode === this.mode) return;
-    ++this.#beatSeq;
-    clearTimeout(this.#calmTimer);
-    this.#calmTimer = undefined;
-    closePopovers();
-    this.mode = mode;
-    this.#prefs.set('mode', mode);
-    clear();
-    this.finder.forget();
-    this.draw();
-    this.paint();
-    this.onFollow();
+    if (this.locked || mode === this.mode) return;
+    ++this.#beatSeq; clearTimeout(this.#calmTimer); this.#calmTimer = undefined;
+    closePopovers(); this.mode = mode; this.#prefs.set('mode', mode);
+    clear(); this.finder.forget(); this.draw(); this.paint(); this.onFollow();
     if (mode === 'photo' && this.photo.err) fail(this.photo.err, PHOTO_LABEL);
   }
 
-  #ensurePhotoLoaded() {
-    return this.#loadingPhoto ??= this.#loadPhotoComponent().catch(err => {
-      this.#loadingPhoto = null;
-      throw err;
-    });
-  }
+  #ensurePhotoLoaded() { return this.#loadingPhoto ??= this.#loadPhotoComponent().catch(err => { this.#loadingPhoto = null; throw err; }); }
 
   async #loadPhotoComponent() {
     hide($('shot-wait'), false);
@@ -190,67 +137,47 @@ export class MatchScreen {
       });
     } catch (cause) {
       throw new Error('Chưa tải được phần đọc ảnh, có thể do mạng yếu. Hãy tải lại trang.', { cause });
-    } finally {
-      hide($('shot-wait'), true);
-    }
+    } finally { hide($('shot-wait'), true); }
   }
 
   /** @param {Blob} blob @param {string | null} [note] */
   async show(blob, note = null) {
-    this.use('photo');
-    closePopovers();
-    clear();
+    if (this.locked) return;
+    this.use('photo'); closePopovers(); clear();
     try {
       await this.#ensurePhotoLoaded();
+      if (this.locked) return;
       await this.photo.open?.(blob, note);
-    } catch (err) {
-      if (this.mode === 'photo') fail(err, PHOTO_LABEL);
-    }
+    } catch (err) { if (!this.locked && this.mode === 'photo') fail(err, PHOTO_LABEL); }
   }
 
   async #greetPhoto() {
-    const needsDemo = () => this.mode === 'photo' && this.photo.blank;
+    const needsDemo = () => !this.locked && this.mode === 'photo' && this.photo.blank;
     if (!needsDemo()) return;
     clear(PHOTO_LABEL);
     try {
       const [blob] = await Promise.all([this.demo().catch(() => null), this.#ensurePhotoLoaded()]);
       if (blob && needsDemo()) await this.show(blob, 'Ảnh mẫu · thay bằng ảnh của bạn');
-    } catch (err) {
-      if (this.mode === 'photo') fail(err, PHOTO_LABEL);
-    }
+    } catch (err) { if (!this.locked && this.mode === 'photo') fail(err, PHOTO_LABEL); }
   }
 
   /** @param {unknown} err @param {boolean} fresh */
   #onPhotoRead(err, fresh) {
-    if (this.mode !== 'photo') return;
-    clear();
-    if (fresh) this.finder.forget();
-    if (err) fail(err, PHOTO_LABEL);
+    if (this.locked || this.mode !== 'photo') return;
+    clear(); if (fresh) this.finder.forget(); if (err) fail(err, PHOTO_LABEL);
     this.draw();
   }
 
   /** @param {boolean | null} ok */
   async beat(ok) {
-    const { live } = this;
-    const turn = ++this.#beatSeq;
-    if (!live || this.mode !== 'live') return;
+    const { live } = this, turn = ++this.#beatSeq;
+    if (this.locked || !live || this.mode !== 'live') return;
     const { feed } = live;
-    /** @type {unknown} */
-    let err = null;
-    if (!ok || feed.stale) {
-      try {
-        await feed.stored();
-      } catch (e) {
-        err = e;
-      }
-    }
-    if (turn !== this.#beatSeq || this.mode !== 'live' || live.feed !== feed) return;
-    if (err && live.empty) fail(err, FEED_LABEL);
-    else clear(FEED_LABEL);
-    live.paint();
-    live.state(ok);
-    this.finder.arm();
-    this.draw();
+    /** @type {unknown} */ let err = null;
+    if (!ok || feed.stale) { try { await feed.stored(); } catch (e) { err = e; } }
+    if (this.locked || turn !== this.#beatSeq || this.mode !== 'live' || live.feed !== feed) return;
+    if (err && live.empty) fail(err, FEED_LABEL); else clear(FEED_LABEL);
+    live.paint(); live.state(ok); this.finder.arm(); this.draw();
     if (!this.#calmTimer) this.finder.auto();
   }
 
@@ -323,28 +250,15 @@ export async function prewarmMatchData({ worker, dataUrl, prefetchLive = false }
 
 /** @param {{ prefs: MatchScreenOpts['prefs'], demo: () => Promise<Blob | null>, free: () => number, worker: PoolOpts, dataUrl: URL, rescue: () => Promise<boolean>, isSignedIn: () => boolean, prewarmed?: Promise<PrewarmedMatchData> | null, onOnline?: (cb: () => void) => void }} cfg */
 export async function bootMatchScreen({ prefs, demo, free, worker, dataUrl, rescue, isSignedIn, prewarmed = null, onOnline }) {
-  /** @type {PrewarmedMatchData | null} */
-  let pendingWarm = prewarmed ? await prewarmed.catch(() => null) : null;
+  /** @type {PrewarmedMatchData | null} */ let pendingWarm = prewarmed ? await prewarmed.catch(() => null) : null;
   const { pool, reader, openBlock } = pendingWarm ?? createPools(worker);
+  /** @type {Live | null} */ let live = null;
+  let opened = false, started = false;
+  /** @type {Promise<void> | null} */ let opening = null;
+  const match = new MatchScreen({ pool, reader, prefs, demo, free, onFollow: () => live?.set(match.locked ? null : match.focus) });
 
-  /** @type {Live | null} */
-  let live = null;
-  let opened = false;
-  /** @type {Promise<void> | null} */
-  let opening = null;
-  const match = new MatchScreen({
-    pool,
-    reader,
-    prefs,
-    demo,
-    free,
-    onFollow: () => live?.set(match.locked ? null : match.focus),
-  });
-
-  new MutationObserver(() => {
-    resetInk();
-    if (!match.locked) match.paint();
-  }).observe(document.documentElement, { attributeFilter: ['data-theme'] });
+  new MutationObserver(() => { resetInk(); if (!match.locked) match.paint(); })
+    .observe(document.documentElement, { attributeFilter: ['data-theme'] });
 
   /** @param {boolean} [fresh] */
   function openStores(fresh = false) {
@@ -360,55 +274,31 @@ export async function bootMatchScreen({ prefs, demo, free, worker, dataUrl, resc
           canRefresh: () => live?.ok === true && !live.cooling,
           onRateLimit: () => live?.pauseForRateLimit(),
         });
-        opened = true;
-        clear('mở kho nến');
-        if (!live) {
-          live = new Live(() => {
-            status();
-            return !match.locked ? match.beat(live?.ok ?? null) : undefined;
-          });
-        }
-        if (match.focus?.live) {
-          live.ok = true;
-          match.live?.state(true);
-        }
-        status();
-        live.set(match.locked ? null : match.focus);
-        await match.start();
+        opened = true; clear('mở kho nến');
+        if (!live) live = new Live(() => { status(); return !match.locked ? match.beat(live?.ok ?? null) : undefined; });
+        if (match.focus?.live) { live.ok = true; match.live?.state(true); }
+        status(); live.set(match.locked ? null : match.focus);
+        if (!match.locked) { started = true; await match.start(); }
       } catch (e) {
         if (!await rescue()) {
-          put($('status'), 'Không mở được dữ liệu nến');
-          fail(e, 'mở kho nến');
-          const box = $('error');
-          box.append(' ', h('button', { type: 'button', onclick: () => { void openStores(true); } }, 'Thử lại'));
+          put($('status'), 'Không mở được dữ liệu nến'); fail(e, 'mở kho nến');
+          $('error').append(' ', h('button', { type: 'button', onclick: () => { void openStores(true); } }, 'Thử lại'));
         }
-      } finally {
-        opening = null;
-      }
+      } finally { opening = null; }
     })();
     return opening;
   }
 
-  onOnline?.(() => {
-    if (!opened && !match.locked && isSignedIn()) void openStores(true);
-  });
-
-  const stop = () => {
-    live?.set(null);
-    pool.stop();
-    reader.stop();
-    match.pause();
-  };
-
+  onOnline?.(() => { if (!opened && !match.locked && isSignedIn()) void openStores(true); });
+  const stop = () => { live?.set(null); pool.stop(); reader.stop(); match.pause(); };
   /** @param {boolean} reopen */
   const resume = reopen => {
     match.resume();
     if (reopen || !opened) void openStores(reopen);
+    else if (!started) { started = true; void match.start(); }
   };
 
-  if (!isSignedIn()) stop();
-  else await openStores(false);
-
+  if (!isSignedIn()) stop(); else await openStores(false);
   return { stop, resume };
 }
 

@@ -12,8 +12,8 @@ const ZOOM = { '+': 1.25, '=': 1.25, '-': 0.8, _: 0.8 };
 
 /** el: phần tử nghe, là chính canvas hay danh sách chứa nhiều canvas. foot: dải thu nhỏ và hàng giờ cao mấy điểm, tính từ đáy canvas.
  * paint(moving): vẽ lại, mỗi khung hình nhiều nhất một lần; moving: còn đang chuyển động, nên chỉ cần vẽ những hình đang ở trên màn. ends: phím Home, End có đưa tới hai đầu dãy không.
- * @param {HTMLElement} el @param {import('./view.js').View} view @param {{ foot: number, paint: (moving: boolean) => void, ends?: boolean }} opts */
-export function steer(el, view, { foot, paint, ends = false }) {
+ * @param {HTMLElement} el @param {import('./view.js').View} view @param {{ foot: number, paint: (moving: boolean) => void, ends?: boolean, signal?: AbortSignal }} opts */
+export function steer(el, view, { foot, paint, ends = false, signal }) {
   /** những ngón đang chạm @type {Map<number, Finger>} */
   const fingers = new Map();
   let frame = 0; // khung hình đã hẹn
@@ -21,9 +21,19 @@ export function steer(el, view, { foot, paint, ends = false }) {
   let glide = null;
   /** lần chạm trước @type {{ x: number, y: number, now: number } | null} */
   let last = null;
-  const soon = () => { frame ||= requestAnimationFrame(tick); };
+  /** @type {AddEventListenerOptions} */
+  const opt = signal ? { signal } : {};
+  /** @type {AddEventListenerOptions} */
+  const active = signal ? { passive: false, signal } : { passive: false };
+  const soon = () => { if (!signal?.aborted) frame ||= requestAnimationFrame(tick); };
+  signal?.addEventListener('abort', () => {
+    if (frame) { cancelAnimationFrame(frame); frame = 0; }
+    glide = null;
+    fingers.clear();
+  }, { once: true });
   function tick() {
     frame = 0;
+    if (signal?.aborted) return;
     if (glide?.turn !== view.turn) glide = null;
     if (glide) {
       const to = glide.far * (1 - Math.exp((glide.since - performance.now()) / COAST)), free = view.pan(to - glide.gone);
@@ -48,6 +58,7 @@ export function steer(el, view, { foot, paint, ends = false }) {
     for (const f of fingers.values()) f.alone = false;
     glide = null; fingers.set(e.pointerId, me); canvas.setPointerCapture(e.pointerId);
     track(el, e, m => {
+      if (signal?.aborted) return;
       const x = m.clientX - box.left, y = m.clientY - box.top, t = performance.now(), other = [...fingers.values()].find(f => f !== me);
       if (!me.moved && !other && hand && Math.abs(y - me.y) > Math.abs(x - me.x)) fingers.delete(e.pointerId); // vuốt dọc: của trang
       if (!fingers.has(e.pointerId)) return;
@@ -63,6 +74,7 @@ export function steer(el, view, { foot, paint, ends = false }) {
       me.x = x; me.y = y; me.moved = true;
       soon();
     }, how => {
+      if (signal?.aborted) return;
       const now = performance.now(), start = me.trail[0], end = me.trail.at(-1);
       fingers.delete(e.pointerId);
       let changed = me.moved;
@@ -73,9 +85,9 @@ export function steer(el, view, { foot, paint, ends = false }) {
       }
       if (changed) soon();
     });
-  });
+  }, opt);
   // Vuốt ngang và chụm là của hình, phải nói cho trình duyệt biết. Không thì Chrome tưởng trang đang trôi theo đà, và lần chạm kế tiếp vào bất cứ nút nào cũng bị coi là chạm để dừng đà.
-  el.addEventListener('touchmove', e => { if (fingers.size > 1 || [...fingers.values()].some(f => f.moved)) e.preventDefault(); }, { passive: false });
+  el.addEventListener('touchmove', e => { if (fingers.size > 1 || [...fingers.values()].some(f => f.moved)) e.preventDefault(); }, active);
 
   /** Chạm tại chỗ. -> có làm hình đổi không @param {Finger} at @param {number} now @param {boolean} low @param {number} width */
   function tap({ x, y }, now, low, width) {
@@ -90,12 +102,12 @@ export function steer(el, view, { foot, paint, ends = false }) {
     if (!canvas) return;
     if (e.ctrlKey || e.metaKey) view.zoom(Math.exp(-Math.max(-50, Math.min(50, e.deltaY * unit)) / 100), e.clientX - canvas.getBoundingClientRect().left); else if (side) view.pan(-side * unit); else return;
     e.preventDefault(); glide = null; soon();
-  }, { passive: false });
+  }, active);
 
   el.addEventListener('keydown', e => {
     const way = WAY[e.key]?.[0], k = ZOOM[e.key], end = !ends ? -1 : e.key === 'Home' ? 0 : e.key === 'End' ? 1 : -1;
     if (e.target !== el || e.ctrlKey || e.metaKey || e.altKey) return;
     if (way) view.pan(-way * view.width * (e.shiftKey ? 0.9 : 0.15)); else if (k) view.zoom(k); else if (end >= 0) view.jump(end); else return;
     e.preventDefault(); glide = null; soon();
-  });
+  }, opt);
 }

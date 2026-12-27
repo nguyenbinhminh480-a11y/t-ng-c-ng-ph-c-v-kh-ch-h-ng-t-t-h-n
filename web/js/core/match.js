@@ -291,6 +291,7 @@ export function scan(q, block, starts, keep = 40, floor = 0, edges, begin = 0, o
 
 /** @param {{ px: PriceSeries, n: number }} block @param {number} starts @param {number} ahead @returns {[number, number]} */
 export function rises({ px, n }, starts, ahead) {
+  if (!Number.isInteger(ahead) || ahead <= 0) return [0, 0];
   let up = 0;
   let down = 0;
   const end = STRIDE * Math.min(starts, n - ahead);
