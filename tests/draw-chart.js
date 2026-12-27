@@ -5,7 +5,8 @@ const DARK = { bg: [19, 23, 34], grid: [32, 38, 52], up: [8, 153, 129], down: [2
 // candles: [{ o, h, l, c }] theo điểm ảnh, số nguyên, càng lớn càng cao. -> { img, truth }: truth là nến theo toạ độ trên ảnh, giá = -y như bộ đọc trả về.
 // look: màu riêng của nến tăng và nến giảm, mỗi loại { fill: ruột, bỏ trống là rỗng, rim: viền, wick: râu }. pen: bề dày của viền và râu. ground: [màu nền ở đỉnh, màu nền ở đáy].
 // line: có vạch giá đứt nét ở giá đóng cuối cùng; ghi số thì mỗi nét và mỗi khoảng hở dài chừng đó điểm, ghi Infinity thì vạch liền. blot: { slot, y, h }, một mảng cùng màu nến tăng nằm lạc ở cột của nến thứ slot. text: { ink, n, x, y }, n chữ màu ink bắt đầu ở điểm x, y, không ghi thì là góc trên bên trái.
-// volume: { gap, tall, up, down }: ô cột khối lượng nằm dưới nến gap điểm, cột cao nhất tall điểm, không ghi thì là 60; up, down: màu cột, không ghi thì là màu nến.
+// volume: { gap, tall, up, down, sheer }: ô cột khối lượng nằm dưới nến gap điểm, âm thì lấn vào khung nến; cột cao nhất tall điểm, không ghi thì là 60; up, down: màu cột, không ghi thì là màu nến.
+// sheer: cột trong suốt một nửa, vẽ 'sau nến' hay 'trước nến'.
 export function drawChart(candles, { pitch = 12, body = 7, pen = 1, dark = true, hollow = false, pad = 40, look, ground, line = false, blot, text, volume } = {}) {
   const { bg, grid, up, down } = dark ? DARK : LIGHT, top = Math.max(...candles.map(c => c.h)), low = Math.min(...candles.map(c => c.l));
   const width = 2 * pad + candles.length * pitch, height = 2 * pad + top - low + (volume ? volume.gap + (volume.tall ?? 60) : 0), data = new Uint8ClampedArray(width * height * 4), [sky, soil] = ground ?? [bg, bg];
@@ -13,20 +14,26 @@ export function drawChart(candles, { pitch = 12, body = 7, pen = 1, dark = true,
   const fill = (x, y, w, h, c) => { for (let j = Math.max(0, y); j < Math.min(height, y + h); j++) for (let i = Math.max(0, x); i < Math.min(width, x + w); i++) data.set([...c ?? back(j), 255], 4 * (j * width + i)); };
   fill(0, 0, width, height);
   if (!ground) for (let y = 25; y < height; y += 50) fill(0, y, width, 1, grid);
-  const at = v => pad + top - v; // giá -> hàng trên cùng của mức đó
+  const at = v => pad + top - v, ink = way => way.fill ?? way.rim; // at: giá -> hàng trên cùng của mức đó
+  const columns = () => {
+    const rnd = dice(11), foot = height - pad;
+    candles.forEach(({ o, c }, i) => {
+      const tall = Math.round(5 + ((volume.tall ?? 60) - 5) * rnd() ** 3), color = c >= o ? volume.up ?? ink(ways.up) : volume.down ?? ink(ways.down), x0 = pad + i * pitch;
+      if (!volume.sheer) return fill(x0, foot - tall, body, tall, color);
+      for (let y = foot - tall; y < foot; y++) for (let x = x0; x < x0 + body; x++) { const q = 4 * (y * width + x); for (let j = 0; j < 3; j++) data[q + j] = (data[q + j] + color[j]) / 2; }
+    });
+  };
+  if (volume && volume.sheer !== 'trước nến') columns();
   const truth = candles.map(({ o, h, l, c }, i) => {
     const x = pad + i * pitch, mid = x + ((body - pen) >> 1), way = c >= o ? ways.up : ways.down, rim = way.rim ?? way.fill, [t, b] = [at(Math.max(o, c)), at(Math.min(o, c))];
     fill(mid, at(h), pen, at(l) - at(h), way.wick ?? rim); fill(x, t, body, Math.max(1, b - t), rim);
     if (c !== o && b - t > 2 * pen && body > 2 * pen) fill(x + pen, t + pen, body - 2 * pen, b - t - 2 * pen, way.fill);
     return { x: x + body / 2, o: -at(o), h: -at(h), l: -at(l), c: -at(c) };
   });
-  const last = candles.at(-1), ink = way => way.fill ?? way.rim;
+  if (volume?.sheer === 'trước nến') columns();
+  const last = candles.at(-1);
   const dash = line === true ? 2 : line || width;
   if (line) for (let x = 0; x < width; x += 2 * dash) fill(x, at(last.c), Math.min(dash, width), 1, ink(last.c >= last.o ? ways.up : ways.down));
-  if (volume) {
-    const rnd = dice(11), foot = height - pad;
-    candles.forEach(({ o, c }, i) => { const tall = Math.round(5 + ((volume.tall ?? 60) - 5) * rnd() ** 3); fill(pad + i * pitch, foot - tall, body, tall, c >= o ? volume.up ?? ink(ways.up) : volume.down ?? ink(ways.down)); });
-  }
   if (blot) fill(pad + blot.slot * pitch, blot.y, body, blot.h, ink(ways.up));
   if (text) for (let k = 0; k < text.n; k++) { // chữ L, chữ C, chữ E xen nhau, 40 chữ một dòng
     const x = (text.x ?? 6) + k % 40 * 8, y = (text.y ?? 4) + Math.floor(k / 40) * 11;

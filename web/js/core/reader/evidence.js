@@ -1,5 +1,7 @@
 // Bằng chứng của một ô nhịp. Mỗi hàng cho điểm cho ba khả năng: ngoài nến, râu, thân. Điểm ảnh của thứ khác (đường MA, chữ, vạch giá)
 // không cho điểm bên nào. Nến là cách chia "ngoài, râu, thân, râu, ngoài" có tổng điểm cao nhất.
+import { median } from './color.js';
+
 /** @typedef {ReturnType<Evidence['peak']>} PeakCandle */
 /** @typedef {{ out: Float64Array, wick: Float64Array, body: Float64Array, up: Float64Array, down: Float64Array, slimUp: Float64Array, slimDown: Float64Array, high: Int32Array, low: Int32Array }} ChannelEvidence */
 /** @typedef {import('./paint.js').Paint} Paint */
@@ -151,11 +153,12 @@ export class Evidence {
     }
   }
 
-  /** Cột khối lượng đặc màu ở ô riêng bên dưới không bao giờ là thân nến: từ hàng này trở xuống thì bỏ. @param {number} slot */
+  /** Cột khối lượng đặc màu ở ô riêng bên dưới không bao giờ là thân nến: từ hàng này trở xuống thì bỏ. Râu chạm vào cột thì mực chạy liền tới tận đỉnh nến, nên đỉnh cột đo ở hai bên râu. @param {number} slot */
   #floor(slot) {
-    const { drop, w, bw, y0, rows } = this.paint; if (!drop) return rows;
-    const x = Math.min(w - 1, Math.max(0, this.paint.left(slot) + (bw >> 1)));
-    return Math.min(/** @type {number} */ (drop[x]), /** @type {number} */ (drop[Math.max(0, x - 1)]), /** @type {number} */ (drop[Math.min(w - 1, x + 1)])) - y0;
+    const { drop, w, bw, w0, w1, y0, rows } = this.paint; if (!drop) return rows;
+    const L = this.paint.left(slot), tops = [];
+    for (let j = 0; j < bw; j++) if (j < w0 || j > w1 || bw <= w1 - w0 + 1) tops.push(/** @type {number} */ (drop[Math.min(w - 1, Math.max(0, L + j))]));
+    return median(tops) - y0;
   }
 
   /** Nến hợp lý nhất của màu k trong ô vừa cân: t là điểm, thân ở các hàng [b, c), đầu râu ở a và d.
