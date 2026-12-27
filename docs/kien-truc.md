@@ -32,7 +32,7 @@ Mọi tệp trong `web/js/` (trừ 4 điểm vào ghép tầng) thuộc đúng m
 - **Nến trực tiếp (`LiveSample`)**: `web/js/service/live.js` hỏi Binance 2 giây/lần khi tab đang hiện, chia sẻ lượt hỏi giữa các tab qua `web/js/io/tabs.js` (Web Locks + BroadcastChannel), và dùng nến mới nhất trong kho khi mất mạng.
 - **Ảnh chart (`PhotoSample`, tải lười)**: `web/js/ui/photo-sample.js`, `web/js/ui/photo.js`, `web/js/ui/photo-marks.js`, `web/js/ui/editor.js` và `web/js/core/reader.js` chỉ tải khi người dùng mở chế độ ảnh hoặc thả/dán ảnh. Phần đọc ảnh chạy trong worker riêng (`reader` pool) để không treo giao diện.
 - **Tìm 20 đoạn giống nhất**: `web/js/ui/finder.js` → `web/js/service/search.js` → `web/js/service/around.js` (13 tín hiệu bối cảnh cho mẫu trực tiếp) → `web/js/service/pool.js` → `web/js/worker.js` → `web/js/service/jobs.js` → `web/js/core/kernel.js` (WebAssembly SIMD, hoặc fallback JS `web/js/core/match.js` + `web/js/core/fft.js` cho kết quả giống hệt lời giải vét cạn `tests/oracle.js`) → `web/js/ui/results.js`.
-- **Cập nhật phiên bản nguyên tử**: `tools/stamp.mjs` đóng dấu CSP, Trusted Types và mã băm SHA-256 từng tệp vào `web/index.html` và `web/sw.js` khi đăng GitHub Pages. `web/js/io/edition.js` chỉ đổi bản khi đã tải đủ 100% tệp đúng mã băm.
+- **Cập nhật phiên bản nguyên tử**: `tools/build-web.mjs --stamp` đóng gói `web/` sang `dist/` rồi gọi `tools/stamp.mjs` đóng dấu CSP, Trusted Types và mã băm SHA-256 từng tệp vào `index.html` và `sw.js` khi đăng GitHub Pages. `web/js/io/edition.js` chỉ đổi bản khi đã tải đủ 100% tệp đúng mã băm.
 
 ## 3. Quyền sở hữu dữ liệu trên máy người dùng
 
@@ -46,7 +46,7 @@ Mọi tệp trong `web/js/` (trừ 4 điểm vào ghép tầng) thuộc đúng m
 
 ## 4. Quyết định kiến trúc cốt lõi (ADR tóm tắt)
 
-1. **Zero-build static SPA (`web/`)**: không cần bundler hay backend nghiệp vụ; giảm bề mặt tấn công, tải lần đầu dưới 160 KB gzip và kiểm soát ngân sách dung lượng tự động qua `tests/moc.json`.
+1. **Zero-build static SPA (`web/`) + đóng gói sản xuất khi đăng Pages (`tools/build-web.mjs`)**: `web/` mở lên là chạy ngay không cần bước dựng lúc phát triển (tải đầu dưới 160 KB gzip theo `tests/moc.json`); khi đăng GitHub Pages, `esbuild` nén và tách gói `dist/` còn 14 lượt xin mạng và 23 tệp ngoại tuyến, rút thời gian sẵn sàng trên 4G chậm từ 3,0 giây xuống 1,9 giây.
 2. **Nén nhị phân 22 bit/nến + WASM SIMD (`tools/kernel/scan.c`)**: nhỏ hơn brotli/zstd/pcodec/OpenZL trên dữ liệu OHLC, giải nén 18,6 triệu nến/giây, dựng tái lập từng byte trong `.github/workflows/check.yml`, và luôn có đường dự phòng JavaScript cho kết quả khớp tuyệt đối.
 3. **Một điểm ra mạng duy nhất (`web/js/io/binance.js`)**: luật timeout 8 giây, kiểm tra tính hợp lệ từng nến (`parseKlines`) và nghỉ 60 giây khi bị 418/429 áp dụng đồng bộ cho mọi luồng và mọi tab.
 4. **Tách chính sách phát hành (`tools/stamp.mjs`) và máy chủ tự lưu trữ (`tools/serve.mjs`)**: GitHub Pages dùng CSP meta + `web/sw.js`; tự chạy qua `tools/serve.mjs` hỗ trợ TLS 1.3 + `X25519MLKEM768` (`tools/tls.mjs`), chặn path traversal/symlink, timeout chống treo kết nối và tùy chọn bật CSP qua `SERVE_CSP`.
