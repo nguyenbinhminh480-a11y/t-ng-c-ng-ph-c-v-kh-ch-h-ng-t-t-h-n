@@ -138,3 +138,14 @@ test('di động: khoá chống phóng to khung hình, ô nhập >=16px ở mọ
     globalThis.document = prevDoc;
   }
 });
+
+test('thông báo có bản mới (#fresh) nằm ngoài màn chính (#view-match) trong vùng landmark riêng để hiện cả ở màn đăng nhập', () => {
+  const html = file('index.html');
+  const viewMatch = html.match(/<main id="view-match"[^>]*>[\s\S]*?<\/main>/)?.[0] ?? '';
+  assert.ok(viewMatch.length > 0, 'index.html phải có <main id="view-match">');
+  assert.doesNotMatch(viewMatch, /id="fresh"/, '#fresh không được nằm trong <main id="view-match" hidden>, nếu không sẽ bị ẩn ở màn đăng nhập');
+  assert.match(html, /<div role="region" aria-label="[^"]+">\s*<div id="fresh" role="status"><\/div>\s*<\/div>/, '#fresh nằm ngoài <main> phải thuộc một vùng landmark role="region" có tên để đạt chuẩn tiếp cận');
+  assert.match(CSS, /@media\(min-width:961px\)\{[^}]*:root:has\(#view-match:not\(\[hidden\]\)\)\s*#fresh\{[^}]*left:43%/, 'chỉ đẩy #fresh sang left:43% khi #view-match đang mở, còn ở màn đăng nhập thì căn giữa');
+  assert.match(CSS, /:root:has\(#fresh:not\(:empty\)\)\s*\.auth-gate\{[^}]*padding-bottom:/, 'màn đăng nhập phải chừa khoảng trống dưới đáy khi #fresh đang hiện');
+});
+
