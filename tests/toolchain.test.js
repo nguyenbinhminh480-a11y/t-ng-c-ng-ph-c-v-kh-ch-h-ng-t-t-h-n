@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { buildWeb, BUILD_TARGET } from '../tools/build-web.mjs';
+import { assertDistBudgets, buildWeb, BUILD_TARGET } from '../tools/build-web.mjs';
 import { CSP, stamp } from '../tools/stamp.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -145,9 +145,13 @@ test('bản đóng gói esbuild tất định từng byte, UTF-8 gọn, tách g�
     const staticSet = new Set(repA.staticPreloads.map(f => `js/${f}.js`));
     assert.deepEqual(repA.lazyChunks.filter(p => staticSet.has(p.slice(p.indexOf('js/')))), [], 'lazyChunks không được lẫn gói tải đầu tĩnh');
     const moc = JSON.parse(readFileSync(at('tests/moc.json'), 'utf8'));
-    const budgetKb = moc['trang']['trần tải lần mở đầu, đã nén (KB)'];
-    assert.ok(repA.firstLoadGzipKb > 10 && repA.firstLoadGzipKb <= budgetKb, `tải đầu vượt trần: ${repA.firstLoadGzipKb} KB > ${budgetKb} KB`);
-    assert.ok(repA.firstLoadGzipKb < 140, `bản đóng gói chưa tối ưu nén đủ: ${repA.firstLoadGzipKb} KB`);
+    const firstBudgetKb = moc['trang']['trần tải lần mở đầu bản đóng gói, đã nén (KB)'];
+    const lazyBudgetKb = moc['trang']['trần mỗi gói tải lười bản đóng gói, đã nén (KB)'];
+    const totalBudgetKb = moc['trang']['trần tổng bản đóng gói, đã nén (KB)'];
+    assert.equal(repA.lazyChunkSizes.length, repA.lazyChunks.length, 'phải đo đầy đủ từng gói tải lười');
+    assert.ok(repA.firstLoadGzipKb > 10 && repA.firstLoadGzipKb <= firstBudgetKb, `tải đầu vượt trần: ${repA.firstLoadGzipKb} KB > ${firstBudgetKb} KB`);
+    assert.ok(repA.maxLazyChunkGzipKb > 1 && repA.maxLazyChunkGzipKb <= lazyBudgetKb, `gói tải lười vượt trần: ${repA.maxLazyChunkGzipKb} KB > ${lazyBudgetKb} KB`);
+    assert.ok(repA.totalGzipKb >= repA.firstLoadGzipKb && repA.totalGzipKb <= totalBudgetKb, `tổng bản đóng gói vượt trần: ${repA.totalGzipKb} KB > ${totalBudgetKb} KB`);
 
     // Đầu ra JS dùng UTF-8 thuần (không phình chuỗi tiếng Việt thành \uXXXX) và HTML gắn đúng data-photo
     const mainJs = readFileSync(path.join(dirA, 'js/main.js'), 'utf8');
@@ -249,4 +253,26 @@ test('quy trình phát hành GitHub Pages đóng gói dist/ đã đóng dấu v�
   } finally {
     rmSync(tmpOut, { recursive: true, force: true });
   }
+});
+
+test('ngân sách hiệu năng 3 tầng bản đóng gói chặn đúng khi vượt trần tải đầu, gói tải lười hoặc tổng gói', () => {
+  const budgets = { firstLoadGzipKb: 130, lazyChunkGzipKb: 50, totalGzipKb: 260 };
+  const ok = {
+    firstLoadGzipKb: 130,
+    lazyChunkSizes: [{ file: 'js/chunks/reader-a.js', gzipKb: 50 }],
+    totalGzipKb: 260,
+  };
+  assert.doesNotThrow(() => assertDistBudgets(ok, budgets));
+  assert.throws(
+    () => assertDistBudgets({ ...ok, firstLoadGzipKb: 130.1 }, budgets),
+    /tải lần đầu 130\.1 KB gzip vượt trần 130 KB/,
+  );
+  assert.throws(
+    () => assertDistBudgets({ ...ok, lazyChunkSizes: [{ file: 'js/chunks/reader-a.js', gzipKb: 50.1 }] }, budgets),
+    /Gói tải lười js\/chunks\/reader-a\.js nặng 50\.1 KB gzip vượt trần 50 KB/,
+  );
+  assert.throws(
+    () => assertDistBudgets({ ...ok, totalGzipKb: 260.1 }, budgets),
+    /Tổng bản đóng gói nặng 260\.1 KB gzip vượt trần 260 KB/,
+  );
 });

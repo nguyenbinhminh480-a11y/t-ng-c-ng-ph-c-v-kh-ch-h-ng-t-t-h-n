@@ -6,5 +6,10 @@
   "vùng không có nến": { "đo bao nhiêu": 432, "đạt": 430 },
   "ảnh không phải chart nến": { "đo bao nhiêu": 31, "đạt": 30 },
   "kho nến": { "trần dung lượng (bit mỗi nến)": 22.5 },
-  "trang": { "trần dung lượng, không kể kho nến (KB)": 600, "trần tải lần mở đầu, đã nén (KB)": 160 }
+  "trang": {
+    "trần tải lần mở đầu, đã nén (KB)": 160,
+    "trần tải lần mở đầu bản đóng gói, đã nén (KB)": 130,
+    "trần mỗi gói tải lười bản đóng gói, đã nén (KB)": 50,
+    "trần tổng bản đóng gói, đã nén (KB)": 260
+  }
 }

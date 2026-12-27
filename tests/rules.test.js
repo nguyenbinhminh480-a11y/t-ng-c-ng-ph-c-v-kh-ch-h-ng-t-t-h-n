@@ -115,10 +115,19 @@ test('số hiệu cách ghi tệp nến ở trang và ở công cụ dựng kho 
   assert.equal(at('web/js/core/catalog.js', /const FORMAT = (\d+);/), at('tools/build.py', /^FORMAT = (\d+) /m));
 });
 
-test('không tệp nào của trang bị bỏ quên, tổng dung lượng dưới trần', () => {
+test('không tệp nào của trang bị bỏ quên, và bộ trần ngân sách 3 tầng hợp lệ', () => {
   for (const f of WEB.filter(f => !/LICENSE$|index\.html$/.test(f))) assert.ok(CODE.some(g => g !== f && text(g).includes(path.basename(f))), `${f} không được dùng ở đâu`);
-  const kb = WEB.reduce((s, f) => s + statSync(at(f)).size, 0) / 1000, max = MOC['trang']['trần dung lượng, không kể kho nến (KB)'];
-  assert.ok(kb <= max, `trang nặng ${kb.toFixed(0)} KB, trần là ${max} KB`);
+  const page = MOC['trang'];
+  const devFirst = page['trần tải lần mở đầu, đã nén (KB)'];
+  const distFirst = page['trần tải lần mở đầu bản đóng gói, đã nén (KB)'];
+  const distLazy = page['trần mỗi gói tải lười bản đóng gói, đã nén (KB)'];
+  const distTotal = page['trần tổng bản đóng gói, đã nén (KB)'];
+  for (const [k, v] of [['devFirst', devFirst], ['distFirst', distFirst], ['distLazy', distLazy], ['distTotal', distTotal]]) {
+    assert.ok(typeof v === 'number' && Number.isFinite(v) && v > 0, `mốc ${k} không hợp lệ: ${v}`);
+  }
+  assert.ok(distFirst <= devFirst, `trần tải đầu bản đóng gói (${distFirst} KB) phải <= bản gốc (${devFirst} KB)`);
+  assert.ok(distFirst < distTotal, `trần tải đầu (${distFirst} KB) phải nhỏ hơn tổng bản đóng gói (${distTotal} KB)`);
+  assert.ok(distLazy < distTotal, `trần mỗi gói tải lười (${distLazy} KB) phải nhỏ hơn tổng bản đóng gói (${distTotal} KB)`);
 });
 
 test('bảng dữ liệu và dung lượng tải trong README khớp với kho nến', () => {
