@@ -261,6 +261,12 @@ interface StoreRange {
   idle: Uint8Array;
 }
 
+interface TailSnapshot {
+  px: number[];
+  idle: number[];
+  form: KlineRow | null;
+}
+
 interface StoreTailState {
   px: number[];
   idle: number[];
@@ -268,6 +274,8 @@ interface StoreTailState {
   job: Promise<void> | null;
   past: Promise<void> | null;
   kept: number;
+  readonly closedCount?: number;
+  readonly totalCount?: number;
 }
 
 interface FoldTarget extends FrameGrid {
@@ -294,8 +302,6 @@ interface ScanJobSpec {
   scanStarts?: number | undefined;
   stand?: ContextStand | undefined;
   parts?: FoldRun[] | null | undefined;
-  wait?: number | undefined;
-  next?: Array<[ScanJobSpec, number]> | undefined;
 }
 
 interface ShelfLike {
@@ -674,6 +680,7 @@ type CodecGapsFn = (T: I32, V: I32, L: U8, map: I32, W: U16, R: U32, S: I32, bod
 type PoolOp = 'scan' | 'cut' | 'read';
 
 type SearchTarget = { store: StoreLike; tf: string };
+type StandFn = (store: StoreLike, tf: string, first: number, size: number) => ContextStand;
 type SearchFn = (list: SearchTarget[], pool: WorkerPoolLike, sample: PriceSeries, onProgress: (done: number, total: number) => void, signal?: AbortSignal | null, opts?: SearchOptions) => Promise<SearchResult>;
 type SignSpec = [string | ((tf: string) => string), string | null, (v: SignalValue, closed: number) => string];
 type PhotoSourceLike = SampleSourceLike & { blank: boolean; filled: boolean; err: unknown; show(): void; quit(): boolean; open?(blob: Blob, note?: string | null): Promise<void> };
@@ -686,5 +693,49 @@ interface MatchScreenOpts {
   free: () => number;
   onFollow: () => void;
   loadPhoto?: (attempt: number) => Promise<{ PhotoSample: PhotoSampleCtor }>;
+}
+
+interface FinderScopeLike {
+  list: SearchTarget[];
+  bytes: number;
+  shelf: ShelfLike | undefined;
+}
+
+interface FinderResultsLike {
+  show(found: FoundPayload, ahead: number, signal?: AbortSignal): Promise<boolean>;
+  clear(): void;
+}
+
+interface FinderOpts {
+  pool: WorkerPoolLike;
+  scope: FinderScopeLike;
+  results: FinderResultsLike;
+  prefs: PrefsLike;
+  source: () => SampleSourceLike | null;
+  ahead: () => number;
+  free: () => number;
+  onIdle: () => void;
+}
+
+interface CandleDocSnapshot {
+  candles: ReadChartCandle[];
+  sel: number;
+}
+
+interface LivePick {
+  asset: string;
+  tf: string;
+  len: number;
+}
+
+interface LivePickInput {
+  asset?: unknown;
+  tf?: unknown;
+  len?: unknown;
+}
+
+interface LiveSampleAsk {
+  canRefresh?: () => boolean;
+  onRateLimit?: () => void;
 }
 

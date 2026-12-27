@@ -1,83 +1,136 @@
-// Khung nến: nến thứ mấy mở lúc nào, và gộp nến khung nhỏ thành nến khung lớn. Không phụ thuộc trình duyệt.
-//
-// Sàn dựng mọi khung từ cùng những giao dịch, nên nến 1 giờ đúng bằng 60 nến 1 phút gộp lại. Nhờ vậy ai đã tải khung nhỏ
-// thì khỏi tải khung lớn. tests/data.test.js gộp lại cả kho để chắc rằng nến nào cũng đúng như thế.
-//
-// Khung là một mục của danh mục kho: { start: giờ mở nến đầu, step: độ dài nến, 0 nếu là khung tháng, end: giờ đóng nến cuối }.
-// Dãy nến là { first: thứ tự của nến đầu trong khung, px: [o,h,l,c, ...], idle }.
-const DAY = 864e5;
+// Khung thời gian: ánh xạ chỉ số <-> mốc giờ và gộp dãy nến khung nhỏ thành khung lớn.
+import { OHLC } from './candles.js';
+
+const { OPEN, HIGH, LOW, CLOSE, STRIDE } = OHLC;
+const DAY_MS = 864e5;
+
 /** @param {number} ms @returns {number} */
-const month = ms => { const d = new Date(ms); return (d.getUTCFullYear() - 1970) * 12 + d.getUTCMonth(); };
-
-/** @param {FrameGrid} grid @param {number} i @returns {number} */
-export const timeOf = ({ start, step }, i) => step ? start + i * step : Date.UTC(1970, month(start) + i, 1);
-/** @param {FrameGrid} grid @param {number} ms @returns {number} */
-export const slot = ({ start, step }, ms) => step ? Math.floor((ms - start) / step) : month(ms) - month(start);
-
-/** Khung c có gộp được từ khung f không: nến của c phải gồm trọn những nến của f, và f phải phủ hết c.
- * @param {FrameGrid & { end: number }} f @param {FrameGrid & { end: number }} c @returns {boolean} */
-export const nests = (f, c) => f.step > 0 && f.step !== c.step && (c.step || DAY) % f.step === 0 && (timeOf(c, 1) - f.start) % f.step === 0 && slot(c, f.start) === 0 && f.end >= c.end;
-
-/** Gộp một dãy nến khung f thành nến khung c. Hai nến ở hai đầu có thể mới được một phần, weave sẽ ghép nốt với dãy bên cạnh.
- * @param {FoldRun} run @param {FrameGrid} f @param {FrameGrid} c @returns {FoldRun} */
-export function fold({ first, px, idle }, f, c) {
-  const n = idle.length, at = slot(c, timeOf(f, first)), m = slot(c, timeOf(f, first + n - 1)) - at + 1, out = new Int32Array(4 * m), quiet = new Uint8Array(m);
-  for (let k = 0, i = 0; k < m; k++) {
-    const end = Math.min(n, (timeOf(c, at + k + 1) - f.start) / f.step - first);
-    while (i < end - 1 && idle[i]) i++; // giá mở là của giao dịch đầu tiên, nên bỏ những nến không giao dịch đứng trước nó
-    let j = 4 * i, h = /** @type {number} */ (px[j + 1]), l = /** @type {number} */ (px[j + 2]);
-    out[4 * k] = /** @type {number} */ (px[j]); quiet[k] = /** @type {number} */ (idle[i]);
-    for (i++; i < end; i++) {
-      j += 4;
-      const hi = /** @type {number} */ (px[j + 1]), lo = /** @type {number} */ (px[j + 2]);
-      if (hi > h) h = hi;
-      if (lo < l) l = lo;
-    } // sau đó thì nến không giao dịch không đổi gì
-    out[4 * k + 1] = h; out[4 * k + 2] = l; out[4 * k + 3] = /** @type {number} */ (px[j + 3]);
-  }
-  return { first: at, px: out, idle: quiet };
+function monthIndex(ms) {
+  const date = new Date(ms);
+  return (date.getUTCFullYear() - 1970) * 12 + date.getUTCMonth();
 }
 
-/** Ghép các dãy, theo thứ tự thời gian, thành đúng những nến [first, first + n). Nến nằm vắt qua hai dãy thì gộp hai phần; hai dãy chồng lên nhau cũng không sao.
- * seam: { at, px } nến phải lấy theo danh mục chứ không gộp, vì nó chứa lúc đổi sàn.
- * @param {readonly FoldRun[]} parts @param {number} first @param {number} n @param {SeamCandle | null} [seam] @returns {CandleBlock} */
+/** Giờ mở (ms UTC) của cây nến thứ i trong lưới khung.
+ * @param {FrameGrid} grid @param {number} i @returns {number} */
+export const timeOf = ({ start, step }, i) => (
+  step ? start + i * step : Date.UTC(1970, monthIndex(start) + i, 1)
+);
+
+/** Chỉ số cây nến chứa mốc giờ ms trong lưới khung.
+ * @param {FrameGrid} grid @param {number} ms @returns {number} */
+export const slot = ({ start, step }, ms) => (
+  step ? Math.floor((ms - start) / step) : monthIndex(ms) - monthIndex(start)
+);
+
+/** Kiểm tra khung c có gộp trọn vẹn được từ khung nhỏ hơn f hay không.
+ * @param {FrameGrid & { end: number }} fineGrid @param {FrameGrid & { end: number }} coarseGrid @returns {boolean} */
+export const nests = (fineGrid, coarseGrid) => (
+  fineGrid.step > 0
+  && fineGrid.step !== coarseGrid.step
+  && (coarseGrid.step || DAY_MS) % fineGrid.step === 0
+  && (timeOf(coarseGrid, 1) - fineGrid.start) % fineGrid.step === 0
+  && slot(coarseGrid, fineGrid.start) === 0
+  && fineGrid.end >= coarseGrid.end
+);
+
+/** Gộp một dãy nến khung nhỏ thành dãy nến khung lớn (hai đầu có thể khuyết và sẽ được weave ghép tiếp).
+ * @param {FoldRun} run @param {FrameGrid} fromGrid @param {FrameGrid} toGrid @returns {FoldRun} */
+export function fold({ first, px, idle }, fromGrid, toGrid) {
+  const count = idle.length;
+  const firstCoarse = slot(toGrid, timeOf(fromGrid, first));
+  const coarseCount = slot(toGrid, timeOf(fromGrid, first + count - 1)) - firstCoarse + 1;
+  const outPx = new Int32Array(STRIDE * coarseCount);
+  const outIdle = new Uint8Array(coarseCount);
+
+  for (let k = 0, i = 0; k < coarseCount; k++) {
+    const end = Math.min(count, (timeOf(toGrid, firstCoarse + k + 1) - fromGrid.start) / fromGrid.step - first);
+    while (i < end - 1 && idle[i]) i++;
+    let j = STRIDE * i;
+    let high = /** @type {number} */ (px[j + HIGH]);
+    let low = /** @type {number} */ (px[j + LOW]);
+    const dst = STRIDE * k;
+    outPx[dst + OPEN] = /** @type {number} */ (px[j + OPEN]);
+    outIdle[k] = /** @type {number} */ (idle[i]);
+    for (i++; i < end; i++) {
+      j += STRIDE;
+      const hi = /** @type {number} */ (px[j + HIGH]);
+      const lo = /** @type {number} */ (px[j + LOW]);
+      if (hi > high) high = hi;
+      if (lo < low) low = lo;
+    }
+    outPx[dst + HIGH] = high;
+    outPx[dst + LOW] = low;
+    outPx[dst + CLOSE] = /** @type {number} */ (px[j + CLOSE]);
+  }
+  return { first: firstCoarse, px: outPx, idle: outIdle };
+}
+
+/** Ghép các dãy đã gộp theo thứ tự thời gian thành đủ n nến [first, first + n), xử lý cả biên nối và mốc đổi sàn.
+ * @param {readonly FoldRun[]} parts @param {number} first @param {number} n @param {SeamCandle | null} [seam]
+ * @returns {CandleBlock} */
 export function weave(parts, first, n, seam) {
-  const px = new Int32Array(4 * n), idle = new Uint8Array(n);
-  let have = 0;
-  for (const p of parts) {
-    let i = Math.max(0, first - p.first), k = p.first + i - first, size = Math.min(p.idle.length - i, n - k);
-    if (k > have) break;
-    if (size <= 0) continue;
-    if (k < have - 1) {
-      // Nến trước biên cuối đã trọn vẹn: chỉ thay nếu trước đó là nến nghỉ mà đoạn sau có giao dịch.
-      const stop = Math.min(have - 1, k + size);
-      let upgraded = -1;
-      for (; k < stop; i++, k++, size--) {
-        if (idle[k] && !p.idle[i]) {
-          px.set(p.px.subarray(4 * i, 4 * i + 4), 4 * k);
-          idle[k] = 0;
-          upgraded = px[4 * k + 3] ?? 0;
-        } else if (upgraded >= 0 && idle[k]) {
-          px.fill(upgraded, 4 * k, 4 * k + 4);
+  const px = new Int32Array(STRIDE * n);
+  const idle = new Uint8Array(n);
+  let filled = 0;
+
+  for (const part of parts) {
+    let src = Math.max(0, first - part.first);
+    let dst = part.first + src - first;
+    let len = Math.min(part.idle.length - src, n - dst);
+    if (dst > filled) break;
+    if (len <= 0) continue;
+
+    if (dst < filled - 1) {
+      const stop = Math.min(filled - 1, dst + len);
+      let upgradedClose = -1;
+      for (; dst < stop; src++, dst++, len--) {
+        if (idle[dst] && !part.idle[src]) {
+          px.set(part.px.subarray(STRIDE * src, STRIDE * (src + 1)), STRIDE * dst);
+          idle[dst] = 0;
+          upgradedClose = px[STRIDE * dst + CLOSE] ?? 0;
+        } else if (upgradedClose >= 0 && idle[dst]) {
+          px.fill(upgradedClose, STRIDE * dst, STRIDE * (dst + 1));
         } else {
-          upgraded = -1;
+          upgradedClose = -1;
         }
       }
-      if (upgraded >= 0) for (let m = k; m < have && idle[m]; m++) px.fill(upgraded, 4 * m, 4 * m + 4);
-      if (size <= 0) continue;
+      if (upgradedClose >= 0) {
+        for (let m = dst; m < filled && idle[m]; m++) {
+          px.fill(upgradedClose, STRIDE * m, STRIDE * (m + 1));
+        }
+      }
+      if (len <= 0) continue;
     }
-    if (k < have && !idle[k]) {
-      px[4 * k + 1] = Math.max(/** @type {number} */ (px[4 * k + 1]), /** @type {number} */ (p.px[4 * i + 1]));
-      px[4 * k + 2] = Math.min(/** @type {number} */ (px[4 * k + 2]), /** @type {number} */ (p.px[4 * i + 2]));
-      px[4 * k + 3] = /** @type {number} */ (p.px[4 * i + 3]);
-      i++; k++; size--;
+
+    if (dst < filled && !idle[dst]) {
+      const dstBase = STRIDE * dst;
+      const srcBase = STRIDE * src;
+      px[dstBase + HIGH] = Math.max(
+        /** @type {number} */ (px[dstBase + HIGH]),
+        /** @type {number} */ (part.px[srcBase + HIGH]),
+      );
+      px[dstBase + LOW] = Math.min(
+        /** @type {number} */ (px[dstBase + LOW]),
+        /** @type {number} */ (part.px[srcBase + LOW]),
+      );
+      px[dstBase + CLOSE] = /** @type {number} */ (part.px[srcBase + CLOSE]);
+      src++;
+      dst++;
+      len--;
     }
-    if (size > 0) {
-      px.set(p.px.subarray(4 * i, 4 * (i + size)), 4 * k); idle.set(p.idle.subarray(i, i + size), k);
-      have = Math.max(have, k + size);
+
+    if (len > 0) {
+      px.set(part.px.subarray(STRIDE * src, STRIDE * (src + len)), STRIDE * dst);
+      idle.set(part.idle.subarray(src, src + len), dst);
+      filled = Math.max(filled, dst + len);
     }
   }
-  if (have < n) throw new Error('Thiếu nến để gộp thành khung lớn');
-  if (seam && seam.at >= first && seam.at < first + n) { px.set(seam.px, 4 * (seam.at - first)); idle[seam.at - first] = 0; }
+
+  if (filled < n) throw new Error('Thiếu nến để gộp thành khung lớn');
+  if (seam && seam.at >= first && seam.at < first + n) {
+    const seamOffset = seam.at - first;
+    px.set(seam.px, STRIDE * seamOffset);
+    idle[seamOffset] = 0;
+  }
   return { n, px, idle };
 }

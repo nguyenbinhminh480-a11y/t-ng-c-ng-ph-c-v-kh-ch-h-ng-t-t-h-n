@@ -1,18 +1,138 @@
-// Khung sửa nến: chọn từng nến, dời bốn mức giá trong kính phóng to, đổi chiều, thêm, xoá, hoàn tác.
-// Làm việc trên một tờ ảnh (Photo): đọc image, pitch, width và sửa thẳng vào candles của tờ đó.
+// Mô hình chỉnh sửa nến (CandleDocument) tách khỏi khung phóng to Canvas/DOM (Editor).
 import { $, put, track, WAY } from './dom.js';
-import { fit, outline, FONT, MARKS } from './draw.js';
+import { FONT, MARKS, fit, outline } from './draw.js';
 
-const MOST_UNDO = 50, LEAST = 5; // ít hơn 5 nến thì không cho xoá tiếp
-const TAG = 20; // chiều cao nhãn của một vạch
-/** Hai nhãn cùng một bên mà sát nhau (nến không thân, không râu) thì đẩy nhãn trên lên, nhãn dưới xuống cho khỏi đè; vạch vẫn nằm đúng mức giá.
+const MAX_UNDO = 50;
+const MIN_CANDLES = 5;
+const LABEL_HEIGHT = 20;
+
+/** Đẩy hai nhãn sát nhau ra hai phía để không đè chữ; vạch giá giữ nguyên toạ độ.
  * @param {number} a @param {number} b @returns {[number, number]} */
-const apart = (a, b) => { const d = Math.max(0, TAG + 2 - (b - a)) / 2; return [a - d, b + d]; };
+const separateLabels = (a, b) => {
+  const shift = Math.max(0, LABEL_HEIGHT + 2 - (b - a)) / 2;
+  return [a - shift, b + shift];
+};
 
 /** @typedef {{ c: ReadChartCandle, k: number, ox: number, oy: number, w: number, h: number }} EditorLens */
 
+/** Mô hình nghiệp vụ chỉnh sửa chuỗi nến đọc từ ảnh: giữ bất biến OHLC và lịch sử hoàn tác độc lập với DOM. */
+export class CandleDocument {
+  /** @type {PhotoSheetLike} */ #sheet;
+  /** @type {CandleDocSnapshot[]} */ history = [];
+
+  /** @param {PhotoSheetLike} sheet */
+  constructor(sheet) {
+    this.#sheet = sheet;
+  }
+
+  get candles() {
+    return this.#sheet.candles;
+  }
+
+  get canDelete() {
+    return this.#sheet.candles.length > MIN_CANDLES;
+  }
+
+  reset() {
+    this.history = [];
+  }
+
+  /** Chụp bản sao sâu hiện tại vào ngăn xếp hoàn tác (giới hạn MAX_UNDO bước).
+   * @param {number} sel @returns {CandleDocSnapshot} */
+  save(sel) {
+    const snap = { candles: this.#sheet.candles.map(c => ({ ...c })), sel };
+    this.history.push(snap);
+    if (this.history.length > MAX_UNDO) this.history.shift();
+    return snap;
+  }
+
+  /** Hoàn tác một bước, trả về vị trí nến cần chọn lại hoặc null nếu hết lịch sử.
+   * @returns {number | null} */
+  popUndo() {
+    const prev = this.history.pop();
+    if (!prev) return null;
+    this.#sheet.candles = prev.candles;
+    return prev.sel;
+  }
+
+  /** Huỷ bản chụp vừa tạo và khôi phục một cây nến khi thao tác kéo bị trình duyệt cắt ngang.
+   * @param {CandleDocSnapshot | undefined} snap @param {number} index @param {ReadChartCandle} target */
+  cancelSnapshot(snap, index, target) {
+    if (this.history.at(-1) === snap) this.history.pop();
+    const saved = snap?.candles[index];
+    if (saved) Object.assign(target, saved);
+  }
+
+  /** Bốn mức giá theo thứ tự từ trên xuống: 0 Cao, 1 Đỉnh thân, 2 Đáy thân, 3 Thấp.
+   * @param {ReadChartCandle} c @returns {[[string, number], [string, number], [string, number], [string, number]]} */
+  levelsOf(c) {
+    const up = c.c >= c.o;
+    return [
+      ['Cao', c.h],
+      [up ? 'Đóng' : 'Mở', Math.max(c.o, c.c)],
+      [up ? 'Mở' : 'Đóng', Math.min(c.o, c.c)],
+      ['Thấp', c.l],
+    ];
+  }
+
+  /** Dịch một mức giá mà luôn bảo toàn bất biến h >= max(o, c) >= min(o, c) >= l và không đảo chiều khi ép thân về 0.
+   * @param {ReadChartCandle} c @param {boolean} up @param {number} levelIdx @param {number} value */
+  adjustLevel(c, up, levelIdx, value) {
+    if (!Number.isFinite(value)) return;
+    const hiKey = /** @type {'c' | 'o'} */ (up ? 'c' : 'o');
+    const loKey = /** @type {'c' | 'o'} */ (up ? 'o' : 'c');
+    if (levelIdx === 0) c.h = Math.max(value, c[hiKey]);
+    else if (levelIdx === 1) c[hiKey] = Math.max(value, c[loKey]);
+    else if (levelIdx === 2) c[loKey] = Math.min(value, c[hiKey]);
+    else c.l = Math.min(value, c[loKey]);
+    c.h = Math.max(c.h, c[hiKey]);
+    c.l = Math.min(c.l, c[loKey]);
+    c.guess = false;
+  }
+
+  /** Đảo chiều mở/đóng của nến tại vị trí index. @param {number} index @returns {boolean} */
+  flip(index) {
+    const c = this.#sheet.candles[index];
+    if (!c) return false;
+    this.save(index);
+    const prevOpen = c.o;
+    c.o = c.c;
+    c.c = prevOpen;
+    c.guess = false;
+    return true;
+  }
+
+  /** Xoá nến tại vị trí index nếu còn nhiều hơn MIN_CANDLES. @param {number} index @returns {number | null} */
+  removeAt(index) {
+    if (!this.canDelete || index < 0 || index >= this.#sheet.candles.length) return null;
+    this.save(index);
+    this.#sheet.candles.splice(index, 1);
+    return Math.min(index, this.#sheet.candles.length - 1);
+  }
+
+  /** Chèn một nến mới ngay sau vị trí index. @param {number} index @returns {number | null} */
+  insertAfter(index) {
+    const current = this.#sheet.candles[index];
+    if (!current) return null;
+    this.save(index);
+    const next = this.#sheet.candles[index + 1];
+    const nextIndex = index + 1;
+    const inserted = {
+      x: next ? (current.x + next.x) / 2 : current.x + this.#sheet.pitch,
+      o: current.c,
+      h: current.c + 2,
+      l: current.c - 2,
+      c: current.c,
+      guess: true,
+    };
+    this.#sheet.candles.splice(nextIndex, 0, inserted);
+    return nextIndex;
+  }
+}
+
 export class Editor {
   /** @type {PhotoSheetLike} */ sheet;
+  /** @type {CandleDocument} */ doc;
   /** @type {() => void} */ redraw;
   /** @type {() => void} */ edited;
   /** @type {(opts?: FocusOptions) => void} */ leave;
@@ -21,158 +141,248 @@ export class Editor {
   level = 0;
   /** @type {EditorLens | null} */ lens = null;
   /** @type {{ up: boolean } | null} */ nudge = null;
-  /** @type {Array<{ candles: ReadChartCandle[], sel: number }>} */ undo = [];
 
-  /** redraw(): vẽ lại ảnh; edited(): nến đã đổi; leave(cách trả): đưa tiêu điểm bàn phím về ảnh.
-   * @param {PhotoSheetLike} sheet @param {{ redraw: () => void, edited: () => void, leave: (opts?: FocusOptions) => void }} callbacks */
+  /** @param {PhotoSheetLike} sheet @param {{ redraw: () => void, edited: () => void, leave: (opts?: FocusOptions) => void }} callbacks */
   constructor(sheet, { redraw, edited, leave }) {
     this.sheet = sheet;
+    this.doc = new CandleDocument(sheet);
     this.redraw = redraw;
     this.edited = edited;
     this.leave = leave;
     this.box = /** @type {HTMLCanvasElement} */ ($('loupe'));
     this.reset();
+
     this.box.addEventListener('pointerdown', e => this.#grab(e));
     this.box.addEventListener('keydown', e => this.#tune(e));
-    this.box.addEventListener('focus', () => redraw()); this.box.addEventListener('blur', () => { this.nudge = null; redraw(); });
+    this.box.addEventListener('focus', () => redraw());
+    this.box.addEventListener('blur', () => {
+      this.nudge = null;
+      redraw();
+    });
+
     $('ed-prev').onclick = () => this.select(this.sel - 1);
     $('ed-next').onclick = () => this.select(this.sel + 1);
-    $('ed-done').onclick = () => { this.select(-1); leave({ preventScroll: true }); };
-    $('ed-flip').onclick = () => {
-      const c = this.candle;
-      if (!c) return;
-      this.#save();
-      [c.o, c.c] = [c.c, c.o]; c.guess = false; this.#changed();
+    $('ed-done').onclick = () => {
+      this.select(-1);
+      leave({ preventScroll: true });
     };
-    $('ed-del').onclick = () => { if (sheet.candles.length <= LEAST || this.sel < 0) return; this.#save(); sheet.candles.splice(this.sel, 1); this.sel = Math.min(this.sel, sheet.candles.length - 1); this.#changed(); };
+    $('ed-flip').onclick = () => {
+      this.nudge = null;
+      if (this.doc.flip(this.sel)) this.#changed();
+    };
+    $('ed-del').onclick = () => {
+      this.nudge = null;
+      const nextSel = this.doc.removeAt(this.sel);
+      if (nextSel !== null) {
+        this.sel = nextSel;
+        this.#changed();
+      }
+    };
     $('ed-add').onclick = () => {
-      const a = this.candle;
-      if (!a) return;
-      this.#save();
-      const b = sheet.candles[this.sel + 1];
-      sheet.candles.splice(++this.sel, 0, { x: b ? (a.x + b.x) / 2 : a.x + sheet.pitch, o: a.c, h: a.c + 2, l: a.c - 2, c: a.c, guess: true });
-      this.#changed();
+      this.nudge = null;
+      const nextSel = this.doc.insertAfter(this.sel);
+      if (nextSel !== null) {
+        this.sel = nextSel;
+        this.#changed();
+      }
     };
     $('ed-undo').onclick = () => {
-      const prev = this.undo.pop();
-      if (prev) { sheet.candles = prev.candles; this.sel = prev.sel; this.#changed(); }
+      const prevSel = this.doc.popUndo();
+      if (prevSel !== null) {
+        this.sel = prevSel;
+        this.#changed();
+      }
     };
   }
-  // sel: nến đang chọn, -1 là không có; level: vạch đang chỉnh; lens: khung nhìn giữ yên trong lúc kéo; nudge: đang dời dở bằng phím.
-  reset() { this.sel = -1; this.level = 0; this.lens = null; this.nudge = null; this.undo = []; }
-  get candle() { return this.sheet.candles[this.sel]; }
 
-  /** @param {number} i */
-  select(i) {
-    const { candles } = this.sheet;
-    i = Math.max(-1, Math.min(candles.length - 1, i));
-    if (i !== this.sel) this.nudge = null;
-    this.sel = i;
-    $('editor').hidden = i < 0;
-    const c = i >= 0 ? candles[i] : undefined;
-    if (c) {
-      $('ed-name').textContent = `Nến ${i + 1}/${candles.length}${c.guess ? ' · đoán' : ''}`;
-      /** @type {HTMLButtonElement} */ ($('ed-prev')).disabled = i === 0;
-      /** @type {HTMLButtonElement} */ ($('ed-next')).disabled = i === candles.length - 1;
-      /** @type {HTMLButtonElement} */ ($('ed-undo')).disabled = !this.undo.length;
-      /** @type {HTMLButtonElement} */ ($('ed-del')).disabled = candles.length <= LEAST;
+  get undo() {
+    return this.doc.history;
+  }
+
+  set undo(items) {
+    this.doc.history = items;
+  }
+
+  reset() {
+    this.sel = -1;
+    this.level = 0;
+    this.lens = null;
+    this.nudge = null;
+    this.doc.reset();
+  }
+
+  get candle() {
+    return this.doc.candles[this.sel];
+  }
+
+  /** @param {number} index */
+  select(index) {
+    const { candles } = this.doc;
+    const clamped = Math.max(-1, Math.min(candles.length - 1, index));
+    if (clamped !== this.sel) this.nudge = null;
+    this.sel = clamped;
+    $('editor').hidden = clamped < 0;
+    const current = clamped >= 0 ? candles[clamped] : undefined;
+    if (current) {
+      $('ed-name').textContent = `Nến ${clamped + 1}/${candles.length}${current.guess ? ' · đoán' : ''}`;
+      /** @type {HTMLButtonElement} */ ($('ed-prev')).disabled = clamped === 0;
+      /** @type {HTMLButtonElement} */ ($('ed-next')).disabled = clamped === candles.length - 1;
+      /** @type {HTMLButtonElement} */ ($('ed-undo')).disabled = !this.doc.history.length;
+      /** @type {HTMLButtonElement} */ ($('ed-del')).disabled = !this.doc.canDelete;
     }
     this.redraw();
   }
 
-  #save() { this.nudge = null; this.undo.push({ candles: this.sheet.candles.map(c => ({ ...c })), sel: this.sel }); if (this.undo.length > MOST_UNDO) this.undo.shift(); }
-  #changed() { this.edited(); this.select(this.sel); }
+  #changed() {
+    this.edited();
+    this.select(this.sel);
+  }
 
-  /** Khung phóng to quanh nến đang chọn. @returns {EditorLens | null} */
+  /** Tính khung phóng to quanh nến đang chọn; trả null nếu khung 0x0 để tránh chia 0.
+   * @returns {EditorLens | null} */
   #lens() {
     const c = this.candle;
     if (!c) return null;
-    const { pitch } = this.sheet, w = this.box.clientWidth, h = this.box.clientHeight;
-    const tall = Math.max(c.h - c.l, pitch * 3) * 1.5, k = Math.min(h / tall, w / (pitch * 5));
-    return Number.isFinite(k) && k > 0 ? { c, k, ox: c.x - w / 2 / k, oy: -(c.h + c.l) / 2 - h / 2 / k, w, h } : null;
-  }
-  /** Bốn vạch giá từ trên xuống: 0 cao, 1 và 2 hai đầu thân, 3 thấp.
-   * @param {ReadChartCandle} c @returns {[[string, number], [string, number], [string, number], [string, number]]} */
-  #levels(c) { const up = c.c >= c.o; return [['Cao', c.h], [up ? 'Đóng' : 'Mở', Math.max(c.o, c.c)], [up ? 'Mở' : 'Đóng', Math.min(c.o, c.c)], ['Thấp', c.l]]; }
-  /** Dời vạch i của nến c tới v. up: chiều nến lúc bắt đầu dời, để ép thân về 0 rồi kéo ra lại không đổi chiều.
-   * @param {ReadChartCandle} c @param {boolean} up @param {number} i @param {number} v */
-  #put(c, up, i, v) {
-    const [hi, lo] = /** @type {['c' | 'o', 'c' | 'o']} */ (up ? ['c', 'o'] : ['o', 'c']);
-    if (i === 0) c.h = Math.max(v, c[hi]); else if (i === 1) c[hi] = Math.max(v, c[lo]); else if (i === 2) c[lo] = Math.min(v, c[hi]); else c.l = Math.min(v, c[lo]);
-    c.h = Math.max(c.h, c[hi]); c.l = Math.min(c.l, c[lo]); c.guess = false;
+    const { pitch } = this.sheet;
+    const w = this.box.clientWidth;
+    const h = this.box.clientHeight;
+    const tall = Math.max(c.h - c.l, pitch * 3) * 1.5;
+    const k = Math.min(h / tall, w / (pitch * 5));
+    if (!Number.isFinite(k) || !(k > 0)) return null;
+    return { c, k, ox: c.x - w / 2 / k, oy: -(c.h + c.l) / 2 - h / 2 / k, w, h };
   }
 
   draw() {
     if (this.sel < 0) return;
-    const lens = this.lens || this.#lens(), { image, width } = this.sheet;
+    const lens = this.lens || this.#lens();
+    const { image, width } = this.sheet;
     if (!lens || !image) return;
-    const { c, k, ox, oy, w, h } = lens, { g } = fit(this.box), keys = this.box.matches(':focus-visible'), levels = this.#levels(c);
+
+    const { c, k, ox, oy, w, h } = lens;
+    const { g } = fit(this.box);
+    const showFocus = this.box.matches(':focus-visible');
+    const levels = this.doc.levelsOf(c);
     const ys = /** @type {[number, number, number, number]} */ (levels.map(([, v]) => (-v - oy) * k));
-    const [high, low] = apart(ys[0], ys[3]), [top, bottom] = apart(ys[1], ys[2]), tags = [high, top, bottom, low];
+    const [highTag, lowTag] = separateLabels(ys[0], ys[3]);
+    const [topTag, botTag] = separateLabels(ys[1], ys[2]);
+    const tagYs = [highTag, topTag, botTag, lowTag];
+
     g.imageSmoothingEnabled = false;
     g.clearRect(0, 0, w, h);
     g.drawImage(image, -ox * k, -oy * k, image.width * k, image.height * k);
     outline(g, c, width, { k, ox, oy, line: 2 });
-    g.font = `600 ${FONT}`; g.textBaseline = 'middle';
-    levels.forEach(([t], i) => {
-      const y = /** @type {number} */ (ys[i]), tag = /** @type {number} */ (tags[i]), left = i === 1 || i === 2, x = left ? 8 : w - 8, on = keys && i === this.level;
-      g.strokeStyle = on ? MARKS.chosen : MARKS.read; g.lineWidth = on ? 2 : 1; g.setLineDash([4, 4]);
-      g.beginPath(); g.moveTo(left ? 0 : w / 2, y); g.lineTo(left ? w / 2 : w, y); g.stroke(); g.setLineDash([]);
-      const tw = g.measureText(t).width + 12;
-      g.fillStyle = on ? MARKS.chosen : MARKS.read; g.fillRect(left ? x - 4 : x - tw + 4, tag - TAG / 2, tw, TAG);
-      g.fillStyle = MARKS.text; g.textAlign = left ? 'left' : 'right'; g.fillText(t, left ? x + 2 : x - 2, tag);
+    g.font = `600 ${FONT}`;
+    g.textBaseline = 'middle';
+
+    levels.forEach(([label], idx) => {
+      const y = /** @type {number} */ (ys[idx]);
+      const tagY = /** @type {number} */ (tagYs[idx]);
+      const isLeft = idx === 1 || idx === 2;
+      const x = isLeft ? 8 : w - 8;
+      const active = showFocus && idx === this.level;
+      g.strokeStyle = active ? MARKS.chosen : MARKS.read;
+      g.lineWidth = active ? 2 : 1;
+      g.setLineDash([4, 4]);
+      g.beginPath();
+      g.moveTo(isLeft ? 0 : w / 2, y);
+      g.lineTo(isLeft ? w / 2 : w, y);
+      g.stroke();
+      g.setLineDash([]);
+      const tw = g.measureText(label).width + 12;
+      g.fillStyle = active ? MARKS.chosen : MARKS.read;
+      g.fillRect(isLeft ? x - 4 : x - tw + 4, tagY - LABEL_HEIGHT / 2, tw, LABEL_HEIGHT);
+      g.fillStyle = MARKS.text;
+      g.textAlign = isLeft ? 'left' : 'right';
+      g.fillText(label, isLeft ? x + 2 : x - 2, tagY);
     });
+
     const activeLevel = levels[this.level];
-    if (activeLevel) put($('say'), `Đang chỉnh vạch ${activeLevel[0]}. Kéo vạch, hoặc dùng phím mũi tên: lên, xuống để dời, trái, phải để sang vạch khác. Enter để về ảnh, Esc để xong.`);
+    if (activeLevel) {
+      put($('say'), `Đang chỉnh vạch ${activeLevel[0]}. Kéo vạch, hoặc dùng phím mũi tên: lên, xuống để dời, trái, phải để sang vạch khác. Enter để về ảnh, Esc để xong.`);
+    }
   }
 
-  /** Kéo một vạch, hoặc chạm vào chỗ muốn đặt vạch gần nhất. @param {PointerEvent} e */
+  /** @param {PointerEvent} e */
   #grab(e) {
     if (this.sel < 0 || !e.isPrimary || e.button) return;
     const lens = this.#lens();
     if (!lens) return;
-    e.preventDefault(); this.box.setPointerCapture(e.pointerId);
-    this.#save();
-    const snap = this.undo.at(-1), { c, k, oy, w } = this.lens = lens, box = this.box.getBoundingClientRect(), up = c.c >= c.o, levels = this.#levels(c);
-    const still = () => this.candle === c && this.lens === lens; // có thể đã bấm Esc, đổi nến hay đổi ảnh giữa chừng
-    /** @param {PointerEvent} m */
-    const price = m => -((m.clientY - box.top) / k + oy);
-    const p0 = price(e);
+    e.preventDefault();
+    this.box.setPointerCapture(e.pointerId);
+    this.nudge = null;
+    const snap = this.doc.save(this.sel);
+    this.lens = lens;
+
+    const { c, k, oy, w } = lens;
+    const rect = this.box.getBoundingClientRect();
+    const up = c.c >= c.o;
+    const levels = this.doc.levelsOf(c);
+    const stillActive = () => this.candle === c && this.lens === lens;
+    /** @param {PointerEvent} ev */
+    const priceAt = ev => -((ev.clientY - rect.top) / k + oy);
+    const p0 = priceAt(e);
     /** @param {0 | 1 | 2 | 3} idx */
-    const far = idx => Math.abs(levels[idx][1] - p0);
-    const [i, j] = /** @type {[0 | 1 | 2 | 3, 0 | 1 | 2 | 3]} */ (e.clientX - box.left > w / 2 ? [0, 3] : [1, 2]);
-    const at = /** @type {0 | 1 | 2 | 3} */ (p0 >= levels[i][1] || (p0 > levels[j][1] && far(i) <= far(j)) ? i : j); // hai vạch trùng nhau thì chạm phía nào dời vạch phía đó
-    this.level = at;
-    track(this.box, e, m => { if (!still()) return; this.#put(c, up, at, levels[at][1] + price(m) - p0); this.redraw(); }, how => {
-      if (!still()) { if (this.lens === lens) this.lens = null; return; }
-      this.lens = null;
-      if (how === 'cancel') { // trình duyệt cắt ngang: trả nến về như trước khi kéo
-        if (this.undo.at(-1) === snap) this.undo.pop();
-        const saved = snap?.candles[this.sel];
-        if (saved) Object.assign(c, saved);
+    const dist = idx => Math.abs(levels[idx][1] - p0);
+    const [topIdx, botIdx] = /** @type {[0 | 1 | 2 | 3, 0 | 1 | 2 | 3]} */ (
+      e.clientX - rect.left > w / 2 ? [0, 3] : [1, 2]
+    );
+    const picked = /** @type {0 | 1 | 2 | 3} */ (
+      p0 >= levels[topIdx][1] || (p0 > levels[botIdx][1] && dist(topIdx) <= dist(botIdx)) ? topIdx : botIdx
+    );
+    this.level = picked;
+
+    track(
+      this.box,
+      e,
+      moveEv => {
+        if (!stillActive()) return;
+        this.doc.adjustLevel(c, up, picked, levels[picked][1] + priceAt(moveEv) - p0);
         this.redraw();
-        return;
-      }
-      if (how === 'tap') this.#put(c, up, at, p0);
-      this.#changed();
-    });
+      },
+      how => {
+        if (!stillActive()) {
+          if (this.lens === lens) this.lens = null;
+          return;
+        }
+        this.lens = null;
+        if (how === 'cancel') {
+          this.doc.cancelSnapshot(snap, this.sel, c);
+          this.redraw();
+          return;
+        }
+        if (how === 'tap') this.doc.adjustLevel(c, up, picked, p0);
+        this.#changed();
+      },
+    );
   }
+
   /** @param {KeyboardEvent} e */
   #tune(e) {
     const way = WAY[e.key];
     if (this.sel < 0 || e.ctrlKey || e.metaKey || e.altKey) return;
-    if (e.key === 'Escape' || e.key === 'Enter') { if (e.key === 'Escape') this.select(-1); this.leave(); }
-    else if (way?.[0]) { this.level = Math.max(0, Math.min(3, this.level + way[0])); this.nudge = null; this.redraw(); }
-    else if (way) {
+    if (e.key === 'Escape' || e.key === 'Enter') {
+      if (e.key === 'Escape') this.select(-1);
+      this.leave();
+    } else if (way?.[0]) {
+      this.level = Math.max(0, Math.min(3, this.level + way[0]));
+      this.nudge = null;
+      this.redraw();
+    } else if (way) {
       const lens = this.#lens();
       if (!lens) return;
       const { c, k } = lens;
-      if (!this.nudge) { this.#save(); this.nudge = { up: c.c >= c.o }; } // bấm nhiều lần trên một vạch chỉ là một lần hoàn tác
-      const { nudge } = this, lv = this.#levels(c)[this.level];
+      if (!this.nudge) {
+        this.doc.save(this.sel);
+        this.nudge = { up: c.c >= c.o };
+      }
+      const lv = this.doc.levelsOf(c)[this.level];
       if (!lv) return;
-      this.#put(c, nudge.up, this.level, lv[1] - way[1] * (e.shiftKey ? 10 : 1) / k);
+      const step = (e.shiftKey ? 10 : 1) / k;
+      this.doc.adjustLevel(c, this.nudge.up, this.level, lv[1] - way[1] * step);
       this.#changed();
-    } else return;
+    } else {
+      return;
+    }
     e.preventDefault();
   }
 }

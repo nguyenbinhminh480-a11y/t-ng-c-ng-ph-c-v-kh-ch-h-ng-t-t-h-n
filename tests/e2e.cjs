@@ -348,8 +348,18 @@ const tests = {
   },
   async 'máy tính: kho có bản mới trong lúc trang đang mở thì tự đọc lại, không ghi lệch ngày'(br) {
     // Danh mục của bản trước: mỗi dãy ngắn hơn 100 nến (dãy quá ngắn thì bớt ít hơn), tệp cuối có mã băm khác.
+    const { timeOf } = await import('../web/js/core/frame.js');
     const old = JSON.parse(fs.readFileSync(path.join(WEB, 'data/manifest.json')));
-    old.built = 1; for (const a of Object.values(old.assets)) for (const t of Object.values(a.tf)) { t.count -= Math.min(100, t.count - 1 - t.binanceFrom); t.blocks.at(-1).hash = '0'.repeat(16); }
+    old.built = 1;
+    for (const a of Object.values(old.assets)) {
+      for (const t of Object.values(a.tf)) {
+        t.count -= Math.min(100, t.count - 1 - t.binanceFrom);
+        t.end = timeOf(t, t.count);
+        t.idle = Math.min(t.idle, t.count);
+        t.blocks.length = Math.ceil(t.count / old.block);
+        t.blocks.at(-1).hash = '0'.repeat(16);
+      }
+    }
     let times = 0;
     const p = await open(br, 'banmoi', { viewport: { width: 1200, height: 800 } }, null, p => p.route('**/manifest.json', r => times++ ? r.continue() : r.fulfill({ json: old })));
     await openScan(p); await openPop(p, '#scope-btn', '#scope-pop'); await p.click('#tf-sets button:nth-child(1)'); await p.click('#find');
