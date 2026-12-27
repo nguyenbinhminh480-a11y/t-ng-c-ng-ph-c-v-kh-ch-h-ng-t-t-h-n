@@ -7,8 +7,9 @@ const DARK = { bg: [19, 23, 34], grid: [32, 38, 52], up: [8, 153, 129], down: [2
 // line: có vạch giá đứt nét ở giá đóng cuối cùng; ghi số thì mỗi nét và mỗi khoảng hở dài chừng đó điểm, ghi Infinity thì vạch liền. blot: { slot, y, h }, một mảng cùng màu nến tăng nằm lạc ở cột của nến thứ slot. text: { ink, n, x, y }, n chữ màu ink bắt đầu ở điểm x, y, không ghi thì là góc trên bên trái.
 // volume: { gap, tall, up, down, sheer }: ô cột khối lượng nằm dưới nến gap điểm, âm thì lấn vào khung nến; cột cao nhất tall điểm, không ghi thì là 60; up, down: màu cột, không ghi thì là màu nến.
 // sheer: cột trong suốt một nửa, vẽ 'sau nến' hay 'trước nến'.
+// lean: (i) -> râu của nến thứ i lệch mấy cột so với giữa thân, như khi màn hình phóng to thu nhỏ theo số lẻ.
 // marks: màu của hai mũi tên chỉ vào đầu râu cao nhất và thấp nhất, thẳng hàng với râu và cách đầu râu một nét, như chart kiểu Binance.
-export function drawChart(candles, { pitch = 12, body = 7, pen = 1, dark = true, hollow = false, pad = 40, look, ground, line = false, blot, text, volume, marks } = {}) {
+export function drawChart(candles, { pitch = 12, body = 7, pen = 1, dark = true, hollow = false, pad = 40, look, ground, line = false, blot, text, volume, marks, lean = () => 0 } = {}) {
   const { bg, grid, up, down } = dark ? DARK : LIGHT, top = Math.max(...candles.map(c => c.h)), low = Math.min(...candles.map(c => c.l));
   const width = 2 * pad + candles.length * pitch, height = 2 * pad + top - low + (volume ? volume.gap + (volume.tall ?? 60) : 0), data = new Uint8ClampedArray(width * height * 4), [sky, soil] = ground ?? [bg, bg];
   const back = y => sky.map((v, i) => v + (soil[i] - v) * y / height), ways = look ?? { up: hollow ? { rim: up } : { fill: up }, down: { fill: down } };
@@ -26,7 +27,7 @@ export function drawChart(candles, { pitch = 12, body = 7, pen = 1, dark = true,
   };
   if (volume && volume.sheer !== 'trước nến') columns();
   const truth = candles.map(({ o, h, l, c }, i) => {
-    const x = pad + i * pitch, mid = x + ((body - pen) >> 1), way = c >= o ? ways.up : ways.down, rim = way.rim ?? way.fill, [t, b] = [at(Math.max(o, c)), at(Math.min(o, c))];
+    const x = pad + i * pitch, mid = x + ((body - pen) >> 1) + lean(i), way = c >= o ? ways.up : ways.down, rim = way.rim ?? way.fill, [t, b] = [at(Math.max(o, c)), at(Math.min(o, c))];
     fill(mid, at(h), pen, at(l) - at(h), way.wick ?? rim); fill(x, t, body, Math.max(1, b - t), rim);
     if (c !== o && b - t > 2 * pen && body > 2 * pen) fill(x + pen, t + pen, body - 2 * pen, b - t - 2 * pen, way.fill);
     return { x: x + body / 2, o: -at(o), h: -at(h), l: -at(l), c: -at(c) };

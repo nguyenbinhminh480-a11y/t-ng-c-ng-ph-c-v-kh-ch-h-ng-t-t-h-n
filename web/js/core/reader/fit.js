@@ -9,6 +9,7 @@ import { Paint } from './paint.js';
 const SLIP = 0.6, JUMP = 5; // phạt mỗi hàng lệch giữa giá đóng nến trước và giá mở nến sau, và mức phạt nhiều nhất khi còn trong tầm một nến
 const FAR = 0.6; // nhảy xa hơn một nến thường thì mỗi hàng thêm bị phạt chừng này, không có mức nhiều nhất
 const GROW = 7; // bằng chứng tối thiểu để nhận thêm một nến ở mép
+const KEEP = 4; // nến ở hai đầu dãy đo lại mà dưới mức này là chữ hay vạch: trong 638 nến như thế có 168 cây thừa, 463 cây sai giá, 7 cây đúng
 // Một nến là rõ khi đủ bằng chứng, đủ trên từng hàng, và không đầu râu nào khuất dài quá HIDDEN lần bề dày nét râu. Ba mức này chọn theo
 // phép đo trên 44.510 nến: nến rõ đúng 99,4%, nến không rõ chỉ đúng 67%.
 const CLEAR = 10, CLEAR_ROW = 1.5, HIDDEN = 4;
@@ -26,7 +27,7 @@ export function fit(v, colors, best) {
 
   const { pen, joined } = pens(best.cs.filter(c => c.sure), best.up), trust = Math.max(0, Math.min(1, (joined - 0.15) / 0.45)), room = Math.round(median(best.cs.map(c => c.low - c.high))) + 8;
   const path = thread(cells, ev, { up: best.up, pen, cap: JUMP * trust, room, far: FAR * trust });
-  return path.map(({ k, b, c }, i) => {
+  const all = path.map(({ k, b, c }, i) => {
     const { s, L } = /** @type {CellSlot} */ (cells[i]), e = ev.weigh(s, L, k)[k];
     const [a0, a1] = tie(q => /** @type {number} */ (e.out[q]) - /** @type {number} */ (e.wick[q]) - IDLE * q, /** @type {number} */ (e.high[b]), 0, b);
     const [d0, d1] = tie(q => /** @type {number} */ (e.wick[q]) - /** @type {number} */ (e.out[q]) + IDLE * q, /** @type {number} */ (e.low[c]), c, rows);
@@ -35,6 +36,10 @@ export function fit(v, colors, best) {
     const score = ev.score(k, b, c), sure = score >= CLEAR && score >= CLEAR_ROW * (Math.max(low, c) - Math.min(high, b)) && Math.max(a1 - a0, d1 - d0) <= HIDDEN * paint.thick;
     return { slot: s, x: L + bw / 2, k, top: y0 + b, bottom: y0 + c - pen, high: y0 + Math.min(high, b), low: y0 + Math.max(low, c) - pen, score, sure };
   });
+  /** Số nến đầu nên bỏ: phần bị bỏ có bằng chứng ít nhất so với mức KEEP cho mỗi nến. @param {readonly FittedCandle[]} cs @returns {number} */
+  const weak = cs => { let sum = 0, least = 0, cut = 0; cs.forEach((c, i) => { sum += c.score - KEEP; if (sum < least) { least = sum; cut = i + 1; } }); return Math.min(cut, cs.length - 1); };
+  const a = weak(all), b = all.length - weak(all.slice(a).reverse());
+  return all.slice(a, b);
 }
 
 /** Nến đặc hay chỉ có viền: thử cả hai cách trên vài chục nến rải đều, cách nào hợp hơn hẳn thì theo.

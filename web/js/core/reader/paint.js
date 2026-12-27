@@ -120,7 +120,7 @@ export class Paint {
   #apart(q, { u, l2 }, share) { if (!(l2 > 0)) return true; const t = dot(q, u) / l2; return len2([q[0] - t * u[0], q[1] - t * u[1], q[2] - t * u[2]]) > l2 * share; }
 
   /** Thân nến thứ s chiếm bw cột kể từ cột floor(x0 + s·p + q). Chọn bw và q sao cho hai cột mép có mực còn hai cột sát bên ngoài thì không;
-   * chỉ xét mép nên nến rỗng cũng đo được.
+   * chỉ xét mép nên nến rỗng cũng đo được. Dò rộng ra hai bên, vì nhịp có khi tìm ra từ râu hay từ chữ đứng cạnh nến, tâm lệch hẳn tâm thân.
    * @param {readonly GridCandle[]} real @param {ColorPair} pair */
   #width(real, pair) {
     const { w, p, x0, bw } = this, J = Math.ceil(Math.max(p, bw) * 0.8) + 4;
@@ -137,8 +137,8 @@ export class Paint {
     }
     if (cols.length < 3) return;
     let most = -Infinity;
-    for (let wide = Math.max(1, Math.floor(bw * 0.7)); wide <= Math.min(Math.max(Math.ceil(bw * 1.3) + 1, p * 0.9), Math.max(bw, p * 1.02)); wide++) for (let q = -wide / 2 - 1; q <= -wide / 2 + 2; q += 0.1) {
-      let sum = 0;
+    for (let wide = Math.max(1, Math.floor(bw * 0.7)); wide <= Math.min(Math.max(Math.ceil(bw * 1.3) + 1, p * 0.9), Math.max(bw, p * 1.02)); wide++) for (let i = -Math.round(3 * p); i <= 3 * p + 10; i++) {
+      const q = i / 10 - 1 - wide / 2; let sum = 0;
       for (const { shift, col } of cols) {
         const a = J + Math.floor(shift + q), b = a + wide - 1;
         sum += /** @type {number} */ (col[a]) + /** @type {number} */ (col[b]) - /** @type {number} */ (col[a - 1]) - /** @type {number} */ (col[b + 1]);
