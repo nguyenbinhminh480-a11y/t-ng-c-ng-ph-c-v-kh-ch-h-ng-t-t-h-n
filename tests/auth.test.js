@@ -1533,3 +1533,134 @@ test('prefs.unlock đang giải mã không được ghi đè cache/last hay xoá
     globalThis.localStorage = prevStorage;
   }
 });
+
+test('io/db không rò rỉ handle IDBDatabase khi hết giờ/onblocked/close sớm và không để handle cũ ghi đè kết nối mới', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const prevIdb = globalThis.indexedDB;
+  const dbMod = await import('../web/js/io/db.js');
+
+  /** @param {{ throwInvalidState?: boolean }} [opts] */
+  const makeFakeDb = ({ throwInvalidState = false } = {}) => {
+    const db = {
+      closed: 0,
+      txCalls: 0,
+      /** @type {(() => void) | null} */
+      onversionchange: null,
+      /** @type {(() => void) | null} */
+      onclose: null,
+      createObjectStoreCalls: 0,
+      createObjectStore() { this.createObjectStoreCalls++; },
+      close() { this.closed++; },
+      transaction() {
+        this.txCalls++;
+        if (throwInvalidState) throw new DOMException('Connection is closing', 'InvalidStateError');
+        const tx = { oncomplete: null, onabort: null, onerror: null, objectStore: () => ({ get: () => ({ result: 'ok' }) }) };
+        queueMicrotask(() => tx.oncomplete?.());
+        return tx;
+      },
+    };
+    return db;
+  };
+
+  /** @type {Array<{ db: ReturnType<typeof makeFakeDb>, req: Record<string, unknown>, aborted: number }>} */
+  const opens = [];
+  /** @type {Array<() => { db: ReturnType<typeof makeFakeDb>, auto?: boolean }>} */
+  const plans = [];
+
+  globalThis.indexedDB = /** @type {IDBFactory} */ (/** @type {unknown} */ ({
+    open() {
+      const plan = plans.shift()?.() ?? { db: makeFakeDb(), auto: true };
+      const entry = { db: plan.db, aborted: 0, req: {} };
+      const req = {
+        result: plan.db,
+        error: null,
+        transaction: { abort() { entry.aborted++; } },
+        onupgradeneeded: null,
+        onerror: null,
+        onblocked: null,
+        onsuccess: null,
+      };
+      entry.req = req;
+      opens.push(entry);
+      if (plan.auto) queueMicrotask(() => req.onsuccess?.());
+      return req;
+    },
+    deleteDatabase() {
+      const req = { onsuccess: null, onerror: null, onblocked: null };
+      queueMicrotask(() => req.onsuccess?.());
+      return req;
+    },
+  }));
+
+  try {
+    await dbMod.close();
+
+    // 1. Timeout 4000ms rồi ask.onsuccess về muộn -> phải đóng ngay handle về muộn, không để mở treo mãi.
+    plans.push(() => ({ db: makeFakeDb(), auto: false }));
+    const timedOut = dbMod.get('tail', 'BTC/1h');
+    t.mock.timers.tick(4000);
+    await assert.rejects(timedOut, /hết giờ/);
+    const lateOpen = opens.at(-1);
+    assert.ok(lateOpen);
+    /** @type {() => void} */ (lateOpen.req.onsuccess)();
+    assert.equal(lateOpen.db.closed, 1, 'handle IDBDatabase mở muộn sau khi hết giờ phải bị đóng ngay lập tức');
+
+    // 2. onblocked rồi sau đó tab kia nhường nên ask.onsuccess vẫn bắn -> phải đóng ngay handle mồ côi.
+    plans.push(() => ({ db: makeFakeDb(), auto: false }));
+    const blockedJob = dbMod.get('tail', 'BTC/1h');
+    const blockedOpen = opens.at(-1);
+    assert.ok(blockedOpen);
+    /** @type {() => void} */ (blockedOpen.req.onblocked)();
+    await assert.rejects(blockedJob, /đang bận ở tab khác/);
+    /** @type {() => void} */ (blockedOpen.req.onsuccess)();
+    assert.equal(blockedOpen.db.closed, 1, 'handle IDBDatabase mở sau khi đã báo onblocked phải bị đóng ngay');
+
+    // 3. close() gọi lúc open() đang treo (chưa xong) -> huỷ ngay không chờ 4000ms, bỏ qua onupgradeneeded và đóng ngay khi onsuccess về sau.
+    plans.push(() => ({ db: makeFakeDb(), auto: false }));
+    const pendingGet = dbMod.get('tail', 'BTC/1h');
+    const pendingOpen = opens.at(-1);
+    assert.ok(pendingOpen);
+    const closing = dbMod.close();
+    await Promise.all([
+      closing,
+      assert.rejects(pendingGet, /đã bị đóng/),
+    ]);
+    /** @type {(e: { oldVersion: number }) => void} */ (pendingOpen.req.onupgradeneeded)({ oldVersion: 0 });
+    assert.equal(pendingOpen.aborted, 1, 'onupgradeneeded về sau khi close() phải huỷ giao dịch nâng cấp');
+    assert.equal(pendingOpen.db.createObjectStoreCalls, 0, 'không được tạo store trên kết nối đã bị huỷ');
+    /** @type {() => void} */ (pendingOpen.req.onsuccess)();
+    assert.equal(pendingOpen.db.closed, 1, 'onsuccess về sau khi close() phải đóng ngay handle');
+
+    // 4. onclose trễ của kết nối cũ db1 KHÔNG được xoá nhầm kết nối mới db2 đang hoạt động.
+    const db1 = makeFakeDb();
+    const db2 = makeFakeDb();
+    plans.push(() => ({ db: db1, auto: true }), () => ({ db: db2, auto: true }));
+    assert.equal(await dbMod.get('tail', 'BTC/1h'), 'ok');
+    await dbMod.close();
+    assert.equal(db1.closed, 1);
+    assert.equal(await dbMod.get('tail', 'BTC/1h'), 'ok');
+    const opensBeforeStaleClose = opens.length;
+    db1.onclose?.();
+    assert.equal(await dbMod.get('tail', 'BTC/1h'), 'ok');
+    assert.equal(opens.length, opensBeforeStaleClose, 'onclose trễ của db1 không được làm mồ côi db2 và mở kết nối thứ 3');
+    await dbMod.close();
+    assert.equal(db2.closed, 1, 'db2 vẫn phải được close() quản lý và đóng sạch');
+
+    // 5. Hai lệnh run() đồng thời cùng gặp InvalidStateError trên cùng db cũ chỉ được mở lại đúng 1 kết nối mới dùng chung.
+    const brokenDb = makeFakeDb({ throwInvalidState: true });
+    const freshDb = makeFakeDb();
+    plans.push(() => ({ db: brokenDb, auto: true }), () => ({ db: freshDb, auto: true }));
+    const opensBeforeRetry = opens.length;
+    const [r1, r2] = await Promise.all([dbMod.get('tail', 'BTC/1h'), dbMod.get('tail', 'ETH/1h')]);
+    assert.equal(r1, 'ok');
+    assert.equal(r2, 'ok');
+    assert.equal(opens.length - opensBeforeRetry, 2, 'hai lệnh đồng thời gặp InvalidStateError chỉ được mở lại đúng 1 kết nối mới (tổng 2 lần open: cũ + mới)');
+    assert.equal(brokenDb.closed, 1, 'kết nối cũ bị InvalidStateError phải được đóng đúng 1 lần');
+    await dbMod.close();
+    assert.equal(freshDb.closed, 1);
+  } finally {
+    await dbMod.close();
+    globalThis.indexedDB = prevIdb;
+  }
+});
+

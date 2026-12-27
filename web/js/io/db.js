@@ -10,42 +10,94 @@ const STEPS = [
     db.createObjectStore('sample', { keyPath: 'id' });
   },
 ];
-/** @type {Promise<IDBDatabase> | null} */
-let ready = null;
-/** @returns {Promise<IDBDatabase>} */
+/** @typedef {{ job: Promise<IDBDatabase>, cancel: () => void }} DbHandle */
+/** @type {DbHandle | null} */
+let current = null;
+
+/** @returns {DbHandle} */
 function open() {
-  return ready ??= late(new Promise((ok, no) => {
+  if (current) return current;
+  let abandoned = false;
+  /** @type {IDBDatabase | null} */
+  let opened = null;
+  /** @type {((reason?: unknown) => void) | null} */
+  let rejectPending = null;
+  /** @type {DbHandle | null} */
+  let entry = null;
+
+  // Điểm dọn duy nhất cho phiên mở này: đánh dấu bỏ, gỡ current nếu còn sở hữu, huỷ promise chờ và đóng handle đang mở.
+  const cancel = () => {
+    abandoned = true;
+    if (entry && current === entry) current = null;
+    const reject = rejectPending;
+    rejectPending = null;
+    if (reject) reject(new Error('Kết nối cơ sở dữ liệu cục bộ đã bị đóng'));
+    if (opened) {
+      const db = opened;
+      opened = null;
+      db.close();
+    }
+  };
+
+  /** @type {Promise<IDBDatabase>} */
+  const raw = new Promise((ok, no) => {
+    rejectPending = no;
     const ask = indexedDB.open('nen', STEPS.length);
     ask.onupgradeneeded = e => {
+      if (abandoned) {
+        ask.transaction?.abort();
+        return;
+      }
       for (const step of STEPS.slice(e.oldVersion)) step(ask.result);
     };
-    ask.onerror = () => no(ask.error);
-    ask.onblocked = () => no(new Error('Cơ sở dữ liệu trên máy đang bận ở tab khác'));
+    ask.onerror = () => {
+      abandoned = true;
+      rejectPending = null;
+      no(ask.error ?? new Error('Không mở được cơ sở dữ liệu cục bộ'));
+    };
+    ask.onblocked = () => {
+      abandoned = true;
+      rejectPending = null;
+      no(new Error('Cơ sở dữ liệu trên máy đang bận ở tab khác'));
+    };
     ask.onsuccess = () => {
+      rejectPending = null;
       const db = ask.result;
-      const drop = () => {
+      if (abandoned || current !== entry) {
         db.close();
-        ready = null;
+        return;
+      }
+      opened = db;
+      db.onversionchange = cancel; // tab khác đang chạy bản mới hơn và cần đổi cách lưu: nhường ngay
+      db.onclose = () => {
+        opened = null;
+        if (entry && current === entry) current = null;
       };
-      db.onversionchange = drop; // tab khác đang chạy bản mới hơn và cần đổi cách lưu: nhường ngay
-      db.onclose = () => { ready = null; };
       ok(db);
     };
-  }), 4000).catch((/** @type {unknown} */ e) => {
-    ready = null;
+  });
+
+  const job = late(raw, 4000).catch((/** @type {unknown} */ e) => {
+    cancel();
     throw e;
   });
+
+  entry = { job, cancel };
+  current = entry;
+  return entry;
 }
+
 /** @template T @param {string} box @param {IDBTransactionMode} mode @param {(store: IDBObjectStore) => IDBRequest<T>} work @param {boolean} [retry] @returns {Promise<T>} */
 async function run(box, mode, work, retry = true) {
-  const db = await open();
+  const handle = open();
+  const db = await handle.job;
   /** @type {IDBTransaction} */
   let t;
   try {
     t = db.transaction(box, mode);
   } catch (e) {
     if (retry && typeof e === 'object' && e !== null && 'name' in e && /** @type {{ name?: unknown }} */ (e).name === 'InvalidStateError') {
-      ready = null;
+      handle.cancel();
       return run(box, mode, work, false);
     }
     throw e;
@@ -58,17 +110,17 @@ async function run(box, mode, work, retry = true) {
     t.onerror = fail;
   });
 }
+
 /** @param {string} box @param {IDBValidKey} key @returns {Promise<unknown>} */
 export const get = (box, key) => run(box, 'readonly', s => s.get(key));
 /** @param {string} box @param {unknown} value @param {IDBValidKey} [key] @returns {Promise<IDBValidKey>} */
 export const put = (box, value, key) => run(box, 'readwrite', s => s.put(value, key));
-/** Đóng kết nối IndexedDB hiện tại (nếu đang mở) để thao tác xoá cơ sở dữ liệu không bị onblocked. */
+/** Đóng kết nối IndexedDB hiện tại (hoặc huỷ lượt mở đang chờ) để thao tác xoá cơ sở dữ liệu không bị onblocked. */
 export async function close() {
-  const active = ready;
-  ready = null;
+  const active = current;
   if (!active) return;
+  active.cancel();
   try {
-    const db = await active;
-    db.close();
-  } catch { /* kết nối mở trước đó đã thất bại nên không còn handle để đóng */ }
+    await active.job;
+  } catch { /* kết nối mở trước đó đã thất bại hoặc vừa bị huỷ */ }
 }
