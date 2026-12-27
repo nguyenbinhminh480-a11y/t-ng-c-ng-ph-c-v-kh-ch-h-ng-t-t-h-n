@@ -322,4 +322,44 @@ test('máy chủ tĩnh bắt lỗi bất đồng bộ ngoài dự kiến và tr�
   }
 });
 
+test('máy chủ tĩnh mặc định phục vụ trọn tải lần đầu + toàn bộ khối .bin + tải lại nhanh mà không bị 429 trang trắng', async () => {
+  const { readdir, readFile } = await import('node:fs/promises');
+  const webRoot = path.resolve(import.meta.dirname, '../web');
+  const manifest = JSON.parse(await readFile(path.join(webRoot, 'data/manifest.json'), 'utf8'));
+  const binPaths = [];
+  for (const asset of Object.values(manifest.assets)) {
+    for (const tf of Object.values(asset.tf)) {
+      for (const blk of tf.blocks) binPaths.push(`/data/${blk.file}?h=${blk.hash}`);
+    }
+  }
+  const jsEntries = await readdir(path.join(webRoot, 'js'), { recursive: true, withFileTypes: true });
+  const jsPaths = jsEntries
+    .filter(e => e.isFile() && e.name.endsWith('.js'))
+    .map(e => `/js/${path.relative(path.join(webRoot, 'js'), path.join(e.parentPath, e.name)).split(path.sep).join('/')}`);
+
+  const server = createStaticServer();
+  await new Promise(ok => server.listen(0, '127.0.0.1', ok));
+  const { port } = server.address();
+
+  try {
+    // Một phiên thực tế: tải giao diện + toàn bộ mã JS + 222 khối .bin của 15 khung + tải lại trang ngay sau đó.
+    const fonts = [
+      '/vendor/fonts/inter-latin.woff2',
+      '/vendor/fonts/inter-vietnamese.woff2',
+      '/vendor/fonts/inter-tight-digits.woff2',
+    ];
+    const reloadShell = ['/', '/style.css', '/js/guard.js', '/js/main.js', '/data/manifest.json'];
+    const burst = ['/', '/style.css', '/manifest.webmanifest', '/data/manifest.json', '/sample.webp', ...fonts, ...jsPaths, ...binPaths, ...reloadShell, ...reloadShell];
+    assert.ok(burst.length > 300, `tải thực tế phải vượt mốc cũ 300 yêu cầu (đo được ${burst.length})`);
+    for (const p of burst) {
+      const res = await request(port, p);
+      assert.equal(res.status, 200, `${p} bị từ chối với HTTP ${res.status} thay vì 200`);
+    }
+  } finally {
+    server.closeAllConnections?.();
+    await new Promise(ok => server.close(ok));
+  }
+});
+
+
 
