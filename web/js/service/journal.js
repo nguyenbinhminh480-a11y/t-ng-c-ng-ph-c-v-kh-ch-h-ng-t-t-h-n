@@ -4,6 +4,7 @@ const MOST = 40;
 /** @type {JournalEntry[]} */
 const lines = []; // dòng mới nhất đứng đầu
 export const notes = () => lines;
+export const clear = () => { lines.length = 0; };
 
 /** Dòng giống hệt dòng vừa ghi thì chỉ đếm thêm: một lỗi lặp lại mỗi nhịp không được đẩy hết những dòng khác ra ngoài.
  * @param {string} text @param {Partial<Omit<JournalEntry, 'at' | 'text' | 'times'>>} [more] */

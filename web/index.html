@@ -14,7 +14,35 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<main id="view-match">
+<section id="auth-gate" class="auth-gate" aria-label="Đăng nhập bảo mật">
+<div class="auth-card">
+<div class="auth-head">
+<span class="auth-mark" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="10" height="7" rx="1.5"/><path d="M5 7V5a3 3 0 0 1 6 0v2"/></svg></span>
+<div>
+<h1 class="auth-title">Đăng nhập minhno1</h1>
+<p class="auth-sub">Dữ liệu cấu hình được mã hoá AES-256-GCM tại máy</p>
+</div>
+</div>
+<form id="auth-form" class="auth-form" novalidate>
+<div class="auth-field">
+<label for="auth-user">Tài khoản</label>
+<input type="text" id="auth-user" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="128" required>
+</div>
+<div class="auth-field">
+<label for="auth-pass">Mật khẩu</label>
+<div class="pass-wrap">
+<input type="password" id="auth-pass" name="password" autocomplete="current-password" maxlength="128" required>
+<button type="button" id="auth-toggle" class="quiet" aria-pressed="false" aria-label="Hiện mật khẩu">Hiện</button>
+</div>
+</div>
+<p id="auth-err" class="alert" role="alert" hidden></p>
+<p id="auth-msg" class="hint" role="status" hidden></p>
+<button type="submit" id="auth-submit" class="main big auth-submit">Đăng nhập</button>
+</form>
+<p class="auth-foot">Phiên chỉ giữ trong bộ nhớ tab · Tự khoá sau 30 phút không thao tác</p>
+</div>
+</section>
+<main id="view-match" hidden>
 <h1 class="sr-only">minhno1</h1>
 <p id="status" class="sr-only" role="status">Đang mở dữ liệu nến…</p>
 <section class="bench" aria-label="Mẫu để so">
@@ -70,6 +98,19 @@
 <div class="act">
 <p id="error" class="alert" role="alert" hidden></p>
 <div class="act-row">
+<button type="button" id="sec-btn" class="pop-trigger icon-btn sec-btn" aria-controls="sec-pop" aria-label="Bảo mật và tài khoản" title="Bảo mật và tài khoản"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="7" width="10" height="7" rx="1.5"/><path d="M5 7V5a3 3 0 0 1 6 0v2"/></svg></button>
+<div id="sec-pop" class="pop-panel pop-sm" role="dialog" aria-label="Bảo mật phiên và dữ liệu">
+<div class="pop-head"><span class="pop-title">Tài khoản đang mở</span><b id="sec-user"></b></div>
+<p class="hint">Cài đặt mã hoá AES-256-GCM · tự khoá sau 30 phút không thao tác</p>
+<div class="pop-sec">
+<button type="button" id="sec-lock" class="main">Khoá &amp; đăng xuất</button>
+<button type="button" id="sec-wipe" class="sub">Xoá dữ liệu máy</button>
+<div id="sec-wipe-confirm" class="sec-confirm" hidden>
+<p class="hint">Xoá toàn bộ tùy chọn đã mã hoá và kho nến lưu trên trình duyệt này?</p>
+<div class="fg-grid fg-2"><button type="button" id="sec-wipe-yes" class="danger">Xác nhận xoá</button><button type="button" id="sec-wipe-no" class="quiet">Huỷ</button></div>
+</div>
+</div>
+</div>
 <div id="scope">
 <button type="button" id="scope-btn" class="pop-trigger scope-trigger" aria-controls="scope-pop"><span id="scope-summary" class="pop-v"></span><span id="lv-auto-badge" class="auto-tag">Tự tìm</span><span class="chev" aria-hidden="true">▾</span></button>
 <div id="scope-pop" class="pop-panel pop-wide" role="dialog" aria-label="Cấu hình mẫu và phạm vi tìm kiếm">
@@ -106,7 +147,7 @@
 </section>
 <div id="fresh" role="status"></div>
 </main>
-<script src="js/guard.js" data-next="core/candles core/catalog core/codec core/context core/ds core/fft core/frame core/match core/score core/shape io/binance io/blocks io/clock io/db io/edition io/net io/page io/prefs io/space io/tabs io/trust service/around service/journal service/live service/pool service/search service/shelf service/store ui/dom ui/draw ui/finder ui/format ui/intake ui/live-sample ui/match-screen ui/notice ui/pickers ui/popover ui/results ui/scope ui/steer ui/view"></script>
+<script src="js/guard.js" data-next="core/auth core/candles core/context core/frame core/shape io/edition io/net io/page io/prefs io/tabs io/trust io/vault service/auth service/journal ui/auth-gate ui/dom ui/format ui/popover"></script>
 <script type="module" src="js/main.js"></script>
 </body>
 </html>

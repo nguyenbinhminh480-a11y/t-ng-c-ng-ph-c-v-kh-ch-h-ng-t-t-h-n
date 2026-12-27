@@ -62,6 +62,14 @@ export class PhotoSample {
   }
   show() { this.photo.draw(); }
   quit() { return this.photo.quit(); }
+  clear() {
+    this.photo.reset();
+    this.span = [0, -1];
+    this.err = null;
+    this.#was = 0;
+    this.#note = null;
+    $('after-read').hidden = $('readout').hidden = $('unsure').hidden = $('whole').hidden = true;
+  }
 
   /** Mẫu đem đi so. Toạ độ trong ảnh không phải giá thật, nên không tính biên độ phần trăm.
    * @returns {SampleTaken | null} */
