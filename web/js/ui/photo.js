@@ -1,8 +1,9 @@
 // Vùng làm việc với ảnh chart: hiện ảnh, khoanh vùng, chỉ màu nến, đọc nến, chọn một nến để sửa (editor.js).
 // Việc gì cũng làm được bằng cả ba cách: kéo, chạm từng điểm, hoặc chỉ dùng bàn phím.
 import { $, track, WAY } from './dom.js';
-import { fit, outline, MARKS } from './draw.js';
+import { fit } from './draw.js';
 import { Editor } from './editor.js';
+import { MARKS, outline } from './photo-marks.js';
 import { int } from './format.js';
 import { closePopovers } from './popover.js';
 
