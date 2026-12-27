@@ -1,19 +1,18 @@
 // Nến từ API công khai của Binance: dùng chung cho kho nến và phần nến trực tiếp. Thứ gì sàn trả về cũng được kiểm trước khi dùng.
 import { Clock } from './clock.js';
 import { say } from './tabs.js';
-import { sane } from '../core/candles.js';
+import { ErrorCode, codedError, sane } from '../core/candles.js';
 
 export const API = 'https://data-api.binance.vision/api/v3/';
-export const PAGE = 1000; // số nến nhiều nhất mà sàn trả về trong một lần hỏi
-const SLOW = 8000; // mạng yếu có thể treo mãi
-const REST = 60000; // sàn bảo hỏi chậm lại thì nghỉ hẳn một phút
-const SETTLE = 1000; // số của sàn chỉ coi là chốt sau giờ đóng 1 giây
-const FIELDS = 7, DIGITS = 12;
+export const PAGE = 1000;
+const SLOW = 8000;
+const REST = 60000;
+const SETTLE = 1000;
+const FIELDS = 7;
+const DIGITS = 12;
 
-// Sàn đếm lượt hỏi theo địa chỉ mạng, và ai bị bảo hỏi chậm lại (429, 418) mà vẫn hỏi thì bị chặn lâu hơn.
-// Vì vậy chỗ nghỉ nằm ngay ở cửa ra này: nhịp trực tiếp, lượt tìm, việc so giờ, và mọi tab khác, đều nghỉ cùng nhau.
 let until = -Infinity;
-export const resting = () => Math.max(0, until - performance.now()); // còn phải nghỉ bao nhiêu mili giây
+export const resting = () => Math.max(0, until - performance.now());
 /** @param {unknown} e */
 export const slowed = e => {
   const s = typeof e === 'object' && e !== null && 'status' in e ? /** @type {{ status?: unknown }} */ (e).status : undefined;
@@ -21,7 +20,12 @@ export const slowed = e => {
 };
 /** @param {number} ms */
 export function rest(ms) { if (ms > 0) until = Math.max(until, performance.now() + Math.min(ms, REST)); }
-export function slowDown() { if (!resting()) { rest(REST); say('rest', REST); } }
+export function slowDown() {
+  if (!resting()) {
+    rest(REST);
+    say('rest', REST);
+  }
+}
 
 /** @param {number} status @returns {CodedError} */
 const refuse = status => Object.assign(new Error(`Binance trả lời ${status}`), { status });
@@ -31,10 +35,14 @@ async function get(path) {
   const res = await fetch(API + path, { signal: AbortSignal.timeout(SLOW) });
   if (slowed(res)) slowDown();
   if (!res.ok) throw refuse(res.status);
-  try { return await res.json(); } catch (cause) { throw new Error('Phản hồi từ Binance không đọc được', { cause }); }
+  try {
+    return await res.json();
+  } catch (cause) {
+    throw new Error('Phản hồi từ Binance không đọc được', { cause });
+  }
 }
 /** @param {string} what @returns {CodedError} */
-const wrong = what => Object.assign(new Error(`${what} không hợp lệ`), { code: 'odd' });
+const wrong = what => codedError(`${what} không hợp lệ`, ErrorCode.ODD);
 
 /** @param {unknown} data @returns {number} */
 export function parseServerTime(data) {
@@ -43,7 +51,9 @@ export function parseServerTime(data) {
   return t;
 }
 const clock = new Clock(async () => parseServerTime(await get('time')));
-export const now = () => clock.now(), sync = () => clock.sync(), skew = () => clock.off == null ? null : { off: clock.off, err: clock.err };
+export const now = () => clock.now();
+export const sync = () => clock.sync();
+export const skew = () => (clock.off == null ? null : { off: clock.off, err: clock.err });
 
 const DEC = /^\d+(?:\.\d+)?$/;
 /** @param {unknown} raw */
@@ -61,7 +71,9 @@ function scaled(raw, digits) {
   else return NaN;
   if (!DEC.test(text)) return NaN;
   const [whole = '0', frac = ''] = text.split('.');
-  const pad = frac.padEnd(digits, '0'), base = Number(whole + pad.slice(0, digits)), tail = pad.slice(digits);
+  const pad = frac.padEnd(digits, '0');
+  const base = Number(whole + pad.slice(0, digits));
+  const tail = pad.slice(digits);
   if (!Number.isSafeInteger(base)) return NaN;
   const out = base + (tail.length > 0 && (tail[0] ?? '0') >= '5' ? 1 : 0);
   return Number.isSafeInteger(out) ? out : NaN;
@@ -77,11 +89,16 @@ export function parseKlines(rows, digits, clockMs, fits = () => true) {
   let last = -1;
   return rows.map((/** @type {unknown} */ r) => {
     if (!Array.isArray(r) || r.length < FIELDS) throw wrong('Dữ liệu nến từ Binance');
-    const t = r[0], end = r[6];
+    const t = r[0];
+    const end = r[6];
     /** @type {OhlcTuple} */
     const px = [scaled(r[1], digits), scaled(r[2], digits), scaled(r[3], digits), scaled(r[4], digits)];
     const volume = number(r[5]);
-    if (typeof t !== 'number' || typeof end !== 'number' || !Number.isSafeInteger(t) || !Number.isSafeInteger(end) || t <= last || end <= t || !fits(t)) throw wrong('Mốc thời gian nến từ Binance');
+    if (
+      typeof t !== 'number' || typeof end !== 'number'
+      || !Number.isSafeInteger(t) || !Number.isSafeInteger(end)
+      || t <= last || end <= t || !fits(t)
+    ) throw wrong('Mốc thời gian nến từ Binance');
     if (!sane(px[0], px[1], px[2], px[3])) throw wrong('Giá nến từ Binance');
     if (!(volume >= 0 && volume < Infinity)) throw wrong('Khối lượng nến từ Binance');
     if (volume === 0 && px[1] !== px[2]) throw wrong('Giá nến từ Binance');
