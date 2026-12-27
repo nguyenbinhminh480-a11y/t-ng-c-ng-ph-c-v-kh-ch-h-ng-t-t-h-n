@@ -1,7 +1,7 @@
 // Hình nến vẽ trên canvas: nét theo điểm ảnh thật của màn hình, đúng thân đúng râu, và không thứ gì che mất nến.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { FOOT, drawHit, drawLive, ink } from '../web/js/ui/draw.js';
+import { FOOT, drawHit, drawLive, ink, resetInk } from '../web/js/ui/draw.js';
 import { ticks } from '../web/js/ui/format.js';
 import { View } from '../web/js/ui/view.js';
 
@@ -102,4 +102,40 @@ test('máy để nền sáng mà trang vẫn nền tối thì màu dự phòng c
   const old = { document: globalThis.document, getComputedStyle: globalThis.getComputedStyle, matchMedia: globalThis.matchMedia };
   Object.assign(globalThis, { document: { documentElement: { dataset: {} }, body: { append() {} } }, getComputedStyle: () => ({ getPropertyValue: () => '' }), matchMedia: q => ({ matches: q.includes('light') }) });
   try { assert.deepEqual(ink(['--bg', '--ink']), ['#000000', '#f5f5f7']); } finally { Object.assign(globalThis, old); }
+});
+
+test('ink() đệm bảng màu CSS theo giao diện: 20 lần gọi chỉ hỏi getComputedStyle một lần, đổi theme hay gọi resetInk() thì nạp lại ngay', () => {
+  const old = { document: globalThis.document, getComputedStyle: globalThis.getComputedStyle, matchMedia: globalThis.matchMedia };
+  let calls = 0;
+  let theme = 'dark';
+  const doc = { documentElement: { dataset: { get theme() { return theme; } } } };
+  const fakeStyle = () => {
+    calls++;
+    return {
+      getPropertyValue: name => (
+        theme === 'light'
+          ? (name === '--bg' ? '#ffffff' : '#111111')
+          : (name === '--bg' ? '#000000' : '#f5f5f7')
+      ),
+    };
+  };
+  Object.assign(globalThis, { document: doc, getComputedStyle: fakeStyle, matchMedia: () => ({ matches: false }) });
+  try {
+    resetInk();
+    for (let i = 0; i < 20; i++) {
+      assert.deepEqual(ink(['--bg', '--ink']), ['#000000', '#f5f5f7']);
+    }
+    assert.equal(calls, 1, '20 lần vẽ cùng giao diện chỉ được gọi getComputedStyle 1 lần');
+
+    theme = 'light';
+    assert.deepEqual(ink(['--bg', '--ink']), ['#ffffff', '#111111']);
+    assert.equal(calls, 2, 'đổi data-theme phải tự làm mới bộ đệm màu');
+
+    resetInk();
+    assert.deepEqual(ink(['--bg', '--ink']), ['#ffffff', '#111111']);
+    assert.equal(calls, 3, 'resetInk() phải buộc đọc lại getComputedStyle');
+  } finally {
+    resetInk();
+    Object.assign(globalThis, old);
+  }
 });

@@ -123,63 +123,139 @@ function pens(real, up, thick) {
  * room, far: nhảy xa hơn room hàng thì mỗi hàng thêm bị phạt far. Logo hay chữ cùng màu nến nằm lạc xa cả dãy thì không thành nến được.
  * @param {readonly CellSlot[]} cells @param {Evidence} ev @param {{ up: 1 | 2, pen: number, cap: number, room: number, far: number }} cfg @returns {Array<{ k: 1 | 2, b: number, c: number }>} */
 function thread(cells, ev, { up, pen, cap, room, far }) {
-  const n = ev.paint.rows, thin = Math.max(1, pen);
+  const n = ev.paint.rows;
+  const thin = Math.max(1, pen);
   /** @type {Array<{ from: Uint32Array | null, open: [null, Uint16Array, Uint16Array] }>} */
   const back = [];
-  /** @returns {[null, Float64Array, Float64Array]} */
-  const fresh = () => [null, new Float64Array(n + 1).fill(-Infinity), new Float64Array(n + 1).fill(-Infinity)];
+  // Tái sử dụng toàn bộ bộ đệm quy hoạch động (T, cặp ping-pong now/was, và 3 mảng trung gian của within) thay vì cấp phát mới ở mỗi nến.
+  const T = new Float64Array(n + 1);
+  const reach = new Float64Array(n + 1);
+  const via = new Uint32Array(n + 1);
+  const line = new Uint32Array(n + 1);
+  /** @type {[null, Float64Array, Float64Array]} */
+  const bufA = [null, new Float64Array(n + 1), new Float64Array(n + 1)];
+  /** @type {[null, Float64Array, Float64Array]} */
+  const bufB = [null, new Float64Array(n + 1), new Float64Array(n + 1)];
   /** @type {[null, Float64Array, Float64Array] | null} */
   let was = null;
   for (const { s, L } of cells) {
-    const k2 = ev.weigh(s, L), now = fresh();
+    const k2 = ev.weigh(s, L);
+    /** @type {[null, Float64Array, Float64Array]} */
+    const now = was === bufA ? bufB : bufA;
+    now[1].fill(-Infinity);
+    now[2].fill(-Infinity);
     /** @type {[null, Uint16Array, Uint16Array]} */
     const open = [null, new Uint16Array(n + 1), new Uint16Array(n + 1)];
-    const T = new Float64Array(n + 1), from = new Uint32Array(n + 1);
+    /** @type {Uint32Array | null} */
+    let from = null;
     if (was) { // T[r]: điểm tốt nhất của các nến trước nếu nến này mở ở hàng r; from[r]: nến trước đóng ở đâu, màu gì
+      from = new Uint32Array(n + 1);
       for (let r = 0; r <= n; r++) {
-        const w1 = /** @type {number} */ (was[1][r]), w2 = /** @type {number} */ (was[2][r]), a = w1 >= w2;
-        T[r] = a ? w1 : w2; from[r] = 2 * r + (a ? 0 : 1);
+        const w1 = /** @type {number} */ (was[1][r]);
+        const w2 = /** @type {number} */ (was[2][r]);
+        const a = w1 >= w2;
+        T[r] = a ? w1 : w2;
+        from[r] = 2 * r + (a ? 0 : 1);
       }
-      const [reach, via] = within(T, from, room);
+      within(T, from, room, reach, via, line);
       spread(reach, via, far);
       spread(T, from, SLIP);
-      for (let r = 0; r <= n; r++) { const t = /** @type {number} */ (reach[r]) - cap; if (t > /** @type {number} */ (T[r])) { T[r] = t; from[r] = /** @type {number} */ (via[r]); } }
+      for (let r = 0; r <= n; r++) {
+        const t = /** @type {number} */ (reach[r]) - cap;
+        if (t > /** @type {number} */ (T[r])) {
+          T[r] = t;
+          from[r] = /** @type {number} */ (via[r]);
+        }
+      }
     }
     { // nến tăng: mở ở mép dưới, đóng ở mép trên
-      const e = k2[up], least = Math.max(thin, ev.tall(up)); let top = -Infinity, arg = 0;
+      const e = k2[up];
+      const least = Math.max(thin, ev.tall(up));
+      let top = -Infinity;
+      let arg = 0;
       for (let b = n - least; b >= 0; b--) {
-        const c = b + least, t = /** @type {number} */ (e.down[c]) + /** @type {number} */ (T[Math.max(0, c - pen)]);
-        if (t > top) { top = t; arg = c; }
-        now[up][b] = /** @type {number} */ (e.up[b]) + top; open[up][b] = arg;
+        const c = b + least;
+        const t = /** @type {number} */ (e.down[c]) + /** @type {number} */ (T[Math.max(0, c - pen)]);
+        if (t > top) {
+          top = t;
+          arg = c;
+        }
+        now[up][b] = /** @type {number} */ (e.up[b]) + top;
+        open[up][b] = arg;
       }
-      for (let h = thin; h < least; h++) for (let b = 0; b + h <= n; b++) { const t = ev.score(up, b, b + h) + /** @type {number} */ (T[Math.max(0, b + h - pen)]); if (t > /** @type {number} */ (now[up][b])) { now[up][b] = t; open[up][b] = b + h; } }
+      for (let h = thin; h < least; h++) {
+        for (let b = 0; b + h <= n; b++) {
+          const t = ev.score(up, b, b + h) + /** @type {number} */ (T[Math.max(0, b + h - pen)]);
+          if (t > /** @type {number} */ (now[up][b])) {
+            now[up][b] = t;
+            open[up][b] = b + h;
+          }
+        }
+      }
     }
     { // nến giảm: mở ở mép trên, đóng ở mép dưới
       /** @type {1 | 2} */
-      const k = up === 1 ? 2 : 1, e = k2[k], least = Math.max(thin, ev.tall(k)); let top = -Infinity, arg = 0;
+      const k = up === 1 ? 2 : 1;
+      const e = k2[k];
+      const least = Math.max(thin, ev.tall(k));
+      let top = -Infinity;
+      let arg = 0;
       for (let c = least; c <= n; c++) {
-        const b = c - least, t = /** @type {number} */ (e.up[b]) + /** @type {number} */ (T[b]);
-        if (t > top) { top = t; arg = b; }
-        const r = Math.max(0, c - pen), all = /** @type {number} */ (e.down[c]) + top;
-        if (all > /** @type {number} */ (now[k][r])) { now[k][r] = all; open[k][r] = arg; }
+        const b = c - least;
+        const t = /** @type {number} */ (e.up[b]) + /** @type {number} */ (T[b]);
+        if (t > top) {
+          top = t;
+          arg = b;
+        }
+        const r = Math.max(0, c - pen);
+        const all = /** @type {number} */ (e.down[c]) + top;
+        if (all > /** @type {number} */ (now[k][r])) {
+          now[k][r] = all;
+          open[k][r] = arg;
+        }
       }
-      for (let h = thin; h < least; h++) for (let b = 0; b + h <= n; b++) { const t = ev.score(k, b, b + h) + /** @type {number} */ (T[b]), r = Math.max(0, b + h - pen); if (t > /** @type {number} */ (now[k][r])) { now[k][r] = t; open[k][r] = b; } }
+      for (let h = thin; h < least; h++) {
+        for (let b = 0; b + h <= n; b++) {
+          const t = ev.score(k, b, b + h) + /** @type {number} */ (T[b]);
+          const r = Math.max(0, b + h - pen);
+          if (t > /** @type {number} */ (now[k][r])) {
+            now[k][r] = t;
+            open[k][r] = b;
+          }
+        }
+      }
     }
-    back.push({ from: was ? from : null, open }); was = now;
+    back.push({ from, open });
+    was = now;
   }
   if (!was) return [];
   /** @type {1 | 2} */
   let k = 1;
-  let r = 0, top = -Infinity;
-  for (const q of /** @type {const} */ ([1, 2])) for (let i = 0; i <= n; i++) { const v = /** @type {number} */ (was[q][i]); if (v > top) { top = v; k = q; r = i; } }
+  let r = 0;
+  let top = -Infinity;
+  for (const q of /** @type {const} */ ([1, 2])) {
+    for (let i = 0; i <= n; i++) {
+      const v = /** @type {number} */ (was[q][i]);
+      if (v > top) {
+        top = v;
+        k = q;
+        r = i;
+      }
+    }
+  }
   /** @type {Array<{ k: 1 | 2, b: number, c: number }>} */
   const path = [];
   for (const { from, open } of back.reverse()) {
     const other = /** @type {number} */ (open[k][r]);
-    const b = k === up ? r : other, c = k === up ? other : Math.max(other + thin, Math.min(n, r + pen));
+    const b = k === up ? r : other;
+    const c = k === up ? other : Math.max(other + thin, Math.min(n, r + pen));
     const first = k === up ? Math.max(0, c - pen) : b;
     path.push({ k, b, c });
-    if (from) { const code = /** @type {number} */ (from[first]); r = code >> 1; k = code & 1 ? 2 : 1; }
+    if (from) {
+      const code = /** @type {number} */ (from[first]);
+      r = code >> 1;
+      k = code & 1 ? 2 : 1;
+    }
   }
   return path.reverse();
 }
@@ -187,20 +263,38 @@ function thread(cells, ev, { up, pen, cap, room, far }) {
 /** T[r] thành điểm cao nhất của mọi hàng khác sau khi trừ slope cho mỗi hàng cách xa; from đi theo.
  * @param {Float64Array} T @param {Uint32Array} from @param {number} slope */
 function spread(T, from, slope) {
-  for (let r = 1; r < T.length; r++) { const t = /** @type {number} */ (T[r - 1]) - slope; if (t > /** @type {number} */ (T[r])) { T[r] = t; from[r] = /** @type {number} */ (from[r - 1]); } }
-  for (let r = T.length - 2; r >= 0; r--) { const t = /** @type {number} */ (T[r + 1]) - slope; if (t > /** @type {number} */ (T[r])) { T[r] = t; from[r] = /** @type {number} */ (from[r + 1]); } }
+  for (let r = 1; r < T.length; r++) {
+    const t = /** @type {number} */ (T[r - 1]) - slope;
+    if (t > /** @type {number} */ (T[r])) {
+      T[r] = t;
+      from[r] = /** @type {number} */ (from[r - 1]);
+    }
+  }
+  for (let r = T.length - 2; r >= 0; r--) {
+    const t = /** @type {number} */ (T[r + 1]) - slope;
+    if (t > /** @type {number} */ (T[r])) {
+      T[r] = t;
+      from[r] = /** @type {number} */ (from[r + 1]);
+    }
+  }
 }
 
-/** Điểm cao nhất trong vòng room hàng quanh mỗi hàng, và from của hàng đó.
- * @param {Float64Array} T @param {Uint32Array} from @param {number} room @returns {[Float64Array, Uint32Array]} */
-function within(T, from, room) {
-  const n = T.length, top = new Float64Array(n), at = new Uint32Array(n), line = new Uint32Array(n); let a = 0, b = 0; // line[a..b): những hàng còn có thể là cao nhất, điểm giảm dần
+/** Điểm cao nhất trong vòng room hàng quanh mỗi hàng, ghi vào top và at (tái sử dụng bộ đệm).
+ * @param {Float64Array} T @param {Uint32Array} from @param {number} room @param {Float64Array} top @param {Uint32Array} at @param {Uint32Array} line */
+function within(T, from, room, top, at, line) {
+  const n = T.length;
+  let a = 0;
+  let b = 0; // line[a..b): những hàng còn có thể là cao nhất, điểm giảm dần
   for (let r = 0, i = 0; r < n; r++) {
-    for (; i < n && i <= r + room; i++) { while (b > a && /** @type {number} */ (T[/** @type {number} */ (line[b - 1])]) <= /** @type {number} */ (T[i])) b--; line[b++] = i; }
+    for (; i < n && i <= r + room; i++) {
+      while (b > a && /** @type {number} */ (T[/** @type {number} */ (line[b - 1])]) <= /** @type {number} */ (T[i])) b--;
+      line[b++] = i;
+    }
     while (/** @type {number} */ (line[a]) < r - room) a++;
-    const q = /** @type {number} */ (line[a]); top[r] = /** @type {number} */ (T[q]); at[r] = /** @type {number} */ (from[q]);
+    const q = /** @type {number} */ (line[a]);
+    top[r] = /** @type {number} */ (T[q]);
+    at[r] = /** @type {number} */ (from[q]);
   }
-  return [top, at];
 }
 
 /** Đoạn hàng quanh at mà điểm gần như không đổi, trong khoảng [lo, hi].

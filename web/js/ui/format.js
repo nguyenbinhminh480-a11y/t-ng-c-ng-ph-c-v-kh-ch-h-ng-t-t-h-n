@@ -17,8 +17,11 @@ export const TF_GROUPS = [
   ['Ngày & dài hạn', ['1d', '3d', '1w', '1M']],
 ];
 
-/** @type {ChipGroup[]} */
-export const TF_CHIPS = TF_GROUPS.map(([label, list]) => [label, list.map(tf => [tf, tf, TF_NAME[tf]])]);
+/** @type {readonly ChipGroup[]} */
+export const TF_CHIPS = Object.freeze(TF_GROUPS.map(([label, list]) => Object.freeze(/** @type {ChipGroup} */ ([
+  label,
+  Object.freeze(list.map(tf => Object.freeze(/** @type {ChipItem} */ ([tf, tf, TF_NAME[tf]])))),
+]))));
 
 const DAILY_TFS = new Set(['1d', '3d', '1w', '1M']);
 const UTC_DATE = new Intl.DateTimeFormat('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'UTC' });

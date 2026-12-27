@@ -4,7 +4,7 @@ import { ErrorCode, codedError, isErrorCode } from '../core/candles.js';
 const STALL = 20000;
 const REST = 1000;
 /** @param {number} ms @returns {Promise<void>} */
-const wait = ms => new Promise(ok => setTimeout(ok, ms));
+const wait = ms => new Promise(ok => { setTimeout(ok, ms); });
 /** @type {Record<string, Promise<Response | null>>} */
 const early = globalThis.early ?? {};
 /** @param {string | URL} url */

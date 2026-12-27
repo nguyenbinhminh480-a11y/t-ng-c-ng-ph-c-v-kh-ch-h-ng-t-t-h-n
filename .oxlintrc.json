@@ -6,8 +6,37 @@
     "no-undef": "error",
     "no-unused-vars": ["error", { "ignoreRestSiblings": true }],
     "no-unused-expressions": ["error", { "allowTernary": true, "allowShortCircuit": true }],
+    "no-var": "error",
+    "no-eval": "error",
+    "no-new-func": "error",
+    "no-alert": "error",
+    "no-array-constructor": "error",
+    "no-shadow-restricted-names": "error",
+    "no-self-compare": "error",
+    "no-unreachable-loop": "error",
+    "no-template-curly-in-string": "error",
+    "no-duplicate-imports": "error",
+    "no-constructor-return": "error",
+    "oxc/no-accumulating-spread": "error",
+    "unicorn/no-instanceof-array": "error",
+    "unicorn/prefer-includes": "error",
+    "unicorn/prefer-array-flat-map": "error",
     "unicorn/no-new-array": "off",
     "unicorn/no-thenable": "off"
   },
-  "overrides": [{ "files": ["tests/e2e.cjs"], "globals": { "axe": "readonly", "trail": "readonly" } }]
+  "overrides": [
+    {
+      "files": ["web/js/**", "web/sw.js", "tools/**"],
+      "rules": {
+        "no-unmodified-loop-condition": "error",
+        "no-promise-executor-return": "error",
+        "unicorn/prefer-set-has": "error"
+      }
+    },
+    {
+      "files": ["tests/e2e.cjs"],
+      "globals": { "axe": "readonly", "trail": "readonly" },
+      "rules": { "no-new-func": "off" }
+    }
+  ]
 }

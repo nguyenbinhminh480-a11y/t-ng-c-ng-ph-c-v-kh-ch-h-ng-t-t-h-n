@@ -66,10 +66,20 @@ export async function inspect(home) {
 }
 
 if (import.meta.filename === process.argv[1]) {
-  const [, , home, want] = process.argv, end = Date.now() + 15 * 60000; // máy chủ trung gian của GitHub nhớ tạm tới 10 phút, nên bản mới có thể tới trễ
-  if (!home) { console.error('dùng: node tools/after.mjs <url> [version]'); process.exit(2); }
+  const [, , home, want] = process.argv;
+  const end = Date.now() + 15 * 60000; // máy chủ trung gian của GitHub nhớ tạm tới 10 phút, nên bản mới có thể tới trễ
+  if (!home) {
+    console.error('dùng: node tools/after.mjs <url> [version]');
+    process.exit(2);
+  }
   let seen = await version(home).catch(errMsg);
-  while (want && seen !== want && Date.now() < end) { await pause(15000); seen = await version(home).catch(errMsg); }
+  if (want) {
+    while (seen !== want && Date.now() < end) {
+      await pause(15000);
+      seen = await version(home).catch(errMsg);
+    }
+  }
   const wrong = [...want && seen !== want ? [`đang là bản ${seen}, phải là bản ${want}`] : [], ...await inspect(home)];
-  console.log(wrong.length ? `HỎNG\n${wrong.join('\n')}` : `ĐẠT: ${home} đang chạy bản ${seen}, đủ mọi tệp`); process.exitCode = wrong.length ? 1 : 0;
+  console.log(wrong.length ? `HỎNG\n${wrong.join('\n')}` : `ĐẠT: ${home} đang chạy bản ${seen}, đủ mọi tệp`);
+  process.exitCode = wrong.length ? 1 : 0;
 }
