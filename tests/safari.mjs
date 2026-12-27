@@ -8,6 +8,7 @@ import { shoot, slide, small } from './screen.mjs';
 import site from './site.cjs';
 
 const PORT = 4723, DRIVER = `http://127.0.0.1:${PORT}`, KIND = process.argv[2] ?? 'mac', t0 = Date.now();
+const LONG = 500; // mili giây: iPhone coi lần nhấn dài hơn chừng này là nhấn giữ, không phải chạm
 const pause = ms => new Promise(ok => { setTimeout(ok, ms); }), log = (...a) => console.log(`${((Date.now() - t0) / 1000).toFixed(1).padStart(6)} giây `, ...a);
 async function call(method, path, body) {
   const res = await fetch(DRIVER + path, { method, body: body && JSON.stringify(body), headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(240000) }), { value } = await res.json();
@@ -53,7 +54,7 @@ try {
     return hits();
   };
   // Trang nhận được những sự kiện nào trong một cú vuốt hay một cú chạm, ở phần tử nào. Safari bị điều khiển báo khác ngón tay thật (cả cú vuốt có khi chỉ một lần dời), mà ở đây không ai xem tận mắt được, nên ghi hết ra.
-  const watch = () => run(() => { window.seen = []; for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'touchend', 'touchcancel', 'click']) addEventListener(type, e => { const at = e.changedTouches?.[0] ?? e; window.seen.push(`${type.replace('pointer', '')} ${e.target.id || e.target.nodeName} ${Math.round(at.clientX)},${Math.round(at.clientY)}`); }, { capture: true, passive: true }); });
+  const watch = () => run(() => { window.seen = []; for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'touchend', 'touchcancel', 'click']) addEventListener(type, e => { const at = e.changedTouches?.[0] ?? e; window.seen.push(`${type.replace('pointer', '')} ${e.target.id || e.target.nodeName} ${Math.round(at.clientX)},${Math.round(at.clientY)} lúc ${Math.round(e.timeStamp)}`); }, { capture: true, passive: true }); });
   const heard = () => run(() => window.seen.splice(0).join(' | ') || 'không gì cả');
   // Đợi tối đa hai giây cho trang nhận được một trong những sự kiện này, vì máy bận thì nó tới trễ. -> có tới không
   const comes = async (...types) => { for (let k = 0; k < 20; k++) { if (await run(types => window.seen.some(s => types.includes(s.split(' ')[0])), types)) return true; await pause(100); } return false; };
@@ -72,9 +73,13 @@ try {
     assert.ok(on, `${sel} ở ${x},${y}: bị che hay nằm ngoài màn hình, vuốt không tới`); return [x, y];
   };
   const drag = async (sel, dx, dy) => { const [x, y] = await spot(sel); await hand([x, y], [x + dx, y + dy]); log(`vuốt ${sel} từ ${x},${y} đi ${dx},${dy}. Trang nhận được: ${await heard()}`); };
-  const tap = async sel => {
+  // Hai lệnh đặt tay và nhấc tay thường cách nhau 30 tới 160 mili giây, nhưng có hôm máy của GitHub bận, lệnh sau tới trễ 2 giây: đó là nhấn giữ nên không có cú bấm nào. Trễ vậy thì chạm lại.
+  // Nhấn ngắn mà vẫn không thành cú bấm thì là lỗi thật: không thử lại, để bước ngay sau đó báo hỏng.
+  const tap = async (sel, left = 5) => {
     const [x, y, over] = await run(sel => { const b = document.querySelector(sel).getBoundingClientRect(), x = Math.round(b.x + b.width / 2), y = Math.round(b.y + b.height / 2), e = document.elementFromPoint(x, y); return [x, y, e?.closest(sel) ? '' : e?.outerHTML.slice(0, 80) ?? 'ngoài màn hình']; }, sel);
-    assert.equal(over, '', `${sel} bị che, chạm không tới`); await hand([x, y]); await comes('click'); log(`chạm ${sel}. Trang nhận được: ${await heard()}`);
+    assert.equal(over, '', `${sel} bị che, chạm không tới`); await hand([x, y]); const hit = await comes('click');
+    const press = await run(() => { const [down, up] = ['down', 'up'].map(kind => Number(window.seen.findLast(s => s.startsWith(`${kind} `))?.split(' lúc ')[1])); return Math.round(up - down); }); log(`chạm ${sel}, tay ở trên màn ${press} mili giây. Trang nhận được: ${await heard()}`);
+    if (!hit && press > LONG && left > 1) await tap(sel, left - 1);
   }, scrolled = () => run(() => Math.round(scrollY));
   await go('/url', { url: host.url }); log(await run(() => navigator.userAgent)); await watch(); await ready();
   await until('có nến trên chart', () => /\d/.test(document.getElementById('lv-num').textContent)); assert.equal(await run(() => document.getElementById('lv-now').hidden), true);

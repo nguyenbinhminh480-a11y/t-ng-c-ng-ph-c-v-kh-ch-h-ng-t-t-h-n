@@ -16,10 +16,10 @@ async function cut(asset, tf, iso, n) {
 async function market() {
   const { FakeBinance } = await import('./fake-binance.js'), t0 = Date.now(), end = Math.ceil(Math.max(...Object.values(MAN).map(a => a.tf['1m'].end)) / (15 * M)) * 15 * M + 15 * M - 100000;
   const x = new FakeBinance({ assets: MAN }, () => end + x.skip + Date.now() - t0);
-  Object.assign(x, { skip: 0, down: false, clock: end + 7 * M });
+  Object.assign(x, { skip: 0, down: false, lag: 0, clock: end + 7 * M }); // lag: sàn trả lời chậm mấy mili giây
   x.attach = async p => { await p.clock.install({ time: x.clock }); await x.serve(p); };
   x.serve = async p => {
-    await p.route(API, r => { if (x.down) return r.abort(); const { status, body } = x.reply(new URL(r.request().url())); return r.fulfill({ status, json: body, headers: { 'access-control-allow-origin': '*' } }); });
+    await p.route(API, async r => { if (x.lag) await new Promise(ok => { setTimeout(ok, x.lag); }); if (x.down) return r.abort(); const { status, body } = x.reply(new URL(r.request().url())); return r.fulfill({ status, json: body, headers: { 'access-control-allow-origin': '*' } }); });
   };
   // Cả sàn lẫn máy người xem cùng nhảy tới. Người xem vẫn ngồi đó, thỉnh thoảng chạm vào máy: không ai chạm trong 30 phút thì trang tự khoá.
   x.forward = async (p, ms) => { for (let left = ms; left > 0; left -= 20 * M) { const jump = Math.min(left, 20 * M); await p.keyboard.press('Shift'); x.skip += jump; await p.clock.fastForward(jump); } };
@@ -380,7 +380,7 @@ const tests = {
       const live = async () => { await says(p, '#lv-state', /^Trực tiếp$/); await p.waitForFunction(() => { const c = document.getElementById('lv-chart'); return c.width > 300 && new Set(new Uint32Array(c.getContext('2d').getImageData(0, 0, c.width, c.height).data.buffer)).size > 3; }); };
       await p.waitForFunction(() => document.activeElement?.id === 'auth-user'); assert.ok(await p.isHidden('#view-match')); await noSideScroll(p); await fair(p, 'màn đăng nhập'); await p.snap('cho');
       if (who === 'dt') assert.deepEqual(await p.$$eval('input:not([type=file],[type=range],[type=checkbox],[tabindex="-1"]),select', all => all.filter(b => parseFloat(getComputedStyle(b).fontSize) < 16).map(b => b.id)), [], 'chữ trong ô nhập nhỏ hơn 16 thì iPhone tự phóng to cả trang');
-      await type(`${WHO.pass}!`); await says(p, '#auth-err', /^Sai tên tài khoản hoặc mật khẩu/); assert.ok(await p.isHidden('#view-match')); await fair(p, 'đăng nhập sai'); 
+      await type(`${WHO.pass}!`); await says(p, '#auth-err', /^Sai tên tài khoản hoặc mật khẩu/); assert.ok(await p.isHidden('#view-match')); await fair(p, 'đăng nhập sai');
       await p.clock.fastForward(20000); await p.waitForTimeout(200); assert.deepEqual([site.calls.map(q => new URL(q).pathname.split('/').pop()).sort(), p.bins], [['klines', 'time'], []], 'chưa đăng nhập thì chỉ lấy sẵn một lượt nến mới, không hỏi sàn mãi, không tải tệp nến');
       await type(WHO.pass); await live(); assert.ok(await p.isHidden('#auth-gate')); await pickTf(p, '#lv-tf-btn', '#lv-tf-pop', '#lv-tf-grid', '15m'); await p.click('#find'); await p.waitForSelector('#hits li');
       await p.waitForFunction(() => Object.entries(localStorage).filter(([k]) => /^nen\.[^_]/.test(k)).length > 0 && Object.entries(localStorage).every(([k, v]) => !/^nen\.[^_]/.test(k) || v.startsWith('v1:')), null, { timeout: 3000 });
@@ -388,6 +388,10 @@ const tests = {
       await type(WHO.pass); await live(); assert.equal(await text(p, '#lv-tf-btn .pop-v'), '15m', 'mở lại thì vẫn đúng khung đang xem');
       await p.clock.fastForward(31 * M); await says(p, '#auth-msg', /tự khoá sau 30 phút/); await out(); await p.reload(); await p.waitForSelector('#auth-gate', { state: 'visible' }); assert.ok(await p.isHidden('#view-match')); await p.done();
     }));
+  },
+  async 'điện thoại: đăng nhập xong mà lượt hỏi giá tải trước còn chưa về thì chờ cùng lượt đó: không hỏi lại, không tải thừa tệp nến'(br) {
+    const { defaultBrowserType, ...phone } = devices['iPhone 13'], site = Object.assign(await market(), { lag: 900 }), p = await open(br, 'dangdo', phone, site, p => p.addInitScript(() => { localStorage.setItem('nen.auto', 'false'); }));
+    await says(p, '#lv-state', /^Trực tiếp$/); assert.deepEqual([site.calls.map(q => new URL(q).pathname.split('/').pop()), p.bins], [['time', 'klines'], []]); await p.done();
   },
   async 'máy tính: kho có bản mới trong lúc trang đang mở thì tự đọc lại, không ghi lệch ngày'(br) {
     // Danh mục của bản trước: mỗi dãy ngắn hơn 100 nến (dãy quá ngắn thì bớt ít hơn) và kết thúc sớm hơn đúng chừng ấy, tệp cuối có mã băm khác.
