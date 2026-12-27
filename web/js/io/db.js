@@ -62,3 +62,13 @@ async function run(box, mode, work, retry = true) {
 export const get = (box, key) => run(box, 'readonly', s => s.get(key));
 /** @param {string} box @param {unknown} value @param {IDBValidKey} [key] @returns {Promise<IDBValidKey>} */
 export const put = (box, value, key) => run(box, 'readwrite', s => s.put(value, key));
+/** Đóng kết nối IndexedDB hiện tại (nếu đang mở) để thao tác xoá cơ sở dữ liệu không bị onblocked. */
+export async function close() {
+  const active = ready;
+  ready = null;
+  if (!active) return;
+  try {
+    const db = await active;
+    db.close();
+  } catch { /* kết nối mở trước đó đã thất bại nên không còn handle để đóng */ }
+}

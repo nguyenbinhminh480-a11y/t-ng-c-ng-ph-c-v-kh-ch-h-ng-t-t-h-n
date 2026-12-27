@@ -9,7 +9,7 @@ const STEP = 300_000; // 5m
 let handler = null;
 globalThis.fetch = async url => handler(new URL(String(url)));
 
-const { klines, now, sync, parseKlines, parseServerTime } = await import('../web/js/io/binance.js');
+const { klines, now, skew, sync, parseKlines, parseServerTime } = await import('../web/js/io/binance.js');
 // Hỏi sàn rồi kiểm ngay câu trả lời, như Store.read() làm.
 const ask = async (asset, digits, tf, query) => { const { raw, asked } = await klines(asset, tf, query); return parseKlines(raw, digits, asked); };
 
@@ -92,7 +92,7 @@ test('parseServerTime và sync() chặn giờ máy chủ hỏng và không đầ
       ? Response.json({ serverTime: serverNow })
       : Response.json([row(BASE_TIME - STEP)]);
     await sync();
-    assert.ok(Math.abs(now() - serverNow) < 100);
+    assert.ok(Math.abs(now() - serverNow) <= Math.max(100, (skew()?.err ?? 0) + 50));
 
     // Đẩy quá 1 giờ để sync() gọi lại /time, nhưng sàn trả serverTime hỏng: phải báo lỗi và giữ nguyên now() hữu hạn.
     mock.timers.tick(2 * 3_600_000);

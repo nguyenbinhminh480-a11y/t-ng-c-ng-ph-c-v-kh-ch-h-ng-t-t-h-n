@@ -8,30 +8,25 @@
 <meta name="claude:search" content="Công cụ đối chiếu mẫu hình nến crypto BTC, ETH, BNB, SOL, LINK với 15 khung thời gian (BTC từ 08/2011) theo nến trực tiếp từ Binance hoặc ảnh chụp biểu đồ. Tìm 20 đoạn lịch sử giống nhất và xem diễn biến tiếp theo. Thử ở 5.941 thời điểm bất kỳ từ 2021 đến 2026, đi theo số đông của 20 đoạn đúng 51% số lần.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="Đối chiếu nến BTC, ETH, BNB, SOL, LINK đang chạy trên sàn hoặc từ ảnh chart với hơn 42 triệu nến lịch sử.">
+<meta name="robots" content="noindex, nofollow, noarchive, nosnippet, noai, noimageai">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4.5 1v14M11.5 1v14' stroke='%23888'/%3E%3Cpath d='M2.5 5h4v7h-4z' fill='%2300c087'/%3E%3Cpath d='M9.5 3h4v6h-4z' fill='%23f6465d'/%3E%3C/svg%3E">
 <link rel="apple-touch-icon" sizes="180x180" href="icons/icon-180.png">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<section id="auth-gate" class="auth-gate" aria-label="Đăng nhập bảo mật">
+<section id="auth-gate" class="auth-gate" aria-label="Đăng nhập">
 <div class="auth-card">
-<div class="auth-head">
-<span class="auth-mark" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="10" height="7" rx="1.5"/><path d="M5 7V5a3 3 0 0 1 6 0v2"/></svg></span>
-<div>
-<h1 class="auth-title">Đăng nhập minhno1</h1>
-<p class="auth-sub">Dữ liệu cấu hình được mã hoá AES-256-GCM tại máy</p>
-</div>
-</div>
 <form id="auth-form" class="auth-form" novalidate>
+<input type="text" id="auth-trap" name="website" class="sr-only" tabindex="-1" autocomplete="off" aria-hidden="true">
 <div class="auth-field">
 <label for="auth-user">Tài khoản</label>
-<input type="text" id="auth-user" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="128" required>
+<input type="text" id="auth-user" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="128" aria-describedby="auth-err" required>
 </div>
 <div class="auth-field">
 <label for="auth-pass">Mật khẩu</label>
 <div class="pass-wrap">
-<input type="password" id="auth-pass" name="password" autocomplete="current-password" maxlength="128" required>
+<input type="password" id="auth-pass" name="password" autocomplete="current-password" maxlength="128" aria-describedby="auth-err" required>
 <button type="button" id="auth-toggle" class="quiet" aria-pressed="false" aria-label="Hiện mật khẩu">Hiện</button>
 </div>
 </div>
@@ -39,7 +34,6 @@
 <p id="auth-msg" class="hint" role="status" hidden></p>
 <button type="submit" id="auth-submit" class="main big auth-submit">Đăng nhập</button>
 </form>
-<p class="auth-foot">Phiên chỉ giữ trong bộ nhớ tab · Tự khoá sau 30 phút không thao tác</p>
 </div>
 </section>
 <main id="view-match" hidden>
@@ -97,7 +91,7 @@
 </div>
 <div class="act">
 <p id="error" class="alert" role="alert" hidden></p>
-<div class="act-row">
+<div class="act-bar">
 <button type="button" id="sec-btn" class="pop-trigger icon-btn sec-btn" aria-controls="sec-pop" aria-label="Bảo mật và tài khoản" title="Bảo mật và tài khoản"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="7" width="10" height="7" rx="1.5"/><path d="M5 7V5a3 3 0 0 1 6 0v2"/></svg></button>
 <div id="sec-pop" class="pop-panel pop-sm" role="dialog" aria-label="Bảo mật phiên và dữ liệu">
 <div class="pop-head"><span class="pop-title">Tài khoản đang mở</span><b id="sec-user"></b></div>
@@ -111,6 +105,7 @@
 </div>
 </div>
 </div>
+<div class="act-row">
 <div id="scope">
 <button type="button" id="scope-btn" class="pop-trigger scope-trigger" aria-controls="scope-pop"><span id="scope-summary" class="pop-v"></span><span id="lv-auto-badge" class="auto-tag">Tự tìm</span><span class="chev" aria-hidden="true">▾</span></button>
 <div id="scope-pop" class="pop-panel pop-wide" role="dialog" aria-label="Cấu hình mẫu và phạm vi tìm kiếm">
@@ -138,6 +133,7 @@
 </div>
 </div>
 </div>
+</div>
 </section>
 <section class="found" aria-label="Kết quả">
 <details id="signs" hidden><summary id="signs-name"></summary><ul id="signs-list"></ul></details>
@@ -147,7 +143,7 @@
 </section>
 <div id="fresh" role="status"></div>
 </main>
-<script src="js/guard.js" data-next="core/auth core/candles core/context core/frame core/shape io/edition io/net io/page io/prefs io/tabs io/trust io/vault service/auth service/journal ui/auth-gate ui/dom ui/format ui/popover"></script>
+<script src="js/guard.js" data-next="core/auth core/candles core/context core/frame core/shape io/db io/edition io/net io/page io/prefs io/tabs io/trust io/vault service/auth service/journal ui/auth-gate ui/dom ui/format ui/popover"></script>
 <script type="module" src="js/main.js"></script>
 </body>
 </html>

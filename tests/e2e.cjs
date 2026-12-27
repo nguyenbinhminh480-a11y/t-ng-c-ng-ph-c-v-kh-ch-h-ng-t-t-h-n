@@ -35,8 +35,18 @@ async function told(site, asset, tf) {
   return signs(facts, tf, 0).map(([name, text]) => [name, name.startsWith('Giờ') ? new Date(start + end * step + 7 * 60 * M).toISOString().slice(11, 16) : text]);
 }
 
+const AUTH_USER = process.env.AUTH_USER || '145462415minh';
+const AUTH_PASS = process.env.AUTH_PASS || 'Minh1454!';
+const signIn = async p => {
+  await p.waitForSelector('#auth-gate', { state: 'visible' });
+  await p.fill('#auth-user', AUTH_USER);
+  await p.fill('#auth-pass', AUTH_PASS);
+  await p.click('#auth-submit');
+  await p.waitForSelector('#view-match', { state: 'visible' });
+};
+
 // first(p): việc cần làm trước khi trang mở, ví dụ chặn một tệp. host: máy chủ riêng, khi kịch bản cần đổi bản hay cắt mạng.
-async function open(br, name, opt, site, first, host = home, at = '') {
+async function open(br, name, opt, site, first, host = home, at = '', skipAuth = false) {
   if (ENGINE === 'firefox') { opt = { ...opt }; delete opt.isMobile; } // Firefox của Playwright không có kiểu điện thoại, chỉ có khổ màn hình và ngón tay
   const ctx = await br.newContext({ locale: 'vi-VN', timezoneId: 'Asia/Ho_Chi_Minh', proxy: NOWHERE, ...opt }), p = await ctx.newPage();
   p.setDefaultTimeout(12000);
@@ -49,7 +59,8 @@ async function open(br, name, opt, site, first, host = home, at = '') {
   await (site ? site.attach(p) : offline(p));
   await first?.(p);
   await p.goto(host.url + at);
-  if (!first) await opened(p);
+  if (!skipAuth) await signIn(p);
+  if (!first && !skipAuth) await opened(p);
   p.snap = s => OUT && p.screenshot({ path: `${OUT}/${name}-${s}.png` });
   p.done = async () => { assert.deepEqual(p.errors, []); await ctx.close(); };
   p.name = name;
@@ -352,8 +363,8 @@ const tests = {
     assert.ok(await p.isHidden('#error')); await p.done();
   },
   async 'máy tính: thiếu một tệp mã hay không tải được nến thì nói rõ ở màn đang xem'(br) {
-    const lost = await open(br, 'thieuma', {}, null, p => p.route('**/js/ui/popover.js', r => r.abort()));
-    await says(lost, '#error', /tải lại trang/); assert.ok(await lost.isDisabled('#find'), 'mã chưa chạy thì nút Tìm không được trông như bấm được'); await lost.context().close();
+    const lost = await open(br, 'thieuma', {}, null, p => p.route('**/js/ui/popover.js', r => r.abort()), home, '', true);
+    await says(lost, '#auth-err', /tải lại trang/); assert.ok(await lost.isDisabled('#find'), 'mã chưa chạy thì nút Tìm không được trông như bấm được'); await lost.context().close();
     const p = await open(br, 'thieunen', { viewport: { width: 1200, height: 800 } });
     await p.route('**/*.bin?*', r => r.abort());
     await openPop(p, '#scope-btn', '#scope-pop'); await p.click('#tf-sets button:nth-child(1)'); await p.click('#find');
@@ -693,7 +704,20 @@ const tests = {
     await p.tap('#tf-sets button:nth-child(1)'); await p.tap('#find'); await p.waitForSelector('#hits li'); assert.match(await text(p, '#scope-summary'), /^60 nến/);
     const gaps = await p.$$eval('#hits li', all => all.map(li => { const [a, b] = [...li.querySelectorAll('.fit')].map(x => x.getBoundingClientRect()); return Math.abs(a.top - b.top) < 4 ? b.left - a.right : Infinity; })); assert.ok(Math.min(...gaps) >= 6, `"khớp dáng" và "tín hiệu" chỉ cách nhau ${Math.min(...gaps)} điểm`);
     await p.waitForTimeout(700); await p.snap('ketqua'); await noSideScroll(p); await p.evaluate(() => scrollTo(0, 0)); await p.waitForTimeout(200); await p.snap('chon');
-    await pickTf(p, '#lv-tf-btn', '#lv-tf-pop', '#lv-tf-grid', '1w'); await p.reload(); await p.waitForFunction(() => /USDT/.test(document.getElementById('lv-price').textContent)); assert.ok(await inView(p, '#lv-tf-btn'), 'thấy được khung đã nhớ'); assert.match(await text(p, '#lv-tf-btn'), /1w/);
+    await pickTf(p, '#lv-tf-btn', '#lv-tf-pop', '#lv-tf-grid', '1w'); await p.reload(); await signIn(p); await p.waitForFunction(() => /USDT/.test(document.getElementById('lv-price').textContent)); assert.ok(await inView(p, '#lv-tf-btn'), 'thấy được khung đã nhớ'); assert.match(await text(p, '#lv-tf-btn'), /1w/);
+    await p.done();
+  },
+  async 'máy tính: cổng đăng nhập chặn truy cập khi chưa xác thực và mở khoá khi đúng tài khoản'(br) {
+    const p = await open(br, 'dangnhap', { viewport: { width: 1360, height: 860 } }, await market(), null, home, '', true);
+    await p.waitForSelector('#auth-gate', { state: 'visible' });
+    assert.ok(await p.isHidden('#view-match'), 'chưa đăng nhập thì màn hình chính phải ẩn');
+    await p.fill('#auth-user', AUTH_USER); await p.fill('#auth-pass', 'sai-mat-khau'); await p.click('#auth-submit');
+    await says(p, '#auth-err', /Sai tên tài khoản hoặc mật khẩu/);
+    assert.ok(await p.isHidden('#view-match'));
+    await signIn(p); await opened(p);
+    await p.click('#sec-btn'); await p.waitForSelector('#sec-pop.is-open');
+    await p.click('#sec-lock'); await p.waitForSelector('#auth-gate', { state: 'visible' });
+    assert.ok(await p.isHidden('#view-match'));
     await p.done();
   },
   async 'điện thoại: chạm để sửa, giao diện tối, đổi số nến xem tiếp'(br) {

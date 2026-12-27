@@ -1,9 +1,8 @@
 // Lựa chọn của người dùng, giữ trong localStorage và được mã hoá AES-256-GCM khi phiên đã mở khoá.
 // ok: kiểm giá trị đọc được, vì bản lưu có thể hỏng hoặc do một bản cũ của trang ghi.
-import { VAULT_PREFIX } from '../core/auth.js';
+import { LOCK_STORAGE_KEY, VAULT_PREFIX } from '../core/auth.js';
 import { decryptText, encryptText } from './vault.js';
 
-const LOCK_KEY = 'nen._lock';
 const PREFIX = 'nen.';
 
 /** @type {Map<string, string>} */
@@ -52,7 +51,7 @@ export async function unlock(key) {
   try {
     for (let i = 0; i < localStorage.length; i++) {
       const full = localStorage.key(i);
-      if (!full || !full.startsWith(PREFIX) || full === LOCK_KEY) continue;
+      if (!full || !full.startsWith(PREFIX) || full === LOCK_STORAGE_KEY) continue;
       const raw = localStorage.getItem(full);
       if (raw !== null) entries.push([full.slice(PREFIX.length), raw]);
     }
@@ -62,7 +61,13 @@ export async function unlock(key) {
     const full = `${PREFIX}${k}`;
     if (raw.startsWith(VAULT_PREFIX)) {
       const plain = await decryptText(key, full, raw);
-      if (atEpoch !== epoch || plain === null) return;
+      if (atEpoch !== epoch) return;
+      if (plain === null) {
+        try {
+          localStorage.removeItem(full);
+        } catch { /* bỏ qua nếu không xoá được */ }
+        return;
+      }
       cache.set(k, plain);
       last.set(k, plain);
       return;
