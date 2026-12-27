@@ -13,7 +13,7 @@ const PIP = 'pip install -r tools/requirements.txt', NPM = 'npm ci', PW = 'npm r
  * @type {Record<string, CheckStep>} */
 const STEPS = {
   ruff: { what: 'soát mã Python', run: ['ruff', 'check', '.'], proof: /All checks passed/, need: PIP },
-  oxlint: { what: 'soát mã JavaScript', run: ['node', 'node_modules/oxlint/bin/oxlint', '--deny-warnings', '--format', 'default', 'web/js', 'web/sw.js', 'tests', 'tools'], proof: /Found 0 warnings and 0 errors[\s\S]*?on [1-9]\d* files/, need: NPM },
+  oxlint: { what: 'soát mã JavaScript', run: ['node', 'node_modules/oxlint/bin/oxlint', '--deny-warnings', '--report-unused-disable-directives-severity=error', '--format', 'default', 'web/js', 'web/sw.js', 'tests', 'tools'], proof: /Found 0 warnings and 0 errors[\s\S]*?on [1-9]\d* files/, need: NPM },
   tsc: { what: 'kiểm kiểu TypeScript nghiêm ngặt', run: ['node', 'tools/typecheck.mjs'], proof: /TypeScript nghiêm ngặt: đạt (\d+\/\d+) cấu hình/, need: NPM, heavy: true },
   bundle: { what: 'đóng gói bản sản xuất esbuild', run: ['node', 'tools/build-web.mjs'], proof: /Đóng gói sản xuất đạt: (\d+) tệp/, need: NPM, heavy: true },
   js: { what: 'kiểm thử JavaScript', run: ['node', '--test', '--test-timeout=60000', '--test-reporter=spec', 'tests/*.test.js'], proof: /pass ([1-9]\d*)/, need: '' },

@@ -202,7 +202,7 @@ test('Feed.ensure() gọi nối tiếp khi đang tải (500 rồi 1500) vẫn m�
 
 test('nhịp hỏi: đều 2 giây, nghỉ khi ẩn tab, giãn ra khi mất mạng, nghỉ hẳn khi sàn bảo chậm lại', async () => {
   let beats = 0;
-  const live = new Live(() => { beats++; }), poller = () => ({ n: 0, live: false, async poll() { this.n++; if (offline) throw new TypeError('offline'); if (site.status !== 200) throw Object.assign(new Error(), { status: site.status }); this.live = true; } });
+  const live = new Live(() => { beats++; }), poller = () => ({ n: 0, live: false, async poll() { this.n++; if (offline) throw new TypeError('offline'); if (site.status !== 200) throw Object.assign(new Error(`HTTP ${site.status}`), { status: site.status }); this.live = true; } });
   const focus = poller();
   live.set(focus); await rest();
   assert.equal(focus.n, 1); assert.equal(live.ok, true);

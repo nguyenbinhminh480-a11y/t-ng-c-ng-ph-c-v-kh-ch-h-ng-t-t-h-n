@@ -94,8 +94,8 @@ function frames(d, { w, h, at, tone, tints }, bg, inks) {
     for (let x = 0; x < w;) {
       const f = /** @type {number} */ (row[x]); let e = x; while (e < w && row[e] === f) e++;
       if (f > 0 && e - x >= 2 && e - x < w / 6) {
-        const a = beside(x - 1, -1), b = beside(e, 1), at = (f * n + a) * n + b; total[f] = /** @type {number} */ (total[f]) + 1;
-        if (a >= 0 && b >= 0) tally[at] = /** @type {number} */ (tally[at]) + 1;
+        const a = beside(x - 1, -1), b = beside(e, 1), idx = (f * n + a) * n + b; total[f] = /** @type {number} */ (total[f]) + 1;
+        if (a >= 0 && b >= 0) tally[idx] = /** @type {number} */ (tally[idx]) + 1;
       }
       x = e;
     }

@@ -41,8 +41,8 @@ export function fit(v, colors, best) {
   // Chỗ gãy: thân hai nến liền nhau cách xa nhau, trong khi cả ảnh thì nến nào cũng nối liền nến trước.
   const breaks = all.slice(1).map((c, i) => { const p = /** @type {FittedCandle} */ (all[i]); return Math.max(c.top - p.bottom, p.top - c.bottom) > Math.max(4, 2 * thick) ? BREAK * trust : 0; });
   /** Số nến đầu nên bỏ: phần bị bỏ có bằng chứng ít nhất so với mức KEEP cho mỗi nến, và mức BREAK nếu ngay sau nó là chỗ gãy.
-   * @param {readonly FittedCandle[]} cs @param {readonly number[]} breaks @returns {number} */
-  const weak = (cs, breaks) => { let sum = 0, least = 0, cut = 0; cs.forEach((c, i) => { sum += c.score - KEEP; const t = sum - (breaks[i] ?? 0); if (t < least) { least = t; cut = i + 1; } }); return Math.min(cut, cs.length - 1); };
+   * @param {readonly FittedCandle[]} cs @param {readonly number[]} gaps @returns {number} */
+  const weak = (cs, gaps) => { let sum = 0, least = 0, cut = 0; cs.forEach((c, i) => { sum += c.score - KEEP; const t = sum - (gaps[i] ?? 0); if (t < least) { least = t; cut = i + 1; } }); return Math.min(cut, cs.length - 1); };
   const a = weak(all, breaks), b = all.length - weak(all.slice(a).reverse(), breaks.slice(a).reverse());
   const cs = all.slice(a, b), bare = sticks(paint, cs);
   if (bare) for (const c of cs) c.low += pen - 1; // không có thân thì bề dày nét mép dưới đo được cũng không có thật

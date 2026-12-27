@@ -550,7 +550,7 @@ def main():
             for j in cf.as_completed(jobs):
                 try:
                     a, tf, meta, line = j.result()
-                except Exception as e:  # một dãy hỏng không làm mất công các dãy khác
+                except (OSError, ValueError, RuntimeError, KeyError, TypeError, zipfile.BadZipFile, csv.Error) as e:  # một dãy hỏng không làm mất công các dãy khác
                     failed.append(jobs[j])
                     print("HỎNG", *jobs[j], repr(e), flush=True)
                     continue

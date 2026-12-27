@@ -30,11 +30,11 @@ function echoes(turn, ws, from, to, hop) {
  * @param {MaskState} m @param {readonly MaskBlob[]} parts @returns {GridSpec[]} */
 export function grids(m, parts) {
   /** @type {Map<number, number>} */
-  const tally = new Map(); let slim = 0; // slim: mực của những mảnh chỉ rộng một cột, là nến khi chart thu nhỏ hết cỡ trên màn hình thường
-  for (const b of parts) if (b.w < 2) slim += b.n; else if (b.w < m.w / 6) tally.set(b.w, (tally.get(b.w) || 0) + Math.min(b.n, b.w * 60));
+  const counts = new Map(); let slim = 0; // slim: mực của những mảnh chỉ rộng một cột, là nến khi chart thu nhỏ hết cỡ trên màn hình thường
+  for (const b of parts) if (b.w < 2) slim += b.n; else if (b.w < m.w / 6) counts.set(b.w, (counts.get(b.w) || 0) + Math.min(b.n, b.w * 60));
   /** @param {number} w */
-  const at = w => (tally.get(w - 1) || 0) + (tally.get(w) || 0) * 1.5 + (tally.get(w + 1) || 0);
-  const widths = [...tally.keys()].sort((a, b) => at(b) - at(a)), firstWidth = widths[0] ?? 1;
+  const at = w => (counts.get(w - 1) || 0) + (counts.get(w) || 0) * 1.5 + (counts.get(w + 1) || 0);
+  const widths = [...counts.keys()].sort((a, b) => at(b) - at(a)), firstWidth = widths[0] ?? 1;
   /** @type {GridSpec[]} */
   const out = [];
   for (const bw of new Set([firstWidth, widths.find(w => Math.abs(w - firstWidth) > 2) ?? firstWidth, slim > at(firstWidth) ? 1 : firstWidth])) {

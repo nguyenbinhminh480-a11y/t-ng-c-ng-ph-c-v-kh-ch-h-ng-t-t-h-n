@@ -162,19 +162,20 @@ export class MatchScreen {
     });
   }
 
-  #loadPhotoComponent() {
+  async #loadPhotoComponent() {
     hide($('shot-wait'), false);
-    return this.#loadPhoto(this.#loadAttempt++)
-      .then(({ PhotoSample }) => {
-        this.photo = new PhotoSample(this.reader, {
-          onChange: (err, fresh) => this.#onPhotoRead(err, fresh),
-          onSpan: () => this.draw(),
-          onWait: () => this.#updateFindGate(),
-        });
-      }, cause => {
-        throw new Error('Chưa tải được phần đọc ảnh, có thể do mạng yếu. Hãy tải lại trang.', { cause });
-      })
-      .finally(() => hide($('shot-wait'), true));
+    try {
+      const { PhotoSample } = await this.#loadPhoto(this.#loadAttempt++);
+      this.photo = new PhotoSample(this.reader, {
+        onChange: (err, fresh) => this.#onPhotoRead(err, fresh),
+        onSpan: () => this.draw(),
+        onWait: () => this.#updateFindGate(),
+      });
+    } catch (cause) {
+      throw new Error('Chưa tải được phần đọc ảnh, có thể do mạng yếu. Hãy tải lại trang.', { cause });
+    } finally {
+      hide($('shot-wait'), true);
+    }
   }
 
   /** @param {Blob} blob @param {string | null} [note] */
