@@ -43,7 +43,7 @@ export class MatchScreen {
     this.results = new Results();
     this.scope = new Scope(prefs, () => this.draw(), () => this.mode === 'live' ? this.live?.asset ?? null : null);
     this.finder = new Finder({ pool, prefs, scope: this.scope, results: this.results, source: () => this.source, ahead: () => this.ahead, free, onIdle: () => this.draw() });
-    this.#ahead = numberBox(/** @type {HTMLInputElement} */ ($('ahead')), { min: 0, none: 0, now: () => this.ahead, set: v => { this.ahead = v; prefs.set('ahead', v); this.draw(); this.results.again(v).catch(fail); } });
+    this.#ahead = numberBox(/** @type {HTMLInputElement} */ ($('ahead')), { min: 0, none: 0, now: () => this.ahead, set: v => { if (!Number.isSafeInteger(v) || v < 0) return; this.ahead = v; prefs.set('ahead', v); this.draw(); this.results.again(v).catch(fail); } });
     bindPopover($('scope-btn'), $('scope-pop'));
     $('src-photo').onclick = () => { this.use('photo'); void this.#greet(); };
     $('src-live').onclick = () => this.use('live');

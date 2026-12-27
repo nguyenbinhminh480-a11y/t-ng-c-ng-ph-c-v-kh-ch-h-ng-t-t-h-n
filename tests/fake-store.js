@@ -18,7 +18,7 @@ export function series(name, rows, { block, overlap, start = START, step = HOUR,
 // Một bản của kho, chỉ có BTC. more: các khung khác ngoài khung 1 giờ, { '4h': { rows, start, step, end }, ... }. -> { manifest, files }
 export function edition(rows, { block = 500, overlap = 40, more = {}, ...rest } = {}) {
   const all = Object.entries({ '1h': { rows, ...rest }, ...more }).map(([tf, { rows, ...at }]) => [tf, series(tf, rows, { block, overlap, ...at })]);
-  return { manifest: { block, overlap, built: rows.length, assets: { BTC: { digits: 2, tf: Object.fromEntries(all.map(([tf, s]) => [tf, s.meta])) } } }, files: Object.assign({}, ...all.map(([, s]) => s.files)) };
+  return { manifest: { format: 1, block, overlap, built: rows.length, assets: { BTC: { digits: 2, tf: Object.fromEntries(all.map(([tf, s]) => [tf, s.meta])) } } }, files: Object.assign({}, ...all.map(([, s]) => s.files)) };
 }
 
 export function candles(n, price, seed = 3) {

@@ -85,7 +85,7 @@ export class LiveSample {
     const was = this.feed;
     if (pick.asset !== undefined) this.asset = pick.asset;
     if (pick.tf !== undefined) this.tf = pick.tf;
-    if (pick.len !== undefined) this.len = pick.len;
+    if (pick.len !== undefined && Number.isSafeInteger(pick.len) && pick.len >= MIN_LEN) this.len = pick.len;
     this.view.reset(); this.#asked.clear();
     this.#controls(); this.show(); this.#grow();
     this.#tell(this.feed !== was);

@@ -7,14 +7,21 @@
 - Bitstamp BTC/USD: nến 1 phút qua API công khai, 08/2011 -> hết 08/2017 (chỉ cho BTC).
 """
 import concurrent.futures as cf
+import contextlib
+import datetime
+import email.utils
+import hashlib
 import json
+import math
+import os
 import pathlib
-import re
 import sys
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
+import xml.etree.ElementTree as ET
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 CACHE = ROOT / ".cache"
@@ -29,6 +36,28 @@ BITSTAMP_START = 1313671020 // 60000 * 60000  # khối 1000 phút chứa nến �
 BITSTAMP_END = 1504224000  # 01/09/2017 00:00 UTC
 
 
+def parse_retry_after(header, default=60.0, max_wait=3600.0):
+    """Đọc header Retry-After dạng số giây hoặc HTTP-date; lỗi thì quay về giá trị mặc định."""
+    if header is None:
+        return default
+    text = str(header).strip()
+    if not text:
+        return default
+    try:
+        wait = float(text)
+    except ValueError:
+        try:
+            dt = email.utils.parsedate_to_datetime(text)
+        except (TypeError, ValueError, IndexError):
+            return default
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=datetime.UTC)
+        wait = dt.timestamp() - time.time()
+    if not math.isfinite(wait):
+        return default
+    return min(max(0.0, wait), max_wait)
+
+
 def get(url, tries=6):
     for attempt in range(tries):
         try:
@@ -41,7 +70,8 @@ def get(url, tries=6):
             if attempt == tries - 1:
                 raise
             busy = isinstance(e, urllib.error.HTTPError) and e.code in (418, 429)  # sàn bảo hỏi chậm lại
-            time.sleep(int(e.headers.get("Retry-After", 60)) if busy else 1.5 * 2**attempt)
+            hdr = e.headers.get("Retry-After") if busy and e.headers else None
+            time.sleep(parse_retry_after(hdr, 60.0) if busy else 1.5 * 2**attempt)
 
 
 gate, due = threading.Lock(), [0.0]
@@ -49,31 +79,113 @@ gate, due = threading.Lock(), [0.0]
 
 def ask(url, rate):
     """Hỏi API, không quá rate lần một giây trong tiến trình này. Binance cho 6000 điểm một phút, hỏi nến tốn 2 điểm."""
+    if rate <= 0:
+        raise ValueError(f"rate phải dương, đang là {rate}")
     with gate:
-        due[0] = max(due[0], time.time()) + 1 / rate
-        wait = due[0] - time.time()
-    time.sleep(wait)
+        now = time.monotonic()
+        due[0] = max(due[0], now) + 1 / rate
+        wait = due[0] - now
+    if wait > 0:
+        time.sleep(wait)
     return json.loads(get(url))
 
 
 def save(path, data):
+    path = pathlib.Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(path.suffix + ".part")
-    tmp.write_bytes(data)
-    tmp.replace(path)
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.{threading.get_ident()}.part")
+    try:
+        with tmp.open("wb") as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            tmp.unlink(missing_ok=True)
+        raise
+
+
+def verify_checksum(data, checksum_bytes, filename):
+    """Đối chiếu SHA-256 của tệp ZIP với nội dung tệp .CHECKSUM của Binance."""
+    lines = checksum_bytes.decode("utf-8", errors="strict").strip().splitlines()
+    if not lines:
+        raise ValueError(f"{filename}: tệp CHECKSUM rỗng")
+    if len(lines) != 1:
+        raise ValueError(f"{filename}: tệp CHECKSUM phải có đúng 1 dòng (đang có {len(lines)})")
+    parts = lines[0].split()
+    if len(parts) not in (1, 2):
+        raise ValueError(f"{filename}: dòng CHECKSUM không đúng định dạng ({len(parts)} cột)")
+    expected = parts[0].lower()
+    if len(expected) != 64 or any(c not in "0123456789abcdef" for c in expected):
+        raise ValueError(f"{filename}: mã SHA-256 trong CHECKSUM không hợp lệ")
+    if len(parts) == 2:
+        listed = parts[1].lstrip("*").rsplit("/", 1)[-1]
+        if listed != filename:
+            raise ValueError(f"{filename}: CHECKSUM ghi sai tên tệp ({listed})")
+    actual = hashlib.sha256(data).hexdigest()
+    if actual != expected:
+        raise ValueError(f"{filename}: SHA-256 không khớp ({actual} != {expected})")
+
+
+def _s3_page(xml_bytes):
+    root = ET.fromstring(xml_bytes)
+    zip_keys, last_key, truncated, next_marker = [], None, False, None
+    for el in root.iter():
+        name = el.tag.rsplit("}", 1)[-1]
+        text = (el.text or "").strip()
+        if not text:
+            continue
+        if name == "Key":
+            last_key = text
+            if text.endswith(".zip"):
+                zip_keys.append(text)
+        elif name == "IsTruncated":
+            truncated = text.lower() == "true"
+        elif name == "NextMarker":
+            next_marker = text
+    return zip_keys, truncated, next_marker or last_key
+
+
+def _safe_zip_name(key):
+    name = key.rsplit("/", 1)[-1]
+    if (
+        not name
+        or name in (".", "..")
+        or "/" in name
+        or "\\" in name
+        or ":" in name
+        or "\x00" in key
+        or ".." in key.split("/")
+    ):
+        raise ValueError(f"Tên khóa S3 không an toàn: {key!r}")
+    return name
 
 
 def binance_jobs(asset):
     pair = f"{asset}USDT"
 
     def keys(tf):
-        xml = get(f"{LISTING}data/spot/monthly/klines/{pair}/{tf}/").decode()
-        return tf, re.findall(r"<Key>([^<]+\.zip)</Key>", xml)
+        prefix = f"data/spot/monthly/klines/{pair}/{tf}/"
+        out, marker, seen = [], None, set()
+        while True:
+            url = f"{LISTING}{urllib.parse.quote(prefix, safe='/')}"
+            if marker is not None:
+                url += f"&marker={urllib.parse.quote(marker, safe='')}"
+            page, truncated, next_marker = _s3_page(get(url))
+            out.extend(page)
+            if not truncated:
+                break
+            if not next_marker or next_marker in seen:
+                raise ValueError(f"S3 {prefix}: phân trang lặp hoặc thiếu NextMarker")
+            seen.add(next_marker)
+            marker = next_marker
+        return tf, out
 
     with cf.ThreadPoolExecutor(8) as ex:
         for tf, ks in ex.map(keys, TFS):
             for k in ks:
-                yield ARCHIVE + k, CACHE / "binance" / pair / tf / k.rsplit("/", 1)[1]
+                yield ARCHIVE + k, CACHE / "binance" / pair / tf / _safe_zip_name(k)
 
 
 def bitstamp_jobs():
@@ -81,23 +193,33 @@ def bitstamp_jobs():
         yield BITSTAMP.format(t), CACHE / "bitstamp" / f"{t}.json"
 
 
+def _check_bitstamp_json(data, name):
+    parsed = json.loads(data)
+    bucket = parsed.get("data") if isinstance(parsed, dict) else None
+    ohlc = bucket.get("ohlc") if isinstance(bucket, dict) else None
+    if not isinstance(ohlc, list) or not all(isinstance(row, dict) for row in ohlc):
+        raise ValueError(f"{name}: JSON Bitstamp thiếu mảng data.ohlc hợp lệ")
+
+
 def run(jobs, workers, label):
     todo = [(u, p) for u, p in jobs if not p.exists()]
-    done, t0 = 0, time.time()
+    done, t0 = 0, time.monotonic()
 
     def one(job):
         url, path = job
         data = get(url)
-        if path.suffix == ".json":
-            json.loads(data)["data"]["ohlc"]  # lỗi sớm nếu API trả về thứ khác
+        if path.suffix == ".zip":
+            verify_checksum(data, get(url + ".CHECKSUM"), path.name)
+        elif path.suffix == ".json":
+            _check_bitstamp_json(data, path.name)  # lỗi sớm nếu API trả về thứ khác
         save(path, data)
 
     with cf.ThreadPoolExecutor(workers) as ex:
         for _ in ex.map(one, todo):
             done += 1
             if done % 200 == 0:
-                print(f"{label}: {done}/{len(todo)} ({time.time() - t0:.0f}s)", flush=True)
-    print(f"{label}: xong {len(todo)} tệp trong {time.time() - t0:.0f}s", flush=True)
+                print(f"{label}: {done}/{len(todo)} ({time.monotonic() - t0:.0f}s)", flush=True)
+    print(f"{label}: xong {len(todo)} tệp trong {time.monotonic() - t0:.0f}s", flush=True)
 
 
 if __name__ == "__main__":

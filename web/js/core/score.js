@@ -108,7 +108,7 @@ function form(q, px, i, cut) {
   let s = 0, ss = 0, d = 0, e = 0, ee = 0;
   for (let j = 0; j < m; j++) { const v = (px[base + j] ?? 0) - x0; s += v; ss += v * v; d += (path[j] ?? 0) * v; }
   const spread = ss - s * s / m;
-  if (spread <= 0) return -Infinity;
+  if (!(spread > 0) || !Number.isFinite(spread)) return -Infinity;
   for (let j = base, k = 0; k < 3 * n; j += 4, k += 3) {
     const o = px[j] ?? 0, c = px[j + 3] ?? 0, body = c - o;
     const up = (px[j + 1] ?? 0) - (body > 0 ? c : o), down = (body > 0 ? o : c) - (px[j + 2] ?? 0);
@@ -116,13 +116,16 @@ function form(q, px, i, cut) {
     ee += body * body + up * up + down * down;
   }
   const line = d / Math.sqrt(spread), shapeScore = ee > 0 ? e / Math.sqrt(ee) : 0;
+  if (!Number.isFinite(line) || !Number.isFinite(shapeScore)) return -Infinity;
   let sum = 0.5 * line + 0.5 * shapeScore;
   if (geo) {
     const o = x0, h = px[base + 1] ?? 0, l = px[base + 2] ?? 0, c = px[base + 3] ?? 0;
     const top = o > c ? o : c, bot = o > c ? c : o, r = h - l;
+    if (!(r > 0) || !Number.isFinite(r)) return -Infinity;
     sum = 0.5 * sum + 0.5 - Math.min(1, (Math.abs((c - o) / r - (geo[0] ?? 0)) + Math.abs((h - top) / r - (geo[1] ?? 0)) + Math.abs((bot - l) / r - (geo[2] ?? 0))) / 2);
   }
+  if (sum > 1) sum = 1;
   if (sum <= cut) return sum;
   if (q.fine) sum -= q.fine * clashes(ban, px, i, (sum - cut) / q.fine);
-  return weight && sum > 0 ? sum * (1 - weight + weight * fit(q, px, i)) : sum;
+  return Math.min(1, weight && sum > 0 ? sum * (1 - weight + weight * fit(q, px, i)) : sum);
 }

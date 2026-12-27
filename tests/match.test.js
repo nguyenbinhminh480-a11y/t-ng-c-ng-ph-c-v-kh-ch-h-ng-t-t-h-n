@@ -187,12 +187,22 @@ both('dãy ngắn hơn, vừa bằng hoặc dài hơn mẫu một nến', put =>
 });
 
 test('mẫu dài không được chậm hơn mẫu ngắn nhiều lần, và nhân WebAssembly phải nhanh hơn hẳn', () => {
-  const b = walk(80000), held = wasm.hold(b), time = (n, on, floor = 0) => { const q = prepare(cut(b, 40000, n), contextMeta(cut(b, 40000, n), cut(b, 39986, 14), true)); return Math.min(...[1, 2, 3].map(() => { const t = performance.now(); scan(q, on, b.n, 40, floor); return performance.now() - t; })); };
-  for (const on of [b, held]) for (const n of [1, 20]) time(n, on); // làm nóng
+  const b = walk(80000), held = wasm.hold(b), time = (n, on, floor = 0) => { const q = prepare(cut(b, 40000, n), contextMeta(cut(b, 40000, n), cut(b, 39986, 14), true)); return Math.min(...[1, 2, 3, 4, 5].map(() => { const t = performance.now(); scan(q, on, b.n, 40, floor); return performance.now() - t; })); };
+  for (const on of [b, held]) for (const n of [1, 5, 20, 300]) time(n, on); // làm nóng cả nhánh Fourier của mẫu dài
   const all = [[1], [5], [20], [300], [2000, 0.9]].map(([n, floor]) => ({ n, slow: time(n, b, floor), fast: time(n, held, floor) })), // 2000 nến: từ khối thứ hai trở đi đã có ngưỡng của những khối trước
     say = all.map(x => `${x.n} nến ${x.slow.toFixed(1)} ms, nhân ${x.fast.toFixed(1)} ms`).join('; ');
   assert.ok(all[3].slow < 5 * all[2].slow, say);
   for (const x of all) assert.ok(2 * x.fast < x.slow, say);
+});
+
+test('score() không truyền NaN khi dữ liệu lỗi và không bao giờ vượt 1 sát trần MOST', async () => {
+  const { score } = await import('../web/js/core/score.js');
+  const q = prepare([10, 12, 9, 11, 11, 14, 10, 13]);
+  assert.equal(score(q, [10, NaN, 9, 11, 11, 14, 10, 13], 0), -Infinity);
+  const top = 2 ** 30 - 1;
+  const near = [top - 100, top, top - 200, top - 50, top - 50, top - 10, top - 150, top - 20];
+  const s = score(prepare(near), near, 0);
+  assert.ok(Number.isFinite(s) && s <= 1 && s > 0.999999999, `điểm phải <= 1, thực tế ${s}`);
 });
 
 both('mẫu 1 nến phân biệt rõ tỷ lệ thân/râu, biên độ % thật và kích thước tương đối so với bối cảnh (không còn ép 99,9%)', put => {

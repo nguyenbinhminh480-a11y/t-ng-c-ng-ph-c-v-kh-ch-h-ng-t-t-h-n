@@ -59,6 +59,29 @@ test('weave() giữ nguyên phạm vi đã phủ khi gặp đoạn chồng nằm
   const merged = weave([idleTail, activeHead], 0, 3);
   assert.equal(merged.idle[1], 0);
   assert.deepEqual([...merged.px.subarray(4, 8)], [10, 14, 9, 12]);
+  // Đoạn sau bắt đầu giữa chừng trước biên cuối: không được ghi đè nến hoạt động đã trọn vẹn (giá đóng 18), chỉ gộp ở nến biên cuối.
+  const p0 = { first: 0, px: Int32Array.of(10, 15, 8, 12, 12, 20, 10, 18, 18, 22, 15, 19), idle: Uint8Array.of(0, 0, 0) };
+  const p1 = { first: 1, px: Int32Array.of(12, 16, 11, 14, 18, 23, 15, 20, 20, 25, 18, 24), idle: Uint8Array.of(0, 0, 0) };
+  const multi = weave([p0, p1], 0, 4);
+  assert.deepEqual([...multi.px.subarray(4, 8)], [12, 20, 10, 18]);
+  assert.deepEqual([...multi.px.subarray(8, 12)], [18, 23, 15, 20]);
+  // Nếu nến trước biên cuối đang idle thì đoạn sau có giao dịch vẫn phải nâng cấp thành idle=0 và lan truyền giá đóng mới qua các nến idle liền sau.
+  const q0 = { first: 0, px: Int32Array.of(10, 15, 8, 12, 12, 12, 12, 12, 12, 12, 12, 12), idle: Uint8Array.of(0, 1, 1) };
+  const q1 = { first: 1, px: Int32Array.of(12, 18, 11, 16, 16, 17, 15, 16, 16, 20, 14, 19), idle: Uint8Array.of(0, 0, 0) };
+  const upgraded = weave([q0, q1], 0, 4);
+  assert.equal(upgraded.idle[1], 0);
+  assert.deepEqual([...upgraded.px.subarray(4, 8)], [12, 18, 11, 16]);
+  // Trường hợp lát 0 có [idle(100), idle(100), active(100,110,90,105)] và lát 1 nâng bar 0 lên close=115, bar 1 vẫn idle:
+  const r0 = { first: 0, px: Int32Array.of(100, 100, 100, 100, 100, 100, 100, 100, 100, 110, 90, 105), idle: Uint8Array.of(1, 1, 0) };
+  const r1 = { first: 0, px: Int32Array.of(100, 120, 80, 115, 115, 115, 115, 115), idle: Uint8Array.of(0, 1) };
+  const prop = weave([r0, r1], 0, 3);
+  assert.deepEqual([...prop.idle], [0, 1, 0]);
+  assert.deepEqual([...prop.px.subarray(0, 4)], [100, 120, 80, 115]);
+  assert.deepEqual([...prop.px.subarray(4, 8)], [115, 115, 115, 115]);
+  // Lát 1 chỉ phủ bar 0 (ngắn hơn chuỗi idle liền sau): vẫn phải lan truyền giá đóng 115 sang bar 1 idle.
+  const propShort = weave([r0, { first: 0, px: Int32Array.of(100, 120, 80, 115), idle: Uint8Array.of(0) }], 0, 3);
+  assert.deepEqual([...propShort.idle], [0, 1, 0]);
+  assert.deepEqual([...propShort.px.subarray(4, 8)], [115, 115, 115, 115]);
 });
 
 test('chỉ gộp khi lưới khớp nhau và khung nhỏ phủ hết khung lớn', () => {

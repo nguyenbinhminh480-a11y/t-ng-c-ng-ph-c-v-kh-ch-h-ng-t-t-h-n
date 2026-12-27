@@ -9,7 +9,7 @@ import { nests, slot, timeOf, weave } from '../core/frame.js';
 import { LEFT, RIGHT } from '../core/match.js';
 import { Shelf } from './shelf.js';
 
-const EIGHT = '8h';
+const EIGHT = '8h', MAX_GAP = 10_000; // chặn lấp nến phẳng giả vô hạn khi sàn trả mốc giờ lệch quá xa
 /** @type {Map<string, { spans: BlockCutSpan[], job: Promise<BlockCutResult> }>} */
 const asks = new Map();
 /** @param {unknown} e */
@@ -136,7 +136,7 @@ export class Store {
       const spans = [];
       const job = Promise.resolve().then(() => { asks.delete(url); return this.open(part, spans); });
       entry = { spans, job }; asks.set(url, entry);
-      job.then(x => this.shelf?.note(url, x.kept === true), () => {});
+      job.then(x => this.shelf?.note(url, x.kept), () => {});
     }
     const k = entry.spans.push({ a, z: Math.min(z, n), first: b * this.block + a, ...(into ? { grid: this.#grid(tf), into: this.#grid(into) } : {}) }) - 1;
     const run = (await entry.job).runs[k];
@@ -200,23 +200,41 @@ export class Store {
   /** @param {string} tf */
   async #pull(tf) {
     await this.recall(tf);
-    const t = this.#tail(tf);
-    for (;;) {
-      const from = Math.max(this.#meta(tf).count, this.count(tf) - 1);
-      const page = this.read(tf, await klines(this.asset, tf, `startTime=${this.timeOf(tf, from)}&limit=${PAGE}`));
-      if (this.count(tf) < from) continue;
-      const meta = this.#meta(tf), fixed = meta.count;
-      t.form = null;
-      for (const r of page) {
-        const i = this.slot(tf, r.t);
-        if (i < Math.max(from, fixed)) continue;
-        while (this.count(tf) < i) { const c = t.px.at(-1) ?? meta.close; t.px.push(c, c, c, c); t.idle.push(1); }
-        if (!r.closed && i === this.count(tf)) { t.form = r; break; }
-        const k = i - fixed;
-        for (let j = 0; j < 4; j++) t.px[4 * k + j] = r.px[j] ?? 0;
-        t.idle[k] = r.idle;
+    const t = this.#tail(tf), prevPx = t.px.slice(), prevIdle = t.idle.slice(), prevForm = t.form, prevCount = this.#meta(tf).count;
+    let gap = 0;
+    try {
+      for (;;) {
+        const from = Math.max(this.#meta(tf).count, this.count(tf) - 1);
+        const page = this.read(tf, await klines(this.asset, tf, `startTime=${this.timeOf(tf, from)}&limit=${PAGE}`));
+        if (this.count(tf) < from) continue;
+        const meta = this.#meta(tf), fixed = meta.count, floor = Math.max(from, fixed);
+        let at = this.count(tf);
+        for (const r of page) {
+          const i = this.slot(tf, r.t);
+          if (i < floor) continue;
+          gap += Math.max(0, i - at);
+          if (gap > MAX_GAP) throw new Error('Khoảng trống dữ liệu từ Binance quá lớn');
+          if (!r.closed && i === at) break;
+          at = i + 1;
+        }
+        t.form = null;
+        for (const r of page) {
+          const i = this.slot(tf, r.t);
+          if (i < floor) continue;
+          while (this.count(tf) < i) { const c = t.px.at(-1) ?? meta.close; t.px.push(c, c, c, c); t.idle.push(1); }
+          if (!r.closed && i === this.count(tf)) { t.form = r; break; }
+          const k = i - fixed;
+          for (let j = 0; j < 4; j++) t.px[4 * k + j] = r.px[j] ?? 0;
+          t.idle[k] = r.idle;
+        }
+        if (t.form || page.length < PAGE || Math.max(this.#meta(tf).count, this.count(tf) - 1) <= from) break;
       }
-      if (t.form || page.length < PAGE || Math.max(this.#meta(tf).count, this.count(tf) - 1) <= from) break;
+    } catch (err) {
+      const more = this.#meta(tf).count - prevCount;
+      if (more >= 0) { t.px = prevPx.slice(4 * more); t.idle = prevIdle.slice(more); }
+      else { t.px = []; t.idle = []; }
+      t.form = prevForm && this.slot(tf, prevForm.t) === this.count(tf) ? prevForm : null;
+      throw err;
     }
     this.#remember(tf);
   }
@@ -230,9 +248,14 @@ export class Store {
     if (typeof r.t !== 'number' || typeof r.digits !== 'number' || !(r.px instanceof Int32Array) || !(r.idle instanceof Uint8Array)) return;
     const skip = this.#meta(tf).count - this.slot(tf, r.t);
     if (!Number.isSafeInteger(r.t) || r.digits !== this.digits || !(skip >= 0) || this.timeOf(tf, this.slot(tf, r.t)) !== r.t) return;
-    const { px, idle } = r, n = idle.length;
+    const { px, idle } = r, n = idle.length, close = this.#meta(tf).close;
     if (px.length !== 4 * n) return;
-    for (let i = 0; i < n; i++) if (!sane(px[4 * i] ?? 0, px[4 * i + 1] ?? 0, px[4 * i + 2] ?? 0, px[4 * i + 3] ?? 0) || (idle[i] ?? 0) > 1) return;
+    for (let i = 0, prev = skip === 0 ? close : -1; i < n; i++) {
+      const o = px[4 * i] ?? 0, h = px[4 * i + 1] ?? 0, l = px[4 * i + 2] ?? 0, c = px[4 * i + 3] ?? 0, id = idle[i] ?? 0;
+      if (!sane(o, h, l, c) || id > 1) return;
+      if (id && (o !== h || h !== l || l !== c || (prev > 0 && o !== prev))) return;
+      prev = i + 1 === skip ? close : c;
+    }
     t.px = [...px.subarray(4 * skip)]; t.idle = [...idle.subarray(skip)]; t.kept = t.idle.length;
   }
   /** @param {string} tf */

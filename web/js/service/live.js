@@ -101,7 +101,8 @@ export class Feed {
   }
   /** @param {number} want @param {{ refresh?: boolean, onRateLimit?: () => void }} [opts] */
   async ensure(want, { refresh = true, onRateLimit } = {}) {
-    this.keep = Math.max(this.keep, Math.floor(want) || 0);
+    if (!Number.isSafeInteger(want) || want <= 0) return false;
+    this.keep = Math.max(this.keep, want);
     if (!this.rows.length || this.rows.length >= this.keep) return false;
     return this.fillJob ??= this.#fill(refresh, onRateLimit).finally(() => { this.fillJob = null; });
   }

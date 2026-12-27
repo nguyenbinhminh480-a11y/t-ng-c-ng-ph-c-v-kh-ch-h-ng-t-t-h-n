@@ -60,6 +60,24 @@ test('parseKlines chặn mọi bất thường OHLC, NaN/Inf, giá <= 0, tràn s
   assert.throws(() => parseKlines([row(BASE_TIME + 1000)], 2, clock, t => t % STEP === BASE_TIME % STEP), /Mốc thời gian nến từ Binance không hợp lệ/);
   assert.throws(() => parseKlines([], -1, clock), RangeError);
   assert.throws(() => parseKlines([], 2, NaN), RangeError);
+  // Chặn chuỗi hex/octal/binary/khoa học cho cả giá lẫn khối lượng, và nến khối lượng 0 nhưng OHLC không phẳng.
+  for (const [label, payload] of [
+    ['giá hex', [row(BASE_TIME, ['0x10', '0x10', '0x10', '0x10'])]],
+    ['giá nhị phân', [row(BASE_TIME, ['0b10', '0b10', '0b10', '0b10'])]],
+    ['giá bát phân', [row(BASE_TIME, ['0o10', '0o10', '0o10', '0o10'])]],
+    ['giá mũ', [row(BASE_TIME, ['1e2', '1e2', '1e2', '1e2'])]],
+    ['giá dấu cộng', [row(BASE_TIME, ['+10', '10', '10', '10'])]],
+    ['giá có xuống dòng cuối', [row(BASE_TIME, ['1.00\n', '1.00', '1.00', '1.00'])]],
+    ['giá có khoảng trắng đầu', [row(BASE_TIME, [' 1.00', '1.00', '1.00', '1.00'])]],
+    ['khối lượng hex', [row(BASE_TIME, undefined, '0x10')]],
+    ['khối lượng có xuống dòng cuối', [row(BASE_TIME, undefined, '1.0\n')]],
+    ['khối lượng 0 nhưng không phẳng', [row(BASE_TIME, ['10.00', '11.00', '9.00', '10.50'], '0')]],
+  ]) {
+    assert.throws(() => parseKlines(payload, 2, clock), /không hợp lệ/, label);
+  }
+  // Làm tròn chuỗi thập phân chính xác: 1.005 * 100 phải ra 101 thay vì 100 do lỗi float IEEE 754.
+  assert.deepEqual(parseKlines([row(BASE_TIME, ['1.005', '1.005', '1.005', '1.005'], '1')], 2, clock)[0].px, [101, 101, 101, 101]);
+  assert.deepEqual(parseKlines([row(BASE_TIME, ['1.004', '1.004', '1.004', '1.004'], '1')], 2, clock)[0].px, [100, 100, 100, 100]);
 });
 
 test('parseServerTime và sync() chặn giờ máy chủ hỏng và không đầu độc now()', async () => {
