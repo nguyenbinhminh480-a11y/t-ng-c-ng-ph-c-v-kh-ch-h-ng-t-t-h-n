@@ -10,7 +10,7 @@ Mọi tệp trong `web/js/` (trừ 4 điểm vào ghép tầng) thuộc đúng m
 Điểm vào: web/js/guard.js · web/js/main.js · web/js/worker.js · web/sw.js
                     │
                     ▼
-  ui/       (18 tệp)  Hiển thị DOM qua h(), Canvas 2D, sự kiện người dùng
+  ui/       (19 tệp)  Hiển thị DOM qua h(), Canvas 2D, sự kiện người dùng
                       Được gọi: core, service, ui  |  Cấm: fetch, Storage, BroadcastChannel
                     │
                     ▼
@@ -28,9 +28,9 @@ Mọi tệp trong `web/js/` (trừ 4 điểm vào ghép tầng) thuộc đúng m
 
 ## 2. Luồng thực thi chính
 
-- **Khởi động nhanh**: `web/js/guard.js` xin sớm danh sách mô-đun (`modulepreload`) và `web/data/manifest.json` (`cache: 'no-cache'`), đồng thời bắt lỗi nạp mã đầu trang. `web/js/main.js` dựng `Pool`, `MatchScreen`, mở `Store.open()`, khởi chạy `Live` và đăng ký `edition.keep()`.
+- **Khởi động nhanh**: `web/js/guard.js` xin sớm danh sách mô-đun (`modulepreload`) và `web/data/manifest.json` (`cache: 'no-cache'`), đồng thời bắt lỗi nạp mã đầu trang. `web/js/main.js` dựng `Pool`, `MatchScreen`, mở `Store.open()`, khởi chạy `Live` và đăng ký `edition.keep()` (nạp lười `web/js/ui/fresh.js` chỉ khi có bản phát hành mới).
 - **Nến trực tiếp (`LiveSample`)**: `web/js/service/live.js` hỏi Binance 2 giây/lần khi tab đang hiện, chia sẻ lượt hỏi giữa các tab qua `web/js/io/tabs.js` (Web Locks + BroadcastChannel), và dùng nến mới nhất trong kho khi mất mạng.
-- **Ảnh chart (`PhotoSample`, tải lười)**: `web/js/ui/photo-sample.js`, `web/js/ui/photo.js`, `web/js/ui/editor.js` và `web/js/core/reader.js` chỉ tải khi người dùng mở chế độ ảnh hoặc thả/dán ảnh. Phần đọc ảnh chạy trong worker riêng (`reader` pool) để không treo giao diện.
+- **Ảnh chart (`PhotoSample`, tải lười)**: `web/js/ui/photo-sample.js`, `web/js/ui/photo.js`, `web/js/ui/photo-marks.js`, `web/js/ui/editor.js` và `web/js/core/reader.js` chỉ tải khi người dùng mở chế độ ảnh hoặc thả/dán ảnh. Phần đọc ảnh chạy trong worker riêng (`reader` pool) để không treo giao diện.
 - **Tìm 20 đoạn giống nhất**: `web/js/ui/finder.js` → `web/js/service/search.js` → `web/js/service/around.js` (13 tín hiệu bối cảnh cho mẫu trực tiếp) → `web/js/service/pool.js` → `web/js/worker.js` → `web/js/service/jobs.js` → `web/js/core/kernel.js` (WebAssembly SIMD, hoặc fallback JS `web/js/core/match.js` + `web/js/core/fft.js` cho kết quả giống hệt lời giải vét cạn `tests/oracle.js`) → `web/js/ui/results.js`.
 - **Cập nhật phiên bản nguyên tử**: `tools/stamp.mjs` đóng dấu CSP, Trusted Types và mã băm SHA-256 từng tệp vào `web/index.html` và `web/sw.js` khi đăng GitHub Pages. `web/js/io/edition.js` chỉ đổi bản khi đã tải đủ 100% tệp đúng mã băm.
 

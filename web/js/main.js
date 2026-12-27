@@ -10,7 +10,6 @@ import { Store } from './service/store.js';
 import { $, put } from './ui/dom.js';
 import { resetInk } from './ui/draw.js';
 import { TFS, summarizeStores } from './ui/format.js';
-import { offer } from './ui/fresh.js';
 import { MatchScreen } from './ui/match-screen.js';
 import { fail } from './ui/notice.js';
 
@@ -68,4 +67,6 @@ try {
     fail(e, 'mở kho nến');
   }
 }
-edition.keep(() => offer(edition.swap)).catch(() => {});
+edition.keep(() => {
+  void import('./ui/fresh.js').then(({ offer }) => offer(edition.swap)).catch(() => {});
+}).catch(() => {});
