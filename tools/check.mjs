@@ -13,7 +13,7 @@ const PIP = 'pip install -r tools/requirements.txt', NPM = 'npm ci', PW = 'npm r
  * @type {Record<string, CheckStep>} */
 const STEPS = {
   ruff: { what: 'soát mã Python', run: ['ruff', 'check', '.'], proof: /All checks passed/, need: PIP },
-  oxlint: { what: 'soát mã JavaScript', run: ['node', 'node_modules/oxlint/bin/oxlint', '--format', 'default', 'web/js', 'web/sw.js', 'tests', 'tools'], proof: /Found 0 warnings and 0 errors[\s\S]*?on [1-9]\d* files/, need: NPM },
+  oxlint: { what: 'soát mã JavaScript', run: ['node', 'node_modules/oxlint/bin/oxlint', '--deny-warnings', '--format', 'default', 'web/js', 'web/sw.js', 'tests', 'tools'], proof: /Found 0 warnings and 0 errors[\s\S]*?on [1-9]\d* files/, need: NPM },
   tsc: { what: 'kiểm kiểu TypeScript nghiêm ngặt', run: ['node', 'tools/typecheck.mjs'], proof: /TypeScript nghiêm ngặt: đạt (\d+\/\d+) cấu hình/, need: NPM, heavy: true },
   bundle: { what: 'đóng gói bản sản xuất esbuild', run: ['node', 'tools/build-web.mjs'], proof: /Đóng gói sản xuất đạt: (\d+) tệp/, need: NPM, heavy: true },
   js: { what: 'kiểm thử JavaScript', run: ['node', '--test', '--test-timeout=60000', '--test-reporter=spec', 'tests/*.test.js'], proof: /pass ([1-9]\d*)/, need: '' },
@@ -46,10 +46,16 @@ function step(name) {
   });
 }
 
-const names = process.argv.slice(2), chosen = names.length ? names : Object.keys(STEPS), odd = names.filter(n => !Object.hasOwn(STEPS, n));
-if (odd.length) { console.error(`Không có bước ${odd.join(', ')}. Các bước: ${Object.keys(STEPS).join(', ')}`); process.exit(2); }
-const t0 = Date.now(), results = await Promise.all(chosen.filter(n => !STEPS[n]?.heavy).map(step));
-for (const n of chosen.filter(n => STEPS[n]?.heavy)) results.push(await step(n));
+const names = process.argv.slice(2);
+const chosen = names.length ? names : Object.keys(STEPS);
+const odd = names.filter(n => !Object.hasOwn(STEPS, n));
+if (odd.length) {
+  console.error(`Không có bước ${odd.join(', ')}. Các bước: ${Object.keys(STEPS).join(', ')}`);
+  process.exit(2);
+}
+const t0 = Date.now();
+const results = await Promise.all(chosen.filter(name => !STEPS[name]?.heavy).map(step));
+for (const heavyName of chosen.filter(name => STEPS[name]?.heavy)) results.push(await step(heavyName));
 const bad = results.filter(ok => !ok).length;
 console.log(bad ? `HỎNG ${bad}/${results.length} bước, sau ${secs(Date.now() - t0)}` : `ĐẠT cả ${results.length} bước trong ${secs(Date.now() - t0)}`);
 process.exitCode = bad ? 1 : 0;

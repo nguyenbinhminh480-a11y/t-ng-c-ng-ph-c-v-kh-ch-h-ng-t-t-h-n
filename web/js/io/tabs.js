@@ -12,15 +12,26 @@ function channel() {
       if (typeof data !== 'object' || data === null) return;
       const msg = /** @type {{ topic?: unknown, body?: unknown }} */ (data);
       if (typeof msg.topic !== 'string') return;
-      for (const f of ears.get(msg.topic) ?? []) f(msg.body);
+      for (const f of ears.get(msg.topic) ?? []) {
+        try {
+          f(msg.body);
+        } catch { /* lỗi ở một hàm nghe không chặn các hàm nghe khác */ }
+      }
     };
   } catch { line = null; }
   return line;
 }
 /** @param {string} topic @param {(body: unknown) => void} f */
-export function hear(topic, f) { channel(); ears.set(topic, [...ears.get(topic) ?? [], f]); }
+export function hear(topic, f) {
+  channel();
+  ears.set(topic, [...ears.get(topic) ?? [], f]);
+}
 /** @param {string} topic @param {unknown} [body] */
-export function say(topic, body) { try { channel()?.postMessage({ topic, body }); } catch { /* tab đang đóng */ } }
+export function say(topic, body) {
+  try {
+    channel()?.postMessage({ topic, body });
+  } catch { /* tab đang đóng */ }
+}
 
 /** Làm việc này, trừ khi một tab khác đang làm đúng việc đó. -> kết quả, hoặc undefined nếu nhường.
  * @template T @param {string} name @param {() => T | Promise<T>} work @returns {Promise<T | undefined>} */
@@ -33,7 +44,12 @@ export const alone = (name, work) => globalThis.navigator?.locks
 export async function after(name, ms, work) {
   if (!globalThis.navigator?.locks) return work();
   let begun = false;
-  try { return await navigator.locks.request(name, { signal: AbortSignal.timeout(ms) }, () => { begun = true; return work(); }); } catch (e) {
+  try {
+    return await navigator.locks.request(name, { signal: AbortSignal.timeout(ms) }, () => {
+      begun = true;
+      return work();
+    });
+  } catch (e) {
     if (begun) throw e;
     return work();
   }

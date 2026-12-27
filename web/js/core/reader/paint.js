@@ -95,14 +95,16 @@ export class Paint {
   solid(q, k) {
     const { key, ink, off } = this.#solid[k], c = /** @type {number} */ (this.px[q]), s = Math.imul(c, 0x9e3779b1) >>> SEAT;
     if (key[s] !== c) { const was = this.off; this.off = NaN; ink[s] = this.blend(q, k); off[s] = this.off; key[s] = c; this.off = was; }
-    const o = /** @type {number} */ (off[s]); if (o === o) this.off = o;
+    const o = /** @type {number} */ (off[s]);
+    if (!Number.isNaN(o)) this.off = o;
     return /** @type {number} */ (ink[s]);
   }
   /** Mực của râu nến loại k, nhớ theo màu. @param {number} q @param {1 | 2} k @returns {number} */
   stem(q, k) {
     const { key, ink, off } = this.#stem[k], c = /** @type {number} */ (this.px[q]), s = Math.imul(c, 0x9e3779b1) >>> SEAT;
     if (key[s] !== c) { const was = this.off; this.off = NaN; ink[s] = this.ink(q, this.wick[k], this.loose[k] ** 2); off[s] = this.off; key[s] = c; this.off = was; }
-    const o = /** @type {number} */ (off[s]); if (o === o) this.off = o;
+    const o = /** @type {number} */ (off[s]);
+    if (!Number.isNaN(o)) this.off = o;
     return /** @type {number} */ (ink[s]);
   }
 

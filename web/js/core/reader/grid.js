@@ -132,16 +132,37 @@ function measure(m, band, cx, bw, at) {
     if ((covered && b.y0 - a.y1 <= Math.max(8, W)) || hollow) { a.y1 = b.y1; runs.splice(r + 1, 1); } else r++;
   }
   const third = Math.max(1, Math.round(W / 3)), M0 = L + Math.floor((W - third) / 2), cols = { L, R, M0, M1: M0 + third - 1 };
-  let body = runs.sort((a, b) => (b.y1 - b.y0) - (a.y1 - a.y0))[0], sure = !!body;
-  if (body && body.y0 === body.y1 && runs.length > 1) // nhiều vạch một hàng: chọn vạch nằm trên râu dài nhất
-    body = runs.map(r => ({ ...r, len: walk(m, tint, r.y1, 1, band, cols) - walk(m, tint, r.y0, -1, band, cols) })).sort((a, b) => b.len - a.len)[0];
-  if (!body) { const y = from + count.indexOf(count.reduce((a, b) => Math.max(a, b), 0)); body = { y0: y, y1: y }; } // chỉ thấy râu: coi như thân phẳng ở hàng rộng nhất
+  let body = runs.sort((a, b) => (b.y1 - b.y0) - (a.y1 - a.y0))[0];
+  let sure = !!body;
+  if (body && body.y0 === body.y1 && runs.length > 1) { // nhiều vạch một hàng: chọn vạch nằm trên râu dài nhất
+    let bestRun = body;
+    let bestLen = -Infinity;
+    for (const r of runs) {
+      const len = walk(m, tint, r.y1, 1, band, cols) - walk(m, tint, r.y0, -1, band, cols);
+      if (len > bestLen) {
+        bestLen = len;
+        bestRun = r;
+      }
+    }
+    body = bestRun;
+  }
+  if (!body) {
+    const y = from + count.indexOf(count.reduce((a, b) => Math.max(a, b), 0));
+    body = { y0: y, y1: y };
+  } // chỉ thấy râu: coi như thân phẳng ở hàng rộng nhất
   /** @type {1 | 2} */
   let k = tint;
   if (shared) { // hai loại nến chung một màu: ruột rỗng là loại 1, đặc là loại 2, không thấy ruột thì chưa biết
-    let n = 0, blank = 0;
-    for (let y = body.y0 + 2; y <= body.y1 - 2; y++) for (let x = L + 2; x <= R - 2; x++) { n++; if (!inky(y, x)) blank++; }
-    k = blank > n / 2 ? 1 : 2; if (n < 4) sure = false;
+    let n = 0;
+    let blank = 0;
+    for (let y = body.y0 + 2; y <= body.y1 - 2; y++) {
+      for (let x = L + 2; x <= R - 2; x++) {
+        n++;
+        if (!inky(y, x)) blank++;
+      }
+    }
+    k = blank > n / 2 ? 1 : 2;
+    if (n < 4) sure = false;
   }
   return { k, x: (L + R + 1) / 2, L, R, top: body.y0, bottom: body.y1 + 1, high: walk(m, tint, body.y0, -1, band, cols), low: walk(m, tint, body.y1, 1, band, cols) + 1, sure, y0: own?.y0 ?? body.y0, y1: own?.y1 ?? body.y1 };
 }
@@ -149,23 +170,42 @@ function measure(m, band, cx, bw, at) {
 /** Chuỗi nến dài nhất mà nến sau nối liền nến trước theo chiều dọc. Chữ, nhãn, nét lạc không nối được nên bị loại, kể cả khi nằm giữa chuỗi.
  * @param {readonly GridCandle[]} cs @returns {GridCandle[]} */
 function chain(cs) {
-  const span = median(cs.map(c => c.low - c.high)) + 2, best = cs.map(() => 1), from = cs.map(() => -1);
+  const span = median(cs.map(c => c.low - c.high)) + 2;
+  const best = cs.map(() => 1);
+  const from = cs.map(() => -1);
   for (let i = 1; i < cs.length; i++) {
     const b = /** @type {GridCandle} */ (cs[i]);
     for (let j = i - 1; j >= 0 && b.slot - /** @type {GridCandle} */ (cs[j]).slot <= 80; j--) {
-      const a = /** @type {GridCandle} */ (cs[j]), step = b.slot - a.slot, room = 0.5 * (step - 1);
-      const body = Math.max(0, b.top - a.bottom, a.top - b.bottom), range = Math.max(b.high - a.low, a.high - b.low);
+      const a = /** @type {GridCandle} */ (cs[j]);
+      const step = b.slot - a.slot;
+      const room = 0.5 * (step - 1);
+      const body = Math.max(0, b.top - a.bottom, a.top - b.bottom);
+      const range = Math.max(b.high - a.low, a.high - b.low);
       // Sàn bảo trì: cả chục nến phẳng nằm lẫn dưới vạch ngang. Chỉ nối qua khoảng dài như vậy khi giá hai đầu khớp nhau.
       if (step > 9 && Math.min(Math.abs(a.top - b.top), Math.abs(a.top - b.bottom), Math.abs(a.bottom - b.top), Math.abs(a.bottom - b.bottom)) > 2) continue;
       if (range > span * (0.3 + room) + 2 || body > span * (1 + room) + 3) continue;
       const v = /** @type {number} */ (best[j]) + 1 - Math.min(4, room) - 0.5 * Math.min(1, body / span);
-      if (v > /** @type {number} */ (best[i])) { best[i] = v; from[i] = j; }
+      if (v > /** @type {number} */ (best[i])) {
+        best[i] = v;
+        from[i] = j;
+      }
+    }
+  }
+  let bestIdx = 0;
+  let bestVal = /** @type {number} */ (best[0]);
+  for (let i = 1; i < best.length; i++) {
+    const v = /** @type {number} */ (best[i]);
+    if (v > bestVal) {
+      bestVal = v;
+      bestIdx = i;
     }
   }
   /** @type {GridCandle[]} */
   const out = [];
-  for (let i = best.indexOf(Math.max(...best)); i >= 0; i = /** @type {number} */ (from[i])) out.unshift(/** @type {GridCandle} */ (cs[i]));
-  return out;
+  for (let i = bestIdx; i >= 0; i = /** @type {number} */ (from[i])) {
+    out.push(/** @type {GridCandle} */ (cs[i]));
+  }
+  return out.reverse();
 }
 
 /** Chuỗi có quá nhiều ô trống thật ra là hai chuỗi, vì chữ hay nhãn ở xa cũng bắc cầu sang được. Cắt ở quãng trống rộng nhất, giữ bên cao hơn cộng lại.

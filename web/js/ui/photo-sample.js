@@ -23,11 +23,23 @@ export class PhotoSample {
   constructor(pool, { onChange, onSpan, onWait }) {
     this.onChange = onChange;
     this.onSpan = onSpan;
-    this.photo = new Photo(pool, (err, fresh) => this.#took(err, fresh), onWait, mode => { $('tune-btn').dataset['active'] = String(mode === 'pick'); });
+    this.photo = new Photo(
+      pool,
+      (err, fresh) => this.#took(err, fresh),
+      onWait,
+      mode => { $('tune-btn').dataset['active'] = String(mode === 'pick'); },
+    );
     bindPopover($('tune-btn'), $('tune-pop'), { align: 'end' });
-    const fromEl = /** @type {HTMLInputElement} */ ($('from')), toEl = /** @type {HTMLInputElement} */ ($('to'));
-    fromEl.oninput = () => { const a = Number(fromEl.value) - 1; this.#cut(a, Math.max(this.span[1], a + MIN_LEN - 1)); };
-    toEl.oninput = () => { const b = Number(toEl.value) - 1; this.#cut(Math.min(this.span[0], b - MIN_LEN + 1), b); };
+    const fromEl = /** @type {HTMLInputElement} */ ($('from'));
+    const toEl = /** @type {HTMLInputElement} */ ($('to'));
+    fromEl.oninput = () => {
+      const a = Number(fromEl.value) - 1;
+      this.#cut(a, Math.max(this.span[1], a + MIN_LEN - 1));
+    };
+    toEl.oninput = () => {
+      const b = Number(toEl.value) - 1;
+      this.#cut(Math.min(this.span[0], b - MIN_LEN + 1), b);
+    };
     $('unsure').onclick = () => this.#nextGuess();
     onChip($('lasts'), 'last', k => this.#cut(this.count - Number(k), this.count - 1));
   }
@@ -42,7 +54,11 @@ export class PhotoSample {
   async open(blob, note = null) {
     const seq = ++this.#openSeq;
     this.#note = note;
-    try { await this.photo.open(blob); } finally { if (seq === this.#openSeq) this.#note = null; }
+    try {
+      await this.photo.open(blob);
+    } finally {
+      if (seq === this.#openSeq) this.#note = null;
+    }
   }
   show() { this.photo.draw(); }
   quit() { return this.photo.quit(); }
@@ -51,22 +67,37 @@ export class PhotoSample {
    * @returns {SampleTaken | null} */
   take() {
     if (!this.filled) return null;
-    const { candles } = this.photo, [a, b] = this.span, px = pixels(candles.slice(a, b + 1));
-    return { px, meta: contextMeta(px, pixels(candles.slice(Math.max(0, a - CTX_LEN), a)), false), realPrice: false };
+    const { candles } = this.photo;
+    const [a, b] = this.span;
+    const px = pixels(candles.slice(a, b + 1));
+    return {
+      px,
+      meta: contextMeta(px, pixels(candles.slice(Math.max(0, a - CTX_LEN), a)), false),
+      realPrice: false,
+    };
   }
 
   /** Phần này luôn ghi lên trang, kể cả khi người dùng đã sang nến trực tiếp trong lúc ảnh đang đọc: lúc quay lại phải thấy đúng ảnh vừa đọc.
    * @param {unknown} err @param {boolean} fresh */
   #took(err, fresh) {
-    const { candles, colors, warnings = [] } = this.photo, n = candles.length, [a, b] = this.span, note = this.#note, guess = candles.filter(c => c.guess).length;
-    this.err = err; this.#note = null;
+    const { candles, colors, warnings = [] } = this.photo;
+    const n = candles.length;
+    const [a, b] = this.span;
+    const note = this.#note;
+    const guess = candles.filter(c => c.guess).length;
+    this.err = err;
+    this.#note = null;
     $('after-read').hidden = $('readout').hidden = !n && !colors;
     put($('read-count'), n ? `${n} nến` : 'Chưa đọc được nến');
-    put($('read-note'), !n ? '' : [note, ...!guess ? [] : warnings.length ? warnings : [`${guess} nến cam là đoán`]].filter(Boolean).join(' · ') || 'Chạm vào nến để sửa'); $('unsure').hidden = !guess || !!warnings.length; // cả ảnh là đoán thì khỏi đi tìm từng nến đoán
-    if (colors) (/** @type {const} */ (['up', 'down'])).forEach((way, i) => {
-      const c = colors[i];
-      if (c) $(`sw-${way}`).style.background = $(`sw-${way}-pop`).style.background = `rgb(${c.map(Math.round).join(',')})`;
-    });
+    const summaryNote = [note, ...!guess ? [] : warnings.length ? warnings : [`${guess} nến cam là đoán`]].filter(Boolean).join(' · ') || 'Chạm vào nến để sửa';
+    put($('read-note'), !n ? '' : summaryNote);
+    $('unsure').hidden = !guess || !!warnings.length; // cả ảnh là đoán thì khỏi đi tìm từng nến đoán
+    if (colors) {
+      (/** @type {const} */ (['up', 'down'])).forEach((way, i) => {
+        const c = colors[i];
+        if (c) $(`sw-${way}`).style.background = $(`sw-${way}-pop`).style.background = `rgb(${c.map(Math.round).join(',')})`;
+      });
+    }
     // Đoạn mẫu đang chạm nến cuối thì vẫn chạm nến cuối sau khi thêm hay xoá nến.
     if (n) this.#cut(fresh ? 0 : a, fresh || b >= n || b === this.#was - 1 ? n - 1 : b);
     this.#was = n;
@@ -75,20 +106,29 @@ export class PhotoSample {
 
   // Sang nến đoán kế tiếp, hết thì quay lại từ đầu: viền cam nhỏ trên ảnh thì không phải ai cũng thấy.
   #nextGuess() {
-    const { candles, editor } = this.photo, n = candles.length;
+    const { candles, editor } = this.photo;
+    const n = candles.length;
     if (!n) return;
-    for (let k = 1; k <= n; k++) { const i = (editor.sel + k) % n; if (candles[i]?.guess) { editor.select(i); break; } }
+    for (let k = 1; k <= n; k++) {
+      const i = (editor.sel + k) % n;
+      if (candles[i]?.guess) {
+        editor.select(i);
+        break;
+      }
+    }
     $('editor').scrollIntoView({ block: 'nearest' });
   }
 
   /** @param {number} a @param {number} b */
   #cut(a, b) {
     const n = this.count;
-    b = Math.min(n - 1, Math.max(b, MIN_LEN - 1)); a = Math.max(0, Math.min(a, b - MIN_LEN + 1));
+    b = Math.min(n - 1, Math.max(b, MIN_LEN - 1));
+    a = Math.max(0, Math.min(a, b - MIN_LEN + 1));
     this.span = [a, b];
     for (const [id, v] of /** @type {const} */ ([['from', a], ['to', b]])) {
       const input = /** @type {HTMLInputElement} */ ($(id));
-      input.max = String(n); input.value = String(v + 1);
+      input.max = String(n);
+      input.value = String(v + 1);
     }
     put($('span-text'), a === 0 && b === n - 1 ? `cả ${n} nến` : `${b - a + 1} nến, từ nến ${a + 1} đến ${b + 1}`);
     /** @type {ChipItem[]} */
