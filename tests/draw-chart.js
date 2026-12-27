@@ -7,7 +7,8 @@ const DARK = { bg: [19, 23, 34], grid: [32, 38, 52], up: [8, 153, 129], down: [2
 // line: có vạch giá đứt nét ở giá đóng cuối cùng; ghi số thì mỗi nét và mỗi khoảng hở dài chừng đó điểm, ghi Infinity thì vạch liền. blot: { slot, y, h }, một mảng cùng màu nến tăng nằm lạc ở cột của nến thứ slot. text: { ink, n, x, y }, n chữ màu ink bắt đầu ở điểm x, y, không ghi thì là góc trên bên trái.
 // volume: { gap, tall, up, down, sheer }: ô cột khối lượng nằm dưới nến gap điểm, âm thì lấn vào khung nến; cột cao nhất tall điểm, không ghi thì là 60; up, down: màu cột, không ghi thì là màu nến.
 // sheer: cột trong suốt một nửa, vẽ 'sau nến' hay 'trước nến'.
-export function drawChart(candles, { pitch = 12, body = 7, pen = 1, dark = true, hollow = false, pad = 40, look, ground, line = false, blot, text, volume } = {}) {
+// marks: màu của hai mũi tên chỉ vào đầu râu cao nhất và thấp nhất, thẳng hàng với râu và cách đầu râu một nét, như chart kiểu Binance.
+export function drawChart(candles, { pitch = 12, body = 7, pen = 1, dark = true, hollow = false, pad = 40, look, ground, line = false, blot, text, volume, marks } = {}) {
   const { bg, grid, up, down } = dark ? DARK : LIGHT, top = Math.max(...candles.map(c => c.h)), low = Math.min(...candles.map(c => c.l));
   const width = 2 * pad + candles.length * pitch, height = 2 * pad + top - low + (volume ? volume.gap + (volume.tall ?? 60) : 0), data = new Uint8ClampedArray(width * height * 4), [sky, soil] = ground ?? [bg, bg];
   const back = y => sky.map((v, i) => v + (soil[i] - v) * y / height), ways = look ?? { up: hollow ? { rim: up } : { fill: up }, down: { fill: down } };
@@ -34,6 +35,11 @@ export function drawChart(candles, { pitch = 12, body = 7, pen = 1, dark = true,
   const last = candles.at(-1);
   const dash = line === true ? 2 : line || width;
   if (line) for (let x = 0; x < width; x += 2 * dash) fill(x, at(last.c), Math.min(dash, width), 1, ink(last.c >= last.o ? ways.up : ways.down));
+  if (marks) for (const [way, price] of [[-1, 'h'], [1, 'l']]) {
+    const i = candles.reduce((a, c, j) => (way < 0 ? c[price] > candles[a][price] : c[price] < candles[a][price]) ? j : a, 0), mid = pad + i * pitch + ((body - pen) >> 1), end = at(candles[i][price]) + (way < 0 ? -1 : 0);
+    for (let k = pen; k < 9 * pen; k++) for (const x of k < 3 * pen ? [pen - k, 0, k - pen] : [0]) fill(mid + x, end + way * k, pen, 1, marks);
+    fill(mid, end + way * 9 * pen - (way < 0 ? 0 : pen - 1), 6 * pen, pen, marks);
+  }
   if (blot) fill(pad + blot.slot * pitch, blot.y, body, blot.h, ink(ways.up));
   if (text) for (let k = 0; k < text.n; k++) { // chữ L, chữ C, chữ E xen nhau, 40 chữ một dòng
     const x = (text.x ?? 6) + k % 40 * 8, y = (text.y ?? 4) + Math.floor(k / 40) * 11;
