@@ -4,7 +4,7 @@ import http from 'node:http';
 import { mkdtemp, mkdir, rm, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { createStaticServer } from '../tools/serve.mjs';
+import { createStaticServer, parsePort } from '../tools/serve.mjs';
 import { CSP } from '../tools/stamp.mjs';
 
 function request(port, reqPath, method = 'GET') {
@@ -182,3 +182,40 @@ test('máy chủ tĩnh đặt timeout, cache-control bất biến và tùy chọ
     await rm(tmp, { recursive: true, force: true });
   }
 });
+
+test('parsePort kiểm chặt cổng TCP [0, 65535] và máy chủ dọn luồng gọn khi máy khách ngắt giữa chừng', async () => {
+  assert.equal(parsePort(undefined), 3000);
+  assert.equal(parsePort(''), 3000);
+  assert.equal(parsePort('0'), 0);
+  assert.equal(parsePort('8080'), 8080);
+  assert.equal(parsePort('65535'), 65535);
+  for (const bad of ['abc', '-1', '65536', '3000.5', ' 80 ']) {
+    assert.throws(() => parsePort(bad), RangeError, `phải từ chối PORT=${bad}`);
+  }
+
+  const tmp = await mkdtemp(path.join(os.tmpdir(), 'soi-nen-abort-'));
+  await writeFile(path.join(tmp, 'big.bin'), Buffer.alloc(512 * 1024, 0x41));
+  const server = createStaticServer(tmp);
+  await new Promise(ok => server.listen(0, '127.0.0.1', ok));
+  try {
+    const { port } = server.address();
+    await new Promise(resolve => {
+      const req = http.request({ host: '127.0.0.1', port, path: '/big.bin' }, res => {
+        res.once('data', () => {
+          req.destroy();
+          resolve();
+        });
+      });
+      req.on('error', () => resolve());
+      req.end();
+    });
+    const okRes = await request(port, '/big.bin');
+    assert.equal(okRes.status, 200);
+    assert.equal(okRes.body.length, 512 * 1024);
+  } finally {
+    server.closeAllConnections?.();
+    await new Promise(ok => server.close(ok));
+    await rm(tmp, { recursive: true, force: true });
+  }
+});
+

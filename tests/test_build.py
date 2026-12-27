@@ -771,5 +771,86 @@ class FetchHardening(unittest.TestCase):
             self.assertEqual([p.name for p in pathlib.Path(d).iterdir()], ["out.bin"])
 
 
+class ToolingSecurityHardening(unittest.TestCase):
+    """Kiểm toàn vẹn vendor.py dưới python3 -O, kiểm định bitstamp_minutes và bảo vệ manifest khi mọi job thất bại."""
+
+    def test_vendor_package_rejects_bad_integrity_even_under_optimize(self):
+        import vendor
+
+        class _FakeResp:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def read(self):
+                return b"tampered-tarball"
+
+        with (
+            mock.patch.object(vendor.urllib.request, "urlopen", return_value=_FakeResp()),
+            self.assertRaisesRegex(ValueError, "khác với mã đã ghi"),
+        ):
+            vendor.package("pkg@1.0.0", "sha512-WRONG")
+
+    def test_bitstamp_minutes_validates_ohlc_and_atomic_npz(self):
+        with tempfile.TemporaryDirectory() as d:
+            cache = pathlib.Path(d)
+            bs_dir = cache / "bitstamp"
+            bs_dir.mkdir()
+            with mock.patch.object(build, "CACHE", cache):
+                # Rỗng phải báo lỗi thay vì IndexError
+                with self.assertRaisesRegex(ValueError, "không có nến 1 phút"):
+                    build.bitstamp_minutes()
+                # Nến high < open phải bị từ chối và không tạo bitstamp.npz hỏng
+                (bs_dir / "bad.json").write_text(json.dumps({
+                    "data": {"ohlc": [{"timestamp": "1500000000", "open": "100", "high": "90", "low": "80", "close": "95", "volume": "1"}]}
+                }))
+                with self.assertRaisesRegex(ValueError, "bao trùm"):
+                    build.bitstamp_minutes()
+                self.assertFalse((cache / "bitstamp.npz").exists())
+                # Dữ liệu hợp lệ tạo bitstamp.npz nguyên tử và đọc lại được
+                (bs_dir / "bad.json").write_text(json.dumps({
+                    "data": {"ohlc": [{"timestamp": "1500000000", "open": "100.00", "high": "105.00", "low": "95.00", "close": "102.50", "volume": "3.2"}]}
+                }))
+                t, px, idle = build.bitstamp_minutes()
+                self.assertEqual(t.tolist(), [1_500_000_000_000])
+                self.assertEqual(px.tolist(), [[10000, 10500, 9500, 10250]])
+                self.assertEqual(idle.tolist(), [False])
+                self.assertTrue((cache / "bitstamp.npz").exists())
+
+    def test_build_main_does_not_overwrite_manifest_when_all_jobs_fail(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = pathlib.Path(d)
+            man_path = out / "manifest.json"
+            original = json.dumps({"format": build.FORMAT, "block": build.BLOCK, "overlap": build.OVERLAP, "built": 123, "assets": {}})
+            man_path.write_text(original)
+
+            class _FailingPool:
+                def __init__(self, *_a, **_kw):
+                    pass
+
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, *args):
+                    return False
+
+                def submit(self, *_a, **_kw):
+                    f = build.cf.Future()
+                    f.set_exception(RuntimeError("mạng lỗi"))
+                    return f
+
+            with (
+                mock.patch.object(build, "OUT", out),
+                mock.patch.object(build.cf, "ProcessPoolExecutor", _FailingPool),
+                mock.patch.object(sys, "argv", ["build.py", "ETH", "1h"]),
+                self.assertRaises(SystemExit) as ctx,
+            ):
+                build.main()
+            self.assertIn("1 dãy hỏng", str(ctx.exception))
+            self.assertEqual(man_path.read_text(), original)
+
+
 if __name__ == "__main__":
     unittest.main()

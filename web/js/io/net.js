@@ -68,16 +68,24 @@ async function once(url, init) {
   };
   try {
     alive();
-    const res = await first(url) ?? await fetch(url, { ...init, signal: stop.signal });
+    const earlyRes = first(url);
+    const res = (earlyRes ? await until(earlyRes, stop.signal) : null) ?? await fetch(url, { ...init, signal: stop.signal });
     if (res.status === 404) throw stale();
     if (!res.ok) throw new Error(`máy chủ trả lời ${res.status}`);
-    if (!res.body) return new Uint8Array(await res.arrayBuffer());
+    if (!res.body) return new Uint8Array(await until(res.arrayBuffer(), stop.signal));
     /** @type {Uint8Array<ArrayBuffer>[]} */
     const parts = [];
     const body = res.body.getReader();
-    for (let r; !(r = await body.read()).done;) {
-      alive();
-      parts.push(r.value);
+    const drop = () => { body.cancel(stop.signal.reason).catch(() => {}); };
+    stop.signal.addEventListener('abort', drop, { once: true });
+    try {
+      for (let r; !(r = await until(body.read(), stop.signal)).done;) {
+        alive();
+        parts.push(r.value);
+      }
+      stop.signal.throwIfAborted();
+    } finally {
+      stop.signal.removeEventListener('abort', drop);
     }
     return new Uint8Array(await new Blob(parts).arrayBuffer());
   } catch (e) {

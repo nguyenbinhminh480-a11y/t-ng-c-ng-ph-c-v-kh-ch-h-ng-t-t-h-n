@@ -95,6 +95,10 @@ test('mốc giờ dưới hình: giờ chẵn theo giờ máy người xem, đ�
     assert.deepEqual(ticks(0, 40, i => Date.UTC(2024, i, 1), 11).map(x => x[1]), ['2025', '2026', '2027'], 'nến tháng'); assert.deepEqual(at(7 * D, 11, 60).map(x => x[1]), ['01/2027', '04/2027', '07/2027', '10/2027', '01/2028']);
     for (const step of [60000, 5 * 60000, 15 * 60000, H, 4 * H, 12 * H, D, 3 * D, 7 * D]) for (const need of [2, 7, 11, 25, 60]) { const all = at(step, need, 900); assert.ok(all.length > 2, `${step / 60000} phút, cách ${need}`); for (let k = 2; k < all.length; k++) assert.ok(all[k][0] - all[k - 1][0] >= need * 0.9, `${step / 60000} phút, cần cách ${need} nến mà hai mốc cách ${all[k][0] - all[k - 1][0]}`); }
     assert.deepEqual(ticks(5, 6, () => 0, 10), []); assert.deepEqual(ticks(5, 5, () => 0, 10), []);
+    assert.deepEqual(ticks(0, 10, () => t0, 5), [], 'mốc phẳng (each=0) phải trả rỗng');
+    assert.deepEqual(ticks(0, 10, i => t0 - i * H, 5), [], 'mốc ngược chiều (each<0) phải trả rỗng');
+    assert.deepEqual(ticks(0, 10, () => NaN, 5), [], 'mốc NaN không được ném RangeError');
+    assert.deepEqual(ticks(0, 10, i => t0 + i * H, 0), [], 'need<=0 phải trả rỗng');
   } finally { if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone; }
 });
 

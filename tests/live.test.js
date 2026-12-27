@@ -656,3 +656,51 @@ test('Live.#beat(): đổi dãy hoặc sang chế độ ảnh khi poll cũ đang
   live.set(null); await rest();
 });
 
+test('Feed.heard() trên tab lạnh không nối hàng trăm nghìn nến giả và Feed.#take() chặn khoảng trống vượt MAX_GAP nguyên tử', async () => {
+  // 1. Tab lạnh vừa nạp stored() cũ từ kho tĩnh, sau đó nhiều tháng mới nhận tin BroadcastChannel từ tab đang chạy:
+  //    phải chuyển mượt sang nến mới mà không nối hàng chục nghìn nến phẳng giả giữa hai thời điểm.
+  const feeds = new Feeds(stores), cold = feeds.of('BNB', '1m');
+  await cold.stored();
+  assert.equal(cold.live, false);
+  assert.equal(cold.rows.length, 320);
+  const oldEnd = cold.rows.at(-1).t;
+  mock.timers.tick(60 * 1440 * M); // nhảy xa 60 ngày (~86.400 nến 1m >> MAX_GAP)
+  const { body } = site.reply(new URL(`https://x/klines?symbol=BNBUSDT&interval=1m&limit=${cold.keep + 1}`));
+  site.calls.pop();
+  other('klines', { asset: 'BNB', tf: '1m', raw: body, asked: site.now() - 1000 });
+  assert.equal(cold.live, true);
+  assert.equal(cold.rows.length, 320);
+  assert.ok(cold.rows[0].t > oldEnd, 'tab lạnh phải thay bằng cửa sổ nến mới thay vì nối 86.400 nến phẳng');
+  tidy(cold, M);
+
+  // 2. Sàn trả 2 nến cách nhau > MAX_GAP (10.000 ô) hoặc nến đang chạy cách quá xa: phải báo lỗi và giữ nguyên rows/form cũ.
+  const f = new Feed(stores.ETH, '1m');
+  await f.poll();
+  const prevRows = f.rows.map(r => r.t);
+  const prevFormT = f.form?.t;
+  const lastSlot = stores.ETH.slot('1m', f.rows.at(-1).t);
+  const prevFetch = globalThis.fetch;
+  try {
+    // 2a. Khoảng trống > MAX_GAP giữa hai nến đã đóng (cả hai đều closed=true).
+    globalThis.fetch = async u => {
+      if (!String(u).includes('/klines')) return prevFetch(u);
+      return Response.json([site.candle('ETH', '1m', lastSlot - 10_002), site.candle('ETH', '1m', lastSlot)]);
+    };
+    await assert.rejects(f.poll(), /Khoảng trống dữ liệu từ Binance quá lớn/);
+    assert.deepEqual(f.rows.map(r => r.t), prevRows, 'rows cũ phải còn nguyên khi gap giữa nến đóng vượt MAX_GAP');
+    assert.equal(f.form?.t, prevFormT, 'form cũ phải còn nguyên');
+
+    // 2b. Khoảng trống > MAX_GAP giữa nến đóng cuối và nến đang chạy (forming: end > asked nên tự động !closed).
+    globalThis.fetch = async u => {
+      if (!String(u).includes('/klines')) return prevFetch(u);
+      return Response.json([site.candle('ETH', '1m', lastSlot), site.candle('ETH', '1m', lastSlot + 10_002)]);
+    };
+    await assert.rejects(f.poll(), /Khoảng trống dữ liệu từ Binance quá lớn/);
+    assert.deepEqual(f.rows.map(r => r.t), prevRows, 'rows cũ phải còn nguyên khi gap tới form vượt MAX_GAP');
+    assert.equal(f.form?.t, prevFormT, 'form cũ không được bị ghi đè trước khi bridge() kiểm xong');
+  } finally {
+    globalThis.fetch = prevFetch;
+  }
+});
+
+

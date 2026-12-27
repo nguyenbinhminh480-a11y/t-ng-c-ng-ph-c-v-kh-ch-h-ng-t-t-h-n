@@ -28,9 +28,12 @@ const isQuotaError = e => (
 async function kept(c, part) {
   const hit = await c?.match(part.url).catch(() => null);
   if (!hit) return null;
-  const file = sound(await hit.arrayBuffer(), part);
+  let file = null;
+  try {
+    file = sound(await hit.arrayBuffer(), part);
+  } catch { /* bản lưu hỏng trên đĩa: xoá rồi tải lại */ }
   if (file) return { file, kept: true };
-  await c?.delete(part.url);
+  await c?.delete(part.url).catch(() => {});
   return null;
 }
 

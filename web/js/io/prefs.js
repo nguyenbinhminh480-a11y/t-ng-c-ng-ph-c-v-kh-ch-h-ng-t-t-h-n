@@ -14,7 +14,9 @@ export const get = (k, ok, d) => {
 /** @param {string} k @param {unknown} v */
 export const set = (k, v) => {
   const s = JSON.stringify(v);
-  if (last.get(k) === s) return;
-  last.set(k, s);
-  try { localStorage.setItem(`nen.${k}`, s); } catch { /* chế độ riêng tư, hoặc hết chỗ */ }
+  if (s === undefined || last.get(k) === s) return;
+  try {
+    localStorage.setItem(`nen.${k}`, s);
+    last.set(k, s);
+  } catch { /* chế độ riêng tư, hoặc hết chỗ */ }
 };

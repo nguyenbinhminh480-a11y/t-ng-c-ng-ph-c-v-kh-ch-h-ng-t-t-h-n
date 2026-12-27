@@ -67,8 +67,9 @@ export const since = (ms, today = Date.now()) => (
  * Giờ máy người xem với nến trong ngày, ngày UTC với nến từ 1 ngày, như when().
  * @param {number} a @param {number} z @param {(i: number) => number} time @param {number} need @returns {Array<[number, string]>} [[i, chữ], ...] */
 export function ticks(a, z, time, need) {
-  if (z - a < 2) return [];
+  if (z - a < 2 || !(need > 0)) return [];
   const each = (time(z - 1) - time(a)) / (z - 1 - a);
+  if (!(each > 0 && Number.isFinite(each))) return [];
   const least = need * each * 0.999;
   const step = TICK_STEPS.find(s => s >= least);
   const months = TICK_MONTHS.find(m => m * 30 * DAY_MS >= least) ?? 120;
@@ -88,7 +89,9 @@ export function ticks(a, z, time, need) {
   /** @type {Array<[number, string]>} */
   const out = [];
   for (let i = a, lastMark = NaN, lastDay = NaN; i < z; i++) {
-    const t = wall(time(i));
+    const raw = time(i);
+    if (!Number.isFinite(raw)) continue;
+    const t = wall(raw);
     const m = mark(t);
     const today = Math.floor(t / DAY_MS);
     if (i > a && m !== lastMark) out.push([i, label(new Date(t).toISOString(), today !== lastDay)]);

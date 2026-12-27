@@ -3,7 +3,7 @@ import { cut, recall, remember } from '../io/blocks.js';
 import { PAGE, klines, parseKlines } from '../io/binance.js';
 import * as db from '../io/db.js';
 import { late, pull, until } from '../io/net.js';
-import { ErrorCode, OHLC, TailBuffer, isErrorCode } from '../core/candles.js';
+import { ErrorCode, MAX_GAP, OHLC, TailBuffer, isErrorCode } from '../core/candles.js';
 import { catalog } from '../core/catalog.js';
 import { nests, slot, timeOf, weave } from '../core/frame.js';
 import { LEFT, RIGHT } from '../core/match.js';
@@ -11,7 +11,6 @@ import { Shelf } from './shelf.js';
 
 const { STRIDE } = OHLC;
 const EIGHT = '8h';
-const MAX_GAP = 10_000;
 /** @type {Map<string, { spans: BlockCutSpan[], job: Promise<BlockCutResult> }>} */
 const asks = new Map();
 
@@ -376,9 +375,12 @@ export class Store {
     const t = this.#tail(tf);
     const n = t.closedCount;
     if (!n || n === t.kept) return;
+    const prev = t.kept;
     t.kept = n;
     const rec = { t: this.timeOf(tf, this.#meta(tf).count), digits: this.digits, px: Int32Array.from(t.px), idle: Uint8Array.from(t.idle) };
-    db.put('tail', rec, `${this.asset}/${tf}`).catch(() => {});
+    db.put('tail', rec, `${this.asset}/${tf}`).catch(() => {
+      if (t.kept === n) t.kept = prev;
+    });
   }
 
   /** @param {string} tf @param {string[]} [tfs] @returns {ScanJobSpec[]} */
