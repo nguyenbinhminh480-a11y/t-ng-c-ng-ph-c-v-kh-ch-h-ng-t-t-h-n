@@ -70,6 +70,6 @@ export function odd(blocks, seed, id) {
 
 /** Ảnh phóng to chỉ còn 5 đến 15 nến, một nửa thường gặp một nửa kiểu lạ. Càng ít nến thì càng ít chỗ dựa để đoán màu, nhịp và mép. */
 export function few(blocks, seed, id) {
-  const c = (id % 2 ? odd : common)(blocks, seed, id >> 1), n = Math.min(c.n, 5 + Math.floor(rng(id * 7919 + seed * 104729 + 5)() * 11)), w = Math.min(c.w, 700), cross = c.cross === null ? c.cross : c.cross % n;
+  const c = (id % 2 ? odd : common)(blocks, seed, id >> 1), n = Math.min(c.n, 5 + Math.floor(rng(id * 7919 + seed * 104729 + 5)() * 11)), w = Math.min(c.w, 700), cross = Number.isInteger(c.cross) ? c.cross % n : null; // ảnh thường gặp không có cross
   return { ...c, id, n, w, cross, bars: c.bars.slice(0, n), tag: c.tag.replace(/ \d+x/, ` ${w}x`).replace(/ngắm\d+/, `ngắm${cross}`).replace(/n=\d+/, `n=${n}`), key: `it${seed}-${id}` };
 }
