@@ -1,74 +1,126 @@
-// Ba việc nặng của trang: quét một khối nến, mở khối lấy vài đoạn ra xem, và đọc nến từ ảnh. Worker làm; không có worker thì trang tự làm bằng đúng mã này.
+// Ba tác vụ nặng của trang: quét khối nến, cắt đoạn nến từ khối và đọc nến từ ảnh (chạy ở worker hoặc dự phòng).
 import { cut, fetched } from '../io/blocks.js';
-import { join } from '../core/candles.js';
+import { OHLC, join } from '../core/candles.js';
 import { unpack } from '../core/codec.js';
 import { differ, place } from '../core/context.js';
 import { fold, weave } from '../core/frame.js';
 import { kernel } from '../core/kernel.js';
-import { scan, rises, LEFT, RIGHT } from '../core/match.js';
+import { LEFT, RIGHT, rises, scan } from '../core/match.js';
 import { prepare } from '../core/score.js';
 
-const NEAR = 600; // đoạn giống kèm phần xem tiếp dài hơn số này thì không gửi sẵn: mỗi khối trả về tới 40 đoạn mà trang chỉ giữ 20
+const MAX_INLINE_NEAR_BARS = 600; // đoạn kèm phần xem tiếp dài hơn ngưỡng này không gửi sẵn từ worker
 
-/** Quét một khối của một khung. Khối tự chứa phần chồng nên không cần khối bên cạnh.
- * Khối có tệp thì tải, rồi gộp luôn thành các khung lớn trong into. Khối của khung gộp thì ghép từ parts, những phần đã gộp như thế.
- * raw: nến đã có sẵn, là đoạn vắt qua chỗ nối hai khối.
- * Chấm những đoạn bắt đầu trong [begin, scanStarts); starts: số đoạn thuộc về riêng khối này, để đếm mốc tăng giảm mà không đếm hai lần.
- * ahead: có thì mỗi đoạn giống kèm sẵn near, tức nến của nó và tối đa ahead nến đã đóng sau nó, để trang khỏi mở lại khối chỉ để vẽ.
- * facts, stand: tín hiệu bối cảnh của mẫu và chỗ đứng của khối này (service/around.js); có thì mỗi đoạn kèm miss, tên những tín hiệu bị lệch.
+/** Gộp chuỗi nến khối gốc thành các khung lớn khai báo trong into.
+ * @param {CandleBlock} block @param {number} first @param {FrameGrid | undefined} grid @param {readonly FoldTarget[]} into */
+function buildFolds(block, first, grid, into) {
+  /** @type {Record<string, FoldRun>} */
+  const folds = {};
+  for (const target of into) {
+    const parent = folds[target.of];
+    const parentSpec = into.find(item => item.tf === target.of);
+    if (parent && parentSpec) {
+      folds[target.tf] = fold(parent, parentSpec, target);
+    } else if (grid) {
+      folds[target.tf] = fold({ first, ...block }, grid, target);
+    }
+  }
+  return folds;
+}
+
+/** Quét một khối nến (tải mới, ghép từ parts hoặc nhận sẵn raw) kèm gộp khung lớn và đếm mốc đối chứng.
  * @param {ScanTaskInput} spec @returns {Promise<ScanBlockResult>} */
-async function scanBlock({ url, hash, first = 0, n = 0, parts, raw, seam, grid, into = [], tail, sample, meta, facts, stand, begin = 0, starts, scanStarts, open, keep, floor, aheads, ahead }) {
-  const times = [performance.now()], lap = () => times.push(performance.now());
-  const [fast, got] = await Promise.all([kernel(), url && hash ? fetched({ url, hash, n }) : null]);
+async function scanBlock(spec) {
+  const {
+    url, hash, first = 0, n = 0, parts, raw, seam, grid, into = [], tail,
+    sample, meta, facts, stand, begin = 0, starts, scanStarts, open, keep, floor, aheads, ahead,
+  } = spec;
+
+  const marks = [performance.now()];
+  const lap = () => marks.push(performance.now());
+  const [fast, fetchedBlock] = await Promise.all([
+    kernel(),
+    url && hash ? fetched({ url, hash, n }) : null,
+  ]);
   lap();
-  // Từ đây là một mạch, không chờ gì nữa: worker nhận sẵn hai việc, mà bộ nhớ của nhân chỉ giữ được một khối.
-  const q = prepare(sample, meta ?? null, facts ?? null);
+
+  // Từ điểm này chạy liền mạch không await để bộ nhớ dùng chung của nhân WASM không bị khối khác ghi đè.
+  const query = prepare(sample, meta ?? null, facts ?? null);
   /** @type {CandleBlock} */
   let block;
   if (raw) block = raw;
   else if (parts) block = weave(parts, first, n, seam ?? null);
-  else if (got) block = fast ? fast.unpack(got.file) : unpack(got.file);
+  else if (fetchedBlock) block = fast ? fast.unpack(fetchedBlock.file) : unpack(fetchedBlock.file);
   else throw new Error('Thiếu dữ liệu khối nến để quét');
   lap();
-  /** @type {Record<string, FoldRun>} */
-  const folds = {};
-  for (const c of into) {
-    const parent = folds[c.of], parentSpec = into.find(x => x.tf === c.of);
-    if (parent && parentSpec) folds[c.tf] = fold(parent, parentSpec, c);
-    else if (grid) folds[c.tf] = fold({ first, ...block }, grid, c);
-  }
+
+  const folds = buildFolds(block, first, grid, into);
   lap();
-  const baseBlock = fast?.fits(q.n) ? fast.hold(block, tail ?? null) : tail ? join(block, tail) : block;
-  block = { ...baseBlock, where: stand ? place(stand) : undefined };
-  const closed = { ...block, n: block.n - (tail?.form ? 1 : 0) }; // nến đang chạy chưa tính là diễn biến sau
-  const rim = open ?? (raw ? LEFT | RIGHT : (first > 0 ? LEFT : 0) | (starts == null ? 0 : RIGHT));
+
+  const withTail = fast?.fits(query.n)
+    ? fast.hold(block, tail ?? null)
+    : tail ? join(block, tail) : block;
+  block = { ...withTail, where: stand ? place(stand) : undefined };
+
+  const closedBlock = { ...block, n: block.n - (tail?.form ? 1 : 0) };
+  const openEdges = open ?? (raw ? LEFT | RIGHT : (first > 0 ? LEFT : 0) | (starts == null ? 0 : RIGHT));
   /** @type {ScanHit[]} */
   const edges = [];
-  const hits = scan(q, block, scanStarts ?? starts ?? block.n, keep, floor, edges, begin, rim);
-  const rise = aheads.map(k => rises(closed, starts ?? block.n, k));
-  /** @param {ScanHit} h @returns {ScanHit} */
-  const near = h => ahead == null || ahead + q.n > NEAR ? h : { ...h, near: block.px.slice(4 * h.i, 4 * (h.i + q.n + Math.max(0, Math.min(ahead, closed.n - h.i - q.n)))) };
-  /** @param {ScanHit} h @returns {ScanHit} */
-  const told = h => q.aim && block.where ? { ...h, miss: differ(q.aim, block.px, h.i + q.n - 1, block.where) } : h;
+  const hits = scan(query, block, scanStarts ?? starts ?? block.n, keep, floor, edges, begin, openEdges);
+  const rise = aheads.map(bars => rises(closedBlock, starts ?? block.n, bars));
+
+  const includeNear = ahead != null && ahead + query.n <= MAX_INLINE_NEAR_BARS;
+  /** @param {ScanHit} hit @returns {ScanHit} */
+  const enrichHit = hit => {
+    /** @type {ScanHit} */
+    let out = hit;
+    if (includeNear) {
+      const availAfter = Math.max(0, Math.min(/** @type {number} */ (ahead), closedBlock.n - hit.i - query.n));
+      out = { ...out, near: block.px.slice(OHLC.STRIDE * hit.i, OHLC.STRIDE * (hit.i + query.n + availAfter)) };
+    }
+    if (query.aim && block.where) {
+      out = { ...out, miss: differ(query.aim, block.px, hit.i + query.n - 1, block.where) };
+    }
+    return out;
+  };
   lap();
-  return { kept: got?.kept, folds, hits: [...hits, ...edges].map(h => told(near(h))), rise, fast: !!fast?.fits(q.n), spent: times.slice(1).map((t, k) => t - /** @type {number} */ (times[k])) };
+
+  return {
+    kept: fetchedBlock?.kept,
+    folds,
+    hits: [...hits, ...edges].map(enrichHit),
+    rise,
+    fast: !!fast?.fits(query.n),
+    spent: marks.slice(1).map((t, idx) => t - /** @type {number} */ (marks[idx])),
+  };
 }
 
 /** @param {[BlockPart, BlockCutSpan[]]} args */
-async function look([part, spans]) { const fast = await kernel(); return cut(part, spans, fast ? file => fast.unpack(file) : undefined); }
+async function cutBlock([part, spans]) {
+  const fast = await kernel();
+  return cut(part, spans, fast ? file => fast.unpack(file) : undefined);
+}
 
-/** Bộ đọc ảnh chỉ tải khi có ảnh cần đọc: đa số lần mở trang chỉ xem nến trực tiếp.
+/** Bộ đọc ảnh chỉ tải lười khi người dùng mở chế độ ảnh.
  * @param {[ImagePixels, CropRect | null | undefined, ColorPair | null | undefined]} args */
-async function read(args) { const { readChart } = await import('../core/reader.js'); return readChart(args[0], args[1], args[2]); }
+async function readPhoto([img, crop, colors]) {
+  const { readChart } = await import('../core/reader.js');
+  return readChart(img, crop, colors);
+}
+
 /** @param {WorkerRequest} req @returns {Promise<unknown>} */
-export const run = ({ op, args }) => op === 'read'
-  ? read(/** @type {[ImagePixels, CropRect | null | undefined, ColorPair | null | undefined]} */ (args))
-  : op === 'cut'
-    ? look(/** @type {[BlockPart, BlockCutSpan[]]} */ (args))
-    : scanBlock(/** @type {ScanTaskInput} */ (args[0]));
-/** Bộ nhớ trong kết quả mà bên nhận được lấy luôn, khỏi chép.
+export function run({ op, args }) {
+  if (op === 'read') {
+    return readPhoto(/** @type {[ImagePixels, CropRect | null | undefined, ColorPair | null | undefined]} */ (args));
+  }
+  if (op === 'cut') {
+    return cutBlock(/** @type {[BlockPart, BlockCutSpan[]]} */ (args));
+  }
+  return scanBlock(/** @type {ScanTaskInput} */ (args[0]));
+}
+
+/** Danh sách ArrayBuffer chuyển quyền sở hữu zero-copy từ worker về luồng chính.
  * @param {{ folds?: Record<string, FoldRun>, runs?: FoldRun[], hits?: ScanHit[] }} res @returns {Transferable[]} */
 export const gifts = ({ folds = {}, runs = [], hits = [] }) => /** @type {Transferable[]} */ ([
-  ...[...Object.values(folds), ...runs].flatMap(p => [p.px.buffer, p.idle.buffer]),
-  ...hits.flatMap(h => h.near ? [h.near.buffer] : []),
+  ...[...Object.values(folds), ...runs].flatMap(part => [part.px.buffer, part.idle.buffer]),
+  ...hits.flatMap(hit => (hit.near ? [hit.near.buffer] : [])),
 ]);

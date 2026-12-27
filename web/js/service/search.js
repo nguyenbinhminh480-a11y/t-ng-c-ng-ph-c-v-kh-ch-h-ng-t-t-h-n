@@ -1,103 +1,192 @@
-// Một lượt tìm: chia việc cho worker, gom kết quả, làm lại từ đầu khi kho vừa có bản mới giữa chừng.
+// Lượt tìm: dựng kế hoạch DAG (JobGraph O(V+E)), chia việc cho worker và tự chạy lại khi kho đổi bản.
+import { ErrorCode, OHLC, isErrorCode } from '../core/candles.js';
 import { LEAD } from '../core/context.js';
+import { JobGraph } from '../core/ds.js';
 import { Best, RIGHT, outcome } from '../core/match.js';
 import { CTX_LEN, prepare } from '../core/score.js';
 import { survey } from './around.js';
 
-/** @param {unknown} e */
-const isStale = e => typeof e === 'object' && e !== null && 'code' in e && /** @type {CodedError} */ (e).code === 'stale';
+const { STRIDE } = OHLC;
+/** @param {StoreLike} store @param {string} tf */
+const pairKey = (store, tf) => `${store.asset}/${tf}`;
+/** @param {StoreLike} store @param {string} tf @param {number} first */
+const blockKey = (store, tf, first) => `${store.asset}/${tf}#${first}`;
+/** @param {ScanJobSpec} j */
+const weight = j => Math.min(j.store.block, j.store.count(j.tf) - j.first);
+/** @returns {SearchResult} */
+const empty = () => ({ hits: [], facts: null, stale: 0, total: 0, spent: {}, rise: () => undefined });
 
 /** @type {SearchFn} */
 export const search = async (list, pool, sample, onProgress, signal, opts) => {
   signal?.throwIfAborted();
   const head = list?.[0];
-  if (!head) return { hits: [], facts: null, stale: 0, total: 0, spent: {}, rise: () => undefined };
-  const { store } = head, { built } = store;
-  let quit = () => {};
+  if (!head) return empty();
+  const { store } = head;
+  const { built } = store;
+
+  let cancel = () => {};
   /** @type {Promise<never>} */
-  const stopped = new Promise((_, no) => { quit = () => { pool.stop('scan'); no(signal?.reason); }; });
+  const stopped = new Promise((_, reject) => {
+    cancel = () => {
+      pool.stop('scan');
+      reject(signal?.reason);
+    };
+  });
   stopped.catch(() => {});
-  signal?.addEventListener('abort', quit, { once: true });
+  signal?.addEventListener('abort', cancel, { once: true });
   try {
-    try { return await once(stopped, list, pool, sample, onProgress, signal, opts); } catch (e) {
-      if (!isStale(e)) throw e;
+    try {
+      return await once(stopped, list, pool, sample, onProgress, signal, opts);
+    } catch (e) {
+      if (!isErrorCode(e, ErrorCode.STALE)) throw e;
       pool.stop('scan');
       if (!await Promise.race([stopped, store.renew(built)])) throw e;
     }
     return await once(stopped, list, pool, sample, onProgress, signal, opts);
-  } finally { signal?.removeEventListener('abort', quit); }
+  } finally {
+    signal?.removeEventListener('abort', cancel);
+  }
 };
-/** @param {Promise<never>} stopped @param {SearchTarget[]} list @param {WorkerPoolLike} pool @param {PriceSeries} sample @param {(done: number, total: number) => void} onProgress @param {AbortSignal | null | undefined} signal @param {SearchOptions} [opts] @returns {Promise<SearchResult>} */
-async function once(stopped, list, pool, sample, onProgress, signal, { before, keep = 20, aheads = [], ahead, meta = null, around, watch } = {}) {
-  const firstEntry = list[0];
-  if (!firstEntry) return { hits: [], facts: null, stale: 0, total: 0, spent: {}, rise: () => undefined };
-  const q = prepare(sample, meta), { n } = q;
-  /** @type {Best<SearchHit>} */
-  const best = new Best(n, keep);
-  const { shelf, block, overlap } = firstEntry.store;
-  const lead = Math.max(q.weight > 0 && q.rel > 0 ? CTX_LEN : 0, around ? LEAD + 1 - n : 0), shift = lead && overlap >= lead + n - 1 ? lead : 0;
+
+/** @param {SearchTarget[]} list @param {number} n @param {number | undefined} before @param {number} lead @param {number} shift @param {StandFn | undefined} stand */
+function buildPlan(list, n, before, lead, shift, stand) {
   /** @param {SearchTarget} item */
-  const stops = ({ store, tf }) => before == null ? Infinity : store.slot(tf, before) - n + 1;
-  let stale = 0;
-  await Promise.race([stopped, Promise.all(list.map(({ store, tf }) => store.refresh(tf, 9000).catch(() => { stale++; })))]);
-  const surveyed = around ? await Promise.race([stopped, survey(around, list, before, signal ?? undefined)]) : null;
-  const facts = surveyed?.facts ?? null, stand = surveyed?.stand;
-  watch?.lap('chờ sàn');
+  const stopAt = ({ store, tf }) => (before == null ? Infinity : store.slot(tf, before) - n + 1);
   const jobs = list.flatMap(({ store, tf }) => {
-    const all = store.jobs(tf, list.filter(x => x.store === store).map(x => x.tf)), stop = stops({ store, tf });
+    const tfs = list.filter(x => x.store === store).map(x => x.tf);
+    const all = store.jobs(tf, tfs);
+    const cutoff = stopAt({ store, tf });
+    const { block, overlap } = store;
     for (const j of all) {
       const { starts, first } = j;
       /** @param {number} more */
-      const upto = more => Math.max(0, Math.min((starts ?? Infinity) + more, stop - first));
+      const upto = more => Math.max(0, Math.min((starts ?? Infinity) + more, cutoff - first));
       if (before != null) {
         j.starts = upto(0);
-        if (j.open != null && stop <= first + block + Math.min(0, overlap - n + 1)) j.open &= ~RIGHT;
+        if (j.open != null && cutoff <= first + block + Math.min(0, overlap - n + 1)) j.open &= ~RIGHT;
       }
-      if (lead && all.length > 1) Object.assign(j, { begin: first > 0 ? lead : 0, scanStarts: starts == null ? j.starts : upto(shift) });
+      if (lead && all.length > 1) {
+        j.begin = first > 0 ? lead : 0;
+        j.scanStarts = starts == null ? j.starts : upto(shift);
+      }
       j.stand = stand?.(store, tf, first, j.n + (j.tail?.idle.length ?? 0));
     }
     return all;
   });
-  const base = jobs.filter(j => j.url), total = jobs.reduce((s, j) => s + weight(j), 0);
-  const urls = base.map(j => /** @type {string} */ (j.url));
-  for (const d of jobs) if (!d.url && d.under) {
-    d.parts = []; d.wait = d.under.length;
-    d.under.forEach((b, k) => {
-      const j = base.find(x => x.store === d.store && x.tf === d.root && x.first === b * d.store.block);
-      if (j) (j.next ??= []).push([d, k]);
-    });
+
+  /** @type {JobGraph<ScanJobSpec, FoldRun>} */
+  const graph = new JobGraph();
+  /** @type {ScanJobSpec[]} */
+  const roots = [];
+  /** @type {string[]} */
+  const urls = [];
+  let total = 0;
+  for (const j of jobs) {
+    total += weight(j);
+    if (j.url) {
+      roots.push(j);
+      urls.push(j.url);
+      graph.registerRoot(blockKey(j.store, j.tf, j.first), j);
+    }
   }
+  for (const j of jobs) {
+    if (!j.url && j.under && j.root) {
+      const root = j.root;
+      graph.addDependent(j, j.under.map(b => blockKey(j.store, root, b * j.store.block)));
+    }
+  }
+  return { roots, urls, graph, total, stopAt };
+}
+
+/** @param {SearchTarget[]} list @param {number} n @param {number} lead @param {number} shift @param {(item: SearchTarget) => number} stopAt */
+function buildSeams(list, n, lead, shift, stopAt) {
+  const first = list[0]?.store;
+  if (!first) return [];
+  const { block, overlap } = first;
+  const lack = lead > 0 && !shift;
+  if (!(n > overlap + 1 || lack)) return [];
+  return list.flatMap(x => {
+    const { store, tf } = x;
+    const most = Math.min(store.size(tf) - n + 1, stopAt(x));
+    /** @param {number} from @param {number} to */
+    const span = (from, to) => ({ store, tf, from, starts: Math.min(to, most) - from });
+    if (n > block + overlap) {
+      const step = Math.max(block, n);
+      return Array.from({ length: Math.ceil(Math.max(0, most) / step) }, (_, k) => span(k * step, (k + 1) * step));
+    }
+    const meta = store.tf[tf];
+    if (!meta) return [];
+    return meta.blocks.slice(1).map((_, k) => {
+      const at = (k + 1) * block;
+      return span(Math.min(at, at + overlap - n + 1), at + (lack ? lead : 0));
+    });
+  }).filter(x => x.starts > 0);
+}
+
+/** @param {Promise<never>} stopped @param {SearchTarget[]} list @param {WorkerPoolLike} pool @param {PriceSeries} sample @param {(done: number, total: number) => void} onProgress @param {AbortSignal | null | undefined} signal @param {SearchOptions} [opts] @returns {Promise<SearchResult>} */
+async function once(stopped, list, pool, sample, onProgress, signal, { before, keep = 20, aheads = [], ahead, meta = null, around, watch } = {}) {
+  const firstEntry = list[0];
+  if (!firstEntry) return empty();
+  const q = prepare(sample, meta);
+  const { n } = q;
+  /** @type {Best<SearchHit>} */
+  const best = new Best(n, keep);
+  const { shelf, overlap } = firstEntry.store;
+  const lead = Math.max(q.weight > 0 && q.rel > 0 ? CTX_LEN : 0, around ? LEAD + 1 - n : 0);
+  const shift = lead && overlap >= lead + n - 1 ? lead : 0;
+
+  let stale = 0;
+  const refreshes = list.map(({ store, tf }) => store.refresh(tf, 9000).catch(() => {
+    stale++;
+  }));
+  await Promise.race([stopped, Promise.all(refreshes)]);
+  const surveyed = around ? await Promise.race([stopped, survey(around, list, before, signal ?? undefined)]) : null;
+  const facts = surveyed?.facts ?? null;
+  const stand = surveyed?.stand;
+  watch?.lap('chờ sàn');
+
+  const { roots, urls, graph, total, stopAt } = buildPlan(list, n, before, lead, shift, stand);
   if (shelf) await Promise.race([stopped, shelf.ready(urls)]);
+
   /** @type {Record<string, number>} */
   const spent = { 'tải': 0, 'mở nén': 0, 'gộp': 0, so: 0 };
+  const spentKeys = Object.keys(spent);
   /** @type {Map<string, Array<[number, number]>>} */
   const table = new Map();
-  /** @param {StoreLike} store @param {string} tf */
-  const key = (store, tf) => `${store.asset}/${tf}`;
-  /** @param {Omit<ScanTaskInput, 'sample' | 'meta' | 'facts' | 'ahead' | 'keep' | 'floor'>} task @param {boolean} soon */
-  const ask = async (task, soon) => {
-    const found = await /** @type {Promise<ScanBlockResult>} */ (pool.run('scan', () => [{ ...task, sample, meta, facts, ahead, keep: 2 * keep, floor: best.floor }], soon));
-    Object.keys(spent).forEach((k, x) => { spent[k] = (spent[k] ?? 0) + (found.spent[x] ?? 0); });
-    return found;
-  };
-  /** @param {StoreLike} store @param {string} tf @param {number} first @param {ScanHit[]} hits */
-  const gather = (store, tf, first, hits) => {
-    const all = [...best.apart, ...hits.map(h => ({ ...h, store, tf, i: first + h.i }))];
-    best.add(all.slice(best.apart.length));
-    const held = new Set(best.apart);
-    for (const h of all) if (!held.has(h)) h.near = null;
-  };
   let done = 0;
   /** @type {boolean | undefined} */
   let fast;
+
+  /** @param {Omit<ScanTaskInput, 'sample' | 'meta' | 'facts' | 'ahead' | 'keep' | 'floor'>} task @param {boolean} soon */
+  const ask = async (task, soon) => {
+    const found = await /** @type {Promise<ScanBlockResult>} */ (
+      pool.run('scan', () => [{ ...task, sample, meta, facts, ahead, keep: 2 * keep, floor: best.floor }], soon)
+    );
+    for (let idx = 0; idx < spentKeys.length; idx++) {
+      const k = /** @type {string} */ (spentKeys[idx]);
+      spent[k] = (spent[k] ?? 0) + (found.spent[idx] ?? 0);
+    }
+    return found;
+  };
+
+  /** @param {StoreLike} store @param {string} tf @param {number} first @param {ScanHit[]} hits */
+  const gather = (store, tf, first, hits) => {
+    const incoming = hits.map(h => ({ ...h, store, tf, i: first + h.i }));
+    const all = [...best.apart, ...incoming];
+    best.add(incoming);
+    const held = new Set(best.apart);
+    for (const h of all) if (!held.has(h)) h.near = null;
+  };
+
   onProgress(0, total);
   /** @param {ScanJobSpec} j @returns {Promise<void>} */
-  const run = async j => {
-    const { store: _, wait: _w, next = [], under: _u, root: _r, tf: _t, ...task } = j;
+  const runJob = async j => {
+    const { store: _, under: _u, root: _r, tf: _t, ...task } = j;
     const found = await ask({ ...task, aheads }, !j.url);
     ({ fast } = found);
-    const sum = table.get(key(j.store, j.tf)) ?? aheads.map(() => /** @type {[number, number]} */ ([0, 0]));
-    table.set(key(j.store, j.tf), sum.map(([a, b], k) => {
+    const key = pairKey(j.store, j.tf);
+    const sum = table.get(key) ?? aheads.map(() => /** @type {[number, number]} */ ([0, 0]));
+    table.set(key, sum.map(([a, b], k) => {
       const r = found.rise[k];
       return /** @type {[number, number]} */ ([a + (r ? r[0] : 0), b + (r ? r[1] : 0)]);
     }));
@@ -105,40 +194,43 @@ async function once(stopped, list, pool, sample, onProgress, signal, { before, k
     if (j.url && shelf) void shelf.note(j.url, found.kept, urls);
     if (!signal?.aborted) onProgress(done += weight(j), total);
     j.parts = null;
-    await Promise.all(next.filter(([d, k]) => {
-      const folded = found.folds[d.tf];
-      if (d.parts && folded) d.parts[k] = folded;
-      return d.wait !== undefined && !--d.wait;
-    }).map(([d]) => run(d)));
+    await Promise.all(graph.complete(j, d => found.folds[d.tf]).map(({ node, parts }) => {
+      node.parts = parts;
+      return runJob(node);
+    }));
   };
-  await Promise.race([stopped, Promise.all(base.map(run))]);
 
-  const lack = lead > 0 && !shift;
-  const seams = n > overlap + 1 || lack ? list.flatMap(x => {
-    const { store, tf } = x, most = Math.min(store.size(tf) - n + 1, stops(x));
-    /** @param {number} from @param {number} to */
-    const span = (from, to) => ({ ...x, from, starts: Math.min(to, most) - from });
-    if (n > block + overlap) return Array.from({ length: Math.ceil(Math.max(0, most) / Math.max(block, n)) }, (_, k) => span(k * Math.max(block, n), (k + 1) * Math.max(block, n)));
-    const metaTf = store.tf[tf];
-    return metaTf ? metaTf.blocks.slice(1).map((_, k) => { const at = (k + 1) * block; return span(Math.min(at, at + overlap - n + 1), at + (lack ? lead : 0)); }) : [];
-  }).filter(x => x.starts > 0) : [];
+  await Promise.race([stopped, Promise.all(roots.map(runJob))]);
+  const seams = buildSeams(list, n, lead, shift, stopAt);
   await Promise.race([stopped, Promise.all(seams.map(async ({ store, tf, from, starts }) => {
-    const begin = Math.min(lead, from), { i, px, idle, n: size } = await store.range(tf, from - begin, begin + starts + n - 1, signal ?? undefined);
+    const begin = Math.min(lead, from);
+    const { i, px, idle, n: size } = await store.range(tf, from - begin, begin + starts + n - 1, signal ?? undefined);
     const found = await ask({ raw: { n: size, px, idle }, begin, starts: Math.min(begin + starts, size - n + 1), aheads: [], stand: stand?.(store, tf, i, size) }, true);
     gather(store, tf, i, found.hits);
   }))]);
+
   watch?.lap('quét');
   shelf?.tell();
-  return { hits: best.list(), facts, stale, total, spent, fast, rise: (store, tf, a) => table.get(key(store, tf))?.[aheads.indexOf(a)] };
+  return {
+    hits: best.list(),
+    facts,
+    stale,
+    total,
+    spent,
+    fast,
+    rise: (store, tf, a) => table.get(pairKey(store, tf))?.[aheads.indexOf(a)],
+  };
 }
-/** @param {ScanJobSpec} j */
-const weight = j => Math.min(j.store.block, j.store.count(j.tf) - j.first);
 
 /** @param {SearchHit[]} hits @param {number} n @param {number} ahead @param {AbortSignal | null | undefined} [signal] @returns {Promise<AftermathHit[]>} */
 export function aftermath(hits, n, ahead, signal) {
   return Promise.all(hits.map(async hit => {
-    const { store, tf, i } = hit, want = n + Math.max(0, Math.min(ahead, store.count(tf) - i - n));
-    const near = hit.near && hit.near.length >= 4 * want ? hit.near : (await store.range(tf, i, want, signal ?? undefined)).px, after = near.slice(4 * n, 4 * want);
-    return { ...hit, near, n, ahead, px: near.slice(0, 4 * n), after, then: outcome(near[4 * n - 1] ?? 0, after) };
+    const { store, tf, i } = hit;
+    const want = n + Math.max(0, Math.min(ahead, store.count(tf) - i - n));
+    const near = hit.near && hit.near.length >= STRIDE * want
+      ? hit.near
+      : (await store.range(tf, i, want, signal ?? undefined)).px;
+    const after = near.slice(STRIDE * n, STRIDE * want);
+    return { ...hit, near, n, ahead, px: near.slice(0, STRIDE * n), after, then: outcome(near[STRIDE * n - 1] ?? 0, after) };
   }));
 }

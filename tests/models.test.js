@@ -1,0 +1,168 @@
+// Kiểm thử các mô hình miền: OHLC, ErrorCode, TailBuffer, enum bối cảnh <-> format.js và CandleDocument độc lập DOM.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { ErrorCode, MOST, OHLC, TailBuffer, codedError, errorCode, isErrorCode, isFlatCandle, sane } from '../web/js/core/candles.js';
+import { BreakoutSide, FvgDirection, RoundProximity } from '../web/js/core/context.js';
+import { signs } from '../web/js/ui/format.js';
+import { CandleDocument } from '../web/js/ui/editor.js';
+
+test('OHLC, sane, isFlatCandle và ErrorCode giữ đúng hợp đồng bất biến miền', () => {
+  assert.deepEqual(OHLC, { OPEN: 0, HIGH: 1, LOW: 2, CLOSE: 3, STRIDE: 4 });
+  assert.equal(Object.isFrozen(OHLC), true);
+  assert.equal(Object.isFrozen(ErrorCode), true);
+
+  assert.equal(sane(100, 120, 90, 110), true);
+  assert.equal(sane(1, MOST, 1, MOST), true);
+  assert.equal(sane(0, 10, 0, 5), false);
+  assert.equal(sane(100, MOST + 1, 90, 110), false);
+  assert.equal(sane(100, 95, 90, 110), false);
+  assert.equal(sane(NaN, 100, 90, 100), false);
+
+  assert.equal(isFlatCandle(500, 500, 500, 500, 500), true);
+  assert.equal(isFlatCandle(500, 500, 500, 500, -1), true);
+  assert.equal(isFlatCandle(500, 500, 500, 500, 501), false);
+  assert.equal(isFlatCandle(500, 505, 500, 500, 500), false);
+
+  const cause = new Error('gốc');
+  const err = codedError('Kho đang cập nhật', ErrorCode.STALE, cause);
+  assert.equal(errorCode(err), 'stale');
+  assert.equal(isErrorCode(err, ErrorCode.STALE), true);
+  assert.equal(isErrorCode(err, ErrorCode.BROKEN), false);
+  assert.equal(err.cause, cause);
+  assert.equal(errorCode(null), undefined);
+  assert.equal(errorCode('stale'), undefined);
+  assert.equal(errorCode({ code: 123 }), undefined);
+});
+
+test('TailBuffer: adoptShift, appendFlat, setClosed, snapshot/restore, toCandleTail và loadPersisted kiểm định nghiêm ngặt', () => {
+  const tail = new TailBuffer();
+  tail.setClosed(0, [100, 110, 95, 105], 0);
+  tail.appendFlat(105);
+  tail.form = { t: 2000, closed: false, idle: 0, px: [105, 120, 100, 115] };
+  assert.equal(tail.closedCount, 2);
+  assert.equal(tail.totalCount, 3);
+
+  const packed = tail.toCandleTail();
+  assert.ok(packed);
+  assert.deepEqual([...packed.px], [100, 110, 95, 105, 105, 105, 105, 105, 105, 120, 100, 115]);
+  assert.deepEqual([...packed.idle], [0, 1, 0]);
+  assert.equal(packed.form, true);
+
+  const snap = tail.snapshot();
+  tail.kept = 2;
+  tail.setClosed(2, [115, 130, 110, 125], 0);
+  tail.restore(snap, 0);
+  assert.equal(tail.kept, 2);
+  tail.restore(snap, 1);
+  assert.deepEqual(tail.px, [105, 105, 105, 105]);
+  assert.deepEqual(tail.idle, [1]);
+  assert.equal(tail.form?.t, 2000);
+  assert.equal(tail.kept, 0);
+
+  tail.restore(snap, -2);
+  assert.deepEqual(tail.px, []);
+  assert.deepEqual(tail.idle, []);
+
+  // Kiểm tra adoptShift dương và âm đặt lại kept = 0.
+  tail.setClosed(0, [200, 210, 190, 205], 0);
+  tail.setClosed(1, [205, 220, 200, 215], 0);
+  tail.kept = 2;
+  tail.adoptShift(1);
+  assert.deepEqual(tail.px, [205, 220, 200, 215]);
+  assert.equal(tail.kept, 0);
+  tail.adoptShift(-1);
+  assert.equal(tail.closedCount, 0);
+
+  // Kiểm tra loadPersisted chấp nhận bản hợp lệ và từ chối bản hỏng.
+  const ok = tail.loadPersisted(
+    { t: 1000, digits: 2, px: Int32Array.of(100, 110, 95, 105, 105, 105, 105, 105), idle: Uint8Array.of(0, 1) },
+    2,
+    105,
+    () => 1,
+  );
+  assert.equal(ok, true);
+  assert.deepEqual(tail.px, [105, 105, 105, 105]);
+  assert.equal(tail.kept, 1);
+
+  const badTail = new TailBuffer();
+  assert.equal(
+    badTail.loadPersisted(
+      { t: 1000, digits: 2, px: Int32Array.of(100, 110, 95, 105), idle: Uint8Array.of(1) },
+      2,
+      100,
+      () => 0,
+    ),
+    false,
+    'nến idle=1 không phẳng phải bị từ chối',
+  );
+  assert.equal(badTail.closedCount, 0);
+});
+
+test('Mọi giá trị enum BreakoutSide, FvgDirection, RoundProximity đều khớp nhãn hiển thị trong ui/format.js', () => {
+  for (const side of Object.values(BreakoutSide)) {
+    const out = signs({ sweep: { side, at: 0.5 }, session: side, day: side }, '5m', 0);
+    assert.equal(out.length, 3);
+    for (const [, text] of out) assert.ok(text.length > 0, `thiếu nhãn cho BreakoutSide=${side}`);
+  }
+  for (const fvg of Object.values(FvgDirection)) {
+    const [[, text]] = signs({ fvg }, '5m', 0);
+    assert.ok(text.length > 0, `thiếu nhãn cho FvgDirection=${fvg}`);
+  }
+  for (const round of Object.values(RoundProximity)) {
+    const [[, text]] = signs({ round }, '5m', 0);
+    assert.ok(text.length > 0, `thiếu nhãn cho RoundProximity=${round}`);
+  }
+});
+
+test('CandleDocument: chỉnh mức OHLC giữ đúng bất biến, hỗ trợ thêm/xoá/đảo chiều và hoàn tác độc lập với DOM', () => {
+  const makeCandles = n => Array.from({ length: n }, (_, i) => ({
+    x: 10 + i * 12,
+    o: 100 + i,
+    h: 110 + i,
+    l: 90 + i,
+    c: 105 + i,
+    guess: true,
+  }));
+  const sheet = { image: null, candles: makeCandles(5), pitch: 12, width: 8 };
+  const doc = new CandleDocument(sheet);
+
+  // Không cho xoá khi còn đúng 5 nến tối thiểu.
+  assert.equal(doc.canDelete, false);
+  assert.equal(doc.removeAt(2), null);
+
+  // Chèn thêm nến thứ 6 rồi xoá lại được.
+  const addedIdx = doc.insertAfter(2);
+  assert.equal(addedIdx, 3);
+  assert.equal(sheet.candles.length, 6);
+  assert.equal(sheet.candles[3].x, (sheet.candles[2].x + sheet.candles[4].x) / 2);
+  assert.equal(doc.canDelete, true);
+
+  // Đảo chiều nến và kiểm bất biến OHLC khi kéo mức giá vượt biên.
+  assert.equal(doc.flip(0), true);
+  assert.deepEqual([sheet.candles[0].o, sheet.candles[0].c, sheet.candles[0].guess], [105, 100, false]);
+
+  const c = sheet.candles[0];
+  doc.adjustLevel(c, false, 0, 50); // kéo Cao xuống thấp hơn đỉnh thân -> bị chặn ở đỉnh thân
+  assert.equal(c.h, Math.max(c.o, c.c));
+  doc.adjustLevel(c, false, 3, 200); // kéo Thấp lên cao hơn đáy thân -> bị chặn ở đáy thân
+  assert.equal(c.l, Math.min(c.o, c.c));
+  doc.adjustLevel(c, false, 1, 200); // kéo đỉnh thân lên cao hơn Cao -> Cao phải nâng theo
+  assert.equal(c.h, 200);
+  // Giá trị không hữu hạn (NaN/Infinity) bị bỏ qua, không làm hỏng nến.
+  const beforeBad = { ...c };
+  doc.adjustLevel(c, false, 0, NaN);
+  doc.adjustLevel(c, false, 1, Infinity);
+  doc.adjustLevel(c, false, 3, -Infinity);
+  assert.deepEqual(c, beforeBad);
+
+  // Hoàn tác khôi phục đúng trạng thái trước flip và trước insertAfter.
+  assert.equal(doc.popUndo(), 0);
+  assert.equal(sheet.candles[0].o, 100);
+  assert.equal(doc.popUndo(), 2);
+  assert.equal(sheet.candles.length, 5);
+  assert.equal(doc.popUndo(), null);
+
+  // Giới hạn ngăn xếp hoàn tác ở 50 bước.
+  for (let i = 0; i < 65; i++) doc.save(0);
+  assert.equal(doc.history.length, 50);
+});
