@@ -237,6 +237,97 @@ test('AuthService chống dò mật khẩu, tự khoá khi không thao tác và 
   }
 });
 
+test('đồng bộ đa tab AuthService: nhận sự kiện wipe kể cả khi tab đang khoá hoặc đang xác thực dở, và huỷ signIn đang chạy khi tab khác khoá', async () => {
+  const prevBc = globalThis.BroadcastChannel;
+  const prevStorage = globalThis.localStorage;
+  const prevDoc = globalThis.document;
+  const prevAdd = globalThis.addEventListener;
+  const store = makeStorage({ 'nen.mode': '"photo"' });
+  globalThis.localStorage = /** @type {Storage} */ (/** @type {unknown} */ (store));
+  globalThis.addEventListener = () => {};
+  globalThis.document = /** @type {Document} */ (/** @type {unknown} */ ({ hidden: false, addEventListener() {} }));
+
+  /** @type {Array<{ onmessage: ((ev: { data: unknown }) => void) | null }>} */
+  const channels = [];
+  class FakeBroadcastChannel {
+    /** @type {((ev: { data: unknown }) => void) | null} */
+    onmessage = null;
+    constructor() { channels.push(this); }
+    postMessage() {}
+  }
+  globalThis.BroadcastChannel = /** @type {typeof BroadcastChannel} */ (/** @type {unknown} */ (FakeBroadcastChannel));
+
+  const fakeKey = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+  const locked = [];
+  /** @type {(() => void) | null} */
+  let releaseVerify = null;
+  let deferVerify = false;
+
+  try {
+    const auth = new AuthService({
+      listen: true,
+      idleMs: 0,
+      onLock: reason => locked.push(reason),
+      verify: async (u, p) => {
+        if (deferVerify) await new Promise(resolve => { releaseVerify = resolve; });
+        return u === DEMO_USER && p === DEMO_PASS ? { ok: true, key: fakeKey } : { ok: false, key: null };
+      },
+    });
+    assert.equal(channels.length, 1, 'AuthService(listen: true) phải mở kênh BroadcastChannel');
+    const dispatch = (/** @type {string} */ topic, /** @type {unknown} */ body) => {
+      for (const ch of channels) ch.onmessage?.({ data: { topic, body } });
+    };
+
+    // 1. Tab B từng đăng nhập rồi khoá thủ công (!signedIn). Tab A bấm xoá dữ liệu máy ('wipe'):
+    //    Tab B vẫn phải nhận onLock('wipe') để đánh dấu needsReopen=true và dọn dữ liệu tải trước.
+    assert.equal((await auth.signIn(DEMO_USER, DEMO_PASS)).ok, true);
+    await auth.signOut('manual', false);
+    assert.deepEqual(locked, ['manual']);
+
+    dispatch('khoa', 'manual');
+    await new Promise(ok => setImmediate(ok));
+    assert.deepEqual(locked, ['manual'], 'tab đã khoá không được gọi lại onLock khi tab khác chỉ khoá thường');
+
+    dispatch('khoa', 'wipe');
+    await new Promise(ok => setImmediate(ok));
+    assert.deepEqual(locked, ['manual', 'wipe'], 'tab đã khoá vẫn phải nhận onLock("wipe") khi tab khác xoá dữ liệu máy');
+    assert.equal(prefs.isEncrypted(), false);
+
+    // 2. Tab B đang xác thực signIn() dở (busy=true, signedIn=false) thì Tab A phát 'wipe':
+    //    lượt signIn() phải bị huỷ, không mở khoá prefs hay vào phiên đã bị xoá.
+    deferVerify = true;
+    const signInDuringWipe = auth.signIn(DEMO_USER, DEMO_PASS);
+    while (!releaseVerify) await new Promise(ok => setImmediate(ok));
+    dispatch('khoa', 'wipe');
+    releaseVerify();
+    releaseVerify = null;
+    const wipeRaceRes = await signInDuringWipe;
+    assert.equal(wipeRaceRes.ok, false, 'signIn đang chờ xác thực phải bị huỷ ngay khi tab khác phát wipe');
+    assert.equal(auth.signedIn, false);
+    assert.equal(prefs.isEncrypted(), false);
+    assert.deepEqual(locked, ['manual', 'wipe', 'wipe']);
+
+    // 3. Tab B đang xác thực signIn() dở thì Tab A phát khoá thường ('manual'):
+    //    lượt signIn() phải bị huỷ, không vượt rào vào phiên, nhưng không gọi thừa onLock vì chưa từng mở phiên.
+    const signInDuringLock = auth.signIn(DEMO_USER, DEMO_PASS);
+    while (!releaseVerify) await new Promise(ok => setImmediate(ok));
+    dispatch('khoa', 'manual');
+    releaseVerify();
+    releaseVerify = null;
+    const lockRaceRes = await signInDuringLock;
+    assert.equal(lockRaceRes.ok, false, 'signIn đang chạy phải bị huỷ khi tab khác phát lệnh khoá phiên');
+    assert.equal(auth.signedIn, false);
+    assert.equal(prefs.isEncrypted(), false);
+    assert.deepEqual(locked, ['manual', 'wipe', 'wipe']);
+  } finally {
+    prefs.lock();
+    globalThis.BroadcastChannel = prevBc;
+    globalThis.localStorage = prevStorage;
+    globalThis.document = prevDoc;
+    if (prevAdd === undefined) delete globalThis.addEventListener; else globalThis.addEventListener = prevAdd;
+  }
+});
+
 test('AuthGate chặn màn hình chính trước khi đăng nhập, mở khoá khi đúng tài khoản và khoá lại sạch sẽ', async () => {
   const stubEl = () => ({
     hidden: false, disabled: false, value: '', type: 'password', textContent: '', style: {},

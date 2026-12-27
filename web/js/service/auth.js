@@ -43,7 +43,10 @@ export class AuthService {
     this.#onLock = onLock; this.idleMs = idleMs; this.#now = now; this.#verify = verify; this.#sync = listen;
     this.#memLock = readLockState(this.#now());
     if (listen) {
-      hear(TAB_TOPIC, body => { if (this.#signedIn) void this.signOut(body === 'wipe' ? 'wipe' : 'tab', false); });
+      hear(TAB_TOPIC, body => {
+        if (body === 'wipe') void this.signOut('wipe', false);
+        else if (this.#signedIn || this.#busy) void this.signOut('tab', false);
+      });
       hear(FAIL_TOPIC, body => { const at = this.#now(); this.#memLock = mergeLockState(this.#memLock, parseLockState(body, at), at); });
       onWake(() => this.#checkIdle());
     }
@@ -120,7 +123,7 @@ export class AuthService {
     this.#signedIn = false; this.#username = ''; this.#lastActive = 0;
     clearJournal();
     if (broadcast && this.#sync) say(TAB_TOPIC, reason);
-    if (was) this.#onLock(reason);
+    if (was || reason === 'wipe') this.#onLock(reason);
     if (reason !== 'wipe') await prefs.flush();
     if (seq === this.#session) prefs.lock();
   }

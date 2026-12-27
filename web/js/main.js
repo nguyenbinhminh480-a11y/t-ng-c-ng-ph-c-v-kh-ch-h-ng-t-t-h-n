@@ -36,6 +36,20 @@ function startPrewarm() {
   return prewarmPromise;
 }
 
+function dropPrewarm() {
+  const stale = prewarmPromise;
+  prewarmPromise = null;
+  if (!stale) return;
+  void (async () => {
+    try {
+      const warm = await stale;
+      warm.feeds.destroy?.();
+      warm.pool.stop();
+      warm.reader.stop();
+    } catch { /* phiên tải trước đã lỗi sẵn nên không còn tài nguyên cần dọn */ }
+  })();
+}
+
 addEventListener('error', e => oops(e.error ?? e.message, 'trang'));
 addEventListener('unhandledrejection', e => oops(e.reason, 'trang'));
 
@@ -43,7 +57,7 @@ addEventListener('unhandledrejection', e => oops(e.reason, 'trang'));
 const auth = new AuthService({
   onLock: reason => {
     runtime?.stop();
-    if (reason === 'wipe') { needsReopen = true; prewarmPromise = null; }
+    if (reason === 'wipe') { needsReopen = true; dropPrewarm(); }
     gate?.lock(reason);
   },
 });
@@ -76,8 +90,9 @@ await gate.waitUnlock();
 // Phần lớn mã tải ở đây. Thiếu một tệp thì guard.js nói ra, nên tải xong mới báo là trang đã chạy được.
 const { bootMatchScreen } = await loadMatchModule();
 window.started?.();
-const pendingPrewarm = needsReopen ? null : prewarmPromise;
-prewarmPromise = null;
+let pendingPrewarm = null;
+if (needsReopen) dropPrewarm();
+else { pendingPrewarm = prewarmPromise; prewarmPromise = null; }
 needsReopen = false;
 runtime = await bootMatchScreen({
   prefs, demo, free, worker, dataUrl,
