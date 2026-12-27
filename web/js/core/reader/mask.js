@@ -161,6 +161,14 @@ function tag({ w, h, d }, bg, past) {
     const box = boxes.find(o => Math.abs(o.x0 - from) <= 3 && Math.abs(o.x1 - x) <= slip && y - o.y1 <= rise && near(p, o.p));
     if (box) { box.last = y === box.y1 + 1 ? box.last + 1 : 1; if (box.last === y - box.y0 + 1) box.first = box.last; box.y1 = y; box.rows++; } else boxes.push({ p, x0: from, x1: x, y0: y, y1: y, rows: 1, first: 1, last: 1 }); // first, last: số hàng kín liền nhau ở trên cùng và dưới cùng
   }
+  // Thân cây cuối cùng màu và dính liền vào nhãn thì nửa trên và nửa dưới của nhãn bắt đầu ở hai cột khác nhau: ghép lại, mép trái là mép nằm phía trong.
+  const half = boxes.filter(o => o.first >= 2);
+  /** ngay ngoài mép trái của nửa này là nền, không phải chữ trong nhãn @param {{ x0: number, y0: number, y1: number }} o */
+  const clear = ({ x0, y0, y1 }) => { let n = 0; for (let y = y0; y <= y1; y++) if (apart(d, 4 * (y * w + x0 - 3), bg) < NEAR) n++; return n >= (y1 - y0 + 1) * 0.8; };
+  for (const a of half) for (const b of half) {
+    const size = Math.min(a.x1 - a.x0, b.x1 - b.x0), x0 = Math.max(a.x0, b.x0), free = a.x0 > b.x0 ? a : b;
+    if (b.y0 > a.y1 && b.y0 - a.y1 <= Math.max(least, size * 0.3) && x0 - Math.min(a.x0, b.x0) > 3 && Math.abs(a.x1 - b.x1) <= Math.max(3, size * 0.04) && near(a.p, b.p) && clear(free)) boxes.push({ ...a, x0, y1: b.y1, rows: a.rows + b.rows, last: b.last });
+  }
   const real = boxes.filter(o => { const tall = o.y1 - o.y0 + 1; return o.x0 >= past && tall >= 7 && o.first >= 2 && o.last >= 2 && tall - o.rows >= tall * 0.25; });
   return real.length ? Math.min(...real.map(o => o.x0)) : w;
 }

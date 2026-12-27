@@ -1,6 +1,6 @@
 // Bằng chứng của một ô nhịp. Mỗi hàng cho điểm cho ba khả năng: ngoài nến, râu, thân. Điểm ảnh của thứ khác (đường MA, chữ, vạch giá)
 // không cho điểm bên nào. Nến là cách chia "ngoài, râu, thân, râu, ngoài" có tổng điểm cao nhất.
-import { median } from './color.js';
+import { dot, len2, median, minus } from './color.js';
 
 /** @typedef {import('./paint.js').Paint} Paint */
 
@@ -18,6 +18,7 @@ function reach({ out, wick, body, up, down, high, low }, rows) {
 }
 
 export class Evidence {
+  /** @type {[null, Map<number, [number, number]>, Map<number, [number, number]>]} */ #mix = [null, new Map(), new Map()]; // #unmix nhớ theo màu
   /** @param {Paint} paint */
   constructor(paint) {
     const n = paint.rows + 1;
@@ -29,7 +30,7 @@ export class Evidence {
   }
 
   /** nến có thể lệch mấy cột so với nhịp đều @returns {number} */
-  #slack() { const { p, bw } = this.paint; return Math.max(1, Math.min(2, Math.max(Math.round(p * 0.12), Math.floor((p - bw) / 3)))); }
+  #slack() { const { p, bw, exact } = this.paint; return exact ? 0 : Math.max(1, Math.min(2, Math.max(Math.round(p * 0.12), Math.floor((p - bw) / 3)))); }
 
   /** Nến được làm tròn theo điểm ảnh nên có thể lệch một, hai cột so với nhịp đều: chọn chỗ mực nằm trong nhiều nhất, tràn ra ngoài ít nhất.
    * says: bằng chứng ở từng độ lệch, để phân xử khi mực hoà nhau. @param {number} slot @param {number} high @param {number} low @param {Map<number, number>} [says] @returns {number} */
@@ -85,7 +86,7 @@ export class Evidence {
     const sum = [0, 0, 0]; let n = 0; // mực trong nét râu nếu nét lệch trái một cột, không lệch, lệch phải một cột
     for (let i = 0; i < rows; i++) {
       const at = i * w + L, blank = /** @type {number} */ (gap[at]); // hai bên râu phải là nền
-      if (blank < w0 - pad || blank >= bw || /** @type {number} */ (gap[at + w1 + 1 + pad]) < bw - w1 - 1 - pad) continue;
+      if (blank < Math.max(1, w0 - pad - 1) || blank >= bw || /** @type {number} */ (gap[at + w1 + 1 + pad]) < bw - w1 - 1 - pad) continue;
       let on = false;
       for (let j = w0 - 1; j <= w1 + 1; j++) {
         const q = (y0 + i) * w + L + j, t = Math.max(paint.stem(q, 1), paint.stem(q, 2));
@@ -106,51 +107,99 @@ export class Evidence {
     const { paint, full, ring } = this, { out, wick, body } = this.k[k], { w, y0, rows, bw, gap, line, thick } = paint, w0 = paint.w0 + lean, w1 = paint.w1 + lean, hollow = this.hollow[k];
     const blank = hollow && paint.shared; // loại nến kia đặc và cùng màu viền: ruột có mực của loại nào thì cũng không phải nến rỗng
     const pale = paint.pale[k], floor = this.#floor(slot), inside = L >= 0 && L + bw <= w;
-    const slack = bw > 6 ? 1 : 0;
+    const from = Math.max(0, L), wide = L + w0 >= 0 && L + w1 < w ? Math.min(w, L + bw) - from : Infinity; // phần nhìn thấy của cây; mép ảnh cắt mất cả cột râu thì không nói được hàng nào trống
+    const slack = bw > 6 ? 1 : 0, crisp = paint.crisp[k], veil = paint.veil?.slot === slot ? paint.veil : null;
     /** @param {number} j */
     const side = j => (j < w0 || j > w1) && (hollow ? j <= 1 || j >= bw - 2 : j < w0 - slack || j > w1 + slack);
     /** @type {number[]} */ const sides = [];
     /** @type {number[]} */ const spine = []; // cột nói về thân, và cột của râu
     for (let j = 0; j < bw; j++) if (L + j >= 0 && L + j < w) { if (side(j)) sides.push(L + j); else if (j >= w0 && j <= w1) spine.push(L + j); }
+    const cracks = paint.p - bw < 2 ? [] : [L - 2, L - 1, L + bw, L + bw + 1].filter(x => x >= 0 && x < w); // khe hai bên cây
     const all = sides.length, bare = hollow || all ? -1 : 0, core = hollow && inside && w0 > 3 ? L + 2 : -1; // core: một cột trong ruột nến rỗng, không dính viền hay râu
     let po = 0, pw = 0, pb = 0;
     for (let i = 0; i < rows; i++) {
       let W = -1, B = bare; // hàng chỉ có nền: chắc chắn ở ngoài nến
-      if (inside && /** @type {number} */ (gap[i * w + L]) >= bw) {
-        let end = i + 1; while (end < rows && /** @type {number} */ (gap[end * w + L]) >= bw) end++;
-        const none = this.#pierced(k, L, i, end) ? 0 : VOID * thick, b = BODY * B, o = -W - b, v = W - b - IDLE - none, t = (hollow ? b - W : W + b) - none;
+      if (/** @type {number} */ (gap[i * w + from]) >= wide) {
+        let end = i + 1; while (end < rows && /** @type {number} */ (gap[end * w + from]) >= wide) end++;
+        const none = inside && this.#pierced(k, L, i, end) ? 0 : VOID * thick, b = BODY * B, o = -W - b, v = W - b - IDLE - none, t = (hollow ? b - W : W + b) - none;
         for (; i < end; i++) { out[i + 1] = po += o; wick[i + 1] = pw += v; body[i + 1] = pb += t; if (hollow) { full[i + 1] = /** @type {number} */ (full[i]) + W + b - none; ring[i + 1] = /** @type {number} */ (ring[i]); } }
         i--; continue;
       }
-      const at = (y0 + i) * w; let ink = -1, clean = false, dark = false, sum = 0, n = 0;
+      const at = (y0 + i) * w; let ink = -1, clean = false, dark = false, sum = 0, n = 0, least = 1, most = 0;
       for (let j = 0; j < spine.length; j++) {
         const x = at + /** @type {number} */ (spine[j]), a = blank ? Math.max(paint.solid(x, 1), paint.solid(x, 2)) : paint.solid(x, k), off = paint.off, b = paint.stem(x, k);
         let t = Math.max(a, b);
         if (next && t >= 0) t = Math.min(1, t + Math.max(0, paint.solid(x + next, k), paint.stem(x + next, k)));
-        if (t < 0) dark = true; else if (t > ink) { ink = t; clean = (a >= b ? off : paint.off) < 0.02; }
+        if (t < 0) dark = true; else if (t > ink) { ink = t; clean = (a > b ? off : a < b ? paint.off : Math.min(off, paint.off)) < 0.02; }
       }
-      for (let j = 0; j < all; j++) { const t = paint.solid(at + /** @type {number} */ (sides[j]), k); if (t >= 0) { n++; sum += t; } }
+      for (let j = 0; j < all; j++) { const t = paint.solid(at + /** @type {number} */ (sides[j]), k); if (t >= 0) { n++; sum += t; if (t < least) least = t; if (t > most) most = t; } }
       W = ink < 0 || (dark && ink < 0.5) ? 0 : sure(ink);
       const mean = hollow ? Math.min(this.#edge(k, at, L, L + 1), this.#edge(k, at, L + bw - 2, L + bw - 1)) : sum / n, share = hollow ? 1 : n / all; // nến rỗng: viền trái và viền phải cùng phải có mực
-      if (Number.isNaN(mean)) B = 0;
-      else if (pale.some(p => Math.abs(mean - p) < 0.13) && !(core >= 0 && paint.solid(at + core, k) < mean * 0.4)) { B = -share; if (ink >= 0) W = sure((ink - mean) / (1 - mean)); } // cột khối lượng phía sau
-      else B = sure(mean) * share;
+      const behind = most - least < 0.3 && pale.some(p => Math.abs(mean - p) < 0.13) && !(core >= 0 && paint.solid(at + core, k) < mean * 0.4) && (!crisp || sides.every(x => paint.solid(at + x, k) < 0 || paint.own(at + x, k))); // hàng này có cột khối lượng: hai bên râu đúng sắc của nến, nhạt đều
+      B = Number.isNaN(mean) ? 0 : behind ? -share : sure(mean) * share;
+      if (behind) W = this.#over(k, at, spine, sides, mean);
       if (W > 0 && !clean && all && all - n >= all * 0.3) W = 0; // một đường khác cắt ngang hàng này: không chắc điểm giữa là râu
+      if (crisp && !behind && (dark || (ink > 0.17 && !clean))) W = this.#beneath(k, at, spine);
       if (i >= floor && B > 0) { W = 0; B = -1; } // cột khối lượng đặc màu
-      if (line[i]) { if (W > 0) W = 0; if (B > 0) B = 0; }
+      if (veil?.on[i]) W = behind ? 0 : sure(/** @type {number} */ (veil.ink[i])); // nét đứt che râu; màu của nét đã học trên nền trống nên có cột khối lượng thì không biết
+      if (B > 0 && cracks.length && cracks.every(x => paint.solid(at + x, k) > 0.7)) W = B = 0; // mực kín cả hai khe thì là nhãn, logo hay mảng màu, không phải thân nến
+      if (line[i] && !(paint.p - bw >= 2 && gap[i * w + L - 1] && gap[i * w + L + bw])) { if (W > 0) W = 0; if (B > 0) B = 0; } // hai bên cây trống thì vạch ngang không đi qua cây này
       const b = BODY * B; po += -W - b; pw += W - b - IDLE; pb += hollow ? b - W : W + b; // nến rỗng thì ruột phải trống
       out[i + 1] = po; wick[i + 1] = pw; body[i + 1] = pb;
       if (hollow) { full[i + 1] = /** @type {number} */ (full[i]) + W + b; ring[i + 1] = /** @type {number} */ (ring[i]) + (W > 0 && B > 0 ? 2 * W : 0); } // hàng này là viền trên, viền dưới, kín mực như nến đặc
     }
   }
 
-  /** Nến rỗng tô ruột bằng màu nền thì có khe mà vẫn là một cây: vạch giá cùng màu nền cắt ngang, hay thân mỏng quá nên không được vẽ. Khe đó không dày hơn nét râu, ngay trên và ngay dưới vẫn là màu râu.
+  /** Đường khác đi qua râu trong ảnh không bị nén: màu của mỗi điểm là phép pha đúng giữa nền, râu và đường ấy, nên giải ngược được đường ấy phủ bao nhiêu và phần còn hở là râu hay là nền.
+   * @param {1 | 2} k @param {number} at @param {readonly number[]} spine @returns {number} điểm của râu, 0 khi bị phủ kín */
+  #beneath(k, at, spine) {
+    const { px } = this.paint, known = this.#mix[k]; let sum = 0, all = 0;
+    for (const x of spine) {
+      const c = /** @type {number} */ (px[at + x]); let mix = known.get(c); if (!mix) known.set(c, mix = this.#unmix(k, at + x));
+      const [free, ink] = mix, t = ink / free; if (free < 0.2 || (t > 0.1 && t < 0.5)) continue;
+      sum += free * sure(t); all += free;
+    }
+    return all ? sum / all * Math.min(1, all) : 0;
+  }
+
+  /** Một điểm là bao nhiêu phần không bị đường khác phủ, bao nhiêu phần râu. Cách pha nào lệch ít nhất thì đúng; cách nào cũng lệch quá một phần trăm thì coi như bị phủ kín.
+   * @param {1 | 2} k @param {number} q @returns {[number, number]} */
+  #unmix(k, q) {
+    const { u, l2, rivals = [] } = this.paint.wick[k], s = this.paint.diff(q), us = dot(u, s); let least = 0.01 * l2, cover = 1, ink = 0;
+    if (us < 1.2 * l2) { const r = len2(s) - us * us / l2; if (r < least) { least = r; cover = 0; ink = us / l2; } }
+    for (const { u: z, l2: zl, dim } of rivals) { // s = a·z + b·u
+      const zu = dot(z, u), zs = dot(z, s), det = zl * l2 - zu * zu; if (det < 0.03 * zl * l2) continue;
+      const a = (zs * l2 - us * zu) / det, b = (us * zl - zs * zu) / det; if (a < 0.03 || a > 1.1 || b < -0.1 || b > 1.1) continue;
+      const r = len2(s) - 2 * (a * zs + b * us) + a * a * zl + 2 * a * b * zu + b * b * l2; if (r < least - 1e-9) { least = r; cover = dim ? 1 : Math.min(1, a); ink = b; }
+    }
+    return [1 - cover, ink];
+  }
+
+  /** Cột khối lượng nhạt cỡ pale phủ lên râu: có râu thì cột râu ngả về màu râu hơn hai bên, đúng bằng phần mà màu nhạt còn để lại.
+   * @param {1 | 2} k @param {number} at @param {readonly number[]} spine @param {readonly number[]} sides @param {number} pale @returns {number} điểm của râu */
+  #over(k, at, spine, sides, pale) {
+    const { u, l2 } = this.paint.wick[k];
+    /** @param {number | undefined} x */
+    const ink = x => dot(this.paint.diff(at + /** @type {number} */ (x)), u);
+    return sure((Math.max(...spine.map(ink)) - (ink(sides[0]) + ink(sides[sides.length - 1])) / 2) / (l2 * (1 - pale)));
+  }
+
+  /** Nến rỗng tô ruột bằng màu nền thì có khe mà vẫn là một cây: vạch giá cùng màu nền cắt ngang, hay thân mỏng quá nên không được vẽ. Ngay trên và ngay dưới khe vẫn là cùng một màu râu,
+   * còn mũi tên chỉ giá cao nhất, thấp nhất ở sát đầu râu đen thì xanh đen.
+   * Khe dày hơn nét râu, tới hai nét, thì phải là của thân không được vẽ: cây đã có thân ngay trên hay ngay dưới khe thì đó là khe của mũi tên chỉ giá cao nhất, thấp nhất.
    * @param {1 | 2} k @param {number} L @param {number} from @param {number} to */
   #pierced(k, L, from, to) {
-    const { paint, hollow } = this, { w, w0, w1, bw, y0, rows } = paint, most = w1 - w0 + 1; if (to - from > most || !(hollow[1] || hollow[2])) return false;
-    /** @param {number} a @param {number} b */
-    const inked = (a, b) => { for (let i = Math.max(0, a); i < b && i < rows; i++) for (let x = L; x < L + bw; x++) if (paint.stem((y0 + i) * w + x, k) > 0.9) return true; return false; };
-    return inked(from - most, from) && inked(to, to + most);
+    const { paint, hollow } = this, { w, w0, w1, bw, y0, rows, gap } = paint, most = w1 - w0 + 1; if (to - from > 2 * most || !(hollow[1] || hollow[2])) return false;
+    /** đi từ hàng i theo hướng step tới hết mực có gặp thân không @param {number} i @param {number} step */
+    const body = (i, step) => { for (; i >= 0 && i < rows; i += step) { const blank = /** @type {number} */ (gap[i * w + L]); if (blank >= bw) return false; if (blank < w0 - 1) return true; } return false; };
+    if (to - from > most && (body(from - 1, -1) || body(to, 1))) return false;
+    /** những màu đậm như râu ở các hàng [a, b) @param {number} a @param {number} b */
+    const inks = (a, b) => {
+      /** @type {Map<number, RgbTuple>} */ const seen = new Map();
+      for (let i = Math.max(0, a); i < b && i < rows; i++) for (let q = (y0 + i) * w + L; q < (y0 + i) * w + L + bw; q++) if (paint.stem(q, k) > 0.9) seen.set(/** @type {number} */ (paint.px[q]), paint.diff(q));
+      return [...seen.values()];
+    };
+    const below = inks(to, to + most), near = 0.008 * paint.wick[k].l2; return inks(from - most, from).some(a => below.some(b => len2(minus(a, b)) < near));
   }
 
   /** Mực của viền trái hay viền phải nến rỗng trên một hàng, NaN khi bị che. @param {1 | 2} k @param {number} at @param {number} from @param {number} to */

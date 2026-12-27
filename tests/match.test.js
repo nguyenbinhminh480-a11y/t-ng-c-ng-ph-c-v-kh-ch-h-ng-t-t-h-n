@@ -101,7 +101,8 @@ test('gom kết quả các khối: khối nào về trước cũng ra đúng dan
   }
 });
 
-// Cắt một dãy thành nhiều khối như kho nến, quét từng khối theo thứ tự bất kỳ rồi gom.
+// Cắt một dãy thành nhiều khối như kho nến, quét từng khối theo thứ tự bất kỳ rồi gom. Hai đường quét cùng một đề nên dùng chung lời giải vét cạn.
+const told = [];
 both('quét từng khối rồi gom thì ra đúng danh sách của cả dãy, dù các đoạn sát nhau nối dài qua nhiều khối', put => {
   const r = dice(21);
   let sent = 0, near = 0;
@@ -116,7 +117,7 @@ both('quét từng khối rồi gom thì ra đúng danh sách của cả dãy, d
       got.add([...hits, ...edges].map(h => ({ store: 'x', tf: '1h', i: first + h.i, score: h.score })));
       sent += edges.length; near += Math.min(size, count - n + 1 - first);
     }
-    assert.deepEqual(got.list().map(h => h.i), best(allScores(sample, whole), n, keep).map(h => h.i), `lượt ${round}: mẫu ${n} nến, khối ${size} nến, giữ ${keep}`);
+    assert.deepEqual(got.list().map(h => h.i), told[round] ??= best(allScores(sample, whole), n, keep).map(h => h.i), `lượt ${round}: mẫu ${n} nến, khối ${size} nến, giữ ${keep}`);
   }
   assert.ok(sent < near / 3, `gửi đi ${sent} trên ${near} đoạn: phải bỏ được những đoạn mà khối bên cạnh không làm thay đổi nổi`);
 });
