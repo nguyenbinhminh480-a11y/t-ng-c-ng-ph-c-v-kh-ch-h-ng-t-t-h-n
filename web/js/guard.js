@@ -7,9 +7,13 @@ window.early = { [menu]: fetch(menu, { cache: 'no-cache', signal: AbortSignal.ti
 /** 2. Nếu mã chính không tải được, hay hỏng ngay lúc đầu (ví dụ trình duyệt còn giữ vài tệp của bản cũ), thì nói ra thay vì để trang
  *    đứng im ở "Đang mở dữ liệu nến…". Mã chính gọi started() khi đã chạy được.
  * @param {Event} e */
+let shown = false;
+/** @param {Event} e */
 function broken(e) {
+  if (shown) return;
   const target = e.target;
-  if (target !== window && !(target instanceof Element && target.tagName === 'SCRIPT')) return; // phông chữ hay ảnh hỏng thì trang vẫn dùng được
+  if (e.type === 'error' && target !== window && !(target instanceof Element && target.tagName === 'SCRIPT')) return; // phông chữ hay ảnh hỏng thì trang vẫn dùng được
+  shown = true;
   const st = document.getElementById('status');
   if (st) st.textContent = 'Không mở được trang';
   const gate = document.getElementById('auth-gate');
@@ -22,5 +26,9 @@ function broken(e) {
   again.type = 'button'; again.textContent = 'Tải lại trang'; again.onclick = () => void gone.then(() => location.reload()); box.append(' ', again); // trang đã cài ra màn hình chính thì không có nút tải lại của trình duyệt
   box.hidden = false;
 }
-window.started = () => removeEventListener('error', broken, true);
+window.started = () => {
+  removeEventListener('error', broken, true);
+  removeEventListener('unhandledrejection', broken);
+};
 addEventListener('error', broken, true);
+addEventListener('unhandledrejection', broken);

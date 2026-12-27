@@ -290,7 +290,7 @@ test('AuthGate chặn màn hình chính trước khi đăng nhập, mở khoá k
     els['auth-toggle'].onclick();
     assert.equal(els['auth-pass'].type, 'password');
 
-    // Nhập sai -> vẫn khoá và xoá ô mật khẩu
+    // Nhập sai -> vẫn khoá, đánh dấu aria-invalid và xoá ô mật khẩu
     els['auth-user'].value = DEMO_USER;
     els['auth-pass'].value = 'sai';
     els['auth-form'].onsubmit({ preventDefault() {} });
@@ -298,8 +298,10 @@ test('AuthGate chặn màn hình chính trước khi đăng nhập, mở khoá k
     assert.equal(els['view-match'].hidden, true);
     assert.equal(els['auth-pass'].value, '');
     assert.equal(els['auth-err'].hidden, false);
+    assert.equal(els['auth-user'].getAttribute('aria-invalid'), 'true');
+    assert.equal(els['auth-pass'].getAttribute('aria-invalid'), 'true');
 
-    // Nhập đúng -> mở khoá màn chính và hiện tên tài khoản
+    // Nhập đúng -> mở khoá màn chính, xoá aria-invalid và hiện tên tài khoản
     const wait = gate.waitUnlock();
     els['auth-user'].value = DEMO_USER;
     els['auth-pass'].value = DEMO_PASS;
@@ -309,6 +311,8 @@ test('AuthGate chặn màn hình chính trước khi đăng nhập, mở khoá k
     assert.equal(els['view-match'].hidden, false);
     assert.equal(els['auth-gate'].hidden, true);
     assert.equal(els['sec-user'].textContent, DEMO_USER);
+    assert.equal(els['auth-user'].getAttribute('aria-invalid'), 'false');
+    assert.equal(els['auth-pass'].getAttribute('aria-invalid'), 'false');
 
     // Khoá lại -> ẩn màn chính, hiện thông báo tự khoá
     gate.lock('idle');
@@ -320,3 +324,481 @@ test('AuthGate chặn màn hình chính trước khi đăng nhập, mở khoá k
     if (prevAdd === undefined) delete globalThis.addEventListener; else globalThis.addEventListener = prevAdd;
   }
 });
+
+test('wipeLocalData đóng kết nối IndexedDB đang mở trước khi deleteDatabase và AuthGate tự dọn cảnh báo khi hết đếm ngược khoá tạm', async t => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const prevIdb = globalThis.indexedDB;
+  const prevDoc = globalThis.document;
+  const prevAdd = globalThis.addEventListener;
+  const order = [];
+  const fakeDb = {
+    close() { order.push('db-close'); },
+    transaction() {
+      const tx = { oncomplete: null, onabort: null, onerror: null, objectStore: () => ({ get: () => ({ result: null }) }) };
+      queueMicrotask(() => tx.oncomplete?.());
+      return tx;
+    },
+  };
+  globalThis.indexedDB = /** @type {IDBFactory} */ (/** @type {unknown} */ ({
+    open() {
+      const req = { result: fakeDb, onupgradeneeded: null, onerror: null, onblocked: null, onsuccess: null };
+      queueMicrotask(() => req.onsuccess?.());
+      return req;
+    },
+    deleteDatabase(name) {
+      order.push(`idb-delete:${name}`);
+      const req = { onsuccess: null, onerror: null, onblocked: null };
+      queueMicrotask(() => req.onsuccess?.());
+      return req;
+    },
+  }));
+
+  try {
+    const dbMod = await import('../web/js/io/db.js');
+    await dbMod.get('tail', 'BTC/1m');
+    await wipeLocalData();
+    assert.deepEqual(order, ['db-close', 'idb-delete:nen'], 'phải đóng kết nối IndexedDB trước khi gọi deleteDatabase để tránh onblocked');
+
+    let remaining = 2000;
+    const stubEl = () => ({
+      hidden: false, disabled: false, value: '', type: 'password', textContent: '', style: {},
+      classList: { toggle() {}, add() {}, remove() {} },
+      addEventListener() {}, removeEventListener() {},
+      setAttribute(k, v) { this[k] = v; }, getAttribute(k) { return this[k] ?? null; }, removeAttribute() {},
+      replaceChildren() {}, focus() {}, matches: () => false,
+    });
+    const els = new Proxy({}, { get: (o, id) => o[id] ??= stubEl() });
+    globalThis.addEventListener = () => {};
+    globalThis.document = { activeElement: null, getElementById: id => els[id], addEventListener() {}, removeEventListener() {} };
+    /** @type {AuthServiceLike} */
+    const lockedAuth = {
+      signedIn: false, username: '', idleMs: 60_000,
+      remainingLockMs: () => remaining,
+      async signIn() { return { ok: false, lockedMs: remaining }; },
+      async signOut() {}, async wipeAll() {}, touch() {},
+    };
+    const gate = new AuthGate(lockedAuth);
+    assert.equal(els['auth-submit'].disabled, true);
+    assert.equal(els['auth-err'].hidden, false);
+    remaining = 0;
+    t.mock.timers.tick(1000);
+    assert.equal(els['auth-submit'].disabled, false);
+    assert.equal(els['auth-err'].hidden, true, 'hết thời gian tạm khoá phải tự ẩn thông báo khoá cũ');
+    assert.equal(els['auth-err'].textContent, '');
+    gate.lock('manual');
+  } finally {
+    globalThis.indexedDB = prevIdb;
+    globalThis.document = prevDoc;
+    if (prevAdd === undefined) delete globalThis.addEventListener; else globalThis.addEventListener = prevAdd;
+  }
+});
+
+test('AuthGate kích hoạt tải trước một lần khi người dùng bắt đầu nhập và chặn tải trước lúc đang tạm khoá', () => {
+  const makeStub = () => {
+    /** @type {Map<string, Array<() => void>>} */
+    const listeners = new Map();
+    return {
+      hidden: false, disabled: false, value: '', type: 'password', textContent: '', style: {},
+      classList: { toggle() {}, add() {}, remove() {} },
+      addEventListener(type, fn) {
+        listeners.set(type, [...listeners.get(type) ?? [], fn]);
+      },
+      removeEventListener() {},
+      fire(type) {
+        for (const fn of listeners.get(type) ?? []) fn();
+      },
+      setAttribute(k, v) { this[k] = v; }, getAttribute(k) { return this[k] ?? null; }, removeAttribute() {},
+      replaceChildren() {}, focus() { this.fire('focus'); }, matches: () => false,
+    };
+  };
+  const els = new Proxy({}, { get: (o, id) => o[id] ??= makeStub() });
+  const prevDoc = globalThis.document;
+  const prevAdd = globalThis.addEventListener;
+  globalThis.addEventListener = () => {};
+  globalThis.document = {
+    activeElement: null,
+    getElementById: id => els[id],
+    addEventListener() {},
+    removeEventListener() {},
+  };
+
+  try {
+    let lockMs = 5000;
+    let intentCount = 0;
+    /** @type {AuthServiceLike} */
+    const fakeAuth = {
+      signedIn: false,
+      username: '',
+      idleMs: 60_000,
+      remainingLockMs: () => lockMs,
+      async signIn() { return { ok: false, lockedMs: lockMs }; },
+      async signOut() {},
+      async wipeAll() {},
+      touch() {},
+    };
+
+    const gate = new AuthGate(fakeAuth, { onIntent: () => { intentCount++; } });
+    // Đang tạm khoá chống dò mật khẩu -> gõ hay focus đều không được kích hoạt tải trước
+    els['auth-user'].fire('input');
+    els['auth-pass'].fire('focus');
+    assert.equal(intentCount, 0, 'đang tạm khoá thì không được tải trước');
+
+    // Hết tạm khoá -> lần tương tác đầu tiên kích hoạt đúng 1 lần, các lần sau không lặp lại
+    lockMs = 0;
+    els['auth-user'].fire('input');
+    els['auth-pass'].fire('input');
+    els['auth-pass'].fire('focus');
+    assert.equal(intentCount, 1, 'phải kích hoạt onIntent đúng 1 lần khi người dùng bắt đầu nhập');
+    gate.lock('manual');
+  } finally {
+    globalThis.document = prevDoc;
+    if (prevAdd === undefined) delete globalThis.addEventListener; else globalThis.addEventListener = prevAdd;
+  }
+});
+
+test('prewarmMatchData chỉ tải dữ liệu công khai không đọc localStorage hay mở Worker và bootMatchScreen tái sử dụng không mở kho lần 2', async t => {
+  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout'] });
+  const manifestRaw = readFileSync(path.join(ROOT, 'web/data/manifest.json'), 'utf8');
+  const prevBc = globalThis.BroadcastChannel;
+  const prevStorage = globalThis.localStorage;
+  const prevFetch = globalThis.fetch;
+  const prevCaches = globalThis.caches;
+  const prevWorker = globalThis.Worker;
+  const prevDoc = globalThis.document;
+  const prevAdd = globalThis.addEventListener;
+  const prevMut = globalThis.MutationObserver;
+  const prevResize = globalThis.ResizeObserver;
+  const prevDpr = globalThis.devicePixelRatio;
+  const prevStyle = globalThis.getComputedStyle;
+
+  let storageReads = 0;
+  let workerSpawns = 0;
+  let manifestFetches = 0;
+  let binanceWarmups = 0;
+  const storageStub = makeStorage({ 'nen.mode': 'v1:encrypted.payload' });
+  const guardedStorage = {
+    ...storageStub,
+    getItem(k) {
+      storageReads++;
+      return storageStub.getItem(k);
+    },
+  };
+
+  globalThis.BroadcastChannel = undefined;
+  globalThis.localStorage = /** @type {Storage} */ (/** @type {unknown} */ (guardedStorage));
+  globalThis.Worker = /** @type {typeof Worker} */ (/** @type {unknown} */ (class {
+    constructor() { workerSpawns++; }
+  }));
+  globalThis.caches = /** @type {CacheStorage} */ (/** @type {unknown} */ ({
+    open: async () => ({
+      match: async () => undefined,
+      keys: async () => [],
+      put: async () => {},
+      delete: async () => true,
+    }),
+  }));
+  globalThis.fetch = /** @type {typeof fetch} */ (async input => {
+    const url = String(input);
+    if (url.endsWith('/manifest.json')) {
+      manifestFetches++;
+      return new Response(manifestRaw, { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    if (url.includes('data-api.binance.vision')) {
+      binanceWarmups++;
+      // Mô phỏng mạng chậm/lỗi Binance để kiểm chứng prewarmMatchData không bao giờ bị treo hay ném lỗi
+      return new Response('unavailable', { status: 503 });
+    }
+    return new Response('', { status: 404 });
+  });
+
+  try {
+    const { prewarmMatchData, bootMatchScreen } = await import('../web/js/ui/match-screen.js');
+    const dataUrl = new URL('https://example.test/data/');
+    const worker = { url: 'https://example.test/js/worker.js', here: async () => async () => null };
+
+    const warmPromise = prewarmMatchData({ worker, dataUrl, prefetchLive: true });
+    const warm = await warmPromise;
+
+    assert.equal(manifestFetches, 1, 'prewarmMatchData phải mở danh mục công khai đúng 1 lần');
+    assert.equal(storageReads, 0, 'prewarmMatchData tuyệt đối không được đọc localStorage/tùy chọn người dùng');
+    assert.equal(workerSpawns, 0, 'prewarmMatchData không được tạo Web Worker trước khi đăng nhập');
+    assert.ok(warm.stores.BTC, 'kho nến công khai BTC phải sẵn sàng ngay sau prewarm');
+    assert.ok(binanceWarmups >= 1, 'khi prefetchLive=true phải khởi động lượt làm nóng Binance không chặn');
+
+    // Dựng DOM tối thiểu cho bootMatchScreen và xác nhận tái sử dụng warm (không fetch manifest lần 2)
+    const makeDomEl = () => ({
+      hidden: false, disabled: false, value: '', type: 'text', textContent: '', style: {},
+      width: 0, height: 0, clientWidth: 320, clientHeight: 200, dataset: {},
+      parentElement: null,
+      classList: { toggle() {}, add() {}, remove() {} },
+      addEventListener() {}, removeEventListener() {},
+      setAttribute(k, v) { this[k] = v; }, getAttribute(k) { return this[k] ?? null; }, removeAttribute() {},
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      replaceChildren() {}, append() {}, focus() {}, matches: () => false,
+      getBoundingClientRect: () => ({ left: 0, top: 0, width: 320, height: 200 }),
+      getContext: () => new Proxy({ measureText: () => ({ width: 20 }) }, {
+        get: (o, k) => (k in o ? o[k] : () => {}),
+      }),
+    });
+    const dom = new Proxy({}, { get: (o, id) => o[id] ??= makeDomEl() });
+    globalThis.addEventListener = () => {};
+    globalThis.devicePixelRatio = 1;
+    globalThis.getComputedStyle = /** @type {typeof getComputedStyle} */ (/** @type {unknown} */ (() => ({ getPropertyValue: () => '' })));
+    globalThis.MutationObserver = /** @type {typeof MutationObserver} */ (/** @type {unknown} */ (class { observe() {} disconnect() {} }));
+    globalThis.ResizeObserver = /** @type {typeof ResizeObserver} */ (/** @type {unknown} */ (class { observe() {} disconnect() {} }));
+    globalThis.document = /** @type {Document} */ (/** @type {unknown} */ ({
+      hidden: true,
+      activeElement: null,
+      documentElement: makeDomEl(),
+      body: makeDomEl(),
+      getElementById: id => dom[id],
+      createElement: () => makeDomEl(),
+      createTextNode: text => ({ textContent: text }),
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      addEventListener() {},
+      removeEventListener() {},
+    }));
+
+    const fakePrefs = {
+      get: (_k, _ok, fallback) => fallback,
+      set() {},
+    };
+    const runtime = await bootMatchScreen({
+      prefs: fakePrefs,
+      demo: async () => null,
+      free: () => 0,
+      worker,
+      dataUrl,
+      rescue: async () => false,
+      isSignedIn: () => true,
+      prewarmed: warmPromise,
+    });
+    assert.equal(manifestFetches, 1, 'bootMatchScreen phải tái sử dụng kho đã tải trước, không gọi Store.open lần thứ hai');
+    assert.notEqual(dom['status'].textContent, 'Không mở được dữ liệu nến', 'mở màn chính từ gói tải trước phải thành công không lỗi');
+    runtime.stop();
+
+    // Khi prewarm bị lỗi (Promise reject), bootMatchScreen phải tự hồi phục bằng cách gọi Store.open mới
+    const failedWarm = Promise.reject(new Error('mất mạng tạm thời'));
+    failedWarm.catch(() => {});
+    const recovered = await bootMatchScreen({
+      prefs: fakePrefs,
+      demo: async () => null,
+      free: () => 0,
+      worker,
+      dataUrl,
+      rescue: async () => false,
+      isSignedIn: () => true,
+      prewarmed: failedWarm,
+    });
+    assert.equal(manifestFetches, 2, 'khi tải trước gặp lỗi tạm thời, bootMatchScreen phải tự mở kho lại thành công');
+    assert.notEqual(dom['status'].textContent, 'Không mở được dữ liệu nến', 'mở màn chính sau khi hồi phục phải thành công không lỗi');
+    recovered.stop();
+  } finally {
+    globalThis.BroadcastChannel = prevBc;
+    globalThis.localStorage = prevStorage;
+    globalThis.fetch = prevFetch;
+    globalThis.caches = prevCaches;
+    globalThis.Worker = prevWorker;
+    globalThis.document = prevDoc;
+    globalThis.MutationObserver = prevMut;
+    globalThis.ResizeObserver = prevResize;
+    if (prevDpr === undefined) delete globalThis.devicePixelRatio; else globalThis.devicePixelRatio = prevDpr;
+    if (prevStyle === undefined) delete globalThis.getComputedStyle; else globalThis.getComputedStyle = prevStyle;
+    if (prevAdd === undefined) delete globalThis.addEventListener; else globalThis.addEventListener = prevAdd;
+  }
+});
+
+test('chống xoá localStorage né khoá, bẫy honeypot và chặn sự kiện submit giả mạo, đồng thời bỏ đúng các dòng chữ thừa trên khung đăng nhập', async () => {
+  const html = readFileSync(path.join(ROOT, 'web/index.html'), 'utf8');
+  assert.equal(html.includes('Đăng nhập minhno1'), false, 'phải xóa tiêu đề Đăng nhập minhno1');
+  assert.equal(html.includes('Dữ liệu cấu hình được mã hoá AES-256-GCM tại máy'), false, 'phải xóa phụ đề mã hóa trên khung đăng nhập');
+  assert.equal(html.includes('Phiên chỉ giữ trong bộ nhớ tab · Tự khoá sau 30 phút không thao tác'), false, 'phải xóa dòng chân trang trên khung đăng nhập');
+  assert.match(html, /<meta name="robots" content="[^"]*noai[^"]*noimageai[^"]*">/, 'phải có thẻ meta chặn AI crawler');
+  assert.match(html, /id="auth-trap"/, 'phải có ô bẫy honeypot chống tự động điền');
+
+  const prevStorage = globalThis.localStorage;
+  const prevDoc = globalThis.document;
+  const prevAdd = globalThis.addEventListener;
+  const store = makeStorage();
+  globalThis.localStorage = /** @type {Storage} */ (/** @type {unknown} */ (store));
+  const fakeKey = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+
+  try {
+    let now = 9_000_000;
+    const auth = new AuthService({
+      listen: false,
+      now: () => now,
+      verify: async (u, p) => (u === DEMO_USER && p === DEMO_PASS ? { ok: true, key: fakeKey } : { ok: false, key: null }),
+    });
+
+    for (let i = 0; i < MAX_FAILS; i++) {
+      await auth.signIn(DEMO_USER, 'sai');
+    }
+    assert.equal(auth.remainingLockMs(), 30_000);
+
+    // Kẻ tấn công xoá khoá nen._lock khỏi localStorage -> bản sao RAM (#memLock) vẫn giữ chặt lệnh tạm khoá và ghi lại đĩa
+    store.removeItem('nen._lock');
+    assert.equal(auth.remainingLockMs(), 30_000, 'xoá localStorage không được phép đặt lại thời gian tạm khoá');
+    const blocked = await auth.signIn(DEMO_USER, DEMO_PASS);
+    assert.equal(blocked.ok, false);
+    assert.equal(blocked.lockedMs, 30_000);
+    assert.ok(store.map.has('nen._lock'), 'phải khôi phục lại nen._lock xuống đĩa khi phát hiện bị xoá');
+
+    // Hết thời gian khoá -> kiểm chứng bẫy honeypot và sự kiện submit giả mạo (isTrusted: false) bị chặn ngay và tăng bộ đếm vi phạm
+    now += 31_000;
+    const stubEl = () => ({
+      hidden: false, disabled: false, value: '', type: 'password', textContent: '', style: {},
+      classList: { toggle() {}, add() {}, remove() {} },
+      addEventListener() {}, removeEventListener() {},
+      setAttribute(k, v) { this[k] = v; }, getAttribute(k) { return this[k] ?? null; }, removeAttribute() {},
+      replaceChildren() {}, focus() {}, matches: () => false,
+    });
+    const els = new Proxy({}, { get: (o, id) => o[id] ??= stubEl() });
+    globalThis.addEventListener = () => {};
+    globalThis.document = { activeElement: null, getElementById: id => els[id], addEventListener() {}, removeEventListener() {} };
+
+    const gate = new AuthGate(auth);
+    els['auth-user'].value = DEMO_USER;
+    els['auth-pass'].value = DEMO_PASS;
+    els['auth-form'].onsubmit({ preventDefault() {}, isTrusted: false });
+    await new Promise(ok => setImmediate(ok));
+    assert.equal(auth.signedIn, false, 'sự kiện submit giả mạo (isTrusted=false) không được phép đăng nhập');
+    assert.equal(els['auth-pass'].value, '');
+    assert.ok(auth.remainingLockMs() > 0, 'vi phạm tự động phải bị ghi nhận vào bộ đếm khoá');
+
+    // Hết khoá -> thử điền ô bẫy honeypot #auth-trap với đúng mật khẩu vẫn bị chặn
+    now += auth.remainingLockMs() + 1000;
+    els['auth-user'].value = DEMO_USER;
+    els['auth-pass'].value = DEMO_PASS;
+    els['auth-trap'].value = 'https://bot.example';
+    els['auth-form'].onsubmit({ preventDefault() {}, isTrusted: true });
+    await new Promise(ok => setImmediate(ok));
+    assert.equal(auth.signedIn, false, 'điền vào ô honeypot phải bị từ chối dù đúng mật khẩu');
+    assert.equal(els['auth-trap'].value, '');
+    assert.equal(els['auth-pass'].value, '');
+    now += auth.remainingLockMs() + 1000;
+    gate.lock('manual');
+  } finally {
+    prefs.lock();
+    globalThis.localStorage = prevStorage;
+    globalThis.document = prevDoc;
+    if (prevAdd === undefined) delete globalThis.addEventListener; else globalThis.addEventListener = prevAdd;
+  }
+});
+
+test('bootMatchScreen tự hồi phục kho nến khi mạng online trở lại và prefs.unlock tự dọn bản mã hỏng', async t => {
+  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout'] });
+  const manifestRaw = readFileSync(path.join(ROOT, 'web/data/manifest.json'), 'utf8');
+  const prevBc = globalThis.BroadcastChannel;
+  const prevStorage = globalThis.localStorage;
+  const prevFetch = globalThis.fetch;
+  const prevCaches = globalThis.caches;
+  const prevDoc = globalThis.document;
+  const prevAdd = globalThis.addEventListener;
+  const prevMut = globalThis.MutationObserver;
+  const prevResize = globalThis.ResizeObserver;
+  const prevDpr = globalThis.devicePixelRatio;
+  const prevStyle = globalThis.getComputedStyle;
+
+  const store = makeStorage({ 'nen.corrupt': 'v1:AAAAAAAAAAAAAAAA.AAAAAAAAAAAAAAAAAAAAAA==' });
+  globalThis.localStorage = /** @type {Storage} */ (/** @type {unknown} */ (store));
+  const fakeKey = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+
+  try {
+    await prefs.unlock(fakeKey);
+    assert.equal(store.map.has('nen.corrupt'), false, 'bản mã AES-256-GCM hỏng phải được tự dọn khỏi localStorage');
+    prefs.lock();
+
+    let online = false;
+    let manifestCalls = 0;
+    globalThis.BroadcastChannel = undefined;
+    globalThis.caches = /** @type {CacheStorage} */ (/** @type {unknown} */ ({
+      open: async () => ({ match: async () => undefined, keys: async () => [], put: async () => {}, delete: async () => true }),
+    }));
+    globalThis.fetch = /** @type {typeof fetch} */ (async input => {
+      if (String(input).endsWith('/manifest.json')) {
+        manifestCalls++;
+        if (!online) throw new TypeError('offline');
+        return new Response(manifestRaw, { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      return new Response('', { status: 503 });
+    });
+
+    const makeDomEl = () => ({
+      hidden: false, disabled: false, value: '', type: 'text', textContent: '', style: {},
+      width: 0, height: 0, clientWidth: 320, clientHeight: 200, dataset: {},
+      parentElement: null, children: [],
+      classList: { toggle() {}, add() {}, remove() {} },
+      addEventListener() {}, removeEventListener() {},
+      setAttribute(k, v) { this[k] = v; }, getAttribute(k) { return this[k] ?? null; }, removeAttribute() {},
+      querySelector: () => null, querySelectorAll: () => [],
+      replaceChildren(...nodes) { this.children = [...nodes]; },
+      append(...nodes) { this.children.push(...nodes); },
+      focus() {}, matches: () => false,
+      getBoundingClientRect: () => ({ left: 0, top: 0, width: 320, height: 200 }),
+      getContext: () => new Proxy({ measureText: () => ({ width: 20 }) }, { get: (o, k) => (k in o ? o[k] : () => {}) }),
+    });
+    const dom = new Proxy({}, { get: (o, id) => o[id] ??= makeDomEl() });
+    globalThis.addEventListener = () => {};
+    globalThis.devicePixelRatio = 1;
+    globalThis.getComputedStyle = /** @type {typeof getComputedStyle} */ (/** @type {unknown} */ (() => ({ getPropertyValue: () => '' })));
+    globalThis.MutationObserver = /** @type {typeof MutationObserver} */ (/** @type {unknown} */ (class { observe() {} disconnect() {} }));
+    globalThis.ResizeObserver = /** @type {typeof ResizeObserver} */ (/** @type {unknown} */ (class { observe() {} disconnect() {} }));
+    globalThis.document = /** @type {Document} */ (/** @type {unknown} */ ({
+      hidden: true, activeElement: null, documentElement: makeDomEl(), body: makeDomEl(),
+      getElementById: id => dom[id], createElement: () => makeDomEl(), createTextNode: text => ({ textContent: text }),
+      querySelector: () => null, querySelectorAll: () => [], addEventListener() {}, removeEventListener() {},
+    }));
+
+    const { bootMatchScreen } = await import('../web/js/ui/match-screen.js');
+    /** @type {(() => void) | null} */
+    let triggerOnline = null;
+    const bootPromise = bootMatchScreen({
+      prefs: { get: (_k, _ok, fallback) => fallback, set() {} },
+      demo: async () => null,
+      free: () => 0,
+      worker: { url: 'https://example.test/js/worker.js', here: async () => async () => null },
+      dataUrl: new URL('https://example.test/data/'),
+      rescue: async () => false,
+      isSignedIn: () => true,
+      onOnline: cb => { triggerOnline = cb; },
+    });
+    // Đẩy đồng hồ giả lập vượt qua 1000ms chờ thử lại của io/net.js khi mất mạng
+    for (let i = 0; i < 4; i++) {
+      await new Promise(ok => setImmediate(ok));
+      t.mock.timers.tick(1000);
+    }
+    const runtime = await bootPromise;
+    assert.equal(dom['status'].textContent, 'Không mở được dữ liệu nến');
+    assert.equal(dom['error'].hidden, false);
+    assert.ok(dom['error'].children.some(c => typeof c === 'object' && c !== null && Array.isArray(c.children) && c.children.includes('Thử lại')), 'khi lỗi mở kho phải có nút Thử lại');
+
+    // Khi mạng online trở lại -> tự hồi phục và gỡ cảnh báo lỗi
+    online = true;
+    const beforeOnline = manifestCalls;
+    triggerOnline?.();
+    for (let i = 0; i < 6; i++) {
+      await new Promise(ok => setImmediate(ok));
+    }
+    assert.ok(manifestCalls > beforeOnline, 'sự kiện online phải tự gọi mở lại kho nến');
+    assert.notEqual(dom['status'].textContent, 'Không mở được dữ liệu nến');
+    assert.equal(dom['error'].hidden, true, 'sau khi hồi phục phải tự ẩn thông báo lỗi cũ');
+    runtime.stop();
+  } finally {
+    prefs.lock();
+    globalThis.BroadcastChannel = prevBc;
+    globalThis.localStorage = prevStorage;
+    globalThis.fetch = prevFetch;
+    globalThis.caches = prevCaches;
+    globalThis.document = prevDoc;
+    globalThis.MutationObserver = prevMut;
+    globalThis.ResizeObserver = prevResize;
+    if (prevDpr === undefined) delete globalThis.devicePixelRatio; else globalThis.devicePixelRatio = prevDpr;
+    if (prevStyle === undefined) delete globalThis.getComputedStyle; else globalThis.getComputedStyle = prevStyle;
+    if (prevAdd === undefined) delete globalThis.addEventListener; else globalThis.addEventListener = prevAdd;
+  }
+});
+
+

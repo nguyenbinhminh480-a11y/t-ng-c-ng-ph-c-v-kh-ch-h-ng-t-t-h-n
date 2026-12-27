@@ -6,14 +6,15 @@ import { check, count, unpack } from '../core/codec.js';
 import { fold } from '../core/frame.js';
 
 const { STRIDE } = OHLC;
-/** @type {Promise<Cache | null>} */
-const box = (async () => {
+/** Mở kho Cache Storage hiện hành (không ghim handle cũ để tự hồi phục sau khi xoá dữ liệu máy).
+ * @returns {Promise<Cache | null>} */
+async function openBox() {
   try {
     return await caches.open('nen');
   } catch {
     return null;
   }
-})();
+}
 /** @param {ArrayBuffer | Uint8Array} buf @param {BlockPart} part */
 const sound = (buf, { hash, n }) => {
   const words = check(buf, hash);
@@ -46,7 +47,7 @@ const keep = (c, url, buf) => (
 
 /** @param {BlockPart} part @returns {Promise<{ file: Int32Array, kept: boolean | 'full' }>} */
 export async function fetched(part) {
-  const c = await box;
+  const c = await openBox();
   return await kept(c, part) ?? after(part.url, 30000, async () => await kept(c, part) ?? fresh(c, part));
 }
 
@@ -73,7 +74,7 @@ async function fresh(c, part) {
 
 /** @param {Iterable<string>} urls @param {string} base @returns {Promise<Set<string> | null>} */
 export async function prune(urls, base) {
-  const c = await box;
+  const c = await openBox();
   if (!c) return null;
   const want = new Set(urls);
   /** @type {Set<string>} */
@@ -87,14 +88,14 @@ export async function prune(urls, base) {
 
 /** @param {Iterable<string>} urls */
 export async function drop(urls) {
-  const c = await box;
+  const c = await openBox();
   for (const u of urls) await c?.delete(u);
 }
 
 /** @param {string} url @returns {Promise<string | null>} */
 export async function recall(url) {
   try {
-    const c = await box;
+    const c = await openBox();
     const hit = c ? await c.match(url) : undefined;
     return hit ? await hit.text() : null;
   } catch {
@@ -105,7 +106,7 @@ export async function recall(url) {
 /** @param {string} url @param {string} text */
 export async function remember(url, text) {
   try {
-    const c = await box;
+    const c = await openBox();
     if (c) await c.put(url, new Response(text));
   } catch { /* hết chỗ hoặc cấm lưu */ }
 }

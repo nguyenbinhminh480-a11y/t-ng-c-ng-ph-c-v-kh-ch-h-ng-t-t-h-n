@@ -1,29 +1,22 @@
-// Điều phối phiên đăng nhập, chống dò mật khẩu, tự khoá khi không thao tác và đồng bộ khoá giữa các tab.
+// Điều phối phiên đăng nhập, chống dò đơn điệu, tự khoá và đồng bộ khoá đa tab.
 import {
-  IDLE_LOCK_MS,
-  normalizeUsername,
-  recordFailure,
-  remainingLockMs,
-  validatePassword,
+  IDLE_LOCK_MS, mergeLockState, normalizeUsername, parseLockState,
+  recordFailure, remainingLockMs, validatePassword,
 } from '../core/auth.js';
 import { onWake } from '../io/page.js';
 import * as prefs from '../io/prefs.js';
 import { hear, say } from '../io/tabs.js';
 import {
-  clearLockState,
-  cryptoAvailable,
-  readLockState,
-  verifyAndUnlock,
-  wipeLocalData,
-  writeLockState,
+  clearLockState, cryptoAvailable, readLockState,
+  verifyAndUnlock, wipeLocalData, writeLockState,
 } from '../io/vault.js';
 import { clear as clearJournal } from './journal.js';
 
 const IDLE_CHECK_MS = 15_000;
 const TAB_TOPIC = 'khoa';
+const FAIL_TOPIC = 'khoa-thu';
 
-/** Định dạng thời gian chờ khoá bằng tiếng Việt gọn gàng.
- * @param {number} ms */
+/** @param {number} ms */
 export function formatWait(ms) {
   const sec = Math.max(1, Math.ceil(ms / 1000));
   if (sec < 60) return `${sec} giây`;
@@ -38,6 +31,7 @@ export class AuthService {
   /** @type {typeof verifyAndUnlock} */ #verify;
   /** @type {CryptoKey | null} */ #key = null;
   /** @type {ReturnType<typeof setInterval> | null} */ #timer = null;
+  /** @type {AuthLockState} */ #memLock = { fails: 0, lockedUntil: 0 };
   #busy = false;
   #lastActive = 0;
   #signedIn = false;
@@ -52,12 +46,14 @@ export class AuthService {
     this.#now = now;
     this.#verify = verify;
     this.#sync = listen;
-
+    this.#memLock = readLockState(this.#now());
     if (listen) {
       hear(TAB_TOPIC, body => {
-        if (!this.#signedIn) return;
-        const reason = body === 'wipe' ? 'wipe' : 'tab';
-        void this.signOut(reason, false);
+        if (this.#signedIn) void this.signOut(body === 'wipe' ? 'wipe' : 'tab', false);
+      });
+      hear(FAIL_TOPIC, body => {
+        const at = this.#now();
+        this.#memLock = mergeLockState(this.#memLock, parseLockState(body, at), at);
       });
       onWake(() => this.#checkIdle());
     }
@@ -66,38 +62,56 @@ export class AuthService {
   get signedIn() { return this.#signedIn; }
   get username() { return this.#username; }
 
-  /** Số mili-giây còn bị tạm khoá do nhập sai liên tiếp. */
-  remainingLockMs() {
-    return remainingLockMs(readLockState(this.#now()), this.#now());
+  /** @param {number} at @returns {AuthLockState} */
+  #effectiveLock(at) {
+    this.#memLock = mergeLockState(readLockState(at), this.#memLock, at);
+    return this.#memLock;
   }
 
-  /** Đánh dấu người dùng vừa thao tác để gia hạn thời gian tự khoá. */
+  /** @param {number} at @returns {AuthLockState} */
+  #applyFailure(at) {
+    const next = recordFailure(this.#effectiveLock(at), at);
+    this.#memLock = next;
+    writeLockState(next);
+    if (this.#sync) say(FAIL_TOPIC, next);
+    return next;
+  }
+
+  remainingLockMs() {
+    const now = this.#now();
+    return remainingLockMs(this.#effectiveLock(now), now);
+  }
+
+  /** Ghi nhận thao tác tự động bất thường vào bộ đếm chống dò. @returns {AuthSignInResult} */
+  recordStrike() {
+    const now = this.#now();
+    const lockedMs = remainingLockMs(this.#applyFailure(now), now);
+    return {
+      ok: false,
+      ...(lockedMs > 0 ? { lockedMs } : {}),
+      message: lockedMs > 0
+        ? `Phát hiện thao tác tự động bất thường. Tạm khoá đăng nhập trong ${formatWait(lockedMs)}.`
+        : 'Yêu cầu đăng nhập bị từ chối do thao tác tự động không hợp lệ.',
+    };
+  }
+
   touch() {
     if (this.#signedIn) this.#lastActive = this.#now();
   }
 
-  /** Xác thực tài khoản và mở khoá kho dữ liệu mã hoá AES-256-GCM trong bộ nhớ phiên.
-   * @param {string} rawUser @param {string} rawPass @returns {Promise<AuthSignInResult>} */
+  /** @param {string} rawUser @param {string} rawPass @returns {Promise<AuthSignInResult>} */
   async signIn(rawUser, rawPass) {
-    if (this.#busy) {
-      return { ok: false, message: 'Đang xác thực, vui lòng chờ giây lát.' };
-    }
+    if (this.#busy) return { ok: false, message: 'Đang xác thực, vui lòng chờ giây lát.' };
     const now = this.#now();
-    const lockState = readLockState(now);
+    const lockState = this.#effectiveLock(now);
     const wait = remainingLockMs(lockState, now);
     if (wait > 0) {
-      return {
-        ok: false,
-        lockedMs: wait,
-        message: `Thử sai quá nhiều lần. Vui lòng chờ ${formatWait(wait)} rồi đăng nhập lại.`,
-      };
+      writeLockState(lockState); // khôi phục mốc khoá nếu localStorage bị xoá
+      return { ok: false, lockedMs: wait, message: `Thử sai quá nhiều lần. Vui lòng chờ ${formatWait(wait)} rồi đăng nhập lại.` };
     }
-
     const user = normalizeUsername(rawUser);
     const pass = validatePassword(rawPass);
-    if (!user || !pass) {
-      return { ok: false, message: 'Vui lòng nhập đầy đủ tên tài khoản và mật khẩu hợp lệ.' };
-    }
+    if (!user || !pass) return { ok: false, message: 'Vui lòng nhập đầy đủ tên tài khoản và mật khẩu hợp lệ.' };
     if (!cryptoAvailable()) {
       return { ok: false, message: 'Trình duyệt cần kết nối an toàn HTTPS hoặc localhost để xác thực và mã hoá dữ liệu.' };
     }
@@ -106,9 +120,8 @@ export class AuthService {
     try {
       const res = await this.#verify(user, pass);
       if (!res.ok) {
-        const next = recordFailure(readLockState(this.#now()), this.#now());
-        writeLockState(next);
-        const lockedMs = remainingLockMs(next, this.#now());
+        const at = this.#now();
+        const lockedMs = remainingLockMs(this.#applyFailure(at), at);
         return {
           ok: false,
           ...(lockedMs > 0 ? { lockedMs } : {}),
@@ -117,7 +130,7 @@ export class AuthService {
             : 'Sai tên tài khoản hoặc mật khẩu.',
         };
       }
-
+      this.#memLock = { fails: 0, lockedUntil: 0 };
       clearLockState();
       this.#key = res.key;
       await prefs.unlock(this.#key);
@@ -127,19 +140,15 @@ export class AuthService {
       this.#startIdleWatch();
       return { ok: true };
     } catch (e) {
-      return {
-        ok: false,
-        message: e instanceof Error && e.message ? e.message : 'Không thể xác thực lúc này. Hãy thử lại.',
-      };
+      return { ok: false, message: e instanceof Error && e.message ? e.message : 'Không thể xác thực lúc này. Hãy thử lại.' };
     } finally {
       this.#busy = false;
     }
   }
 
-  /** Đăng xuất, huỷ khoá phiên trong bộ nhớ, xoá bộ đệm giải mã và thông báo các tab khác.
-   * @param {AuthLockReason} [reason] @param {boolean} [broadcast] */
+  /** @param {AuthLockReason} [reason] @param {boolean} [broadcast] */
   async signOut(reason = 'manual', broadcast = true) {
-    const wasSignedIn = this.#signedIn;
+    const was = this.#signedIn;
     this.#stopIdleWatch();
     this.#key = null;
     this.#signedIn = false;
@@ -149,10 +158,9 @@ export class AuthService {
     if (reason !== 'wipe') await prefs.flush();
     prefs.lock();
     if (broadcast && this.#sync) say(TAB_TOPIC, reason);
-    if (wasSignedIn) this.#onLock(reason);
+    if (was) this.#onLock(reason);
   }
 
-  /** Xoá sạch toàn bộ dữ liệu người dùng lưu cục bộ (tùy chọn mã hoá, nến nối, khối nến) rồi khoá phiên. */
   async wipeAll() {
     await this.signOut('wipe', true);
     await wipeLocalData();
@@ -160,20 +168,15 @@ export class AuthService {
 
   #startIdleWatch() {
     this.#stopIdleWatch();
-    if (this.idleMs <= 0) return;
-    this.#timer = setInterval(() => this.#checkIdle(), IDLE_CHECK_MS);
+    if (this.idleMs > 0) this.#timer = setInterval(() => this.#checkIdle(), IDLE_CHECK_MS);
   }
 
   #stopIdleWatch() {
-    if (this.#timer !== null) {
-      clearInterval(this.#timer);
-      this.#timer = null;
-    }
+    if (this.#timer !== null) { clearInterval(this.#timer); this.#timer = null; }
   }
 
   #checkIdle() {
-    if (!this.#signedIn || this.idleMs <= 0) return;
-    if (this.#now() - this.#lastActive >= this.idleMs) {
+    if (this.#signedIn && this.idleMs > 0 && this.#now() - this.#lastActive >= this.idleMs) {
       void this.signOut('idle', false);
     }
   }

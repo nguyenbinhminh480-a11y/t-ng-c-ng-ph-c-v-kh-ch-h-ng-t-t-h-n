@@ -802,9 +802,16 @@ interface AuthServiceLike {
   readonly idleMs: number;
   remainingLockMs(): number;
   signIn(username: string, password: string): Promise<AuthSignInResult>;
+  recordStrike?(): AuthSignInResult;
   signOut(reason?: AuthLockReason, broadcast?: boolean): Promise<void>;
   wipeAll(): Promise<void>;
   touch(): void;
 }
 
-
+interface PrewarmedMatchData {
+  pool: WorkerPoolLike & { stop(): void };
+  reader: WorkerPoolLike & { stop(): void };
+  openBlock: (part: BlockPart, spans: BlockCutSpan[]) => Promise<BlockCutResult>;
+  stores: Record<string, StoreLike>;
+  feeds: { of(asset: string, tf: string): LiveFeedLike };
+}

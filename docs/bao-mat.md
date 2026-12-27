@@ -46,15 +46,15 @@ Cột "Loại" theo STRIDE: **G**iả mạo, **S**ửa lén, **C**hối bỏ, **
 | Mới đăng được nửa chừng, tệp cũ lẫn tệp mới | S | Service worker nhận trọn một bản đúng SHA-256 hoặc giữ nguyên bản cũ | `mới đăng được nửa chừng thì vẫn dùng bản cũ nguyên vẹn` |
 | Bản mới hỏng, người xem kẹt lại | N | `web/js/guard.js` và `web/js/io/edition.js` tự thấy trang không mở được, bỏ bản giữ trên máy | `máy tính: bản mới hỏng ngay lúc mở` |
 | Mã lạ chen vào trang | V | Chỉ chạy mã của chính trang; cấm `innerHTML`/`eval`, áp Trusted Types `minhno1` | `máy tính: mã lạ trong trang hay trong worker không gửi được gì ra ngoài`, `mỗi tệp mã thuộc một tầng` |
-| Truy cập tệp ngoài thư mục `web/` hoặc kết nối treo khi tự lưu trữ bằng `tools/serve.mjs` | L, N | Chuẩn hoá đường dẫn + `realpath` kiểm biên thư mục gốc, chặn symlink trỏ ra ngoài, đặt timeout kết nối và hỗ trợ TLS 1.3 + `X25519MLKEM768` (`tools/tls.mjs`) | `máy chủ tĩnh chặn symlink trỏ ra ngoài thư mục gốc`, `máy chủ tĩnh phục vụ đúng tệp web/` |
+| Truy cập tệp ngoài thư mục `web/`, dò tệp ẩn, AI crawler trái phép hoặc kết nối treo khi tự lưu trữ bằng `tools/serve.mjs` | L, N | Chuẩn hoá đường dẫn + `realpath` kiểm biên thư mục gốc, chặn symlink ra ngoài, chặn User-Agent bot/AI crawler & đường dẫn dò (`/.env`, `/.git`, `/wp-login.php`), phục vụ `/robots.txt`, gắn `X-Robots-Tag`/`COOP`/`CORP`/`X-Permitted-Cross-Domain-Policies`, giới hạn tần suất theo IP và hỗ trợ TLS 1.3 + `X25519MLKEM768` (`tools/tls.mjs`) | `máy chủ tĩnh chặn symlink trỏ ra ngoài thư mục gốc`, `máy chủ tĩnh phục vụ đúng tệp web/`, `máy chủ tĩnh chặn AI crawler trái phép, đường dẫn dò, trả robots.txt và giới hạn tần suất theo IP` |
 
 ## 4. Nơi lưu trên máy và tab khác
 
 | Chuyện xấu | Loại | Chặn bằng | Canh |
 |---|---|---|---|
-| Nến giữ trên máy bị hỏng hay bị sửa | S | So mã kiểm mỗi lần đọc trong `web/js/io/blocks.js`, sai thì xoá và tải lại | `bản lưu trong máy bị cụt hoặc hỏng thì tải lại` |
-| Phần nến nối hoặc cài đặt lưu trong máy bị đọc lén hay bị sửa | S, L | Tùy chọn người dùng mã hoá AES-256-GCM kèm IV 96-bit và AAD theo tên khoá trong `web/js/io/vault.js` + `web/js/io/prefs.js`; nến nối kiểm bước giá và tính liền mạch | `mã hoá AES-256-GCM bảo vệ cài đặt người dùng`, `phần nến nối từ sàn được giữ trên máy`, `cài đặt lưu trong máy bị hỏng vẫn dùng được` |
-| Dò mật khẩu hoặc bỏ quên máy không khoá | G, L, V | Xác thực PBKDF2-HMAC-SHA256 (600.000 vòng) + so sánh hằng thời gian, khoá lũy thừa sau 5 lần sai, tự khoá sau 30 phút, đồng bộ khoá giữa các tab và nút xoá sạch dữ liệu máy | `xác thực tài khoản bắt buộc đúng 145462415minh và mật khẩu`, `AuthService chống dò mật khẩu`, `AuthGate chặn màn hình chính trước khi đăng nhập` |
+| Nến giữ trên máy bị hỏng hay bị sửa | S | So mã kiểm mỗi lần đọc trong `web/js/io/blocks.js`, sai thì xoá và tải lại; mở kho Cache Storage động để tự hồi phục sau khi xoá dữ liệu máy | `bản lưu trong máy bị cụt hoặc hỏng thì tải lại` |
+| Phần nến nối hoặc cài đặt lưu trong máy bị đọc lén hay bị sửa | S, L | Tùy chọn người dùng mã hoá AES-256-GCM kèm IV 96-bit và AAD theo tên khoá trong `web/js/io/vault.js` + `web/js/io/prefs.js` (tự dọn bản mã hỏng); nến nối kiểm bước giá và tính liền mạch | `mã hoá AES-256-GCM bảo vệ cài đặt người dùng`, `phần nến nối từ sàn được giữ trên máy`, `cài đặt lưu trong máy bị hỏng vẫn dùng được` |
+| Dò mật khẩu, xoá bộ đếm khoá, bot/AI tự điền hoặc mở lén DOM trước khi đăng nhập | G, L, V | Xác thực PBKDF2-HMAC-SHA256 (600.000 vòng) + so sánh hằng thời gian, khoá lũy thừa đơn điệu giữ song song trong RAM và đĩa, bẫy honeypot, chặn sự kiện submit giả mạo (`isTrusted=false`), canh toàn vẹn DOM cổng khoá, xoá canvas khi `pagehide`, tự khoá sau 30 phút và đồng bộ khoá đa tab | `xác thực tài khoản bắt buộc đúng 145462415minh và mật khẩu`, `AuthService chống dò mật khẩu`, `AuthGate chặn màn hình chính trước khi đăng nhập`, `chống xoá localStorage né khoá, bẫy honeypot và chặn sự kiện submit giả mạo` |
 | Máy hết chỗ | N | Dọn khối không dùng, không đánh dấu "đã có sẵn" khi chưa ghi được, và nói rõ cho người xem | `máy hết chỗ: không nhận là đã có sẵn`, `máy tính: máy hết chỗ thì nói rõ là lần nào cũng phải tải` |
 | Tab chạy bản khác gửi nến lạ | G, S | Nến từ tab khác đi qua cùng bộ kiểm `Store.read()` như nến từ sàn | `hai tab cùng cần một dãy nến` |
 
@@ -72,16 +72,16 @@ Cột "Loại" theo STRIDE: **G**iả mạo, **S**ửa lén, **C**hối bỏ, **
 
 | Mục | Ở đây |
 |---|---|
-| A01 Phân quyền hỏng | Màn hình chính, kho dữ liệu và kết nối sàn chỉ khởi chạy sau khi vượt qua cổng xác thực `web/js/ui/auth-gate.js`; đăng xuất hoặc hết hạn sẽ khoá và xoá bộ đệm phiên |
-| A02 Cấu hình sai | Chính sách CSP đóng hết rồi mới mở từng thứ do `tools/stamp.mjs` ghi (và bật được ở `tools/serve.mjs` khi tự lưu trữ HTTPS / `SERVE_CSP=true`) |
+| A01 Phân quyền hỏng | Giao diện chính, tùy chọn mã hoá của người dùng và vòng hỏi sàn liên tục chỉ mở sau khi vượt qua cổng xác thực `web/js/ui/auth-gate.js` (có canh toàn vẹn DOM chống gỡ `hidden` trước khi đăng nhập); bước tải trước trong lúc nhập chỉ chạm mã tĩnh và danh mục công khai (không đọc `localStorage`, dừng khi đang tạm khoá); đăng xuất, `pagehide` hoặc hết hạn sẽ khoá và xoá bộ đệm phiên |
+| A02 Cấu hình sai | Chính sách CSP đóng hết rồi mới mở từng thứ do `tools/stamp.mjs` ghi; `tools/serve.mjs` bổ sung `X-Robots-Tag`, `COOP`, `CORP`, `X-Permitted-Cross-Domain-Policies`, chặn bot/AI crawler, đường dẫn dò và giới hạn tần suất theo IP |
 | A03 Chuỗi cung ứng | Bảng 5: ghim SHA-40 cho GitHub Actions, SHA-256 cho pip & vendor, `npm ci --ignore-scripts` kèm `package-lock.json` |
 | A04 Mã hoá sai | Mọi kết nối công khai là HTTPS; máy chủ tự lưu trữ dùng TLS 1.3 + `X25519MLKEM768` (`tools/tls.mjs`); dữ liệu tùy chọn cục bộ mã hoá AES-256-GCM với khoá dẫn xuất PBKDF2-HMAC-SHA256 (600.000 vòng) + HKDF-SHA256 |
 | A05 Chèn mã | Không ghép chuỗi thành HTML ở đâu cả (`h()` trong `web/js/ui/dom.js`), và Trusted Types từ chối ngay tại trình duyệt |
 | A06 Thiết kế thiếu an toàn | Bốn tầng một chiều (`docs/kien-truc.md`), các luật tự động trong `tests/rules.test.js` và `CLAUDE.md` |
-| A07 Đăng nhập sai | Bắt buộc đăng nhập trước khi vào trang (`web/js/service/auth.js`), không lưu mật khẩu rõ, so sánh hằng thời gian, tạm khoá lũy thừa sau 5 lần sai, tự khoá sau 30 phút và đồng bộ khoá đa tab |
+| A07 Đăng nhập sai | Bắt buộc đăng nhập trước khi vào trang (`web/js/service/auth.js`), không lưu mật khẩu rõ, so sánh hằng thời gian, tạm khoá lũy thừa đơn điệu chống xoá `localStorage`, bẫy honeypot, chặn submit giả mạo, tự khoá sau 30 phút và đồng bộ khoá đa tab |
 | A08 Dữ liệu và phần mềm bị sửa | Bảng 3, 4 và 5: tệp nến, mã ứng dụng, vendor và mã máy WebAssembly đều đối chiếu mã băm trước khi dùng |
 | A09 Thiếu ghi chép | Lỗi được ghi cục bộ trong bộ nhớ tab (`web/js/service/journal.js`, tối đa 40 mục) và lỗi ngoài dự kiến in ra `console.error` ở máy người xem; không gửi đi đâu vì luật 1 |
-| A10 Xử lý lỗi sai | Lỗi từng nguồn (nến trực tiếp, đọc ảnh, tìm kiếm) được cô lập, hiện lời tiếng Việt dễ hiểu qua `web/js/ui/notice.js` và tự gỡ khi việc đó chạy lại được |
+| A10 Xử lý lỗi sai | Lỗi từng nguồn (nến trực tiếp, đọc ảnh, tìm kiếm, mở kho nến) được cô lập, hiện lời tiếng Việt dễ hiểu kèm nút Thử lại/tự hồi phục khi có mạng lại (`bootMatchScreen`, `guard.js`) và tự gỡ khi việc đó chạy lại được |
 
 ## Phần còn lại, chưa chặn được
 
