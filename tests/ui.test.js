@@ -744,3 +744,88 @@ test('Finder.find() không xoá nhầm lỗi đang hiện khi no-op và không r
   }
 });
 
+test('Editor: hoàn tác (#ed-undo) và phím Enter phải xoá trạng thái nudge để không mất lịch sử hoàn tác hay đảo chiều nến sai', async t => {
+  const g = new Proxy({ measureText: s => ({ width: 7 * s.length }) }, { get: (o, k) => o[k] ?? (() => {}), set: () => true });
+  const on = new Map();
+  const box = {
+    clientWidth: 500, clientHeight: 176, style: {},
+    getContext: () => g,
+    addEventListener: (k, f) => on.set(k, f),
+    removeEventListener() {},
+    setPointerCapture() {},
+    getBoundingClientRect: () => ({ left: 0, top: 0 }),
+    matches: () => false,
+    focus() {},
+  };
+  const els = new Proxy({ loupe: box }, { get: (o, id) => o[id] ??= { hidden: false, disabled: false, textContent: '' } });
+  const key = k => on.get('keydown')({ key: k, shiftKey: false, ctrlKey: false, metaKey: false, altKey: false, preventDefault() {} });
+  t.after(() => { delete globalThis.devicePixelRatio; });
+  globalThis.devicePixelRatio = 2;
+
+  await withPage(els, () => {
+    const c0 = { x: 50, o: -15, h: -10, l: -30, c: -20 }; // nến giảm (c < o)
+    const c1 = { x: 60, o: -22, h: -12, l: -28, c: -16 }; // nến tăng (c > o)
+    const sheet = {
+      candles: [
+        { ...c0 },
+        { ...c1 },
+        { x: 70, o: -18, h: -11, l: -25, c: -14 },
+        { x: 80, o: -14, h: -10, l: -20, c: -17 },
+        { x: 90, o: -17, h: -12, l: -24, c: -13 },
+      ],
+      image: { width: 200, height: 200 },
+      pitch: 10,
+      width: 6,
+    };
+    const editor = new Editor(sheet, { redraw: () => editor.draw(), edited() {}, leave() {} });
+
+    // Ca 1: Bấm ArrowUp -> bấm #ed-undo (không bắn blur như trên Safari) -> bấm ArrowUp lần nữa vẫn phải lưu snapshot hoàn tác mới.
+    editor.select(0);
+    const origHigh = sheet.candles[0].h;
+    key('ArrowUp');
+    assert.equal(editor.undo.length, 1);
+    assert.equal(els['ed-undo'].disabled, false);
+
+    els['ed-undo'].onclick();
+    assert.equal(sheet.candles[0].h, origHigh, 'hoàn tác lần 1 phải khôi phục vạch Cao ban đầu');
+    assert.equal(editor.undo.length, 0);
+    assert.equal(editor.nudge, null, 'hoàn tác phải xoá trạng thái nudge cũ');
+
+    key('ArrowUp');
+    assert.equal(editor.undo.length, 1, 'dời vạch lại sau khi hoàn tác phải tạo mục hoàn tác mới');
+    assert.equal(els['ed-undo'].disabled, false, 'nút hoàn tác phải bật lại sau thao tác mới');
+    els['ed-undo'].onclick();
+    assert.equal(sheet.candles[0].h, origHigh, 'hoàn tác lần 2 phải khôi phục lại được vạch Cao ban đầu');
+
+    // Ca 2: Đảo chiều nến giảm -> dời vạch thân -> hoàn tác 2 bước về lại nến giảm -> dời vạch đỉnh thân (Mở) không được làm nến lật sang tăng.
+    els['ed-flip'].onclick(); // nến 0 thành tăng: o=-20, c=-15
+    editor.level = 1; // vạch đỉnh thân
+    key('ArrowUp');
+    els['ed-undo'].onclick(); // bỏ bước ArrowUp -> nến 0 tăng
+    els['ed-undo'].onclick(); // bỏ bước flip -> nến 0 giảm trở lại: o=-15, c=-20
+    assert.ok(sheet.candles[0].c < sheet.candles[0].o, 'sau 2 lần hoàn tác nến 0 phải là nến giảm');
+    key('ArrowUp');
+    assert.ok(sheet.candles[0].o > -15, 'ArrowUp trên vạch đỉnh thân của nến giảm phải tăng giá Mở');
+    assert.equal(sheet.candles[0].c, -20, 'giá Đóng của nến giảm không được bị kéo nhảy qua giá Mở làm lật chiều nến');
+    assert.ok(sheet.candles[0].c < sheet.candles[0].o, 'nến giảm phải giữ nguyên chiều giảm');
+
+    // Ca 3: Hoàn tác chuyển về cây nến khác (prevSel !== oldSel) sau #ed-add cũng phải xoá nudge cũ.
+    els['ed-undo'].onclick(); // về lại trạng thái sạch
+    editor.select(0);
+    els['ed-add'].onclick(); // chèn nến tăng/doji tại sel = 1
+    editor.level = 1;
+    key('ArrowUp'); // nudge = { up: true } ở sel = 1
+    els['ed-undo'].onclick(); // hoàn tác ArrowUp tại sel = 1
+    els['ed-undo'].onclick(); // hoàn tác #ed-add -> quay về sel = 0 (nến giảm)
+    assert.equal(editor.sel, 0);
+    assert.equal(editor.nudge, null, 'hoàn tác đổi chỉ số nến phải xoá nudge cũ');
+    key('ArrowUp');
+    assert.equal(sheet.candles[0].c, -20, 'chỉnh nến 0 sau khi hoàn tác chuyển chỉ số không được dùng up cũ của nến 1');
+
+    // Ca 4: Rời khung phóng to bằng Enter cũng phải đóng phiên nudge hiện tại.
+    key('Enter');
+    assert.equal(editor.nudge, null, 'rời khung phóng to bằng Enter phải xoá trạng thái nudge');
+  });
+});
+
+

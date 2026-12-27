@@ -23,6 +23,7 @@ export class Scope {
 
     /** @param {'assets' | 'tfs'} key @param {string[]} list */
     const pick = (key, list) => {
+      if (!this.stores) return;
       if (key === 'assets') this.assets = list;
       else this.tfs = list;
       prefs.set(key, list);
@@ -52,6 +53,13 @@ export class Scope {
     if (!this.assets.length) this.assets = this.names;
     if (prevShelf && prevShelf !== this.shelf && prevShelf.onChange === this.onChange) prevShelf.onChange = () => {};
     if (this.shelf) this.shelf.onChange = this.onChange;
+  }
+
+  close() {
+    const prevShelf = this.shelf;
+    if (prevShelf && prevShelf.onChange === this.onChange) prevShelf.onChange = () => {};
+    this.stores = null;
+    this.assets = [];
   }
 
   get names() { return Object.keys(this.stores ?? {}); }
