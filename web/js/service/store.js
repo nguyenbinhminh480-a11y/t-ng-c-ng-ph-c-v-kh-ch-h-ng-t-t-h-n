@@ -11,8 +11,6 @@ import { Shelf } from './shelf.js';
 
 const { STRIDE } = OHLC;
 const EIGHT = '8h';
-/** @type {Map<string, { spans: BlockCutSpan[], job: Promise<BlockCutResult> }>} */
-const asks = new Map();
 
 /** @param {string | URL} base @param {readonly string[]} tfs @param {boolean} [opening] */
 async function menu(base, tfs, opening = false) {
@@ -40,6 +38,9 @@ export class Store {
   /** @type {Shelf | undefined} */ shelf;
   /** @type {(part: BlockPart, spans: BlockCutSpan[]) => Promise<BlockCutResult>} */ open = cut;
   /** @type {(seen: number) => Promise<boolean>} */ renew = () => Promise.resolve(false);
+  /** Hàng đợi gộp lệnh cắt cùng khối trong một microtask, cô lập theo từng thực thể Store.
+   * @type {Map<string, { spans: BlockCutSpan[], job: Promise<BlockCutResult> }>} */
+  #asks = new Map();
 
   /** @param {string | URL} base @param {Manifest} manifest @param {string} asset */
   constructor(base, manifest, asset) {
@@ -51,9 +52,9 @@ export class Store {
   /** @param {string | URL} base @param {readonly string[]} tfs @param {(part: BlockPart, spans: BlockCutSpan[]) => Promise<BlockCutResult>} [open] */
   static async open(base, tfs, open = cut) {
     const man = await menu(base, tfs, true);
-    const shelf = new Shelf(base);
     /** @type {Record<string, Store>} */
     const all = Object.fromEntries(Object.keys(man.assets).map(a => [a, new Store(base, man, a)]));
+    const shelf = new Shelf(base);
     /** @type {Promise<boolean> | null} */
     let job = null;
     const renewAll = () => (job ??= Store.#renew(all, base, tfs).finally(() => {
@@ -186,16 +187,16 @@ export class Store {
   async load(tf, b, a = 0, z = Infinity, into) {
     const part = this.#part(tf, b);
     const { url, n } = part;
-    let entry = asks.get(url);
+    let entry = this.#asks.get(url);
     if (!entry) {
       /** @type {BlockCutSpan[]} */
       const spans = [];
       const job = Promise.resolve().then(() => {
-        asks.delete(url);
+        this.#asks.delete(url);
         return this.open(part, spans);
       });
       entry = { spans, job };
-      asks.set(url, entry);
+      this.#asks.set(url, entry);
       job.then(x => this.shelf?.note(url, x.kept), () => {});
     }
     const span = { a, z: Math.min(z, n), first: b * this.block + a, ...(into ? { grid: this.#grid(tf), into: this.#grid(into) } : {}) };

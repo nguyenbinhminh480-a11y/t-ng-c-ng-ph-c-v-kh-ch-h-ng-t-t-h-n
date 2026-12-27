@@ -1391,13 +1391,21 @@ test('bootMatchScreen sau khi mở lại kho (resume(true)): nhịp Live cập n
     const worker = { url: 'https://example.test/js/worker.js', here: async () => async () => null };
     const dataUrl = new URL('https://example.test/data/');
 
-    // Tải trước kho V1 (nhiều đồng) và gắn bộ đếm destroy() để kiểm chứng giải phóng Feeds cũ khi mở lại kho.
+    // Tải trước kho V1 (nhiều đồng) và gắn bộ đếm destroy() để kiểm chứng giải phóng Feeds và Shelf cũ khi mở lại kho.
     const warm = await prewarmMatchData({ worker, dataUrl, prefetchLive: false });
     let warmDestroyed = 0;
     const origDestroy = warm.feeds.destroy?.bind(warm.feeds);
     warm.feeds.destroy = () => {
       warmDestroyed++;
       origDestroy?.();
+    };
+    let warmShelfDestroyed = 0;
+    const warmShelf = warm.stores.BTC?.shelf;
+    assert.ok(warmShelf, 'kho tải trước phải có thực thể Shelf');
+    const origShelfDestroy = warmShelf.destroy?.bind(warmShelf);
+    warmShelf.destroy = () => {
+      warmShelfDestroyed++;
+      origShelfDestroy?.();
     };
 
     const rt = await bootMatchScreen({
@@ -1426,6 +1434,7 @@ test('bootMatchScreen sau khi mở lại kho (resume(true)): nhịp Live cập n
     assert.ok(klinePolls > pollsBeforeReopen, 'sau resume(true), nhịp Live phải poll trên feed của kho mới');
     assert.ok(dom['status'].textContent.includes('1 đồng'), `nhịp Live sau resume(true) không được ghi đè #status bằng closure kho cũ; thực tế: ${dom['status'].textContent}`);
     assert.equal(warmDestroyed, 1, 'Feeds cũ phải được destroy() đúng 1 lần khi mở lại kho mới');
+    assert.equal(warmShelfDestroyed, 1, 'Shelf cũ phải được destroy() đúng 1 lần khi mở lại kho mới');
     rt.stop();
     await flushMicro();
   } finally {

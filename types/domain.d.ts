@@ -372,6 +372,7 @@ interface ShelfLike {
   hold(): Promise<void>;
   clear(): Promise<void>;
   tell(): void;
+  destroy?(): void;
 }
 
 interface StoreLike {
