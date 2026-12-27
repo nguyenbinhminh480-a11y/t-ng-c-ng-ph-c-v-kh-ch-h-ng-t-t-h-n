@@ -230,15 +230,57 @@ async function populateDataDir(srcDir, dstDir) {
   }
 }
 
-/** @returns {Promise<number>} */
-async function readFirstLoadBudgetKb() {
+/** @typedef {{ firstLoadGzipKb: number, lazyChunkGzipKb: number, totalGzipKb: number }} DistBudgets */
+/** @typedef {{ file: string, gzipKb: number }} ChunkSize */
+/** @typedef {{ outDir: string, files: string[], firstLoadGzipKb: number, maxLazyChunkGzipKb: number, totalGzipKb: number, lazyChunkSizes: ChunkSize[], staticPreloads: string[], lazyChunks: string[], version: string | null }} BuildReport */
+
+/** Đọc và xác thực fail-closed bộ trần ngân sách 3 tầng của bản đóng gói từ tests/moc.json.
+ * @returns {Promise<DistBudgets>} */
+async function readDistBudgets() {
   const mocRaw = await readFile(path.join(ROOT, 'tests', 'moc.json'), 'utf8');
-  const moc = /** @type {{ trang?: Record<string, number> }} */ (JSON.parse(mocRaw));
-  const limit = moc.trang?.['trần tải lần mở đầu, đã nén (KB)'];
-  return typeof limit === 'number' && limit > 0 ? limit : 160;
+  const moc = /** @type {{ trang?: Record<string, unknown> }} */ (JSON.parse(mocRaw));
+  const page = moc.trang;
+  if (!page || typeof page !== 'object') {
+    throw new Error('tests/moc.json thiếu mục "trang"');
+  }
+  /** @param {string} key @returns {number} */
+  const pick = key => {
+    const val = page[key];
+    if (typeof val !== 'number' || !Number.isFinite(val) || val <= 0) {
+      throw new Error(`tests/moc.json thiếu hoặc sai trần số dương "${key}"`);
+    }
+    return val;
+  };
+  return {
+    firstLoadGzipKb: pick('trần tải lần mở đầu bản đóng gói, đã nén (KB)'),
+    lazyChunkGzipKb: pick('trần mỗi gói tải lười bản đóng gói, đã nén (KB)'),
+    totalGzipKb: pick('trần tổng bản đóng gói, đã nén (KB)'),
+  };
 }
 
-/** @typedef {{ outDir: string, files: string[], firstLoadGzipKb: number, staticPreloads: string[], lazyChunks: string[], version: string | null }} BuildReport */
+/** Đo dung lượng truyền qua mạng của một tệp (.woff2 giữ nguyên vì đã nén sẵn, còn lại gzip mức 6).
+ * @param {string} abs @param {string} rel @returns {Promise<number>} */
+async function wireBytes(abs, rel) {
+  if (rel.endsWith('.woff2')) return (await stat(abs)).size;
+  return gzipSync(await readFile(abs), { level: 6 }).length;
+}
+
+/** Kiểm tra fail-closed cả ba tầng ngân sách hiệu năng của bản đóng gói sản xuất.
+ * @param {{ firstLoadGzipKb: number, lazyChunkSizes: ChunkSize[], totalGzipKb: number }} metrics
+ * @param {DistBudgets} budgets */
+export function assertDistBudgets(metrics, budgets) {
+  if (metrics.firstLoadGzipKb > budgets.firstLoadGzipKb) {
+    throw new Error(`Bản đóng gói tải lần đầu ${metrics.firstLoadGzipKb.toFixed(1)} KB gzip vượt trần ${budgets.firstLoadGzipKb} KB`);
+  }
+  for (const item of metrics.lazyChunkSizes) {
+    if (item.gzipKb > budgets.lazyChunkGzipKb) {
+      throw new Error(`Gói tải lười ${item.file} nặng ${item.gzipKb.toFixed(1)} KB gzip vượt trần ${budgets.lazyChunkGzipKb} KB`);
+    }
+  }
+  if (metrics.totalGzipKb > budgets.totalGzipKb) {
+    throw new Error(`Tổng bản đóng gói nặng ${metrics.totalGzipKb.toFixed(1)} KB gzip vượt trần ${budgets.totalGzipKb} KB`);
+  }
+}
 
 /** Đóng gói toàn bộ ứng dụng web vào thư mục đích.
  * @param {{ outDir?: string, stampOutput?: boolean, includeData?: boolean }} [options]
@@ -401,6 +443,11 @@ export async function buildWeb(options = {}) {
   ]);
   assertEmittedHtmlSafety(outDir, finalHtml, fileSet);
 
+  const runtimeFiles = allFiles.filter(f => !f.endsWith('.map'));
+  const wireEntries = await Promise.all(runtimeFiles.map(async rel => /** @type {const} */ ([rel, await wireBytes(path.join(outDir, rel), rel)])));
+  /** @type {Map<string, number>} */
+  const runtimeWireBytes = new Map(wireEntries);
+
   const firstLoadFiles = new Set([
     'index.html',
     'style.css',
@@ -413,25 +460,37 @@ export async function buildWeb(options = {}) {
 
   let firstLoadBytes = 0;
   for (const rel of firstLoadFiles) {
-    const abs = path.join(outDir, rel);
-    if (rel.endsWith('.woff2')) {
-      firstLoadBytes += (await stat(abs)).size;
-    } else {
-      firstLoadBytes += gzipSync(await readFile(abs), { level: 6 }).length;
+    const bytes = runtimeWireBytes.get(rel);
+    if (bytes === undefined) {
+      throw new Error(`Thiếu tệp đường găng mở đầu trong bản đóng gói: ${rel}`);
     }
+    firstLoadBytes += bytes;
   }
   const manifestPath = path.join(WEB_DIR, 'data', 'manifest.json');
   if (existsSync(manifestPath)) {
     firstLoadBytes += gzipSync(await readFile(manifestPath), { level: 6 }).length;
   }
 
-  const firstLoadGzipKb = firstLoadBytes / 1000;
-  const budgetKb = await readFirstLoadBudgetKb();
-  if (firstLoadGzipKb > budgetKb) {
-    throw new Error(`Bản đóng gói tải lần đầu ${firstLoadGzipKb.toFixed(1)} KB gzip vượt trần ${budgetKb} KB`);
-  }
+  /** @type {ChunkSize[]} */
+  const lazyChunkSizes = lazyChunks.map(metaPath => {
+    const rel = toPosix(path.relative(outDir, path.resolve(ROOT, metaPath)));
+    const bytes = runtimeWireBytes.get(rel);
+    if (bytes === undefined) {
+      throw new Error(`Thiếu gói tải lười trong bản đóng gói: ${rel}`);
+    }
+    return { file: rel, gzipKb: bytes / 1000 };
+  });
+  const maxLazyChunkGzipKb = lazyChunkSizes.reduce((max, item) => Math.max(max, item.gzipKb), 0);
 
-  return { outDir, files: allFiles, firstLoadGzipKb, staticPreloads, lazyChunks, version };
+  let totalBytes = 0;
+  for (const bytes of runtimeWireBytes.values()) totalBytes += bytes;
+
+  const firstLoadGzipKb = firstLoadBytes / 1000;
+  const totalGzipKb = totalBytes / 1000;
+  const budgets = await readDistBudgets();
+  assertDistBudgets({ firstLoadGzipKb, lazyChunkSizes, totalGzipKb }, budgets);
+
+  return { outDir, files: allFiles, firstLoadGzipKb, maxLazyChunkGzipKb, totalGzipKb, lazyChunkSizes, staticPreloads, lazyChunks, version };
 }
 
 if (import.meta.filename === process.argv[1]) {
@@ -452,6 +511,6 @@ if (import.meta.filename === process.argv[1]) {
   }
   const report = await buildWeb({ outDir, stampOutput });
   console.log(
-    `Đóng gói sản xuất đạt: ${report.files.length} tệp (tải đầu ${report.firstLoadGzipKb.toFixed(1)} KB gzip, ${report.lazyChunks.length} gói tải lười, mục tiêu ${BUILD_TARGET.join('/')}${report.version ? `, bản ${report.version}` : ''})`,
+    `Đóng gói sản xuất đạt: ${report.files.length} tệp (tải đầu ${report.firstLoadGzipKb.toFixed(1)} KB, gói lười lớn nhất ${report.maxLazyChunkGzipKb.toFixed(1)} KB, tổng ${report.totalGzipKb.toFixed(1)} KB gzip, ${report.lazyChunks.length} gói tải lười, mục tiêu ${BUILD_TARGET.join('/')}${report.version ? `, bản ${report.version}` : ''})`,
   );
 }
