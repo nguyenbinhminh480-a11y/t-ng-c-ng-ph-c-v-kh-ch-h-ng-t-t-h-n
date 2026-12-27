@@ -8,6 +8,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { assertDistBudgets, buildWeb, BUILD_TARGET, formatBudgetSummaryMarkdown } from '../tools/build-web.mjs';
 import { CSP, stamp } from '../tools/stamp.mjs';
+import { PROJECTS } from '../tools/typecheck.mjs';
+import { ReadError } from '../web/js/core/reader.js';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const at = f => path.join(ROOT, f);
@@ -16,7 +18,7 @@ const walk = dir => readdirSync(dir, { withFileTypes: true }).flatMap(e => {
   return e.isDirectory() ? walk(full) : e.isFile() ? [full] : [];
 });
 
-test('cấu hình TypeScript giữ toàn bộ cờ nghiêm ngặt cao nhất, khớp mục tiêu esbuild và bao phủ 100% mã nguồn', () => {
+test('cấu hình TypeScript giữ toàn bộ cờ nghiêm ngặt cao nhất, cô lập tầng core ES2024, khớp mục tiêu esbuild và bao phủ 100% mã nguồn', () => {
   const base = JSON.parse(readFileSync(at('tsconfig.base.json'), 'utf8'));
   const co = base.compilerOptions;
   const requiredTrue = [
@@ -49,18 +51,31 @@ test('cấu hình TypeScript giữ toàn bộ cờ nghiêm ngặt cao nhất, kh
   for (const flag of ['allowUnreachableCode', 'allowUnusedLabels', 'allowUmdGlobalAccess', 'libReplacement', 'skipDefaultLibCheck', 'skipLibCheck']) {
     assert.equal(co[flag], false, `tsconfig.base.json thiếu ${flag}: false`);
   }
+  assert.equal(co.maxNodeModuleJsDepth, 0, 'tsconfig.base.json phải đặt maxNodeModuleJsDepth: 0');
   assert.equal(co.target, 'ES2024');
   assert.ok(BUILD_TARGET.includes(co.target.toLowerCase()), `BUILD_TARGET phải chứa mục tiêu ${co.target.toLowerCase()}`);
+
+  const coreCfg = JSON.parse(readFileSync(at('tsconfig.core.json'), 'utf8'));
+  assert.deepEqual(coreCfg.compilerOptions.lib, ['ES2024'], 'tsconfig.core.json chỉ được dùng lib ES2024 thuần');
+  assert.deepEqual(coreCfg.compilerOptions.types, [], 'tsconfig.core.json không được nạp kiểu toàn cục @types/*');
+  const coreDts = readFileSync(at('types/core.d.ts'), 'utf8');
+  assert.doesNotMatch(coreDts, /\b(?:declare\s+(?:var|const|function|class|namespace)\s+(?:window|document|fetch|localStorage|sessionStorage|caches|indexedDB|setTimeout|setInterval|performance|navigator|BroadcastChannel|Worker|XMLHttpRequest|WebSocket|EventSource|console))\b/, 'types/core.d.ts không được mở API DOM/mạng/lưu trữ/timer');
+  assert.deepEqual(PROJECTS.map(p => p.config), ['tsconfig.core.json', 'tsconfig.json', 'tsconfig.worker.json', 'tsconfig.tools.json']);
 
   const tscBin = at('node_modules/typescript/bin/tsc');
   const listFiles = cfg => new Set(
     execFileSync(process.execPath, [tscBin, '-p', cfg, '--listFiles'], { cwd: ROOT, encoding: 'utf8' })
       .trim().split('\n').map(f => path.relative(ROOT, f).split(path.sep).join('/')),
   );
+  const coreFiles = listFiles('tsconfig.core.json');
   const browserFiles = listFiles('tsconfig.json');
   const workerFiles = listFiles('tsconfig.worker.json');
   const toolsFiles = listFiles('tsconfig.tools.json');
-  const checked = new Set([...browserFiles, ...workerFiles, ...toolsFiles]);
+  const checked = new Set([...coreFiles, ...browserFiles, ...workerFiles, ...toolsFiles]);
+
+  const coreTargets = walk(at('web/js/core')).filter(f => f.endsWith('.js'))
+    .map(f => path.relative(ROOT, f).split(path.sep).join('/'));
+  assert.deepEqual(coreTargets.filter(f => !coreFiles.has(f)), [], 'tsconfig.core.json phải bao phủ 100% tệp trong web/js/core/');
 
   const prodTargets = [
     ...walk(at('web/js')).filter(f => f.endsWith('.js')),
@@ -89,41 +104,57 @@ test('cấu hình Oxlint và Ruff tách biệt env, bật đầy đủ danh mụ
   for (const plugin of ['unicorn', 'oxc', 'typescript', 'import', 'promise', 'jsdoc', 'node']) {
     assert.ok(oxlint.plugins.includes(plugin), `.oxlintrc.json thiếu plugin ${plugin}`);
   }
-  for (const rule of ['eqeqeq', 'no-eq-null', 'no-useless-assignment', 'no-loop-func', 'typescript/ban-ts-comment', 'typescript/no-explicit-any', 'unicorn/no-abusive-eslint-disable', 'unicorn/prefer-number-properties']) {
+  for (const rule of ['eqeqeq', 'no-eq-null', 'no-useless-assignment', 'no-loop-func', 'guard-for-in', 'prefer-const', 'typescript/ban-ts-comment', 'typescript/no-explicit-any', 'unicorn/no-abusive-eslint-disable', 'unicorn/custom-error-definition', 'unicorn/prefer-number-properties']) {
     assert.ok(oxlint.rules[rule], `.oxlintrc.json thiếu luật nghiêm ngặt ${rule}`);
   }
-  const webOverride = oxlint.overrides.find(o => o.files.includes('web/js/**') && o.rules?.['no-restricted-properties']);
-  assert.ok(webOverride, '.oxlintrc.json phải cấm XSS sink qua no-restricted-properties cho web/js/**');
+  const webSecurityOverride = oxlint.overrides.find(o => o.files.includes('web/js/**') && o.files.includes('web/sw.js') && o.rules?.['no-restricted-properties']);
+  assert.ok(webSecurityOverride, '.oxlintrc.json phải cấm XSS sink qua no-restricted-properties cho cả web/js/** và web/sw.js');
+  assert.equal(webSecurityOverride.rules['import/no-nodejs-modules'], 'error', '.oxlintrc.json phải cấm import node:* trong mã trình duyệt');
   const prodOverride = oxlint.overrides.find(o => o.files.includes('web/js/**') && o.files.includes('tools/**'));
   assert.equal(prodOverride?.rules?.['require-await'], 'error');
   assert.equal(prodOverride?.rules?.['import/no-commonjs'], 'error');
   assert.ok(prodOverride?.rules?.['import/extensions']);
+  const toolsOverride = oxlint.overrides.find(o => o.files.length === 1 && o.files[0] === 'tools/**');
+  assert.ok(toolsOverride?.rules?.['no-restricted-imports'], '.oxlintrc.json phải cấm exec/execSync shell injection trong tools/**');
 
   const checkSrc = readFileSync(at('tools/check.mjs'), 'utf8');
   assert.ok(checkSrc.includes('--report-unused-disable-directives-severity=error'), 'tools/check.mjs phải cấm chỉ thị disable thừa ở mức error');
+  assert.ok(checkSrc.includes("pyopt: { what: 'kiểm thử Python (-O)'"), 'tools/check.mjs phải khóa bước pyopt chạy python3 -O');
 
   const ruffSrc = readFileSync(at('ruff.toml'), 'utf8');
-  for (const code of ['"W"', '"I"', '"S"', '"PGH"', '"PERF"', '"DTZ"', '"NPY"', '"BLE"', '"PLE"', '"PLW"', '"PLC"', '"FURB"', '"PTH"', '"RET"', '"ARG"', '"TRY"']) {
+  for (const code of ['"W"', '"I"', '"S"', '"PGH"', '"PERF"', '"DTZ"', '"NPY"', '"BLE"', '"PLE"', '"PLW"', '"PLC"', '"FURB"', '"PTH"', '"RET"', '"ARG"', '"TRY"', '"ASYNC"', '"EXE"', '"FA"', '"INT"', '"PLR0402"', '"PLR1714"']) {
     assert.ok(ruffSrc.includes(code), `ruff.toml thiếu nhóm quy tắc ${code}`);
   }
+  const err = new ReadError('mẫu lỗi');
+  assert.equal(err.name, 'ReadError', 'ReadError phải đặt đúng thuộc tính name = "ReadError"');
 });
 
-test('không có đường tắt né kiểm tra (@ts-*, any, disable, noqa, nosec) trong web/, tools/ và types/', () => {
+test('không có đường tắt né kiểm tra (@ts-*, any, disable, noqa, nosec) trong web/, tools/, types/ và tests/', () => {
   const jsTargets = [
     ...walk(at('web/js')).filter(f => f.endsWith('.js')),
     at('web/sw.js'),
     ...walk(at('tools')).filter(f => f.endsWith('.mjs')),
     ...walk(at('types')).filter(f => f.endsWith('.d.ts')),
   ];
-  const pyTargets = walk(at('tools')).filter(f => f.endsWith('.py'));
-  assert.ok(jsTargets.length >= 65);
-  assert.ok(pyTargets.length >= 5);
+  const testJsTargets = walk(at('tests'))
+    .filter(f => /\.(?:js|mjs|cjs)$/.test(f) && !f.includes(`${path.sep}vendor${path.sep}`) && path.basename(f) !== 'toolchain.test.js');
+  const pyTargets = [
+    ...walk(at('tools')).filter(f => f.endsWith('.py')),
+    ...walk(at('tests')).filter(f => f.endsWith('.py')),
+  ];
+  assert.ok(jsTargets.length >= 66);
+  assert.ok(testJsTargets.length >= 25);
+  assert.ok(pyTargets.length >= 6);
 
   const bypasses = [];
   const forbiddenJs = /@ts-(?:ignore|expect-error|nocheck)\b|eslint-disable|oxlint-disable|@(?:type|param|returns|typedef)\s*\{[^}]*\bany\b[^}]*\}|:\s*any\b|\bas\s+any\b|<any>|\bany\[\]/;
+  const forbiddenTestJs = /(?:\/\/|\/\*)\s*(?:@ts-(?:ignore|expect-error|nocheck)\b|eslint-disable|oxlint-disable)/;
   const forbiddenPy = /#\s*(?:noqa|type:\s*ignore|nosec)\b/i;
   for (const abs of jsTargets) {
     if (forbiddenJs.test(readFileSync(abs, 'utf8'))) bypasses.push(path.relative(ROOT, abs));
+  }
+  for (const abs of testJsTargets) {
+    if (forbiddenTestJs.test(readFileSync(abs, 'utf8'))) bypasses.push(path.relative(ROOT, abs));
   }
   for (const abs of pyTargets) {
     if (forbiddenPy.test(readFileSync(abs, 'utf8'))) bypasses.push(path.relative(ROOT, abs));
@@ -198,6 +229,9 @@ test('bản đóng gói esbuild tất định từng byte, UTF-8 gọn, tách g�
     }
     const swMap = JSON.parse(readFileSync(path.join(dirA, 'sw.js.map'), 'utf8'));
     assert.ok(swMap.sources.every(s => s.endsWith('/web/sw.js') && !s.includes('/web/web/')), `sw.js.map sai đường dẫn nguồn: ${swMap.sources.join(', ')}`);
+    assert.ok(readFileSync(path.join(dirA, 'sw.js'), 'utf8').startsWith("const FILES = {}, CSP = '';"), 'dist/sw.js trước khi đóng dấu phải giữ mốc FILES/CSP');
+    assert.doesNotMatch(readFileSync(path.join(dirA, 'js/worker.js'), 'utf8'), /\b(?:document|window|localStorage|sessionStorage)\b/, 'dist/js/worker.js không được chứa tham chiếu DOM/Storage');
+    assert.match(readFileSync(at('tests/e2e.cjs'), 'utf8'), /publishDist\(/, 'tests/e2e.cjs phải chạy kiểm thử E2E trên bản đóng gói dist/');
 
     // Đóng dấu bản sản xuất phải gắn CSP, số hiệu bản và loại trừ .map khỏi danh sách bộ nhớ đệm ngoại tuyến của SW
     const version = await stamp(dirA);

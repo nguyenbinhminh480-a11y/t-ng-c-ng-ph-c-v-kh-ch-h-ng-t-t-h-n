@@ -31,7 +31,7 @@ test('gộp nến đúng như định nghĩa, dù cắt khối ở đâu, gộp 
     const n = 24 * 95 + 13 * k, rows = halt(candles(n, 6e6, k + 5), [30, 31], [47, 75], [700, 900], [n - 40, n - 30]), big = coarser(rows, start), all = view(rows), fine = { start, step: HOUR, end: start + n * HOUR };
     for (const size of [n, 700, 97, 24, 5]) {
       const parts = Array.from({ length: Math.ceil(n / size) }, (_, b) => ({ first: b * size, px: all.px.subarray(4 * b * size, 4 * (b + 1) * size), idle: all.idle.subarray(b * size, (b + 1) * size) }));
-      for (const tf in big) {
+      for (const tf of Object.keys(big)) {
         const c = big[tf]; assert.ok(nests(fine, c), tf);
         same(weave(parts.map(p => fold(p, fine, c)), 0, c.rows.length), c.rows, `${tf}, khối ${size}`);
         if (tf === '1d' || tf === '1M') same(weave(parts.map(p => fold(fold(p, fine, big['4h']), big['4h'], c)), 0, c.rows.length), c.rows, `${tf} qua 4h, khối ${size}`);

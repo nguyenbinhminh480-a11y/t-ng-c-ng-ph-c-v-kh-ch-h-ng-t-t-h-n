@@ -91,7 +91,7 @@ test('nến mới hơn kho: hỏi sàn thêm phiên 8 giờ rồi mới so; sàn
   for (const down of [false, true]) {
     const s = await visit(build()), at = N - 1, sample = sampleAt(s, '1h', at, 5), want = down ? { ...sample.want, day: null, session: null } : sample.want;
     sea = new FakeBinance(menu, () => START + N * HOUR + 5000);
-    for (const tf in ALL) sea.paint[`BTC/${tf}`] = { from: 0, px: flat(ALL[tf].rows).map(v => v / 100) };
+    for (const tf of Object.keys(ALL)) sea.paint[`BTC/${tf}`] = { from: 0, px: flat(ALL[tf].rows).map(v => v / 100) };
     const reply = sea.reply.bind(sea); if (down) sea.reply = u => /interval=8h/.test(u.search) ? { status: 500, body: {} } : reply(u);
     const before = START + (at - 4) * HOUR, { hits, facts } = await search([{ store: s, tf: '1h' }], pool, sample.px, () => {}, undefined, { ...sample, before });
     assert.equal(s.count('1h'), N); assert.equal(facts.day === null, down); assert.equal(facts.session === null, down);

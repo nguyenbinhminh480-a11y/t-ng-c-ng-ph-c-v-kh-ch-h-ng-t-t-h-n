@@ -54,9 +54,25 @@
     "no-useless-return": "error",
     "default-case-last": "error",
     "grouped-accessor-pairs": "error",
+    "guard-for-in": "error",
+    "no-extra-label": "error",
+    "no-label-var": "error",
+    "no-lone-blocks": "error",
+    "no-multi-str": "error",
+    "no-useless-computed-key": "error",
+    "no-inner-declarations": "error",
+    "no-lonely-if": "error",
+    "prefer-const": "error",
+    "prefer-object-has-own": "error",
+    "prefer-regex-literals": "error",
+    "prefer-rest-params": "error",
     "no-await-in-loop": "off",
     "typescript/ban-ts-comment": "error",
+    "typescript/ban-tslint-comment": "error",
     "typescript/no-explicit-any": "error",
+    "typescript/no-empty-object-type": "error",
+    "typescript/no-invalid-void-type": "error",
+    "typescript/no-namespace": "error",
     "typescript/no-unsafe-function-type": "error",
     "typescript/no-non-null-assertion": "error",
     "import/no-cycle": "error",
@@ -69,12 +85,17 @@
     "import/first": "error",
     "import/no-amd": "error",
     "import/no-webpack-loader-syntax": "error",
+    "jsdoc/check-access": "error",
+    "jsdoc/empty-tags": "error",
+    "jsdoc/no-bad-blocks": "error",
+    "jsdoc/no-blank-blocks": "error",
     "promise/no-return-wrap": "error",
     "promise/valid-params": "error",
     "promise/no-new-statics": "error",
     "promise/no-multiple-resolved": "error",
     "promise/no-return-in-finally": "error",
     "promise/no-callback-in-promise": "error",
+    "promise/spec-only": "error",
     "promise/param-names": "off",
     "node/no-new-require": "error",
     "node/no-exports-assign": "error",
@@ -83,6 +104,7 @@
     "oxc/no-map-spread": "error",
     "oxc/branches-sharing-code": "error",
     "oxc/bad-bitwise-operator": "error",
+    "oxc/no-const-enum": "error",
     "unicorn/no-abusive-eslint-disable": "error",
     "unicorn/no-document-cookie": "error",
     "unicorn/no-instanceof-array": "error",
@@ -97,12 +119,31 @@
     "unicorn/no-useless-switch-case": "error",
     "unicorn/no-useless-iterator-to-array": "error",
     "unicorn/no-negation-in-equality-check": "error",
+    "unicorn/no-array-method-this-argument": "error",
+    "unicorn/no-hex-escape": "error",
+    "unicorn/no-length-as-slice-end": "error",
+    "unicorn/no-magic-array-flat-depth": "error",
+    "unicorn/no-static-only-class": "error",
+    "unicorn/no-unreadable-iife": "error",
+    "unicorn/no-useless-collection-argument": "error",
+    "unicorn/consistent-assert": "error",
+    "unicorn/consistent-date-clone": "error",
     "unicorn/consistent-empty-array-spread": "error",
+    "unicorn/consistent-existence-index-check": "error",
+    "unicorn/consistent-template-literal-escape": "error",
+    "unicorn/custom-error-definition": "error",
+    "unicorn/explicit-timer-delay": "error",
     "unicorn/prefer-includes": "error",
+    "unicorn/prefer-array-flat": "error",
     "unicorn/prefer-array-flat-map": "error",
+    "unicorn/prefer-array-some": "error",
     "unicorn/prefer-number-properties": "error",
     "unicorn/prefer-date-now": "error",
     "unicorn/prefer-blob-reading-methods": "error",
+    "unicorn/prefer-event-target": "error",
+    "unicorn/prefer-import-meta-properties": "error",
+    "unicorn/prefer-native-coercion-functions": "error",
+    "unicorn/prefer-prototype-methods": "error",
     "unicorn/prefer-regexp-test": "error",
     "unicorn/prefer-dom-node-append": "error",
     "unicorn/prefer-dom-node-remove": "error",
@@ -121,8 +162,14 @@
   "overrides": [
     {
       "files": ["web/js/**"],
-      "env": { "browser": true },
+      "env": { "browser": true }
+    },
+    {
+      "files": ["web/js/**", "web/sw.js"],
       "rules": {
+        "import/no-nodejs-modules": "error",
+        "import/no-absolute-path": "error",
+        "import/no-default-export": "error",
         "no-restricted-properties": [
           "error",
           { "property": "innerHTML", "message": "Cấm XSS sink innerHTML; hãy dùng h()/put() trong web/js/ui/dom.js." },
@@ -154,7 +201,10 @@
         "require-await": "error",
         "import/no-commonjs": "error",
         "import/extensions": ["error", "ignorePackages"],
+        "typescript/no-require-imports": "error",
+        "unicorn/new-for-builtins": "error",
         "unicorn/prefer-set-has": "error",
+        "unicorn/prefer-single-call": "error",
         "jsdoc/require-yields": "error",
         "promise/always-return": "error"
       }
@@ -163,6 +213,25 @@
       "files": ["tools/**"],
       "env": { "node": true },
       "rules": {
+        "import/no-absolute-path": "error",
+        "node/handle-callback-err": "error",
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "node:child_process",
+                "importNames": ["exec", "execSync"],
+                "message": "Cấm exec/execSync (nguy cơ shell injection); hãy dùng spawn/execFileSync với mảng tham số."
+              },
+              {
+                "name": "child_process",
+                "importNames": ["exec", "execSync"],
+                "message": "Cấm exec/execSync (nguy cơ shell injection); hãy dùng node:child_process với spawn/execFileSync."
+              }
+            ]
+          }
+        ],
         "unicorn/prefer-node-protocol": "error"
       }
     },

@@ -10,7 +10,13 @@ import { extract, grids } from './reader/grid.js';
 import { axis, candleBand, dropPriceLine, dropVolume, gather, label, spots } from './reader/mask.js';
 import { guess, rising } from './reader/stick.js';
 
-export class ReadError extends Error {}
+export class ReadError extends Error {
+  /** @param {string} message */
+  constructor(message) {
+    super(message);
+    this.name = 'ReadError';
+  }
+}
 const SHREDS = 20000; // nhiều mảnh hơn thế thì không phải nến: ảnh chart nhiều hạt nhất từng đo có 6.729 mảnh, ảnh nhiễu có cả trăm nghìn và mất cả chục giây
 const WORTH = 0.6; // cách đọc có điểm hợp lý thấp hơn chừng này phần của cách tốt nhất thì khỏi đo hẳn
 const PITCHES = 5; // hỏi nhiều nhất chừng này nhịp
@@ -128,7 +134,7 @@ function proven(cs, up, tall) {
     const p = cs[i - 1], at = p ? edges(p, up)[1] : 0, body = c.bottom - c.top;
     return p && c.low - c.high - body < 3 && Math.min(at - c.top, c.bottom - at) > Math.max(2, body * 0.2);
   });
-  return Math.max(0, (tag < 0 ? cs : cs.slice(0, tag)).findLastIndex((c, i) => i && c.sure && cs.slice(1, i + 1).filter(q => q.sure).length / i + joined(cs.slice(0, i + 1), up, tall) >= FURTHER));
+  return Math.max(0, (tag === -1 ? cs : cs.slice(0, tag)).findLastIndex((c, i) => i && c.sure && cs.slice(1, i + 1).filter(q => q.sure).length / i + joined(cs.slice(0, i + 1), up, tall) >= FURTHER));
 }
 /** Bao nhiêu cây đứng trước nhãn giá hiện tại, khi nhãn dính liền dãy nến. Nhãn không có râu, nằm cân đối quanh đúng giá đóng của cây cuối cùng, và sau nó chỉ còn chữ trong nhãn;
  * nến thì mở ở giá đóng đó nên không bao giờ như vậy. Vạch giá đứt đoạn chạy tới nhãn cũng không phải nến. @param {readonly FittedCandle[]} cs @param {1 | 2} up @param {number} thick nét râu dày mấy cột */
@@ -139,7 +145,7 @@ function untagged(cs, up, thick) {
     const body = c.bottom - c.top, p = cs[before(i)]; if (!i || !p || body < 10 * thick || c.low - c.high - body >= 3) return false;
     return Math.abs((c.top + c.bottom) / 2 - edges(p, up)[1]) <= Math.max(1.5, body * 0.08) && cs.slice(i).every(t => t.high >= c.high - body / 2 && t.low <= c.low + body / 2);
   });
-  return tag < 0 ? cs.length : before(tag) + 1;
+  return tag === -1 ? cs.length : before(tag) + 1;
 }
 
 /** colors (tuỳ chọn): [[r,g,b],[r,g,b]] do người dùng chỉ, màu tăng trước.

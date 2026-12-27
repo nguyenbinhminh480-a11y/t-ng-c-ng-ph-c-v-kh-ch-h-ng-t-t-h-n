@@ -22,7 +22,8 @@ const TSCONFIG_RAW = Object.freeze({ compilerOptions: { target: 'ES2024', useDef
 const LAZY_ONLY_PATTERN = /(?:^|\/)(?:core\/reader\/|ui\/(?:photo|editor))/;
 const WORKER_UI_PATTERN = /(?:^|\/)web\/js\/ui\//;
 const FORBIDDEN_INPUT_PATTERN = /(?:^|\/)node_modules\/|^node:/;
-const FORBIDDEN_JS_SINK = /\b(?:innerHTML|outerHTML|insertAdjacentHTML|createContextualFragment|document\.writeln?)\b|\beval\s*\(|\b(?:new\s+)?Function\s*\(|javascript:/;
+const FORBIDDEN_JS_SINK = /\b(?:innerHTML|outerHTML|insertAdjacentHTML|createContextualFragment|document\.writeln?|document\.cookie|XMLHttpRequest|WebSocket|EventSource|sendBeacon|WebTransport|RTCPeerConnection|importScripts)\b|\beval\s*\(|\b(?:new\s+)?Function\s*\(|\bset(?:Timeout|Interval)\s*\(\s*['"`]|javascript:/;
+const WORKER_DOM_SINK = /\b(?:document|window|localStorage|sessionStorage)\b/;
 const FORBIDDEN_CSS_SINK = /\bexpression\s*\(|javascript:|@import\s+(?:url\s*\(\s*)?['"]?https?:/i;
 const ALLOWED_HOSTS = new Set(['data-api.binance.vision', 'www.w3.org']);
 
@@ -79,9 +80,9 @@ async function buildJs(label, opts) {
   return result;
 }
 
-/** Thu thập toàn bộ khóa đầu ra tĩnh đạt được theo chiều sâu (BFS) qua import-statement từ entry.
- * @param {esbuild.Metafile} metafile @param {string} entryKey @returns {string[]} */
-function collectStaticGraph(metafile, entryKey) {
+/** Thu thập toàn bộ khóa đầu ra đạt được theo chiều sâu (BFS) từ entry (tĩnh hoặc cả dynamic-import).
+ * @param {esbuild.Metafile} metafile @param {string} entryKey @param {boolean} [includeDynamic] @returns {string[]} */
+function collectReachableGraph(metafile, entryKey, includeDynamic = false) {
   /** @type {Set<string>} */
   const visited = new Set([entryKey]);
   const queue = [entryKey];
@@ -90,7 +91,8 @@ function collectStaticGraph(metafile, entryKey) {
     const meta = metafile.outputs[key];
     if (!meta) continue;
     for (const imp of meta.imports) {
-      if (imp.kind !== 'import-statement' || imp.external) continue;
+      const okKind = imp.kind === 'import-statement' || (includeDynamic && imp.kind === 'dynamic-import');
+      if (!okKind || imp.external) continue;
       if (!visited.has(imp.path)) {
         visited.add(imp.path);
         queue.push(imp.path);
@@ -100,7 +102,7 @@ function collectStaticGraph(metafile, entryKey) {
   return [...visited];
 }
 
-/** Quét an toàn SAST trên toàn bộ tệp JS xuất ra: cấm XSS/eval sink, cấm rò rỉ sourceMappingURL và chỉ cho phép host trắng.
+/** Quét an toàn SAST trên toàn bộ tệp JS xuất ra: cấm XSS/eval/mạng bị cấm, cấm rò rỉ sourceMappingURL và chỉ cho phép host trắng.
  * @param {string} outDir @param {string[]} jsFiles */
 async function assertEmittedJsSafety(outDir, jsFiles) {
   await Promise.all(jsFiles.map(async rel => {
@@ -117,6 +119,57 @@ async function assertEmittedJsSafety(outDir, jsFiles) {
       }
     }
   }));
+}
+
+/** Xác minh gói dist/js/worker.js sau khi đóng gói hoàn toàn không đụng tới DOM/Storage của trang.
+ * @param {string} outDir */
+async function assertEmittedWorkerIsolation(outDir) {
+  const code = await readFile(path.join(outDir, 'js/worker.js'), 'utf8');
+  const hit = code.match(WORKER_DOM_SINK);
+  if (hit) {
+    throw new Error(`Gói dist/js/worker.js rò rỉ tham chiếu môi trường trang: ${hit[0]}`);
+  }
+}
+
+/** Xác minh dist/sw.js giữ đúng hợp đồng mốc FILES/CSP trước và sau khi đóng dấu.
+ * @param {string} outDir @param {boolean} stamped */
+async function assertEmittedSwContract(outDir, stamped) {
+  const sw = await readFile(path.join(outDir, 'sw.js'), 'utf8');
+  if (!stamped) {
+    if (!sw.startsWith(SW_MARKER)) {
+      throw new Error(`dist/sw.js không bắt đầu bằng mốc "${SW_MARKER}" cho tools/stamp.mjs`);
+    }
+    return;
+  }
+  if (sw.includes(SW_MARKER) || !/^const FILES = \{.+\}, CSP = ".+";/.test(sw)) {
+    throw new Error('dist/sw.js đã đóng dấu nhưng thiếu bảng FILES hoặc chuỗi CSP hợp lệ');
+  }
+}
+
+/** Xác minh dist/manifest.webmanifest hợp lệ JSON và mọi start_url/icons[].src đều tồn tại trong dist/.
+ * @param {string} outDir @param {Set<string>} fileSet */
+async function assertEmittedManifestSafety(outDir, fileSet) {
+  const parsed = /** @type {unknown} */ (JSON.parse(await readFile(path.join(outDir, 'manifest.webmanifest'), 'utf8')));
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    throw new Error('dist/manifest.webmanifest sai cấu trúc JSON');
+  }
+  const app = /** @type {{ start_url?: unknown, icons?: unknown }} */ (parsed);
+  if (typeof app.start_url !== 'string' || !app.start_url || app.start_url.startsWith('/')) {
+    throw new Error(`dist/manifest.webmanifest có start_url không hợp lệ: ${String(app.start_url)}`);
+  }
+  const startRel = app.start_url === './' ? 'index.html' : path.posix.normalize(app.start_url.split(/[?#]/)[0] ?? '');
+  if (!fileSet.has(startRel)) {
+    throw new Error(`dist/manifest.webmanifest start_url trỏ tới tệp không tồn tại: ${app.start_url}`);
+  }
+  if (!Array.isArray(app.icons) || !app.icons.length) {
+    throw new Error('dist/manifest.webmanifest thiếu danh sách icons');
+  }
+  for (const icon of app.icons) {
+    const src = typeof icon === 'object' && icon !== null && 'src' in icon ? /** @type {{ src?: unknown }} */ (icon).src : undefined;
+    if (typeof src !== 'string' || !src || src.startsWith('/') || !fileSet.has(path.posix.normalize(src.split(/[?#]/)[0] ?? ''))) {
+      throw new Error(`dist/manifest.webmanifest tham chiếu biểu tượng không tồn tại: ${String(src)}`);
+    }
+  }
 }
 
 /** Quét an toàn SAST cho dist/index.html: cấm inline script/handler và xác minh mọi tài nguyên/preload đều tồn tại trong dist/.
@@ -476,13 +529,20 @@ export async function buildWeb(options = {}) {
     .find(([outPath]) => toPosix(outPath).endsWith('/js/main.js') || toPosix(outPath) === 'js/main.js');
   if (!mainMetaEntry) throw new Error('Không tìm thấy tệp đầu ra js/main.js trong metafile');
   const [mainKey] = mainMetaEntry;
-  const staticGraphKeys = collectStaticGraph(mainResult.metafile, mainKey);
+  const staticGraphKeys = collectReachableGraph(mainResult.metafile, mainKey, false);
+  const fullGraphSet = new Set(collectReachableGraph(mainResult.metafile, mainKey, true).map(toPosix));
+  for (const outPath of Object.keys(mainResult.metafile.outputs)) {
+    const norm = toPosix(outPath);
+    if (norm.endsWith('.js') && !fullGraphSet.has(norm)) {
+      throw new Error(`Phát hiện gói JS mồ côi không thể tới từ js/main.js: ${norm}`);
+    }
+  }
   const matchScreenKey = Object.keys(mainResult.metafile.outputs)
     .find(outPath => /\/js\/chunks\/match-screen-[\w-]+\.js$/.test(toPosix(outPath)));
   if (!matchScreenKey) {
     throw new Error('Không tìm thấy gói màn chính match-screen trong bản đóng gói');
   }
-  const matchScreenGraphKeys = collectStaticGraph(mainResult.metafile, matchScreenKey);
+  const matchScreenGraphKeys = collectReachableGraph(mainResult.metafile, matchScreenKey, false);
   const eagerKeys = new Set([
     ...staticGraphKeys,
     ...matchScreenGraphKeys,
@@ -556,12 +616,15 @@ export async function buildWeb(options = {}) {
     version = await stamp(outDir);
   }
 
-  // 7. Quét an toàn SAST trên toàn bộ tệp JS/HTML/CSS/source map xuất ra và đo ngân sách 4 trụ cột (raw + gzip + brotli)
+  // 7. Quét an toàn SAST trên toàn bộ tệp JS/HTML/CSS/SW/manifest/source map xuất ra và đo ngân sách 4 trụ cột (raw + gzip + brotli)
   const allFiles = await listFiles(outDir);
   const fileSet = new Set(allFiles);
   const finalHtml = await readFile(path.join(outDir, 'index.html'), 'utf8');
   await Promise.all([
     assertEmittedJsSafety(outDir, allFiles.filter(f => f.endsWith('.js'))),
+    assertEmittedWorkerIsolation(outDir),
+    assertEmittedSwContract(outDir, stampOutput),
+    assertEmittedManifestSafety(outDir, fileSet),
     assertEmittedCssSafety(outDir, fileSet),
     assertSourceMapsValid(outDir, allFiles.filter(f => f.endsWith('.map'))),
   ]);

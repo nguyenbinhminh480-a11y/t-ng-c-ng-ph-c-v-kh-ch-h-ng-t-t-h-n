@@ -383,7 +383,8 @@ test('bật tắt Tự tìm lại khi có nến mới (#lv-auto): bật lên ph�
     const prefs = { get: (k, ok, d) => saved.has(k) && ok(saved.get(k)) ? saved.get(k) : d, set: (k, v) => saved.set(k, v) };
 
     // 1. Khi phạm vi rỗng hoặc chưa armed (còn tải 1,9 MB <= 5 MB): không được báo active/badge giả, và bật #lv-auto lên phải kích hoạt tìm ngay.
-    let key = 'BTC/5m/40/1000', freeBytes = 5e6;
+    const key = 'BTC/5m/40/1000';
+    let freeBytes = 5e6;
     const scope = { list: [], bytes: 0, shelf: undefined };
     const runs = [];
     const finder = new Finder({

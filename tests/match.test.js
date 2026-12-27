@@ -21,12 +21,12 @@ const cut = (b, i, n) => Array.from(b.px.subarray(4 * i, 4 * (i + n)));
 
 // Bài nào về quét cũng chạy cả hai đường: JavaScript, và nhân WebAssembly. put đưa khối vào chỗ mà đường đó cần.
 const wasm = await make(), WAYS = { JavaScript: b => b, WebAssembly: b => wasm.hold(b) };
-const both = (name, body) => { for (const way in WAYS) test(`${name} (${way})`, () => body(WAYS[way], way)); };
+const both = (name, body) => { for (const way of Object.keys(WAYS)) test(`${name} (${way})`, () => body(WAYS[way], way)); };
 // Quét bằng cả hai đường rồi so từng đoạn, từng điểm với lời giải vét cạn. scores: điểm của mọi đoạn, -Infinity là không được lấy.
 // Mẫu 1, 2 nến thì hai đoạn khác nhau có thể bằng điểm tới từng phần tỷ, lúc đó đoạn nào đứng trước cũng đúng.
 function matches(what, q, b, scores, starts, keep, floor, begin = 0) {
   const want = best(scores.slice(0, starts), q.n, keep, floor);
-  for (const way in WAYS) {
+  for (const way of Object.keys(WAYS)) {
     const got = scan(q, WAYS[way](b), starts, keep, floor, undefined, begin);
     const same = (i, k) => q.n < 3 && Math.abs(scores[i] - want[k]?.score) < 1e-9 ? want[k].i : i;
     assert.deepEqual(got.map((h, k) => same(h.i, k)), want.map(h => h.i), `${what}: ${way}, ${q.n} nến, giữ ${keep}, ngưỡng ${floor}`);
