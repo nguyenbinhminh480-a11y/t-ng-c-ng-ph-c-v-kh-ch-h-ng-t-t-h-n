@@ -167,6 +167,27 @@ test('râu chạm vào cột khối lượng cùng màu với nến thì thân n
   }
 });
 
+test('mũi tên chỉ giá cao nhất và thấp nhất đứng thẳng hàng với râu thì không thành râu', () => {
+  const gray = [115, 115, 117], looks = { 'râu xám': { up: { fill: GREEN, wick: gray }, down: { fill: RED, wick: gray } }, 'nến kiểu MT4': { up: { rim: LIME, fill: BLACK }, down: { rim: LIME, fill: WHITE } }, 'nến trắng xám': { up: { fill: WHITE }, down: { fill: ASH } } };
+  for (const [name, look] of Object.entries(looks)) for (const [n, pitch, body, pen] of [[12, 12, 7, 1], [40, 24, 17, 2], [12, 38, 31, 3]]) {
+    const cs = market(n).map(c => ({ o: c.o * pen, h: c.h * pen, l: c.l * pen, c: c.c * pen })); // màn hình nét gấp mấy thì mọi thứ to gấp chừng ấy
+    exact(cs, { pitch, body, pen, pad: 60, look, ground: name === 'râu xám' ? undefined : [BLACK, BLACK], marks: name === 'râu xám' ? gray : WHITE }, `${name}, ${n} nến, nét ${pen}`);
+  }
+});
+
+test('nến rỗng tô ruột bằng màu nền: vạch giá cùng màu nền cắt ngang râu thì râu không cụt', () => {
+  const look = { up: { rim: GREEN, fill: INK }, down: { fill: RED } }, cs = market(44); while (cs.at(-1).c < cs.at(-1).o) cs.pop(); // nến cuối tăng thì vạch giá mang màu ruột nến tăng
+  for (const [pitch, body, pen] of [[14, 9, 1], [38, 31, 3]]) exact(cs.map(c => ({ o: c.o * pen, h: c.h * pen, l: c.l * pen, c: c.c * pen })), { pitch, body, pen, look, line: pen }, `nét ${pen}`);
+});
+
+test('chữ che gần hết nến thì đọc nến hoặc báo lỗi, không đem cột khối lượng ra làm nến', () => {
+  for (const [name, look] of [['viền trắng', { up: { rim: WHITE }, down: { rim: WHITE, fill: RED } }], ['rỗng', { up: { rim: GREEN }, down: { rim: RED } }]]) for (const seed of [7, 8]) for (const n of [80, 200, 400]) for (const ink of [ASH, GREEN, RED]) {
+    const { img, truth } = drawChart(market(10, dice(seed)), { pitch: 24, body: 17, look, volume: { gap: 60, tall: 400, up: GREEN, down: RED }, text: { ink, n, x: 30, y: 40 } }), low = Math.min(...truth.map(t => t.l)); let got = [];
+    try { got = readChart(img).candles; } catch (e) { assert.ok(e instanceof ReadError, e.stack); }
+    assert.ok(got.every(c => c.l > low - 30), `${name}, dãy ${seed}, ${n} chữ màu ${ink}: đọc cột khối lượng thành nến`);
+  }
+});
+
 test('không có lưới lẫn nhãn giá thì đường kẻ dọc là chỗ trục giá bắt đầu; hai đường trở lên là lưới', () => {
   const bg = BLACK, ruled = at => { const { data: d } = flat(600, 300, x => at.includes(x) ? [60, 60, 70] : bg); return axis({ w: 600, h: 300, d }, bg); };
   assert.deepEqual([ruled([500]), ruled([500, 501]), ruled([100]), ruled([200, 500]), ruled([])], [500, 500, 600, 600, 600]);

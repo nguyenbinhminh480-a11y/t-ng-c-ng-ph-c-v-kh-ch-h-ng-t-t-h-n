@@ -4,7 +4,7 @@
 // (reader/mask.js) -> tìm nhịp đều theo chiều ngang và nhận nến sơ bộ (reader/grid.js) -> giữ vài cách đọc hợp lý nhất -> học cách ảnh này
 // vẽ nến (reader/paint.js) -> đo lại từng nến theo bằng chứng của cả cột điểm ảnh rồi nối cả dãy (reader/evidence.js, reader/fit.js).
 // Tiền điện tử giao dịch 24/7 nên giá mở luôn sát giá đóng trước đó; nhờ vậy mà biết màu nào là tăng và nến nào đọc sai.
-import { checkColorPair, chroma, colorPairs, hue, palette } from './reader/color.js';
+import { checkColorPair, chroma, colorPairs, hue, median, palette } from './reader/color.js';
 import { fit } from './reader/fit.js';
 import { flat } from './reader/flat.js';
 import { extract, grids } from './reader/grid.js';
@@ -81,6 +81,12 @@ function habit({ pair, up }) {
   return red[0] === red[1] ? up : red[0] ? 2 : 1;
 }
 
+/** Gần hết nến cùng đứng trên một hàng mà cây nào cao một kiểu: đó là cột của ô khối lượng. Chart đi ngang cũng chung một hàng, nhưng nến thấp như nhau. @param {readonly FittedCandle[]} cs */
+function columns(cs) {
+  const foot = median(cs.map(c => c.low)), tall = cs.map(c => c.low - c.high).sort((a, b) => a - b), n = cs.length;
+  return cs.filter(c => Math.abs(c.low - foot) < 2).length > n * 0.8 && /** @type {number} */ (tall[(3 * n) >> 2]) - /** @type {number} */ (tall[n >> 2]) > 6;
+}
+
 /** colors (tuỳ chọn): [[r,g,b],[r,g,b]] do người dùng chỉ, màu tăng trước.
  * @param {{ width: number, height: number, data: Uint8ClampedArray }} img @param {CropRect | null} [crop] @param {ColorPair | null} [colors] @returns {ReadChartResult} */
 export function readChart(img, crop, colors) {
@@ -114,7 +120,8 @@ export function readChart(img, crop, colors) {
   let most = -Infinity;
   for (const r of worth) {
     if (colors) r.up = 1; else if (!r.sureUp) r.up = habit(r);
-    const got = fit(v, found, r), tints = new Set([...r.pair, ...r.edges ?? []].map(String)).size, sum = got.reduce((s, c) => s + c.score, 0) * (1 - 0.025 * tints);
+    const got = fit(v, found, r); if (columns(got)) continue;
+    const tints = new Set([...r.pair, ...r.edges ?? []].map(String)).size, sum = got.reduce((s, c) => s + c.score, 0) * (1 - 0.025 * tints);
     if (sum > most) { best = r; cs = got; most = sum; }
   }
   if (!best || !cs) throw new ReadError('Không đọc được dãy nến đều nhau. Hãy khoanh sát phần nến, dùng ảnh rõ hơn, hoặc tự chỉ màu nến.');

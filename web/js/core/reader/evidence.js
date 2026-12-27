@@ -96,7 +96,7 @@ export class Evidence {
 
   /** Điểm của từng hàng, cộng dồn. @param {1 | 2} k @param {number} slot @param {number} L @param {[number, number]} lean */
   #weigh(k, slot, L, [lean, next]) {
-    const { paint, full, ring } = this, { out, wick, body } = this.k[k], { w, y0, rows, bw, gap, line } = paint, w0 = paint.w0 + lean, w1 = paint.w1 + lean, hollow = this.hollow[k];
+    const { paint, full, ring } = this, { out, wick, body } = this.k[k], { w, y0, rows, bw, gap, line, thick } = paint, w0 = paint.w0 + lean, w1 = paint.w1 + lean, hollow = this.hollow[k];
     const blank = hollow && paint.shared; // loại nến kia đặc và cùng màu viền: ruột có mực của loại nào thì cũng không phải nến rỗng
     const pale = paint.pale[k], floor = this.#floor(slot), inside = L >= 0 && L + bw <= w;
     const slack = bw > 6 ? 1 : 0;
@@ -111,7 +111,7 @@ export class Evidence {
       let W = -1, B = bare; // hàng chỉ có nền: chắc chắn ở ngoài nến
       if (inside && /** @type {number} */ (gap[i * w + L]) >= bw) {
         let end = i + 1; while (end < rows && /** @type {number} */ (gap[end * w + L]) >= bw) end++;
-        const none = end - i > w1 - w0 + 1 ? VOID : 0, b = BODY * B, o = -W - b, v = W - b - IDLE - none, t = (hollow ? b - W : W + b) - none;
+        const none = this.#pierced(k, L, i, end) ? 0 : VOID * thick, b = BODY * B, o = -W - b, v = W - b - IDLE - none, t = (hollow ? b - W : W + b) - none;
         for (; i < end; i++) { out[i + 1] = po += o; wick[i + 1] = pw += v; body[i + 1] = pb += t; if (hollow) { full[i + 1] = /** @type {number} */ (full[i]) + W + b - none; ring[i + 1] = /** @type {number} */ (ring[i]); } }
         i--; continue;
       }
@@ -135,6 +135,15 @@ export class Evidence {
       out[i + 1] = po; wick[i + 1] = pw; body[i + 1] = pb;
       if (hollow) { full[i + 1] = /** @type {number} */ (full[i]) + W + b; ring[i + 1] = /** @type {number} */ (ring[i]) + (W > 0 && B > 0 ? 2 * W : 0); } // hàng này là viền trên, viền dưới, kín mực như nến đặc
     }
+  }
+
+  /** Nến rỗng tô ruột bằng màu nền thì có khe mà vẫn là một cây: vạch giá cùng màu nền cắt ngang nến, hay thân mỏng quá nên không được vẽ. Khe đó không dày hơn nét râu, và ngay trên, ngay dưới nó vẫn là màu râu.
+   * @param {1 | 2} k @param {number} L @param {number} from @param {number} to */
+  #pierced(k, L, from, to) {
+    const { paint, hollow } = this, { w, w0, w1, bw, y0, rows } = paint, most = w1 - w0 + 1; if (to - from > most || !(hollow[1] || hollow[2])) return false;
+    /** @param {number} a @param {number} b */
+    const inked = (a, b) => { for (let i = Math.max(0, a); i < b && i < rows; i++) for (let x = L; x < L + bw; x++) if (paint.stem((y0 + i) * w + x, k) > 0.9) return true; return false; };
+    return inked(from - most, from) && inked(to, to + most);
   }
 
   /** Mực của viền trái hay viền phải nến rỗng trên một hàng, NaN khi bị che. @param {1 | 2} k @param {number} at @param {number} from @param {number} to */
