@@ -197,4 +197,21 @@ export class Evidence {
     return pick;
   }
   strongest() { const a = this.peak(1), b = this.peak(2); return a.t >= b.t ? a : b; }
+  /** Nến hợp lý nhất trong ô vừa cân mà có một mép thân cách mép thân của nến by bên cạnh không quá near hàng. Để nhận ô sát mép khi cây mạnh nhất của ô hở giá một quãng, hay khi cùng cột còn thứ to và đậm hơn
+   * như nút Bán dưới chart. Nhận ô rồi thì thân nằm đâu vẫn do thread() trong fit.js nói.
+   * @param {PeakCandle} by @param {number} near @returns {PeakCandle} */
+  beside(by, near) {
+    const { rows } = this.paint;
+    /** @type {PeakCandle} */ let pick = { t: -Infinity, k: 1, b: 0, c: 0, a: 0, d: 0 };
+    for (const k of /** @type {const} */ ([1, 2])) {
+      const { high, low } = this.k[k];
+      /** @param {number} b @param {number} c */
+      const ask = (b, c) => { const t = this.score(k, b, c); if (t > pick.t) pick = { t, k, b, c, a: /** @type {number} */ (high[b]), d: /** @type {number} */ (low[c]) }; };
+      for (const edge of [by.b, by.c]) for (let r = Math.max(0, edge - near); r <= Math.min(rows, edge + near); r++) {
+        for (let c = r + 1; c <= rows; c++) ask(r, c);
+        for (let b = 0; b < r; b++) ask(b, r);
+      }
+    }
+    return pick;
+  }
 }

@@ -72,6 +72,8 @@ export class Paint {
     this.pale = both[0].length ? [[], both[0], both[1]] : [[], a.slice(0, 1), b.slice(0, 1)]; // hai màu luôn được pha loãng như nhau
   }
 
+  /** Nhìn sang ảnh khác, cùng gốc và cùng chiều cao: ảnh chưa cắt trục giá. Điều đã học về cách vẽ nến thì giữ nguyên. @param {ReaderView} v */
+  over({ w, d }) { this.w = w; this.d = d; this.px = whole(d); this.drop = null; this.#blanks(); }
   /** cột đầu tiên của thân @param {number} slot */
   left(slot) { return Math.floor(this.x0 + slot * this.p + this.q); }
   /** Màu của điểm q (vị trí trong ảnh, chưa nhân 4) trừ đi nền; và bình phương độ khác nền. @param {number} q @returns {RgbTuple} */

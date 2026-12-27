@@ -29,20 +29,22 @@ function echoes(turn, ws, from, to, hop) {
  * nên vài mảnh lạc hay nến thiếu không làm lệch pha.
  * @param {MaskState} m @param {readonly MaskBlob[]} parts @returns {GridSpec[]} */
 export function grids(m, parts) {
-  /** @type {Map<number, number>} */
-  const tally = new Map(); let slim = 0; // slim: mực của những mảnh chỉ rộng một cột, là nến khi chart thu nhỏ hết cỡ trên màn hình thường
-  for (const b of parts) if (b.w < 2) slim += b.n; else if (b.w < m.w / 6) tally.set(b.w, (tally.get(b.w) || 0) + Math.min(b.n, b.w * 60));
-  /** @param {number} w */
-  const at = w => (tally.get(w - 1) || 0) + (tally.get(w) || 0) * 1.5 + (tally.get(w + 1) || 0);
-  const widths = [...tally.keys()].sort((a, b) => at(b) - at(a)), firstWidth = widths[0] ?? 1;
+  /** @typedef {Map<number, number>} WidthTally */
+  /** @type {WidthTally} */ const tally = new Map();
+  /** @type {WidthTally} */ const broad = new Map(); // mảnh rộng hơn một phần sáu ảnh: là nến khi người dùng khoanh sát vài cây, còn ở ảnh thường thì là nhãn, là mảng khối lượng
+  let slim = 0; // mực của những mảnh chỉ rộng một cột, là nến khi chart thu nhỏ hết cỡ trên màn hình thường
+  for (const b of parts) if (b.w < 2) slim += b.n; else if (b.w < m.w / 3) { const t = b.w < m.w / 6 ? tally : broad; t.set(b.w, (t.get(b.w) || 0) + Math.min(b.n, b.w * 60)); }
+  /** @param {number} w @param {WidthTally} [t] */
+  const at = (w, t = tally) => (t.get(w - 1) || 0) + (t.get(w) || 0) * 1.5 + (t.get(w + 1) || 0);
+  const wide = [...broad.keys()].sort((a, b) => at(b, broad) - at(a, broad))[0], widths = [...tally.keys()].sort((a, b) => at(b) - at(a)), firstWidth = widths[0] ?? wide ?? 1;
   /** @type {GridSpec[]} */
   const out = [];
-  for (const bw of new Set([firstWidth, widths.find(w => Math.abs(w - firstWidth) > 2) ?? firstWidth, slim > at(firstWidth) ? 1 : firstWidth])) {
+  for (const bw of new Set([firstWidth, widths.find(w => Math.abs(w - firstWidth) > 2) ?? firstWidth, slim > at(firstWidth) ? 1 : firstWidth, wide ?? firstWidth])) {
     const good = parts.filter(b => b.w >= bw * 0.7 && b.w <= bw * 1.3 + 1);
-    if (good.length < 4) continue;
+    if (good.length < 3) continue;
     const cs = good.map(mid), ws = good.map(b => Math.min(b.n, bw * 20)), sum = ws.reduce((a, b) => a + b, 0);
     const left = cs.reduce((a, b) => Math.min(a, b)), span = cs.reduce((a, b) => Math.max(a, b)) - left; // ảnh nhiều hạt có cả trăm nghìn mảnh, Math.min(...cs) sẽ tràn
-    if (span < bw * 4) continue;
+    const gaps = Math.min(4, good.length - 1); if (span < bw * gaps) continue;
     /** @param {number} p @returns {[number, number]} */
     const wave = p => {
       let re = 0, im = 0;
@@ -52,7 +54,7 @@ export function grids(m, parts) {
       }
       return [Math.hypot(re, im) / sum, Math.atan2(im, re)];
     };
-    const tried = echoes(cs.map(c => -2 * Math.PI * (c - left)), ws, 1 / Math.max(2.5, bw * 0.95), 1 / Math.min(bw * 6 + 4, span / 3), 0.12 / span);
+    const tried = echoes(cs.map(c => -2 * Math.PI * (c - left)), ws, 1 / Math.max(2.5, bw * 0.95), 1 / Math.min(bw * 6 + 4, span / Math.min(3, gaps)), 0.12 / span);
     if (!tried.length) continue;
     const top = tried.reduce((a, t) => Math.max(a, t.echo), 0);
     let j = tried.findLastIndex(t => t.echo > top * 0.9); // nhịp lớn nhất; ước số của nó cũng cộng hưởng
