@@ -902,6 +902,13 @@ test('tầng mạng và lưu trữ cục bộ: huỷ luồng đọc an toàn, t�
     ac.abort(reason);
     await assert.rejects(job, err => err === reason);
     assert.equal(canceled, true, 'huỷ luồng phải gọi body.cancel() để giải phóng kết nối');
+
+    // Tín hiệu đã bị huỷ sẵn từ trước: không gọi fetch và ném đúng abort reason.
+    let fetchCalled = 0;
+    globalThis.fetch = async () => { fetchCalled++; return new Response('ok', { status: 200 }); };
+    const preReason = new Error('đã huỷ sẵn');
+    await assert.rejects(pull('http://kho-abort.test/pre.bin', { signal: AbortSignal.abort(preReason) }, true), err => err === preReason);
+    assert.equal(fetchCalled, 0, 'tín hiệu đã huỷ sẵn không được gọi fetch');
   } finally {
     globalThis.fetch = prevFetch;
   }

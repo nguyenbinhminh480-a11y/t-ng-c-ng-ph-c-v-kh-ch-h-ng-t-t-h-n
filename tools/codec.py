@@ -48,7 +48,11 @@ def encode(ohlc, idle):
 
 def decode(data):
     raw = _node("unpack", data)
+    if len(raw) < 4:
+        raise ValueError("dữ liệu giải nén bị cắt cụt phần đầu")
     n = int(np.frombuffer(raw, "<u4", 1)[0])
+    if n == 0 or len(raw) != 4 + 17 * n:
+        raise ValueError(f"kích thước dữ liệu giải nén không khớp ({len(raw)} != {4 + 17 * n})")
     return np.frombuffer(raw, "<i4", 4 * n, 4).reshape(-1, 4).astype(np.int64), np.frombuffer(raw, np.uint8, n, 4 + 16 * n).astype(bool)
 
 

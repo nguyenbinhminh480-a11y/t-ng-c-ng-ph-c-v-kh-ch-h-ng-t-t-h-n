@@ -190,6 +190,9 @@ export function auditChain(chainInput, now = new Date(), { warnDays = WARN_EXPIR
     if (i + 1 < certs.length) {
       const child = /** @type {crypto.X509Certificate} */ (certs[i]);
       const parent = /** @type {crypto.X509Certificate} */ (certs[i + 1]);
+      if (!parent.ca) {
+        issues.push(`[CA cấp ${i + 1}] Chứng chỉ không có quyền CA (thiếu Basic Constraints CA:TRUE).`);
+      }
       if (!child.checkIssued(parent)) {
         issues.push(`[${label}] Không khớp trường issuer với CA kế tiếp trong chuỗi.`);
       } else if (!child.verify(parent.publicKey)) {

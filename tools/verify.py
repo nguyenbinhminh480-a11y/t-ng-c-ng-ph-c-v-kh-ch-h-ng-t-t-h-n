@@ -9,7 +9,6 @@
 import collections
 import concurrent.futures as cf
 import itertools
-import json
 import pathlib
 import random
 import sys
@@ -27,6 +26,9 @@ from build import (
     OVERLAP,
     SWITCH,
     _check_seam,
+    _parse_float_finite,
+    _parse_int_exact,
+    load_manifest,
     slot,
     slot_time,
     units,
@@ -210,10 +212,31 @@ def compare(asset, tf, meta, ohlc, idle, i, src):
     stop = min(i + 1000, meta["count"] if src == "binance" else meta["binanceFrom"])
     t0 = slot_time(tf, first + i, at)
     if src == "binance":
-        rows = [(r[0], r[1:5], float(r[5])) for r in ask(API.format(asset, tf, t0), 40)]
+        raw = ask(API.format(asset, tf, t0), 40)
+        if not isinstance(raw, list):
+            raise ValueError(f"{asset} {tf}: API Binance không trả về danh sách nến")
+        rows = []
+        for idx, r in enumerate(raw):
+            if not isinstance(r, list) or len(r) < 6:
+                raise ValueError(f"{asset} {tf}: dòng #{idx} từ API Binance sai cấu trúc")
+            t_val = _parse_int_exact(r[0], f"{asset} {tf} binance[{idx}].open_time")
+            px_vals = [_parse_float_finite(x, f"{asset} {tf} binance[{idx}].ohlc") for x in r[1:5]]
+            vol_val = _parse_float_finite(r[5], f"{asset} {tf} binance[{idx}].volume")
+            rows.append((t_val, px_vals, vol_val))
     else:
-        got = ask(f"https://www.bitstamp.net/api/v2/ohlc/btcusd/?step={GRID[tf][0] // 1000}&limit=1000&start={t0 // 1000}", 40)["data"]["ohlc"]
-        rows = [(int(r["timestamp"]) * 1000, [r[k] for k in ("open", "high", "low", "close")], float(r["volume"])) for r in got]
+        resp = ask(f"https://www.bitstamp.net/api/v2/ohlc/btcusd/?step={GRID[tf][0] // 1000}&limit=1000&start={t0 // 1000}", 40)
+        data_obj = resp.get("data") if isinstance(resp, dict) else None
+        got = data_obj.get("ohlc") if isinstance(data_obj, dict) else None
+        if not isinstance(got, list):
+            raise ValueError(f"{asset} {tf}: API Bitstamp thiếu danh sách data.ohlc")
+        rows = []
+        for idx, r in enumerate(got):
+            if not isinstance(r, dict) or not all(k in r for k in ("timestamp", "open", "high", "low", "close", "volume")):
+                raise ValueError(f"{asset} {tf}: dòng #{idx} từ API Bitstamp sai cấu trúc")
+            t_val = _parse_int_exact(r["timestamp"], f"{asset} {tf} bitstamp[{idx}].timestamp") * 1000
+            px_vals = [_parse_float_finite(r[k], f"{asset} {tf} bitstamp[{idx}].{k}") for k in ("open", "high", "low", "close")]
+            vol_val = _parse_float_finite(r["volume"], f"{asset} {tf} bitstamp[{idx}].volume")
+            rows.append((t_val, px_vals, vol_val))
     seen, bad = np.zeros(stop - i, bool), []
     when = lambda k: str(np.datetime64(slot_time(tf, first + k, at), "ms"))[:16]
     for t, px, volume in rows:
@@ -223,7 +246,7 @@ def compare(asset, tf, meta, ohlc, idle, i, src):
         if slot_time(tf, first + k, at) != t:
             bad.append((when(k), "sàn có nến lệch lưới", t))
             continue
-        want = units(asset, np.array([[float(x) for x in px]]))[0]
+        want = units(asset, np.array([px]))[0]
         seen[k - i] = True
         # Bitstamp ghi nến không giao dịch theo cách khác, nên chỉ so những nến có giao dịch.
         if (volume > 0 or src == "binance") and ((ohlc[k] != want).any() or (src == "binance" and idle[k] != (volume == 0))):
@@ -235,7 +258,8 @@ def compare(asset, tf, meta, ohlc, idle, i, src):
 def main():
     everything, seed, since_ms, tail, names = parse_args(sys.argv[1:])
     random.seed(seed)
-    man = {(a, tf): m for a, v in json.loads((OUT / "manifest.json").read_text())["assets"].items() if a in names for tf, m in v["tf"].items()}
+    raw_man = load_manifest(OUT / "manifest.json", check_compat=True)
+    man = {(a, tf): m for a, v in raw_man["assets"].items() if a in names for tf, m in v["tf"].items()}
     total, days = {}, collections.Counter()
     with cf.ThreadPoolExecutor(16) as ex:
         data = dict(zip(man, ex.map(lambda k: load(*k, man[k]), man), strict=True))

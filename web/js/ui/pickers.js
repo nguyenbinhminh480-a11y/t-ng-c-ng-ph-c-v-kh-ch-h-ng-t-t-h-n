@@ -4,18 +4,16 @@ import { TF_CHIPS, TF_NAME } from './format.js';
 import { bindPopover } from './popover.js';
 
 class Picker {
-  /** @type {HTMLElement} */ btn;
-  /** @type {HTMLElement} */ list;
   /** @param {HTMLElement} btn @param {HTMLElement} panel @param {HTMLElement} list @param {string} key @param {(v: string) => void} onPick */
   constructor(btn, panel, list, key, onPick) {
-    this.btn = btn;
-    this.list = list;
-    const pop = bindPopover(btn, panel);
+    this.btn = btn; this.list = list;
+    this.pop = bindPopover(btn, panel);
     onChip(list, key, (v, e) => {
-      pop.close(e.detail === 0); // chọn bằng bàn phím (detail = 0) thì trả tiêu điểm về nút
+      this.pop.close(e.detail === 0); // chọn bằng bàn phím (detail = 0) thì trả tiêu điểm về nút
       onPick(v);
     });
   }
+  destroy() { this.pop.destroy(); }
   /** @param {string} text @param {string} name */
   face(text, name) {
     const v = this.btn.querySelector('.pop-v');
@@ -24,7 +22,6 @@ class Picker {
   }
 }
 export class AssetPicker extends Picker {
-  /** @type {readonly ChipItem[]} */ items;
   /** @param {HTMLElement} btn @param {HTMLElement} panel @param {HTMLElement} list @param {readonly string[]} assets @param {(v: string) => void} onPick */
   constructor(btn, panel, list, assets, onPick) {
     super(btn, panel, list, 'asset', onPick);

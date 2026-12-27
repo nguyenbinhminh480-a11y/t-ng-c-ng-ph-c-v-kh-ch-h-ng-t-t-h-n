@@ -68,60 +68,38 @@ export function bindPopover(trigger, panel, { align = 'start', onOpen, onClose }
   trigger.setAttribute('aria-haspopup', 'dialog');
   /** @type {PopoverApi} */
   const api = {
-    trigger,
-    panel,
-    openNow: false,
+    trigger, panel, openNow: false,
     place() {
       if (!api.openNow) return;
-      const vv = globalThis.visualViewport;
-      const vw = vv ? Math.round(vv.width) : innerWidth;
-      const vh = vv ? Math.round(vv.height) : innerHeight;
+      const vv = globalThis.visualViewport, vw = vv ? Math.round(vv.width) : innerWidth, vh = vv ? Math.round(vv.height) : innerHeight;
       const scrollTop = panel.scrollTop;
-      panel.style.maxWidth = `${Math.max(200, vw - 16)}px`;
-      panel.style.maxHeight = '';
+      panel.style.maxWidth = `${Math.max(200, vw - 16)}px`; panel.style.maxHeight = '';
       const pos = placePopover(trigger.getBoundingClientRect(), panel.getBoundingClientRect(), vw, vh, { align });
-      panel.style.top = `${pos.top}px`;
-      panel.style.left = `${pos.left}px`;
-      panel.style.maxHeight = `${pos.maxHeight}px`;
+      panel.style.top = `${pos.top}px`; panel.style.left = `${pos.left}px`; panel.style.maxHeight = `${pos.maxHeight}px`;
       panel.dataset['placement'] = pos.placement;
       if (scrollTop) panel.scrollTop = scrollTop;
     },
     open() {
       if (api.openNow) return;
-      closePopovers(api);
-      api.openNow = true;
-      active.add(api);
-      trigger.setAttribute('aria-expanded', 'true');
-      panel.style.visibility = 'hidden';
-      if (hasNative) panel.showPopover();
-      else panel.hidden = false;
-      panel.classList.add('is-open');
-      api.place();
-      panel.style.visibility = '';
+      closePopovers(api); api.openNow = true; active.add(api);
+      trigger.setAttribute('aria-expanded', 'true'); panel.style.visibility = 'hidden';
+      if (hasNative) panel.showPopover(); else panel.hidden = false;
+      panel.classList.add('is-open'); api.place(); panel.style.visibility = '';
       onOpen?.();
     },
     close(refocus = false) {
       if (!api.openNow) return;
-      api.openNow = false;
-      active.delete(api);
-      trigger.setAttribute('aria-expanded', 'false');
-      panel.classList.remove('is-open');
-      if (hasNative) {
-        try { panel.hidePopover(); } catch { /* đã đóng */ }
-      } else {
-        panel.hidden = true;
-      }
+      api.openNow = false; active.delete(api);
+      trigger.setAttribute('aria-expanded', 'false'); panel.classList.remove('is-open');
+      if (hasNative) { try { panel.hidePopover(); } catch { /* đã đóng */ } } else panel.hidden = true;
       onClose?.();
       if (refocus) trigger.focus({ preventScroll: true });
     },
-    toggle() {
-      if (api.openNow) api.close(false);
-      else api.open();
-    },
+    toggle() { if (api.openNow) api.close(false); else api.open(); },
+    destroy() { api.close(false); trigger.removeEventListener('click', onClick); },
   };
-  trigger.addEventListener('click', e => {
-    e.stopPropagation();
-    api.toggle();
-  });
+  /** @param {MouseEvent} e */
+  const onClick = e => { e.stopPropagation(); api.toggle(); };
+  trigger.addEventListener('click', onClick);
   return api;
 }

@@ -18,91 +18,46 @@ export class Finder {
   #stopped = false;
   #tight = false;
   /** @type {HTMLInputElement} */ #autoBox;
+  /** @type {PrefsLike} */ #prefs;
   running = false;
   armed = false;
-  /** @type {WorkerPoolLike} */ pool;
-  /** @type {FinderScopeLike} */ scope;
-  /** @type {FinderResultsLike} */ results;
-  /** @type {() => SampleSourceLike | null} */ source;
-  /** @type {() => number} */ ahead;
-  /** @type {() => number} */ free;
-  /** @type {() => void} */ onIdle;
 
   /** @param {FinderOpts} opts */
   constructor({ pool, scope, results, prefs, source, ahead, free, onIdle }) {
-    this.pool = pool;
-    this.scope = scope;
-    this.results = results;
-    this.source = source;
-    this.ahead = ahead;
-    this.free = free;
-    this.onIdle = onIdle;
-
-    $('find').onclick = () => {
-      closePopovers();
-      this.#stopped = false;
-      this.armed = true;
-      void this.find(true);
-    };
-    $('stop').onclick = () => {
-      this.#stopped = true;
-      this.armed = false;
-      this.#stop?.abort();
-    };
-
+    this.#prefs = prefs; this.pool = pool; this.scope = scope; this.results = results;
+    this.source = source; this.ahead = ahead; this.free = free; this.onIdle = onIdle;
+    $('find').onclick = () => { closePopovers(); this.#stopped = false; this.armed = true; void this.find(true); };
+    $('stop').onclick = () => { this.#stopped = true; this.armed = false; this.#stop?.abort(); };
     const autoBox = /** @type {HTMLInputElement} */ ($('lv-auto'));
     this.#autoBox = autoBox;
-    autoBox.checked = prefs.get('auto', v => typeof v === 'boolean', true);
-    autoBox.onchange = () => {
-      prefs.set('auto', autoBox.checked);
-      this.#onAutoToggle(autoBox.checked);
-    };
+    this.reload();
+    autoBox.onchange = () => { prefs.set('auto', autoBox.checked); this.#onAutoToggle(autoBox.checked); };
   }
+
+  reload() { this.#autoBox.checked = this.#prefs.get('auto', v => typeof v === 'boolean', true); }
 
   /** @param {boolean} enabled */
   #onAutoToggle(enabled) {
-    if (enabled) {
-      this.#stopped = false;
-      if (this.eager) this.armed = true;
-      this.#tried = this.#shown;
-    } else if (this.#autoRun) {
-      this.#stop?.abort();
-    }
-    this.onIdle();
-    this.auto();
+    if (enabled) { this.#stopped = false; if (this.eager) this.armed = true; this.#tried = this.#shown; }
+    else if (this.#autoRun) this.#stop?.abort();
+    this.onIdle(); this.auto();
   }
 
-  get wanted() {
-    return this.#autoBox.checked;
-  }
-
-  get eager() {
-    return this.wanted && this.scope.list.length > 0 && this.scope.bytes <= this.free();
-  }
-
-  get active() {
-    return this.armed && this.eager;
-  }
+  get wanted() { return this.#autoBox.checked; }
+  get eager() { return this.wanted && this.scope.list.length > 0 && this.scope.bytes <= this.free(); }
+  get active() { return this.armed && this.eager; }
 
   get note() {
     if (!this.wanted || this.active || !this.scope.list.length) return '';
-    if (this.scope.bytes > this.free()) {
-      return !this.free() ? '· tạm dừng (tiết kiệm dữ liệu)' : '· bấm Tìm để tải trước';
-    }
+    if (this.scope.bytes > this.free()) return !this.free() ? '· tạm dừng (tiết kiệm dữ liệu)' : '· bấm Tìm để tải trước';
     return '· bấm Tìm để bắt đầu';
   }
 
-  arm() {
-    if (!this.#stopped && this.scope.list.length > 0 && !this.scope.bytes) {
-      this.armed = true;
-    }
-  }
+  arm() { if (!this.#stopped && this.scope.list.length > 0 && !this.scope.bytes) this.armed = true; }
 
   auto() {
     const key = this.source()?.key;
-    if (key && key !== this.#tried && this.active && !this.running) {
-      void this.find(false);
-    }
+    if (key && key !== this.#tried && this.active && !this.running) void this.find(false);
   }
 
   /** @param {boolean} [asked] */
@@ -117,14 +72,14 @@ export class Finder {
       fail(new Error('Hãy chọn ít nhất một đồng và một khung thời gian.'), TASK_NAME);
       return;
     }
+    const round = this.#round;
     try {
       if (await from.load?.() === false) return;
     } catch (err) {
-      fail(err, TASK_NAME);
+      if (round === this.#round) fail(err, TASK_NAME);
       return;
     }
-    const sample = this.running || this.source() !== from ? null : from.take();
-    const round = this.#round;
+    const sample = round !== this.#round || this.running || this.source() !== from ? null : from.take();
     if (!sample) return;
 
     this.#tried = sample.key ?? null;

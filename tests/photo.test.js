@@ -853,5 +853,96 @@ test('PhotoSample.open() cô lập ghi chú #read-note khi mở ảnh lỗi ho�
   }
 });
 
+test('PhotoSample.clear() huỷ sạch lượt open() đang giải mã và dừng worker khi đang đọc', async () => {
+  const els = new Map();
+  const makeEl = id => ({
+    id, hidden: false, disabled: false, checked: true, textContent: '', value: '1', max: 1,
+    style: {}, dataset: {}, clientWidth: 600, clientHeight: 300, width: 600, height: 300,
+    parentElement: { clientWidth: 600 },
+    classList: { toggle() {}, add() {}, remove() {} },
+    attrs: new Map(),
+    getAttribute(k) { return this.attrs.get(k) ?? null; },
+    setAttribute(k, v) { this.attrs.set(k, String(v)); },
+    addEventListener() {}, removeEventListener() {}, scrollIntoView() {}, focus() {}, matches() { return false; },
+    contains() { return false; }, replaceChildren() {}, querySelectorAll() { return []; }, append() {},
+    getBoundingClientRect() { return { left: 0, top: 0, right: 600, bottom: 300, width: 600, height: 300 }; },
+    getContext() {
+      return {
+        setTransform() {}, fillRect() {}, drawImage() {}, clearRect() {},
+        beginPath() {}, rect() {}, fill() {}, strokeRect() {}, moveTo() {},
+        lineTo() {}, stroke() {}, setLineDash() {}, measureText() { return { width: 20 }; },
+        fillText() {},
+      };
+    },
+  });
+  const prev = {
+    document: globalThis.document,
+    ResizeObserver: globalThis.ResizeObserver,
+    createImageBitmap: globalThis.createImageBitmap,
+    devicePixelRatio: globalThis.devicePixelRatio,
+    addEventListener: globalThis.addEventListener,
+  };
+  globalThis.devicePixelRatio = 1;
+  globalThis.addEventListener = () => {};
+  globalThis.ResizeObserver = class { observe() {} disconnect() {} };
+  globalThis.document = {
+    addEventListener() {},
+    getElementById(id) { if (!els.has(id)) els.set(id, makeEl(id)); return els.get(id); },
+    createElement(tag) {
+      if (tag !== 'canvas') return makeEl(tag);
+      return {
+        width: 0, height: 0,
+        getContext() {
+          return {
+            imageSmoothingQuality: 'low', fillStyle: '', fillRect() {}, drawImage() {},
+            getImageData(_x, _y, w, h) { return { data: new Uint8ClampedArray(w * h * 4) }; },
+          };
+        },
+      };
+    },
+  };
 
+  try {
+    const queue = [];
+    const stopped = [];
+    const changes = [];
+    const pool = {
+      run(fn, args) { return new Promise((resolve, reject) => queue.push({ fn, args, resolve, reject })); },
+      stop(op) { stopped.push(op); },
+    };
+    const sample = new PhotoSample(pool, { onChange: (e, f) => changes.push({ e, f }), onSpan() {}, onWait() {} });
 
+    // 1. clear() khi đang chờ createImageBitmap: đóng bitmap khi xong, không gọi worker, tắt vòng chờ.
+    const bmpSlow = fakeBitmap(300, 150);
+    let releaseBmp = () => {};
+    globalThis.createImageBitmap = () => new Promise(ok => { releaseBmp = () => ok(bmpSlow); });
+    const p1 = sample.open({ name: 'slow.png' }, 'Ghi chú');
+    await new Promise(setImmediate);
+    sample.clear();
+    assert.equal(sample.photo.reading, false);
+    assert.equal(els.get('shot-wait').hidden, true);
+    releaseBmp();
+    await p1;
+    assert.equal(bmpSlow.closed, 1, 'bitmap của lượt bị clear() phải được đóng');
+    assert.equal(sample.photo.image, null, 'lượt cũ bị clear() không được gán ảnh lên canvas');
+    assert.equal(queue.length, 0, 'lượt bị clear() không được gửi sang worker');
+    assert.equal(changes.length, 0);
+
+    // 2. clear() khi worker đang đọc: dừng worker('read'), bỏ qua kết quả đến muộn.
+    globalThis.createImageBitmap = async () => fakeBitmap(200, 120);
+    const p2 = sample.open({ name: 'worker.png' });
+    while (queue.length < 1) await new Promise(setImmediate);
+    sample.clear();
+    assert.deepEqual(stopped, ['read'], 'clear() lúc worker đang đọc phải dừng tác vụ read');
+    assert.equal(sample.photo.reading, false);
+    queue[0].resolve({ candles: [{ x: 10, o: -10, h: -20, l: -5, c: -15 }], pitch: 10, width: 6, colors: { up: [0, 192, 135], down: [246, 70, 93] }, warnings: [] });
+    await p2;
+    assert.equal(sample.photo.candles.length, 0, 'kết quả worker đến sau clear() phải bị bỏ qua');
+    assert.equal(changes.length, 0);
+  } finally {
+    for (const [k, v] of Object.entries(prev)) {
+      if (v === undefined) delete globalThis[k];
+      else globalThis[k] = v;
+    }
+  }
+});

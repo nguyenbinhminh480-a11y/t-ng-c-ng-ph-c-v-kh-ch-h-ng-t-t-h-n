@@ -16,6 +16,7 @@ export function intake(area, { onImage, onWrong }) {
     if (f) onImage(f);
   };
   addEventListener('paste', e => {
+    if (area.hidden) return;
     const f = picture(e.clipboardData?.files);
     if (f) {
       e.preventDefault();

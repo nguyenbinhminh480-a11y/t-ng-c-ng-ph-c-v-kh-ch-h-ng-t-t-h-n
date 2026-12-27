@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { scan, merge, Best, outcome, LEFT, RIGHT } from '../web/js/core/match.js';
+import { scan, merge, Best, outcome, rises, LEFT, RIGHT } from '../web/js/core/match.js';
 import { contextMeta, prepare } from '../web/js/core/score.js';
 import { make } from '../web/js/core/kernel.js';
 import { sizeFor } from '../web/js/core/fft.js';
@@ -279,6 +279,12 @@ test('bảo vệ biên đầu vào hỏng (null, NaN, phẳng) cho contextMeta/p
   const mFlatCtx = contextMeta([100, 110, 90, 105], [100, 100, 100, 100, 100, 100, 100, 100], true);
   assert.ok(mFlatCtx && mFlatCtx.amp > 0 && mFlatCtx.rel === 0);
   assert.throws(() => prepare([100, Number.NaN, 90, 95]), /phẳng/);
+  assert.throws(() => prepare([100, Infinity, 90, 100]), RangeError);
+  assert.throws(() => prepare([100, 1e308, 90, 100]), RangeError);
+  const sampleBlk = walk(10, 5);
+  for (const badAhead of [0, -1, -5, 1.5, Number.NaN, Infinity]) {
+    assert.deepEqual(rises(sampleBlk, sampleBlk.n, badAhead), [0, 0], `rises ahead=${String(badAhead)}`);
+  }
 
   // Tham số begin trong scan() bỏ đúng tiền tố [0, begin) nhưng vẫn dùng nó làm bối cảnh ATR cho [begin, starts).
   for (const [n, begin] of [[1, 14], [1, 5], [3, 14], [5, 14], [40, 33], [600, 1]]) {

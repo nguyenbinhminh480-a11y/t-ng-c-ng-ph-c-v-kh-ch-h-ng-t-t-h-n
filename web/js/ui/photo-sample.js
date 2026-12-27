@@ -14,15 +14,11 @@ export class PhotoSample {
   #openSeq = 0; // thế hệ open để cô lập ghi chú
   /** @type {[number, number]} */ span = [0, -1]; // đoạn mẫu, tính cả hai đầu
   /** @type {unknown} */ err = null; // lỗi của lần đọc gần nhất
-  /** @type {(err: unknown, fresh: boolean) => void} */ onChange;
-  /** @type {() => void} */ onSpan;
-  /** @type {Photo} */ photo;
 
   /** onChange(lỗi hoặc null, vừa đọc lại ảnh hay chỉ sửa nến); onSpan(): đoạn mẫu vừa đổi; onWait(): vừa bắt đầu hoặc vừa xong việc đọc.
    * @param {WorkerPoolLike} pool @param {{ onChange: (err: unknown, fresh: boolean) => void, onSpan: () => void, onWait: () => void }} callbacks */
   constructor(pool, { onChange, onSpan, onWait }) {
-    this.onChange = onChange;
-    this.onSpan = onSpan;
+    this.onChange = onChange; this.onSpan = onSpan;
     this.photo = new Photo(
       pool,
       (err, fresh) => this.#took(err, fresh),
@@ -63,7 +59,8 @@ export class PhotoSample {
   show() { this.photo.draw(); }
   quit() { return this.photo.quit(); }
   clear() {
-    this.photo.reset();
+    this.#openSeq++;
+    this.photo.clear();
     this.span = [0, -1];
     this.err = null;
     this.#was = 0;

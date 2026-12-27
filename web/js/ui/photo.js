@@ -43,13 +43,7 @@ async function extent(blob) {
 
 export class Photo {
   #inWorker = false;
-  /** @type {WorkerPoolLike} */ pool;
-  /** @type {(err: unknown, fresh: boolean) => void} */ onChange;
-  /** @type {() => void} */ onWait;
-  /** @type {((mode: PhotoMode) => void) | undefined} */ onMode;
   job = 0;
-  /** @type {HTMLCanvasElement} */ canvas;
-  /** @type {Editor} */ editor;
   /** @type {HTMLCanvasElement | null} */ image = null;
   /** @type {CropRect | null} */ crop = null;
   /** @type {ReadChartCandle[]} */ candles = [];
@@ -68,16 +62,9 @@ export class Photo {
   /** onChange(lỗi hoặc null, vừa đọc lại ảnh hay chỉ sửa nến); onWait(): vừa bắt đầu hoặc vừa xong việc đọc; onMode(m): đang 'crop', 'pick' hay null.
    * @param {WorkerPoolLike} pool @param {(err: unknown, fresh: boolean) => void} onChange @param {() => void} onWait @param {(mode: PhotoMode) => void} [onMode] */
   constructor(pool, onChange, onWait, onMode) {
-    this.pool = pool;
-    this.onChange = onChange;
-    this.onWait = onWait;
-    this.onMode = onMode;
+    this.pool = pool; this.onChange = onChange; this.onWait = onWait; this.onMode = onMode;
     this.canvas = /** @type {HTMLCanvasElement} */ ($('shot'));
-    this.editor = new Editor(this, {
-      redraw: () => this.draw(),
-      edited: () => this.onChange(null, false),
-      leave: how => this.canvas.focus(how),
-    });
+    this.editor = new Editor(this, { redraw: () => this.draw(), edited: () => this.onChange(null, false), leave: how => this.canvas.focus(how) });
     this.reset();
     this.canvas.addEventListener('pointerdown', e => this.#down(e));
     this.canvas.addEventListener('keydown', e => this.#keys(e));
@@ -85,41 +72,23 @@ export class Photo {
     if (parent) new ResizeObserver(() => this.draw()).observe(parent);
     // Bấm nút bằng bàn phím (detail = 0) thì hiện dấu cộng ở giữa ảnh để dời bằng phím mũi tên.
     for (const m of /** @type {const} */ (['crop', 'pick'])) {
-      $(m).onclick = e => {
-        if (this.image && !this.reading) this.#mode(this.mode === m ? null : m, e.detail ? null : this.#middle());
-      };
+      $(m).onclick = e => { if (this.image && !this.reading) this.#mode(this.mode === m ? null : m, e.detail ? null : this.#middle()); };
     }
-    $('whole').onclick = () => {
-      if (this.image && !this.reading) {
-        this.crop = null;
-        void this.read();
-      }
-    };
+    $('whole').onclick = () => { if (this.image && !this.reading) { this.crop = null; void this.read(); } };
     $('swap').onclick = () => {
       closePopovers();
-      if (this.image && !this.reading && this.colors) {
-        this.colors = [this.colors[1], this.colors[0]];
-        this.fixed = true;
-        void this.read();
-      }
+      if (this.image && !this.reading && this.colors) { this.colors = [this.colors[1], this.colors[0]]; this.fixed = true; void this.read(); }
     };
     $('show-marks').onchange = () => this.draw();
   }
 
   reset() {
     if (this.image) this.image.width = this.image.height = 0; // giải phóng bộ đệm GPU của ảnh cũ ngay (nhất là trên iOS Safari)
-    this.image = null;
-    this.crop = null;
-    this.candles = [];
-    this.colors = null;
-    this.fixed = false;
-    this.mode = null;
-    this.draft = null;
-    this.picks = [];
-    this.cursor = null;
-    this.editor.reset();
-    this.#ask(0);
+    this.image = this.crop = this.colors = this.mode = this.draft = this.cursor = null;
+    this.candles = []; this.picks = []; this.fixed = false;
+    this.editor.reset(); this.#ask(0);
   }
+  clear() { this.#advance(); this.reset(); this.#wait(false); }
   /** @returns {[number, number]} */
   #middle() {
     return this.image ? [Math.round(this.image.width / 2), Math.round(this.image.height / 2)] : [0, 0];
@@ -161,38 +130,27 @@ export class Photo {
       if (!bmp || !bmp.width || !bmp.height) throw new Error('Không mở được tệp này. Hãy chọn ảnh PNG, JPEG hoặc WebP.');
       const k = Math.min(1, MAX_SIDE / Math.max(bmp.width, bmp.height));
       c = document.createElement('canvas');
-      c.width = Math.max(1, Math.round(bmp.width * k));
-      c.height = Math.max(1, Math.round(bmp.height * k));
+      c.width = Math.max(1, Math.round(bmp.width * k)); c.height = Math.max(1, Math.round(bmp.height * k));
       const g = c.getContext('2d', { willReadFrequently: true });
       if (!g) throw new Error('Trình duyệt không đủ bộ nhớ để mở ảnh này.');
-      g.imageSmoothingQuality = 'high';
-      g.fillStyle = '#fff';
-      g.fillRect(0, 0, c.width, c.height);
-      g.drawImage(bmp, 0, 0, c.width, c.height);
+      g.imageSmoothingQuality = 'high'; g.fillStyle = '#fff';
+      g.fillRect(0, 0, c.width, c.height); g.drawImage(bmp, 0, 0, c.width, c.height);
     } catch (e) {
       if (c) c.width = c.height = 0;
       if (id === this.job) this.#wait(false);
       throw e;
-    } finally {
-      bmp?.close?.();
-    }
-    this.reset();
-    this.image = c;
+    } finally { bmp?.close?.(); }
+    this.reset(); this.image = c;
     await this.read(id);
   }
 
   /** @param {number} [id] */
   async read(id = this.#advance()) {
     if (!this.image) return;
-    const { width, height } = this.image;
-    const ctx = this.image.getContext('2d');
+    const { width, height } = this.image, ctx = this.image.getContext('2d');
     if (!ctx) return;
-    this.#mode(null);
-    this.editor.select(-1);
-    this.editor.undo = [];
-    this.#wait(true);
-    $('whole').hidden = !this.crop;
-    this.draw();
+    this.#mode(null); this.editor.select(-1); this.editor.undo = [];
+    this.#wait(true); $('whole').hidden = !this.crop; this.draw();
     try {
       const data = ctx.getImageData(0, 0, width, height);
       this.#inWorker = true;
@@ -200,65 +158,37 @@ export class Photo {
         this.pool.run('read', [{ width, height, data: data.data }, this.crop, this.fixed ? this.colors : null])
       );
       if (id !== this.job) return;
-      this.#inWorker = false;
-      this.candles = r.candles;
-      this.pitch = r.pitch;
-      this.width = r.width;
-      this.colors = [r.colors.up, r.colors.down];
-      this.warnings = r.warnings;
+      this.#inWorker = false; this.candles = r.candles; this.pitch = r.pitch; this.width = r.width;
+      this.colors = [r.colors.up, r.colors.down]; this.warnings = r.warnings;
       this.onChange(null, true);
     } catch (e) {
       if (id !== this.job) return;
-      this.#inWorker = false;
-      this.candles = [];
-      this.onChange(e, true);
+      this.#inWorker = false; this.candles = []; this.onChange(e, true);
     } finally {
-      if (id === this.job) {
-        this.#inWorker = false;
-        this.#wait(false);
-        this.draw();
-      }
+      if (id === this.job) { this.#inWorker = false; this.#wait(false); this.draw(); }
     }
   }
 
   /** @param {number} a @param {number} b */
-  setSpan(a, b) {
-    this.span = [a, b];
-    this.draw();
-  }
+  setSpan(a, b) { this.span = [a, b]; this.draw(); }
 
   // Thôi khoanh hay thôi chỉ màu. -> false nếu đang không làm việc nào trong hai việc đó
-  quit() {
-    const { mode } = this;
-    if (mode) this.#mode(null);
-    return !!mode;
-  }
+  quit() { const { mode } = this; if (mode) this.#mode(null); return !!mode; }
   /** cursor: dấu cộng dời bằng bàn phím; null khi dùng chuột hay ngón tay.
    * @param {PhotoMode} m @param {[number, number] | null} [cursor] */
   #mode(m, cursor = null) {
     if (m) closePopovers();
-    this.mode = m;
-    this.cursor = cursor;
-    this.draft = null;
-    this.picks = [];
+    this.mode = m; this.cursor = cursor; this.draft = null; this.picks = [];
     for (const k of ['crop', 'pick']) $(k).setAttribute('aria-pressed', String(k === m));
     $('hint').classList.toggle('active', !!m);
     this.canvas.style.touchAction = m === 'crop' ? 'none' : 'manipulation';
     this.canvas.style.cursor = m ? 'crosshair' : 'pointer';
-    this.#ask(0);
-    this.onMode?.(m);
-    if (m) this.editor.select(-1);
-    else this.draw();
-    if (m) this.canvas.scrollIntoView({ block: 'nearest' });
-    if (cursor) {
-      this.canvas.focus({ preventScroll: true });
-      $('aim').scrollIntoView({ block: 'nearest' });
-    }
+    this.#ask(0); this.onMode?.(m);
+    if (m) { this.editor.select(-1); this.canvas.scrollIntoView({ block: 'nearest' }); } else this.draw();
+    if (cursor) { this.canvas.focus({ preventScroll: true }); $('aim').scrollIntoView({ block: 'nearest' }); }
   }
   /** @param {number} step */
-  #ask(step) {
-    $('hint').textContent = (HINT[this.mode ?? 'null'][step] ?? '') + (this.cursor ? KEYS : '');
-  }
+  #ask(step) { $('hint').textContent = (HINT[this.mode ?? 'null'][step] ?? '') + (this.cursor ? KEYS : ''); }
 
   /** @param {PointerEvent} e @returns {[number, number]} */
   #at(e) {

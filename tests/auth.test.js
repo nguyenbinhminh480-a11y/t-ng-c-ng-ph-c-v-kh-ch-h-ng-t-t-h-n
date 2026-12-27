@@ -801,4 +801,186 @@ test('bootMatchScreen tự hồi phục kho nến khi mạng online trở lại 
   }
 });
 
+test('chống tranh chấp khoá/xoá phiên: signOut trễ không khoá nhầm phiên mới, wipeAll chặn signIn, dán ảnh khi khoá bị bỏ qua và reopen không nhân đôi popover', async t => {
+  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout'] });
+  const prevStorage = globalThis.localStorage;
+  const prevCaches = globalThis.caches;
+  const prevDoc = globalThis.document;
+  const prevAdd = globalThis.addEventListener;
+  const prevRO = globalThis.ResizeObserver;
+  const prevDpr = globalThis.devicePixelRatio;
+  const prevStyle = globalThis.getComputedStyle;
+  const prevNode = globalThis.Node;
+  const prevW = globalThis.innerWidth;
+  const prevH = globalThis.innerHeight;
+
+  const store = makeStorage();
+  globalThis.localStorage = /** @type {Storage} */ (/** @type {unknown} */ (store));
+  /** @type {(() => void) | null} */
+  let releaseWipe = null;
+  let deferWipe = false;
+  globalThis.caches = /** @type {CacheStorage} */ (/** @type {unknown} */ ({
+    delete: () => (deferWipe ? new Promise(ok => { releaseWipe = () => ok(true); }) : Promise.resolve(true)),
+  }));
+  const fakeKey = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+
+  try {
+    // 1. signOut() đang await prefs.flush() đua với signIn() liền sau: phiên mới vẫn mở khoá và prefs giữ trạng thái mã hoá.
+    const auth = new AuthService({
+      listen: false,
+      verify: async (u, p) => (u === DEMO_USER && p === DEMO_PASS ? { ok: true, key: fakeKey } : { ok: false, key: null }),
+    });
+    assert.equal((await auth.signIn(DEMO_USER, DEMO_PASS)).ok, true);
+    prefs.set('ahead', 15);
+    const outP = auth.signOut('manual', false);
+    const inP = auth.signIn(DEMO_USER, DEMO_PASS);
+    const [, inRes] = await Promise.all([outP, inP]);
+    assert.equal(inRes.ok, true, 'đăng nhập lại ngay khi signOut đang flush phải thành công');
+    assert.equal(auth.signedIn, true);
+    assert.equal(prefs.isEncrypted(), true, 'signOut trễ không được gọi prefs.lock() phá khoá của phiên mới');
+
+    // 2. wipeAll() chặn signIn() trong suốt lúc đang xoá dữ liệu máy.
+    deferWipe = true;
+    const wipeP = auth.wipeAll();
+    while (!releaseWipe) await new Promise(ok => setImmediate(ok));
+    const duringWipe = await auth.signIn(DEMO_USER, DEMO_PASS);
+    assert.equal(duringWipe.ok, false);
+    assert.match(duringWipe.message ?? '', /Đang xoá/);
+    assert.equal(auth.signedIn, false);
+    releaseWipe();
+    await wipeP;
+    deferWipe = false;
+    assert.equal((await auth.signIn(DEMO_USER, DEMO_PASS)).ok, true, 'sau khi xoá xong phải đăng nhập lại bình thường');
+    await auth.signOut('manual', false);
+
+    // 3. Dán ảnh khi #view-match đang ẩn (khoá) phải bị bỏ qua hoàn toàn; khi hiện lại thì nhận bình thường.
+    /** @type {Record<string, Array<(e: unknown) => void>>} */
+    const winListeners = {};
+    class FakeNode {
+      contains(x) { return x === this; }
+    }
+    const makeEl = () => {
+      /** @type {Map<string, Set<(e: unknown) => void>>} */
+      const evs = new Map();
+      return Object.assign(new FakeNode(), {
+        hidden: false, disabled: false, value: '', type: 'text', textContent: '', style: {},
+        width: 0, height: 0, clientWidth: 320, clientHeight: 200, dataset: {},
+        parentElement: { clientWidth: 320 }, scrollTop: 0,
+        classList: { set: new Set(), toggle(c, on) { if (on) this.set.add(c); else this.set.delete(c); }, add(c) { this.set.add(c); }, remove(c) { this.set.delete(c); } },
+        addEventListener(type, fn, opts) {
+          const set = evs.get(type) ?? evs.set(type, new Set()).get(type);
+          set.add(fn);
+          opts?.signal?.addEventListener('abort', () => set.delete(fn), { once: true });
+        },
+        removeEventListener(type, fn) { evs.get(type)?.delete(fn); },
+        fire(type, evt = {}) {
+          const list = Array.from(evs.get(type) ?? []);
+          for (const fn of list) fn(evt);
+        },
+        listenerCount(type) { return evs.get(type)?.size ?? 0; },
+        setAttribute(k, v) { this[k] = v; }, getAttribute(k) { return this[k] ?? null; }, removeAttribute() {},
+        querySelector: () => null, querySelectorAll: () => [],
+        replaceChildren() {}, append() {}, focus() {}, matches: () => false,
+        getBoundingClientRect: () => ({ left: 0, top: 0, right: 200, bottom: 40, width: 200, height: 40 }),
+        getContext: () => new Proxy({ measureText: () => ({ width: 20 }) }, { get: (o, k) => (k in o ? o[k] : () => {}) }),
+      });
+    };
+    const dom = new Proxy({}, { get: (o, id) => o[id] ??= makeEl() });
+    let roDisconnected = 0;
+    globalThis.Node = FakeNode;
+    globalThis.innerWidth = 1024;
+    globalThis.innerHeight = 768;
+    globalThis.devicePixelRatio = 1;
+    globalThis.getComputedStyle = /** @type {typeof getComputedStyle} */ (/** @type {unknown} */ (() => ({ getPropertyValue: () => '' })));
+    globalThis.ResizeObserver = /** @type {typeof ResizeObserver} */ (/** @type {unknown} */ (class {
+      observe() {}
+      disconnect() { roDisconnected++; }
+    }));
+    globalThis.addEventListener = (type, fn) => { (winListeners[type] ??= []).push(fn); };
+    globalThis.document = /** @type {Document} */ (/** @type {unknown} */ ({
+      hidden: false, activeElement: null, documentElement: makeEl(), body: makeEl(),
+      getElementById: id => dom[id], createElement: () => makeEl(), createTextNode: txt => ({ textContent: txt }),
+      querySelector: () => null, querySelectorAll: () => [], addEventListener() {}, removeEventListener() {},
+    }));
+
+    const { intake } = await import('../web/js/ui/intake.js');
+    const pasted = [];
+    let prevented = 0;
+    dom['view-match'].hidden = true;
+    intake(dom['view-match'], { onImage: f => pasted.push(f), onWrong() {} });
+    const imgFile = { type: 'image/png', name: 'chart.png' };
+    const pasteEvt = { preventDefault() { prevented++; }, clipboardData: { files: [imgFile] } };
+    for (const fn of winListeners.paste ?? []) fn(pasteEvt);
+    assert.equal(pasted.length, 0, 'khi đang ở cổng khoá không được nhận ảnh dán');
+    assert.equal(prevented, 0);
+    dom['view-match'].hidden = false;
+    for (const fn of winListeners.paste ?? []) fn(pasteEvt);
+    assert.equal(pasted.length, 1);
+
+    // 4. MatchScreen.open() lặp lại (sau wipe + đăng nhập lại) huỷ sạch LiveSample cũ: không nhân đôi click popover, ngắt ResizeObserver, và #grow cũ bị bỏ qua.
+    const { MatchScreen } = await import('../web/js/ui/match-screen.js');
+    const prefWrites = [];
+    const prefMap = new Map([['tfs', ['1h']], ['auto', false]]);
+    const mockPrefs = {
+      get: (k, ok, d) => (prefMap.has(k) && ok(prefMap.get(k)) ? prefMap.get(k) : d),
+      set: (k, v) => { prefWrites.push([k, v]); prefMap.set(k, v); },
+    };
+    /** @type {Array<() => void>} */
+    const ensureResolvers = [];
+    const rows = [{ t: 1000, px: [100, 110, 90, 105] }];
+    const feed = {
+      rows, form: null, live: true, stale: false, dated: null, left: 1000, latest: rows[0], storedErr: null,
+      stored: async () => {},
+      ensure: () => new Promise(ok => {
+        ensureResolvers.push(() => { rows.push({ t: 2000 + ensureResolvers.length, px: [105, 112, 100, 110] }); ok(true); });
+      }),
+    };
+    const stores = { BTC: { digits: 2, slot: () => 0, count: () => 10, left: () => 0, shelf: { onChange: null } } };
+    const screen = new MatchScreen({ pool: {}, reader: {}, prefs: mockPrefs, demo: async () => null, free: () => 0, onFollow() {} });
+    screen.open(stores, () => feed, {});
+    assert.equal(dom['lv-asset-btn'].listenerCount('click'), 1);
+    assert.equal(dom['lv-chart'].listenerCount('wheel'), 1);
+
+    // Giả lập wipe + đăng nhập lại (prefs đã sạch) -> open() lần 2 phải huỷ LiveSample cũ và nạp lại tfs/auto mặc định.
+    prefMap.clear();
+    screen.pause();
+    screen.resume();
+    screen.open(stores, () => feed, {});
+    assert.equal(roDisconnected, 1, 'phải ngắt ResizeObserver của LiveSample cũ');
+    assert.equal(dom['lv-asset-btn'].listenerCount('click'), 1, 'không được nhân đôi listener click trên nút chọn đồng');
+    assert.equal(dom['lv-chart'].listenerCount('wheel'), 1, 'không được nhân đôi listener steer trên biểu đồ');
+    assert.equal(dom['lv-auto'].checked, true, 'sau wipe phải nạp lại tùy chọn auto mặc định');
+    assert.ok(screen.scope.tfs.length > 1, 'sau wipe phải nạp lại phạm vi khung thời gian mặc định');
+
+    // Nhấn nút chọn đồng phải mở được popover (không bị tự đóng ngay do 2 listener).
+    dom['lv-asset-btn'].fire('click', { stopPropagation() {} });
+    assert.equal(dom['lv-asset-pop'].hidden, false, 'bấm nút chọn đồng sau khi reopen phải mở được bảng nổi');
+    dom['lv-asset-btn'].fire('click', { stopPropagation() {} });
+    assert.equal(dom['lv-asset-pop'].hidden, true);
+
+    // #grow() của LiveSample cũ (lượt 0) hoàn tất muộn sau khi đã destroy không được ghi prefs; và lượt 1 hoàn tất sau pause() cũng bị chặn.
+    assert.ok(ensureResolvers.length >= 2);
+    const writesBefore = prefWrites.length;
+    ensureResolvers[0]?.();
+    await new Promise(ok => setImmediate(ok));
+    assert.equal(prefWrites.length, writesBefore, '#grow() của LiveSample đã huỷ không được ghi prefs');
+    screen.pause();
+    ensureResolvers[1]?.();
+    await new Promise(ok => setImmediate(ok));
+    assert.equal(prefWrites.length, writesBefore, '#grow() hoàn tất sau khi đã pause() không được ghi prefs');
+  } finally {
+    prefs.lock();
+    globalThis.localStorage = prevStorage;
+    globalThis.caches = prevCaches;
+    globalThis.document = prevDoc;
+    globalThis.Node = prevNode;
+    globalThis.ResizeObserver = prevRO;
+    if (prevW === undefined) delete globalThis.innerWidth; else globalThis.innerWidth = prevW;
+    if (prevH === undefined) delete globalThis.innerHeight; else globalThis.innerHeight = prevH;
+    if (prevDpr === undefined) delete globalThis.devicePixelRatio; else globalThis.devicePixelRatio = prevDpr;
+    if (prevStyle === undefined) delete globalThis.getComputedStyle; else globalThis.getComputedStyle = prevStyle;
+    if (prevAdd === undefined) delete globalThis.addEventListener; else globalThis.addEventListener = prevAdd;
+  }
+});
+
 

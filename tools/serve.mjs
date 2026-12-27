@@ -228,7 +228,19 @@ export function createStaticServer(rootDir = DEFAULT_ROOT, { tls, csp = Boolean(
     stream.pipe(res);
   };
 
-  const server = tls ? createHttpsServer(buildTlsOptions(tls), handler) : createHttpServer(handler);
+  /** @param {import('node:http').IncomingMessage} req @param {import('node:http').ServerResponse} res */
+  const safeHandler = (req, res) => {
+    void handler(req, res).catch(() => {
+      if (res.destroyed) return;
+      if (!res.headersSent) {
+        sendError(req, res, 500, 'Internal Server Error', req.method === 'HEAD', cspValue);
+      } else {
+        res.destroy();
+      }
+    });
+  };
+
+  const server = tls ? createHttpsServer(buildTlsOptions(tls), safeHandler) : createHttpServer(safeHandler);
   Object.assign(server, SERVER_TIMEOUTS);
   return server;
 }

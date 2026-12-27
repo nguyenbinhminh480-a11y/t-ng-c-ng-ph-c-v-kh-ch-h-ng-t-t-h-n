@@ -438,6 +438,8 @@ def load_manifest(path=None, check_compat=False):
     """Đọc manifest.json; khi cập nhật tăng dần thì bắt buộc khớp FORMAT, BLOCK và OVERLAP."""
     target = path if path is not None else OUT / "manifest.json"
     manifest = json.loads(target.read_text())
+    if not isinstance(manifest, dict) or not isinstance(manifest.get("assets"), dict):
+        raise ValueError("manifest.json sai cấu trúc gốc hoặc thiếu assets")
     if check_compat:
         for key, want in (("format", FORMAT), ("block", BLOCK), ("overlap", OVERLAP)):
             got = manifest.get(key)

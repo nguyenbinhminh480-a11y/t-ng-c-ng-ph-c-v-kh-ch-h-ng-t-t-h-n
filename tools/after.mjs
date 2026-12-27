@@ -63,19 +63,27 @@ export async function inspect(home) {
     return '';
   });
   const blockSize = man.block ?? 0;
+  let checkedBlocks = 0;
   for (const [name, asset] of Object.entries(man.assets)) { // mỗi đồng một tệp: đủ biết kho đi cùng bản này
-    if (typeof asset !== 'object' || asset === null || typeof asset.tf !== 'object' || asset.tf === null) {
+    if (typeof asset !== 'object' || asset === null || typeof asset.tf !== 'object' || asset.tf === null || Array.isArray(asset.tf)) {
       wrong.push(`data/manifest.json: đồng ${name} sai cấu trúc`);
       continue;
     }
     const tf1h = asset.tf['1h'];
-    if (!tf1h || !Array.isArray(tf1h.blocks) || !tf1h.blocks.length) continue;
+    if (!tf1h || typeof tf1h !== 'object' || !Array.isArray(tf1h.blocks) || !tf1h.blocks.length || !Number.isInteger(tf1h.count) || tf1h.count <= 0) {
+      wrong.push(`data/manifest.json: đồng ${name} thiếu khung 1h hợp lệ`);
+      continue;
+    }
     const k = tf1h.blocks.length - 1, blk = tf1h.blocks[k];
     if (!blk || typeof blk.file !== 'string' || typeof blk.hash !== 'string') {
       wrong.push(`data/manifest.json: khối cuối 1h của ${name} sai cấu trúc`);
       continue;
     }
+    checkedBlocks++;
     await look(`data/${blk.file}`, file => decode(file, blk.hash).n === tf1h.count - k * blockSize ? '' : 'thiếu nến');
+  }
+  if (Object.keys(man.assets).length > 0 && checkedBlocks === 0 && !wrong.some(w => w.startsWith('data/manifest.json:'))) {
+    wrong.push('data/manifest.json: không có khối nến nào được kiểm tra');
   }
   return wrong;
 }

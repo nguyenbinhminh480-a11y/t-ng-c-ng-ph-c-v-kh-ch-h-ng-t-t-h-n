@@ -290,7 +290,17 @@ test('core/engine: trích xuất vector đặc trưng bất biến tỷ lệ, ki
   }
   const flatFeat = extractFeatures([100, 100, 100, 100]);
   assert.deepEqual([...flatFeat.values], [0, 0, 0, 0, 0, 0]);
-  assert.throws(() => extractFeatures([]), RangeError);
+  const negFeat = extractFeatures([-200, -180, -240, -190]);
+  assert.ok(negFeat.values.every(Number.isFinite));
+  for (const badPx of [
+    [],
+    [100, Number.NaN, 90, 105],
+    [100, Infinity, 90, 105],
+    [100, 95, 90, 105], // high < close
+    [100, 110, 102, 105], // low > open
+  ]) {
+    assert.throws(() => extractFeatures(badPx), RangeError, `phải từ chối ${JSON.stringify(badPx)}`);
+  }
 
   // 2. Sổ đăng ký động cơ cô lập kiểm định chặt hợp đồng và đóng băng.
   const reg = createEngineRegistry();
@@ -300,6 +310,14 @@ test('core/engine: trích xuất vector đặc trưng bất biến tỷ lệ, ki
   assert.throws(() => reg.register({ ...DEFAULT_ENGINE }), /đã tồn tại/);
   assert.throws(() => reg.register({ ...DEFAULT_ENGINE, id: 'BAD ID!' }), RangeError);
   assert.throws(() => reg.register({ ...DEFAULT_ENGINE, id: 'custom-v2', schema: 999 }), RangeError);
+  for (const badCap of [
+    null,
+    { wasm: 'yes', contextSignals: 13, featureDims: 6 },
+    { wasm: true, contextSignals: -1, featureDims: 6 },
+    { wasm: true, contextSignals: 13, featureDims: 1.5 },
+  ]) {
+    assert.throws(() => reg.register({ ...DEFAULT_ENGINE, id: 'bad-cap', capabilities: /** @type {EngineCapabilities} */ (/** @type {unknown} */ (badCap)) }), RangeError);
+  }
 
   const custom = reg.register({ ...DEFAULT_ENGINE, id: 'proprietary-ai-v2', version: '2.0.0', capabilities: { wasm: false, contextSignals: 13, featureDims: 6 } });
   assert.equal(Object.isFrozen(custom), true);

@@ -304,3 +304,38 @@ test('auditCert() trả về issues thay vì ném RangeError khi validFrom/valid
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('auditChain() chặn chứng chỉ cấp phát thiếu Basic Constraints CA:TRUE', () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'soinen-nonca-'));
+  try {
+    const fakeCaKey = path.join(dir, 'nonca.key');
+    const fakeCaCert = path.join(dir, 'nonca.crt');
+    const leafKey = path.join(dir, 'leaf.key');
+    const leafCsr = path.join(dir, 'leaf.csr');
+    const leafCert = path.join(dir, 'leaf.crt');
+
+    execFileSync('openssl', [
+      'req', '-x509', ...KEY_SPECS.p384, '-nodes',
+      '-keyout', fakeCaKey, '-out', fakeCaCert, '-days', '2',
+      '-subj', '/CN=non-ca-issuer',
+      '-addext', 'basicConstraints=critical,CA:FALSE',
+    ], { stdio: 'ignore' });
+    execFileSync('openssl', [
+      'req', '-new', ...KEY_SPECS.p384, '-nodes',
+      '-keyout', leafKey, '-out', leafCsr, '-subj', '/CN=localhost',
+    ], { stdio: 'ignore' });
+    execFileSync('openssl', [
+      'x509', '-req', '-in', leafCsr,
+      '-CA', fakeCaCert, '-CAkey', fakeCaKey, '-CAcreateserial',
+      '-out', leafCert, '-days', '2',
+    ], { stdio: 'ignore' });
+
+    const chain = `${readFileSync(leafCert, 'utf8')}\n${readFileSync(fakeCaCert, 'utf8')}`;
+    const res = auditChain(chain);
+    assert.equal(res.ok, false);
+    assert.match(res.issues.join('\n'), /CA:TRUE/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+

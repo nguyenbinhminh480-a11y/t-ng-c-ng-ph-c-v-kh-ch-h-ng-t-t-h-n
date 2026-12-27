@@ -70,6 +70,16 @@ class Codec(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "hỏng"):
             codec.decode(bytes(data))
 
+    def test_decode_rejects_truncated_subprocess_payload(self):
+        for raw, pat in (
+            (b"", "cắt cụt"),
+            (b"\x01\x00", "cắt cụt"),
+            (b"\x00\x00\x00\x00", "kích thước"),
+            (b"\x02\x00\x00\x00" + b"\x00" * 10, "kích thước"),
+        ):
+            with mock.patch.object(codec, "_node", return_value=raw), self.assertRaisesRegex(ValueError, pat):
+                codec.decode(b"dummy")
+
     def test_cross_language_codec_parity(self):
         """So chéo từng bit tools/codec.py <-> tools/codec.mjs <-> web/js/core/codec.js trên các vector biên và từ chối đầu vào lỗi dưới -O."""
         most = 2**30 - 1
@@ -700,6 +710,29 @@ class VerifyChecks(unittest.TestCase):
         self.assertEqual(len(msgs), 2)
         self.assertTrue(any("LINK" in m for m in msgs))
         self.assertTrue(any("BTC" in m for m in msgs))
+
+    def test_main_checks_manifest_compat_and_compare_validates_payload(self):
+        # manifest.json sai format/block/overlap hoặc sai cấu trúc gốc bị main() chặn sớm
+        mpath = self.root / "manifest.json"
+        for bad_man, pat in (
+            ({"format": build.FORMAT + 1, "block": build.BLOCK, "overlap": build.OVERLAP, "assets": {}}, "format"),
+            ({"format": build.FORMAT, "block": build.BLOCK + 1, "overlap": build.OVERLAP, "assets": {}}, "block"),
+            ({"format": build.FORMAT, "block": build.BLOCK, "overlap": build.OVERLAP + 1, "assets": {}}, "overlap"),
+            ([], "cấu trúc"),
+        ):
+            mpath.write_text(json.dumps(bad_man))
+            with mock.patch.object(sys, "argv", ["verify.py", "ETH"]), self.assertRaisesRegex(ValueError, pat):
+                verify.main()
+
+        # compare() từ chối phản hồi Binance/Bitstamp sai cấu trúc thay vì ném KeyError/TypeError
+        ohlc, idle = random_candles(5, seed=2)
+        meta = build.write("BTC", "1h", 1597104000000, ohlc, idle, 0)
+        for bad_binance in ({"err": "oops"}, [[1597104000000, "10"]], [[True, "10", "11", "9", "10", "1"]]):
+            with mock.patch.object(verify, "ask", return_value=bad_binance), self.assertRaises(ValueError):
+                verify.compare("BTC", "1h", meta, ohlc, idle, 0, "binance")
+        for bad_bs in ({"data": None}, {"data": {"ohlc": "not-list"}}, {"data": {"ohlc": [{"timestamp": "1597104000"}]}}):
+            with mock.patch.object(verify, "ask", return_value=bad_bs), self.assertRaises(ValueError):
+                verify.compare("BTC", "1h", {**meta, "binanceFrom": 5}, ohlc, idle, 0, "bitstamp")
 
 
 class FetchHardening(unittest.TestCase):
