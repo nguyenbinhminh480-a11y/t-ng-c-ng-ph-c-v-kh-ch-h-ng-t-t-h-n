@@ -127,6 +127,42 @@ test('màn hình phóng to theo số lẻ: vài nến có râu lệch một cộ
   for (const body of [5, 6, 7, 8, 9, 10, 11, 12]) for (const [pen, side] of [[1, 1], [1, -1], [2, 1], [2, -1]]) if (body >= 5 * pen) exact(market(60, dice(body)), { pitch: body + 3, body, pen, lean: i => i % 4 === 1 ? side : 0 }, `thân ${body}, nét ${pen}, lệch ${side}`);
 });
 
+// Bốn điểm yếu lộ ra khi đọc 4.960 ảnh vẽ bằng thư viện chart thật, mỗi bài một điểm.
+const zoom = (cs, m) => cs.map(c => ({ o: c.o * m, h: c.h * m, l: c.l * m, c: c.c * m }));
+test('ít nến, vài cặp cùng màu tình cờ hở nhau đúng ba điểm, thì mép dưới của mọi nến không bị xê đi ba điểm', () => {
+  const cs = []; let p = 200;
+  for (const [jump, tall] of [[0, 24], [6, -30], [-5, 28], [-3, 22], [7, -26], [-6, 30], [-3, 25], [5, -20], [-7, 27]]) { const o = p + jump, c = o + tall; cs.push({ o, c, h: Math.max(o, c) + 7, l: Math.min(o, c) - 8 }); p = c; }
+  for (const how of [{ pitch: 16, body: 11 }, { pitch: 16, body: 11, dark: false }, { pitch: 30, body: 24 }]) exact(cs, how, `nhịp ${how.pitch}`);
+});
+
+// Khe giữa hai nến chỉ rộng một điểm thì mép thân nhoè sang, cột khối lượng trong suốt cũng lấp vào: cả quãng dài từng bị coi là vạch ngang, và nến ở đó mất hết bằng chứng.
+test('mép thân nhoè sang khe hẹp, hay cột khối lượng trong suốt lấp khe, thì không phải vạch ngang', () => {
+  for (const [n, seed] of [[7, 7], [12, 5], [20, 7]]) for (const [pitch, body] of [[9, 8], [7, 6]]) {
+    const { got } = exact(zoom(market(n, dice(seed)), 4), { pitch, body, dark: false }, `${n} nến nhịp ${pitch} nhoè`, ({ width, data }) => {
+      const src = Uint8ClampedArray.from(data); for (let i = 4; i < data.length; i++) if ((i >> 2) % width) data[i] = Math.round(src[i] * 0.6 + src[i - 4] * 0.4);
+    });
+    assert.ok(got.every(c => !c.guess), `${n} nến nhịp ${pitch} nhoè: nến nào cũng phải rõ`);
+  }
+  for (const [n, m] of [[20, 2], [30, 1], [40, 2]]) assert.ok(exact(zoom(market(n, dice(3)), m), { pitch: 9, body: 7, volume: { gap: -120, tall: 150, sheer: 'sau nến', wide: 1 } }, `${n} nến, cột khối lượng rộng hơn thân`).got.every(c => !c.guess), `${n} nến, cột khối lượng rộng hơn thân: nến nào cũng phải rõ`);
+});
+
+test('chữ số cùng màu nến, đều như nhịp nến nhưng đứng rời hẳn khỏi dãy, thì không thành nến', () => {
+  const digits = [[[0, 0, 5, 1], [4, 1, 1, 3], [2, 4, 1, 4]], [[0, 0, 5, 1], [0, 1, 1, 7], [0, 7, 5, 1], [4, 4, 1, 3]], [[0, 0, 5, 8]], [[0, 0, 1, 8], [0, 0, 5, 1], [0, 4, 4, 1], [0, 7, 5, 1]]];
+  for (const seed of [1, 5]) for (const rise of [15, 25, 40]) for (const many of [4, 5, 6]) for (const ink of [GREEN, RED])
+    exact(market(30, dice(seed)), { pitch: 8, body: 7, dark: false, pad: 120 }, `dãy ${seed}, ${many} chữ số cao hơn ${rise}`, (img, truth) => {
+      for (let i = 0; i < many; i++) for (const [x, y, w, h] of digits[(i * 7 + seed) % 4]) for (let j = 0; j < h; j++) for (let q = 0; q < w; q++) img.data.set([...ink, 255], 4 * ((y + j - truth[0].h - rise) * img.width + 112 - i * 8 + x + q));
+    });
+});
+
+// Người dùng khoanh vùng thì mép vùng gần như lúc nào cũng cắt ngang một cây nến. Xê dịch một cột vẫn đủ mực như nhau, nên nến đó từng bị đặt lệch và mất sạch râu mà không ghi là đoán.
+test('mép vùng khoanh cắt mất một phần nến đầu thì vẫn đọc đủ râu của nến đó', () => {
+  for (const [n, pitch, body, pen] of [[8, 26, 21, 1], [12, 26, 21, 1], [8, 30, 25, 3], [20, 24, 17, 1], [15, 40, 33, 3]]) for (const lost of [2, 3, 4, 5, 6, 7]) {
+    const { img, truth } = drawChart(zoom(market(n, dice(7)), 3), { pitch, body, pen, dark: false }), x = 40 + lost, { candles } = readChart(img, { x, y: 0, w: img.width - x, h: img.height }), say = `${n} nến thân ${body}, mất ${lost} cột`;
+    assert.equal(candles.length, n, `${say}: số nến`);
+    for (const k of ['x', 'o', 'h', 'l', 'c']) assert.ok(Math.abs(candles[0][k] - truth[0][k]) <= 1.01, `${say}: ${k} đọc ra ${candles[0][k]}, đúng là ${truth[0][k]}`);
+  }
+});
+
 // Chart kiểu Binance thu nhỏ hết cỡ vẽ thân mảnh đúng bằng râu. Bộ đọc từng coi cả cây nến là thân: 24 ảnh như thế thì 20 ảnh hiện giá mở, giá đóng sai mà không nói gì.
 const STICKS = [{ pitch: 9, body: 3, pen: 3 }, { pitch: 6, body: 2, pen: 2 }, { pitch: 3, body: 1, pen: 1 }];
 test('thân mảnh bằng râu: đỉnh, đáy, màu vẫn đúng từng điểm; giá mở và giá đóng thì nói rõ là đoán', () => {

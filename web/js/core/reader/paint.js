@@ -219,14 +219,21 @@ export class Paint {
     this.y0 = a; this.rows = b - a + 1;
   }
 
-  // Hàng có vạch ngang chạy suốt (vạch giá, đường ngắm): khe giữa các nến cũng có mực.
+  // Hàng có vạch ngang chạy suốt (vạch giá, đường ngắm): khe giữa các nến cũng có mực. Mép thân nhoè sang khe hẹp, cột khối lượng rộng hơn thân cũng để lại mực
+  // trong khe; nhưng mực ấy là màu nến pha nhạt và chạy dọc rất dài, còn vạch ngang chỉ dày vài hàng.
   #lines() {
-    const { w, y0, rows } = this, least = Math.min(this.body[1].l2, this.body[2].l2) * 0.12;
-    /** @type {number[]} */
-    const cols = [];
-    this.line = new Uint8Array(rows);
-    for (let s = this.first; s < this.last; s++) { const a = this.left(s) + this.bw, b = this.left(s + 1) - 1, m = (a + b) >> 1; if (b >= a && m > 0 && m < w - 1) cols.push(m); }
-    for (let i = 0; i < rows && cols.length > 4; i++) this.line[i] = cols.reduce((n, x) => n + (this.far((y0 + i) * w + x) > least ? 1 : 0), 0) > cols.length * 0.25 ? 1 : 0;
+    const { w, y0, rows } = this, least = Math.min(this.body[1].l2, this.body[2].l2) * 0.12, most = 2 * this.thick + 3, hits = new Uint16Array(rows); let gaps = 0;
+    for (let s = this.first; s < this.last; s++) {
+      const a = this.left(s) + this.bw, b = this.left(s + 1) - 1, m = (a + b) >> 1; if (b < a || m <= 0 || m >= w - 1) continue;
+      gaps++;
+      for (let i = 0, pale = 0; i < rows; i++) { // pale: vệt mực nhạt tính tới hàng này đã dài mấy hàng
+        const q = (y0 + i) * w + m; if (this.far(q) <= least) { pale = 0; continue; }
+        const t = Math.max(this.blend(q, 1), this.blend(q, 2)); pale = t > 0 && t <= 0.9 ? pale + 1 : 0; // chưa biết những màu khác trong ảnh nên chưa được hỏi qua solid
+        if (pale <= most) hits[i] = /** @type {number} */ (hits[i]) + 1;
+        if (pale === most + 1) for (let y = i - most; y < i; y++) hits[y] = /** @type {number} */ (hits[y]) - 1;
+      }
+    }
+    this.line = Uint8Array.from(hits, n => gaps > 4 && n > gaps * 0.25 ? 1 : 0);
   }
 
   // gap: từ điểm này sang phải có bao nhiêu điểm liền nhau chỉ là nền. Phần lớn ô nhịp là nền, nên nhờ nó mà bỏ qua được cả hàng.
