@@ -33,18 +33,16 @@ const maxOf = (T, map, g0, g1, V, L, shift, sign) => {
   return m;
 };
 
-const code = () => Uint8Array.from(atob(CODE), c => c.charCodeAt(0));
-export const able = () => { try { return WebAssembly.validate(code()); } catch { return false; } };
+const NEVER = /^(?:Compile|Link|Reference)Error$/; // máy này không chạy được mã máy: thôi hẳn. Lỗi khác, như hết bộ nhớ, thì lần sau thử lại
 /** @type {Promise<Kernel | null> | undefined} */
 let job;
-export const kernel = () => job ??= (able()
-  ? make().catch(e => {
-    if (!(e instanceof WebAssembly.CompileError || e instanceof WebAssembly.LinkError)) job = undefined;
-    return null;
-  })
-  : Promise.resolve(null));
+export const kernel = () => job ??= make().catch((/** @type {unknown} */ e) => {
+  if (!(e instanceof Error && NEVER.test(e.name))) job = undefined;
+  return null;
+});
 export async function make() {
-  const { instance } = await WebAssembly.instantiate(code());
+  const packed = new Blob([Uint8Array.from(atob(CODE), c => c.charCodeAt(0))]).stream();
+  const { instance } = await WebAssembly.instantiate(await new Response(packed.pipeThrough(new DecompressionStream('deflate'))).arrayBuffer());
   return new Kernel(/** @type {WasmExports} */ (/** @type {unknown} */ (instance.exports)));
 }
 

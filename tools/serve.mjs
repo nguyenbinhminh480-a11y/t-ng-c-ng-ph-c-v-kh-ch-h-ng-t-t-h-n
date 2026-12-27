@@ -10,6 +10,11 @@ import { CSP } from './stamp.mjs';
 
 const DEFAULT_ROOT = path.resolve(import.meta.dirname, '../web');
 const NO_CACHE_EXT = new Set(['.html', '.json', '.webmanifest', '.js', '.css']);
+const ROBOTS_TXT = 'User-agent: *\nDisallow: /\n';
+const AI_BOT_RE = /\b(?:GPTBot|ChatGPT-User|OAI-SearchBot|CCBot|ClaudeBot|Claude-Web|anthropic-ai|Bytespider|Amazonbot|Google-Extended|PerplexityBot|Meta-ExternalAgent|Meta-ExternalFetcher|Applebot-Extended|Diffbot|Omgilibot|Scrapy|sqlmap|nikto|nmap|masscan|zgrab|dirbuster|gobuster)\b/i;
+const PROBE_PATH_RE = /(?:^|\/)(?:\.env(?:\.|$)|\.git(?:\/|$)|\.htaccess|\.htpasswd|\.svn(?:\/|$)|\.DS_Store|wp-login\.php|wp-admin(?:\/|$)|xmlrpc\.php|phpinfo\.php|cgi-bin(?:\/|$)|actuator(?:\/|$))/i;
+const DEFAULT_RATE_LIMIT = Object.freeze({ max: 300, windowMs: 10_000 });
+const MAX_RATE_BUCKETS = 2048;
 export const SERVER_TIMEOUTS = Object.freeze({ headersTimeout: 15_000, requestTimeout: 30_000, keepAliveTimeout: 5_000 });
 
 /** @type {Record<string, string>} */
@@ -44,6 +49,10 @@ function securityHeaders(req, cspValue) {
     'x-content-type-options': 'nosniff',
     'referrer-policy': 'no-referrer',
     'permissions-policy': 'camera=(), microphone=(), geolocation=()',
+    'x-robots-tag': 'noindex, nofollow, noarchive, noai, noimageai',
+    'cross-origin-opener-policy': 'same-origin',
+    'cross-origin-resource-policy': 'same-origin',
+    'x-permitted-cross-domain-policies': 'none',
   };
   if (cspValue) headers['content-security-policy'] = cspValue;
   if (req.socket && 'encrypted' in req.socket && req.socket.encrypted) {
@@ -52,21 +61,46 @@ function securityHeaders(req, cspValue) {
   return headers;
 }
 
-/** @param {import('node:http').IncomingMessage} req @param {import('node:http').ServerResponse} res @param {number} code @param {string} message @param {boolean} headOnly @param {string} cspValue */
-function sendError(req, res, code, message, headOnly, cspValue) {
+/** @param {import('node:http').IncomingMessage} req @param {import('node:http').ServerResponse} res @param {number} code @param {string} message @param {boolean} headOnly @param {string} cspValue @param {Record<string, string | number>} [extra] */
+function sendError(req, res, code, message, headOnly, cspValue, extra = {}) {
   const body = `${message}\n`;
   res.writeHead(code, {
     ...securityHeaders(req, cspValue),
+    ...extra,
     'content-type': 'text/plain; charset=utf-8',
     'content-length': Buffer.byteLength(body),
   });
   res.end(headOnly ? undefined : body);
 }
 
-/** @param {string} [rootDir] @param {{ tls?: Parameters<typeof buildTlsOptions>[0], csp?: boolean | string }} [opts] */
-export function createStaticServer(rootDir = DEFAULT_ROOT, { tls, csp = Boolean(tls) } = {}) {
+/** Tạo bộ giới hạn tần suất theo IP có giới hạn bộ nhớ cố định (tránh rò rỉ RAM khi bị giả mạo nhiều IP).
+ * @param {{ max: number, windowMs: number }} cfg */
+function createRateLimiter({ max, windowMs }) {
+  /** @type {Map<string, { count: number, resetAt: number }>} */
+  const buckets = new Map();
+  return (/** @type {string} */ ip) => {
+    const now = Date.now();
+    const cur = buckets.get(ip);
+    if (!cur || now >= cur.resetAt) {
+      if (buckets.size >= MAX_RATE_BUCKETS) {
+        for (const [k, v] of buckets) {
+          if (now >= v.resetAt || buckets.size >= MAX_RATE_BUCKETS) buckets.delete(k);
+          if (buckets.size < MAX_RATE_BUCKETS) break;
+        }
+      }
+      buckets.set(ip, { count: 1, resetAt: now + windowMs });
+      return 0;
+    }
+    cur.count += 1;
+    return cur.count > max ? Math.max(1, Math.ceil((cur.resetAt - now) / 1000)) : 0;
+  };
+}
+
+/** @param {string} [rootDir] @param {{ tls?: Parameters<typeof buildTlsOptions>[0], csp?: boolean | string, rateLimit?: false | { max: number, windowMs: number } }} [opts] */
+export function createStaticServer(rootDir = DEFAULT_ROOT, { tls, csp = Boolean(tls), rateLimit = DEFAULT_RATE_LIMIT } = {}) {
   const root = path.resolve(rootDir);
   const cspValue = typeof csp === 'string' ? csp : csp ? CSP : '';
+  const checkRate = rateLimit ? createRateLimiter(rateLimit) : null;
   /** @type {Promise<string> | null} */
   let realRootPromise = null;
   const getRealRoot = () => (realRootPromise ??= realpath(root).catch(err => { realRootPromise = null; throw err; }));
@@ -81,6 +115,21 @@ export function createStaticServer(rootDir = DEFAULT_ROOT, { tls, csp = Boolean(
       return;
     }
 
+    if (checkRate) {
+      const ip = req.socket?.remoteAddress || 'unknown';
+      const retrySec = checkRate(ip);
+      if (retrySec > 0) {
+        sendError(req, res, 429, 'Too Many Requests', headOnly, cspValue, { 'retry-after': String(retrySec) });
+        return;
+      }
+    }
+
+    const ua = req.headers['user-agent'];
+    if (typeof ua === 'string' && AI_BOT_RE.test(ua)) {
+      sendError(req, res, 403, 'Forbidden', headOnly, cspValue);
+      return;
+    }
+
     const [rawPath = '/', rawQuery = ''] = (req.url || '/').split('?');
     let pathname;
     try {
@@ -90,9 +139,23 @@ export function createStaticServer(rootDir = DEFAULT_ROOT, { tls, csp = Boolean(
       return;
     }
 
-    // Chặn tuyệt đối đường dẫn thoát khỏi thư mục gốc (traversal) hoặc chứa byte rỗng.
+    // Chặn tuyệt đối đường dẫn thoát khỏi thư mục gốc (traversal), byte rỗng hoặc thăm dò tệp nhạy cảm.
     if (pathname.includes('\0')) {
       sendError(req, res, 400, 'Bad Request', headOnly, cspValue);
+      return;
+    }
+    if (PROBE_PATH_RE.test(pathname)) {
+      sendError(req, res, 403, 'Forbidden', headOnly, cspValue);
+      return;
+    }
+    if (pathname === '/robots.txt') {
+      res.writeHead(200, {
+        ...securityHeaders(req, cspValue),
+        'content-type': 'text/plain; charset=utf-8',
+        'content-length': Buffer.byteLength(ROBOTS_TXT),
+        'cache-control': 'no-cache',
+      });
+      res.end(headOnly ? undefined : ROBOTS_TXT);
       return;
     }
 

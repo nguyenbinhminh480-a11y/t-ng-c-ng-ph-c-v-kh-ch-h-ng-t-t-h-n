@@ -22,16 +22,16 @@ Mọi tệp trong `web/js/` (trừ 4 điểm vào ghép tầng) thuộc đúng m
                       Được gọi: core, io           |  Cấm: DOM/window
                     │
                     ▼
-  core/     (22 tệp)  Mô hình miền (candles/TailBuffer, context enums), mật mã thuần hàm, cấu trúc dữ liệu (ds.js: Deque, TopKHeap, SpacingFilter, JobGraph) và thuật toán thuần hàm
+  core/     (23 tệp)  Mô hình miền (candles/TailBuffer, context enums), hợp đồng động cơ AI thuần hàm (engine.js), mật mã thuần hàm, cấu trúc dữ liệu (ds.js: Deque, TopKHeap, SpacingFilter, JobGraph) và thuật toán thuần hàm
                       Được gọi: core               |  Cấm: DOM, mạng, Storage, timer, Date.now, Math.random
 ```
 
 ## 2. Luồng thực thi chính
 
-- **Khởi động nhanh & cổng đăng nhập**: `web/js/guard.js` xin sớm danh sách mô-đun (`modulepreload`) và `web/data/manifest.json` (`cache: 'no-cache'`), đồng thời bắt lỗi nạp mã đầu trang. `web/js/main.js` khởi tạo `AuthService` và `AuthGate`, khóa mặc định toàn bộ giao diện chính (`#view-match`) cho đến khi xác thực xong (PBKDF2-HMAC-SHA256 + HKDF-SHA256); chỉ sau khi mở khóa mới dựng `Pool`, `MatchScreen`, mở `Store.open()`, khởi chạy `Live` và đăng ký `edition.keep()` (nạp lười `web/js/ui/fresh.js` chỉ khi có bản phát hành mới).
+- **Khởi động nhanh & cổng đăng nhập**: `web/js/guard.js` xin sớm danh sách mô-đun (`modulepreload`) và `web/data/manifest.json` (`cache: 'no-cache'`), đồng thời bắt lỗi nạp mã đầu trang. `web/js/main.js` khởi tạo `AuthService` và `AuthGate`, khóa mặc định toàn bộ giao diện chính (`#view-match`) cho đến khi xác thực xong (PBKDF2-HMAC-SHA256 + HKDF-SHA256). Trong lúc người dùng nhập thông tin đăng nhập (khi không bị tạm khóa chống dò mật khẩu), `main.js` tải trước lười mô-đun `web/js/ui/match-screen.js` và gọi `prewarmMatchData()` để mở sẵn danh mục công khai `Store.open()`, chỉ mục bộ đệm máy và (khi không ở chế độ tiết kiệm dữ liệu/tab ẩn) làm nóng một lượt nến công khai `BTC/5m` mà tuyệt đối không đọc tùy chọn mã hóa, không mở Web Worker và không chạm DOM giao diện chính. Ngay sau khi xác thực thành công, `bootMatchScreen()` tái sử dụng trực tiếp gói dữ liệu đã tải trước để dựng `MatchScreen` và kích hoạt `Live` gần như tức thì.
 - **Nến trực tiếp (`LiveSample`)**: `web/js/service/live.js` hỏi Binance 2 giây/lần khi tab đang hiện, chia sẻ lượt hỏi giữa các tab qua `web/js/io/tabs.js` (Web Locks + BroadcastChannel), và dùng nến mới nhất trong kho khi mất mạng.
 - **Ảnh chart (`PhotoSample`, tải lười)**: `web/js/ui/photo-sample.js`, `web/js/ui/photo.js`, `web/js/ui/photo-marks.js`, `web/js/ui/editor.js` và `web/js/core/reader.js` chỉ tải khi người dùng mở chế độ ảnh hoặc thả/dán ảnh. Phần đọc ảnh chạy trong worker riêng (`reader` pool) để không treo giao diện.
-- **Tìm 20 đoạn giống nhất**: `web/js/ui/finder.js` → `web/js/service/search.js` → `web/js/service/around.js` (13 tín hiệu bối cảnh cho mẫu trực tiếp) → `web/js/service/pool.js` → `web/js/worker.js` → `web/js/service/jobs.js` → `web/js/core/kernel.js` (WebAssembly SIMD, hoặc fallback JS `web/js/core/match.js` + `web/js/core/fft.js` cho kết quả giống hệt lời giải vét cạn `tests/oracle.js`) → `web/js/ui/results.js`.
+- **Tìm 20 đoạn giống nhất**: `web/js/ui/finder.js` → `web/js/service/search.js` → `web/js/core/engine.js` (`resolveEngine`, mặc định `ohlc-hybrid-v1`) → `web/js/service/around.js` (13 tín hiệu bối cảnh cho mẫu trực tiếp) → `web/js/service/pool.js` → `web/js/worker.js` → `web/js/service/jobs.js` → `web/js/core/kernel.js` (WebAssembly SIMD, hoặc fallback JS `web/js/core/match.js` + `web/js/core/fft.js` cho kết quả giống hệt lời giải vét cạn `tests/oracle.js`) → `web/js/ui/results.js`.
 - **Cập nhật phiên bản nguyên tử**: `tools/build-web.mjs --stamp` đóng gói `web/` sang `dist/` rồi gọi `tools/stamp.mjs` đóng dấu CSP, Trusted Types và mã băm SHA-256 từng tệp vào `index.html` và `sw.js` khi đăng GitHub Pages. `web/js/io/edition.js` chỉ đổi bản khi đã tải đủ 100% tệp đúng mã băm.
 
 ## 3. Quyền sở hữu dữ liệu trên máy người dùng
@@ -42,7 +42,7 @@ Mọi tệp trong `web/js/` (trừ 4 điểm vào ghép tầng) thuộc đúng m
 | Cache Storage | `'trang'` | `web/sw.js` | Trọn bộ tệp mã nguồn của một bản phát hành (kiểm SHA-256 từng tệp) |
 | IndexedDB | `'nen'` (`tail`) | `web/js/io/db.js` qua `web/js/service/store.js` | Phần nến đã đóng nối thêm từ Binance sau mốc đóng kho tĩnh |
 | `localStorage` | `nen.*` | `web/js/io/prefs.js` | Tùy chọn người dùng mã hóa AES-256-GCM (kiểm kiểu, AAD và phạm vi mỗi lần đọc) |
-| `localStorage` | `nen.auth.lock` | `web/js/io/vault.js` qua `web/js/service/auth.js` | Bộ đếm chống đoán mật khẩu và mốc khóa tạm (không chứa khóa phiên hay mật khẩu) |
+| `localStorage` | `nen._lock` | `web/js/io/vault.js` qua `web/js/service/auth.js` | Bộ đếm chống đoán mật khẩu và mốc khóa tạm (không chứa khóa phiên hay mật khẩu) |
 | Bộ nhớ tab | `CryptoKey` phiên | `web/js/service/auth.js` | Khóa AES-256-GCM không thể xuất (`extractable: false`), tự xóa khi khóa/hết hạn |
 | Bộ nhớ tab | `lines` (tối đa 40 mục) | `web/js/service/journal.js` | Sổ lỗi và thời gian từng chặng tìm kiếm; xóa trắng khi khóa, không gửi ra ngoài |
 
@@ -52,3 +52,9 @@ Mọi tệp trong `web/js/` (trừ 4 điểm vào ghép tầng) thuộc đúng m
 2. **Nén nhị phân 22 bit/nến + WASM SIMD (`tools/kernel/scan.c`)**: nhỏ hơn brotli/zstd/pcodec/OpenZL trên dữ liệu OHLC, giải nén 18,6 triệu nến/giây, dựng tái lập từng byte trong `.github/workflows/check.yml`, và luôn có đường dự phòng JavaScript cho kết quả khớp tuyệt đối.
 3. **Một điểm ra mạng duy nhất (`web/js/io/binance.js`)**: luật timeout 8 giây, kiểm tra tính hợp lệ từng nến (`parseKlines`) và nghỉ 60 giây khi bị 418/429 áp dụng đồng bộ cho mọi luồng và mọi tab.
 4. **Tách chính sách phát hành (`tools/stamp.mjs`) và máy chủ tự lưu trữ (`tools/serve.mjs`)**: GitHub Pages dùng CSP meta + `web/sw.js`; tự chạy qua `tools/serve.mjs` hỗ trợ TLS 1.3 + `X25519MLKEM768` (`tools/tls.mjs`), chặn path traversal/symlink, timeout chống treo kết nối và tùy chọn bật CSP qua `SERVE_CSP`.
+
+## 5. Nền móng mở rộng thành công cụ AI độc quyền
+
+- **Tách điều phối khỏi thuật toán (`web/js/core/engine.js`)**: `service/search.js` và `service/jobs.js` chỉ gọi qua giao diện bất biến `AnalysisEngineSpec` và sổ đăng ký `createEngineRegistry()` / `resolveEngine(engineId)`. Khi bổ sung mô hình AI độc quyền mới (embedding chuỗi thời gian, chấm điểm đa nhân tố, mô hình chạy WebAssembly/WebGPU nội bộ), chỉ cần đăng ký động cơ mới trong tầng `core/` mà không phải sửa đường ống worker, lưu trữ hay giao diện.
+- **Đặc trưng chuẩn hoá không nhìn trước (`extractFeatures`)**: Mọi đoạn OHLC đều trích xuất được vector đặc trưng 6 chiều bất biến tỷ lệ (`netReturn`, `meanBodyRatio`, `upperWickRatio`, `lowerWickRatio`, `efficiencyRatio`, `relativeVolatility`) có kiểm định số hữu hạn tuyệt đối, bảo đảm đầu vào sạch cho huấn luyện/suy luận ngoại tuyến và đánh giá hồi quy.
+- **Khả năng đối chứng & nâng cấp không suy thoái**: Mỗi `SearchResult` mang theo siêu dữ liệu bất biến `engine` (`id`, `version`, `schema`, `accelerated`, `candidatesScanned`, `hitsReturned`, `featureDims`), kết hợp khóa bộ đệm worker theo `engineId`, cho phép chạy so sánh A/B nhiều động cơ song song trên cùng bộ kiểm chứng `tests/oracle.js` và `tests/moc.json`.

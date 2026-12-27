@@ -1,19 +1,18 @@
-// Màn hình đăng nhập bắt buộc và bảng điều khiển bảo mật phiên (khoá, đăng xuất, xoá dữ liệu máy).
+// Cổng đăng nhập bắt buộc, chống tự động hoá/sửa lén DOM và bảng điều khiển bảo mật phiên.
 import { formatWait } from '../service/auth.js';
 import { $, attr, hide, put } from './dom.js';
 import { bindPopover, closePopovers } from './popover.js';
 
 const ACTIVITY_THROTTLE_MS = 5000;
 const SCRUB_CANVASES = ['lv-chart', 'shot', 'loupe'];
+const BOT_ERR = 'Yêu cầu đăng nhập bị từ chối do thao tác tự động không hợp lệ.';
 
-/** Xoá sạch điểm ảnh còn sót trong canvas để ảnh chart hoặc biểu đồ không lưu lại trong bộ nhớ sau khi khoá. */
 export function scrubCanvases() {
   if (typeof HTMLCanvasElement !== 'function') return;
   for (const id of SCRUB_CANVASES) {
     const el = document.getElementById(id);
     if (el instanceof HTMLCanvasElement) {
-      const ctx = el.getContext('2d');
-      ctx?.clearRect(0, 0, el.width, el.height);
+      el.getContext('2d')?.clearRect(0, 0, el.width, el.height);
       el.width = 0;
       el.height = 0;
     }
@@ -23,71 +22,85 @@ export function scrubCanvases() {
 export class AuthGate {
   /** @type {AuthServiceLike} */ #auth;
   /** @type {() => void} */ #onUnlock;
+  /** @type {() => void} */ #onIntent;
   /** @type {Array<() => void>} */ #waiters = [];
   /** @type {ReturnType<typeof setInterval> | null} */ #tick = null;
   /** @type {PopoverApi | null} */ #pop = null;
   #busy = false;
+  #intentFired = false;
+  #countdownShown = false;
   #lastActivity = 0;
 
-  /** @param {AuthServiceLike} auth @param {{ onUnlock?: () => void }} [opts] */
-  constructor(auth, { onUnlock = () => {} } = {}) {
+  /** @param {AuthServiceLike} auth @param {{ onUnlock?: () => void, onIntent?: () => void }} [opts] */
+  constructor(auth, { onUnlock = () => {}, onIntent = () => {} } = {}) {
     this.#auth = auth;
     this.#onUnlock = onUnlock;
+    this.#onIntent = onIntent;
 
     const form = /** @type {HTMLFormElement} */ ($('auth-form'));
-    const userInput = /** @type {HTMLInputElement} */ ($('auth-user'));
-    const passInput = /** @type {HTMLInputElement} */ ($('auth-pass'));
+    const userIn = /** @type {HTMLInputElement} */ ($('auth-user'));
+    const passIn = /** @type {HTMLInputElement} */ ($('auth-pass'));
     const toggleBtn = /** @type {HTMLButtonElement} */ ($('auth-toggle'));
+
+    const clearInvalid = () => {
+      attr(userIn, 'aria-invalid', false);
+      attr(passIn, 'aria-invalid', false);
+    };
+    userIn.addEventListener('input', clearInvalid);
+    passIn.addEventListener('input', clearInvalid);
 
     form.onsubmit = e => {
       e.preventDefault();
-      void this.#submit();
+      void this.#submit(e.isTrusted !== false);
     };
-
     toggleBtn.onclick = () => {
-      const show = passInput.type === 'password';
-      passInput.type = show ? 'text' : 'password';
+      const show = passIn.type === 'password';
+      passIn.type = show ? 'text' : 'password';
       attr(toggleBtn, 'aria-pressed', show);
       attr(toggleBtn, 'aria-label', show ? 'Ẩn mật khẩu' : 'Hiện mật khẩu');
       put(toggleBtn, show ? 'Ẩn' : 'Hiện');
-      passInput.focus();
+      passIn.focus();
     };
-
     const clearNotice = () => {
-      if (!this.#busy && this.#auth.remainingLockMs() === 0) {
-        hide($('auth-err'), true);
-      }
+      if (!this.#busy && this.#auth.remainingLockMs() === 0) hide($('auth-err'), true);
     };
-    userInput.oninput = clearNotice;
-    passInput.oninput = clearNotice;
+    userIn.oninput = clearNotice;
+    passIn.oninput = clearNotice;
 
     this.#bindSecurityPopover();
     this.#bindActivity();
+    this.#bindDomGuard();
+    this.#bindPageHide();
     this.#syncLockCountdown();
     this.#showLocked('');
+
+    // Chỉ gắn sau lần focus khởi tạo để tải trước đúng lúc người dùng thao tác.
+    const signalIntent = () => {
+      if (this.#intentFired || this.#auth.signedIn || this.#auth.remainingLockMs() > 0) return;
+      this.#intentFired = true;
+      this.#onIntent();
+    };
+    for (const ev of /** @type {const} */ (['input', 'focus'])) {
+      userIn.addEventListener(ev, signalIntent);
+      passIn.addEventListener(ev, signalIntent);
+    }
   }
 
-  /** Đợi tới khi người dùng đăng nhập thành công.
-   * @returns {Promise<void>} */
+  /** @returns {Promise<void>} */
   waitUnlock() {
     if (this.#auth.signedIn) return Promise.resolve();
-    return new Promise(resolve => {
-      this.#waiters.push(() => resolve());
-    });
+    return new Promise(resolve => { this.#waiters.push(() => resolve()); });
   }
 
-  /** Khoá giao diện ngay lập tức, xoá dữ liệu nhạy cảm trên màn hình và hiện lại cổng đăng nhập.
-   * @param {AuthLockReason} reason */
+  /** @param {AuthLockReason} reason */
   lock(reason) {
     closePopovers();
     scrubCanvases();
-    const hits = document.getElementById('hits');
-    if (hits) hits.replaceChildren();
+    document.getElementById('hits')?.replaceChildren();
     const signs = document.getElementById('signs');
     if (signs) signs.hidden = true;
     const err = document.getElementById('error');
     if (err) err.hidden = true;
-
     const notice = reason === 'idle'
       ? `Phiên đã tự khoá sau ${Math.round(this.#auth.idleMs / 60_000)} phút không thao tác.`
       : reason === 'tab'
@@ -104,35 +117,15 @@ export class AuthGate {
     const wipeBtn = /** @type {HTMLButtonElement} */ ($('sec-wipe'));
     const wipeYes = /** @type {HTMLButtonElement} */ ($('sec-wipe-yes'));
     const wipeNo = /** @type {HTMLButtonElement} */ ($('sec-wipe-no'));
-    const lockBtn = /** @type {HTMLButtonElement} */ ($('sec-lock'));
+    const reset = () => { hide(confirmBox, true); hide(wipeBtn, false); };
 
-    const resetConfirm = () => {
-      hide(confirmBox, true);
-      hide(wipeBtn, false);
-    };
-
-    $('sec-btn').addEventListener('click', resetConfirm);
-    lockBtn.onclick = () => {
-      resetConfirm();
-      void this.#auth.signOut('manual', true);
-    };
-    wipeBtn.onclick = () => {
-      hide(wipeBtn, true);
-      hide(confirmBox, false);
-      wipeNo.focus();
-    };
-    wipeNo.onclick = () => {
-      resetConfirm();
-      wipeBtn.focus();
-    };
+    $('sec-btn').addEventListener('click', reset);
+    /** @type {HTMLButtonElement} */ ($('sec-lock')).onclick = () => { reset(); void this.#auth.signOut('manual', true); };
+    wipeBtn.onclick = () => { hide(wipeBtn, true); hide(confirmBox, false); wipeNo.focus(); };
+    wipeNo.onclick = () => { reset(); wipeBtn.focus(); };
     wipeYes.onclick = async () => {
       wipeYes.disabled = true;
-      try {
-        await this.#auth.wipeAll();
-      } finally {
-        wipeYes.disabled = false;
-        resetConfirm();
-      }
+      try { await this.#auth.wipeAll(); } finally { wipeYes.disabled = false; reset(); }
     };
   }
 
@@ -144,104 +137,134 @@ export class AuthGate {
       this.#lastActivity = now;
       this.#auth.touch();
     };
-    for (const type of /** @type {const} */ (['pointerdown', 'keydown', 'wheel', 'touchstart'])) {
-      document.addEventListener(type, bump, { passive: true });
+    for (const ev of /** @type {const} */ (['pointerdown', 'keydown', 'wheel', 'touchstart'])) {
+      document.addEventListener(ev, bump, { passive: true });
     }
+  }
+
+  #bindDomGuard() {
+    if (typeof MutationObserver !== 'function') return;
+    const gate = $('auth-gate');
+    const main = $('view-match');
+    const obs = new MutationObserver(() => {
+      if (this.#auth.signedIn) return;
+      if (!main.hidden) hide(main, true);
+      if (gate.hidden) hide(gate, false);
+      if (main.style.display) main.style.display = '';
+      if (gate.style.display === 'none') gate.style.display = '';
+    });
+    const opts = { attributes: true, attributeFilter: ['hidden', 'style'] };
+    try { obs.observe(gate, opts); obs.observe(main, opts); } catch { /* DOM kiểm thử tối giản */ }
+  }
+
+  #bindPageHide() {
+    if (typeof addEventListener !== 'function') return;
+    addEventListener('pagehide', () => {
+      if (!this.#auth.signedIn) return;
+      scrubCanvases();
+      void this.#auth.signOut('manual', false);
+    });
   }
 
   /** @param {string} msg */
   #showLocked(msg) {
-    const passInput = /** @type {HTMLInputElement} */ ($('auth-pass'));
+    const passIn = /** @type {HTMLInputElement} */ ($('auth-pass'));
     const toggleBtn = /** @type {HTMLButtonElement} */ ($('auth-toggle'));
-    passInput.value = '';
-    passInput.type = 'password';
+    passIn.value = '';
+    passIn.type = 'password';
     attr(toggleBtn, 'aria-pressed', false);
     attr(toggleBtn, 'aria-label', 'Hiện mật khẩu');
     put(toggleBtn, 'Hiện');
-
     hide($('view-match'), true);
     hide($('auth-gate'), false);
     hide($('auth-msg'), !msg);
     if (msg) put($('auth-msg'), msg);
     this.#syncLockCountdown();
     this.#pop?.close(false);
-    const userInput = /** @type {HTMLInputElement} */ ($('auth-user'));
-    userInput.focus();
+    /** @type {HTMLInputElement} */ ($('auth-user')).focus();
   }
 
   #showUnlocked() {
     this.#stopCountdown();
-    const passInput = /** @type {HTMLInputElement} */ ($('auth-pass'));
-    passInput.value = '';
-    passInput.type = 'password';
+    this.#countdownShown = false;
+    const userIn = /** @type {HTMLInputElement} */ ($('auth-user'));
+    const passIn = /** @type {HTMLInputElement} */ ($('auth-pass'));
+    passIn.value = '';
+    passIn.type = 'password';
+    attr(userIn, 'aria-invalid', false);
+    attr(passIn, 'aria-invalid', false);
     hide($('auth-err'), true);
     hide($('auth-msg'), true);
     hide($('auth-gate'), true);
     hide($('view-match'), false);
     put($('sec-user'), this.#auth.username);
     this.#onUnlock();
-    const waiting = this.#waiters.splice(0);
-    for (const resolve of waiting) resolve();
+    for (const resolve of this.#waiters.splice(0)) resolve();
   }
 
-  async #submit() {
+  /** @param {boolean} trusted */
+  async #submit(trusted) {
     if (this.#busy) return;
-    const userInput = /** @type {HTMLInputElement} */ ($('auth-user'));
-    const passInput = /** @type {HTMLInputElement} */ ($('auth-pass'));
-    const submitBtn = /** @type {HTMLButtonElement} */ ($('auth-submit'));
+    const userIn = /** @type {HTMLInputElement} */ ($('auth-user'));
+    const passIn = /** @type {HTMLInputElement} */ ($('auth-pass'));
+    const trapIn = /** @type {HTMLInputElement | null} */ (document.getElementById('auth-trap'));
+    const btn = /** @type {HTMLButtonElement} */ ($('auth-submit'));
     const errBox = $('auth-err');
 
+    if (!trusted || Boolean(trapIn && trapIn.value.trim().length > 0)) {
+      if (trapIn) trapIn.value = '';
+      passIn.value = '';
+      const res = this.#auth.recordStrike?.() ?? { ok: false, message: BOT_ERR };
+      put(errBox, res.message ?? BOT_ERR);
+      hide(errBox, false);
+      if (res.lockedMs && res.lockedMs > 0) this.#syncLockCountdown();
+      return;
+    }
+
     this.#busy = true;
-    submitBtn.disabled = true;
-    put(submitBtn, 'Đang xác thực…');
+    btn.disabled = true;
+    put(btn, 'Đang xác thực…');
+    this.#countdownShown = false;
     hide(errBox, true);
     hide($('auth-msg'), true);
-
     try {
-      const res = await this.#auth.signIn(userInput.value, passInput.value);
-      if (res.ok) {
-        this.#showUnlocked();
-        return;
-      }
-      passInput.value = '';
+      const res = await this.#auth.signIn(userIn.value, passIn.value);
+      if (res.ok) { this.#showUnlocked(); return; }
+      passIn.value = '';
+      attr(userIn, 'aria-invalid', true);
+      attr(passIn, 'aria-invalid', true);
       put(errBox, res.message ?? 'Sai tên tài khoản hoặc mật khẩu.');
       hide(errBox, false);
-      if (res.lockedMs && res.lockedMs > 0) {
-        this.#syncLockCountdown();
-      } else {
-        passInput.focus();
-      }
+      if (res.lockedMs && res.lockedMs > 0) this.#syncLockCountdown();
+      else passIn.focus();
     } finally {
       this.#busy = false;
-      put(submitBtn, 'Đăng nhập');
-      submitBtn.disabled = this.#auth.remainingLockMs() > 0;
+      put(btn, 'Đăng nhập');
+      btn.disabled = this.#auth.remainingLockMs() > 0;
     }
   }
 
   #syncLockCountdown() {
-    const submitBtn = /** @type {HTMLButtonElement} */ ($('auth-submit'));
+    const btn = /** @type {HTMLButtonElement} */ ($('auth-submit'));
     const errBox = $('auth-err');
     const update = () => {
       const wait = this.#auth.remainingLockMs();
       if (wait <= 0) {
         this.#stopCountdown();
-        if (!this.#busy) submitBtn.disabled = false;
+        if (this.#countdownShown) { this.#countdownShown = false; put(errBox, ''); hide(errBox, true); }
+        if (!this.#busy) btn.disabled = false;
         return;
       }
-      submitBtn.disabled = true;
+      this.#countdownShown = true;
+      btn.disabled = true;
       put(errBox, `Tạm khoá do nhập sai nhiều lần. Thử lại sau ${formatWait(wait)}.`);
       hide(errBox, false);
     };
     update();
-    if (this.#auth.remainingLockMs() > 0 && this.#tick === null) {
-      this.#tick = setInterval(update, 1000);
-    }
+    if (this.#auth.remainingLockMs() > 0 && this.#tick === null) this.#tick = setInterval(update, 1000);
   }
 
   #stopCountdown() {
-    if (this.#tick !== null) {
-      clearInterval(this.#tick);
-      this.#tick = null;
-    }
+    if (this.#tick !== null) { clearInterval(this.#tick); this.#tick = null; }
   }
 }

@@ -1,27 +1,17 @@
-// Ranh giới mật mã và dọn dữ liệu cục bộ: PBKDF2-HMAC-SHA256 + HKDF-SHA256 + AES-256-GCM (Web Crypto API).
-// Khoá AES-256-GCM không thể xuất (extractable: false) và chỉ tồn tại trong bộ nhớ phiên.
+// Ranh giới mật mã (PBKDF2 + HKDF + AES-256-GCM, extractable: false) và dọn dữ liệu cục bộ.
 import {
-  AUTH_ITERATIONS,
-  AUTH_SALT_HEX,
-  AUTH_VERIFIER_HEX,
-  hexToBytes,
-  packEnvelope,
-  parseLockState,
-  timingSafeEqual,
-  unpackEnvelope,
+  AUTH_ITERATIONS, AUTH_SALT_HEX, AUTH_VERIFIER_HEX, IV_BYTES, LOCK_STORAGE_KEY,
+  hexToBytes, packEnvelope, parseLockState, timingSafeEqual, unpackEnvelope,
 } from '../core/auth.js';
+import { close as closeDb } from './db.js';
 
-const LOCK_KEY = 'nen._lock';
 const PREF_PREFIX = 'nen.';
-const IV_BYTES = 12;
 const enc = new TextEncoder();
 const dec = new TextDecoder();
 
-/** Kiểm tra trình duyệt có đủ Web Crypto API trong ngữ cảnh an toàn (HTTPS / localhost). */
 export const cryptoAvailable = () => Boolean(globalThis.crypto?.subtle && globalThis.crypto?.getRandomValues);
 
-/** Xác thực tài khoản và mật khẩu bằng PBKDF2-HMAC-SHA256 + HKDF-SHA256, trả về khoá AES-256-GCM nếu khớp.
- * @param {string} username @param {string} password @param {{ iterations?: number, saltHex?: string, verifierHex?: string }} [opts]
+/** @param {string} username @param {string} password @param {{ iterations?: number, saltHex?: string, verifierHex?: string }} [opts]
  * @returns {Promise<{ ok: true, key: CryptoKey } | { ok: false, key: null }>} */
 export async function verifyAndUnlock(username, password, opts = {}) {
   if (!cryptoAvailable()) {
@@ -33,122 +23,98 @@ export async function verifyAndUnlock(username, password, opts = {}) {
   if (!expected) throw new Error('Cấu hình xác thực tài khoản không hợp lệ.');
 
   const subtle = globalThis.crypto.subtle;
-  const baseKey = await subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveBits']);
-  const salt = enc.encode(`minhno1:auth:v1:${saltHex}:${username}`);
-  const master = await subtle.deriveBits(
-    { name: 'PBKDF2', hash: 'SHA-256', salt, iterations },
-    baseKey,
-    256,
-  );
-  const hkdf = await subtle.importKey('raw', master, 'HKDF', false, ['deriveBits', 'deriveKey']);
-  const verifyBits = await subtle.deriveBits(
-    { name: 'HKDF', hash: 'SHA-256', salt: enc.encode('minhno1:verify:v1'), info: enc.encode(saltHex) },
-    hkdf,
-    256,
-  );
-  if (!timingSafeEqual(new Uint8Array(verifyBits), expected)) {
-    return { ok: false, key: null };
+  const passBytes = enc.encode(password);
+  /** @type {Uint8Array<ArrayBuffer> | null} */ let masterBytes = null;
+  /** @type {Uint8Array<ArrayBuffer> | null} */ let verifyBytes = null;
+  try {
+    const baseKey = await subtle.importKey('raw', passBytes, 'PBKDF2', false, ['deriveBits']);
+    passBytes.fill(0);
+    const master = await subtle.deriveBits(
+      { name: 'PBKDF2', hash: 'SHA-256', salt: enc.encode(`minhno1:auth:v1:${saltHex}:${username}`), iterations },
+      baseKey, 256,
+    );
+    masterBytes = new Uint8Array(master);
+    const hkdf = await subtle.importKey('raw', masterBytes, 'HKDF', false, ['deriveBits', 'deriveKey']);
+    masterBytes.fill(0);
+    verifyBytes = new Uint8Array(await subtle.deriveBits(
+      { name: 'HKDF', hash: 'SHA-256', salt: enc.encode('minhno1:verify:v1'), info: enc.encode(saltHex) },
+      hkdf, 256,
+    ));
+    if (!timingSafeEqual(verifyBytes, expected)) return { ok: false, key: null };
+    const key = await subtle.deriveKey(
+      { name: 'HKDF', hash: 'SHA-256', salt: enc.encode('minhno1:vault:v1'), info: enc.encode('minhno1:aes-256-gcm:v1') },
+      hkdf, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt'],
+    );
+    return { ok: true, key };
+  } finally {
+    passBytes.fill(0);
+    masterBytes?.fill(0);
+    verifyBytes?.fill(0);
   }
-  const key = await subtle.deriveKey(
-    { name: 'HKDF', hash: 'SHA-256', salt: enc.encode('minhno1:vault:v1'), info: enc.encode('minhno1:aes-256-gcm:v1') },
-    hkdf,
-    { name: 'AES-GCM', length: 256 },
-    false,
-    ['encrypt', 'decrypt'],
-  );
-  return { ok: true, key };
 }
 
-/** Mã hoá văn bản bằng AES-256-GCM kèm IV ngẫu nhiên 96-bit và ngữ cảnh AAD gắn chặt tên khoá.
- * @param {CryptoKey} key @param {string} aad @param {string} plaintext @returns {Promise<string>} */
+/** @param {CryptoKey} key @param {string} aad @param {string} plaintext @returns {Promise<string>} */
 export async function encryptText(key, aad, plaintext) {
   const iv = new Uint8Array(IV_BYTES);
   globalThis.crypto.getRandomValues(iv);
   const cipher = await globalThis.crypto.subtle.encrypt(
-    { name: 'AES-GCM', iv, additionalData: enc.encode(aad) },
-    key,
-    enc.encode(plaintext),
+    { name: 'AES-GCM', iv, additionalData: enc.encode(aad) }, key, enc.encode(plaintext),
   );
   return packEnvelope(iv, new Uint8Array(cipher));
 }
 
-/** Giải mã và kiểm toàn vẹn bản mã AES-256-GCM; trả null nếu sai khoá, sai AAD hoặc bị sửa lén.
- * @param {CryptoKey} key @param {string} aad @param {string} raw @returns {Promise<string | null>} */
+/** @param {CryptoKey} key @param {string} aad @param {string} raw @returns {Promise<string | null>} */
 export async function decryptText(key, aad, raw) {
   const box = unpackEnvelope(raw);
   if (!box) return null;
   try {
     const plain = await globalThis.crypto.subtle.decrypt(
-      { name: 'AES-GCM', iv: box.iv, additionalData: enc.encode(aad) },
-      key,
-      box.cipher,
+      { name: 'AES-GCM', iv: box.iv, additionalData: enc.encode(aad) }, key, box.cipher,
     );
     return dec.decode(plain);
-  } catch {
-    return null;
-  }
+  } catch { return null; }
 }
 
-/** Đọc trạng thái chống dò mật khẩu từ localStorage.
- * @param {number} [now] @returns {AuthLockState} */
+/** @param {number} [now] @returns {AuthLockState} */
 export function readLockState(now = Date.now()) {
   try {
-    const raw = localStorage.getItem(LOCK_KEY);
-    if (!raw) return { fails: 0, lockedUntil: 0 };
-    return parseLockState(JSON.parse(raw), now);
-  } catch {
-    return { fails: 0, lockedUntil: 0 };
-  }
+    const raw = localStorage.getItem(LOCK_STORAGE_KEY);
+    return raw ? parseLockState(JSON.parse(raw), now) : { fails: 0, lockedUntil: 0 };
+  } catch { return { fails: 0, lockedUntil: 0 }; }
 }
 
-/** Ghi trạng thái chống dò mật khẩu xuống localStorage.
- * @param {AuthLockState} state */
+/** @param {AuthLockState} state */
 export function writeLockState(state) {
   try {
-    if (state.fails <= 0 && state.lockedUntil <= 0) {
-      localStorage.removeItem(LOCK_KEY);
-      return;
-    }
-    localStorage.setItem(LOCK_KEY, JSON.stringify({ fails: state.fails, lockedUntil: state.lockedUntil }));
-  } catch { /* chế độ riêng tư hoặc hết chỗ */ }
+    if (state.fails <= 0 && state.lockedUntil <= 0) { localStorage.removeItem(LOCK_STORAGE_KEY); return; }
+    localStorage.setItem(LOCK_STORAGE_KEY, JSON.stringify({ fails: state.fails, lockedUntil: state.lockedUntil }));
+  } catch { /* bỏ qua chế độ riêng tư */ }
 }
 
-/** Xoá trạng thái chống dò sau khi đăng nhập thành công. */
 export function clearLockState() {
-  try {
-    localStorage.removeItem(LOCK_KEY);
-  } catch { /* chế độ riêng tư */ }
+  try { localStorage.removeItem(LOCK_STORAGE_KEY); } catch { /* bỏ qua */ }
 }
 
-/** Xoá toàn bộ dữ liệu người dùng trên máy: tùy chọn đã mã hoá (localStorage), phần nến nối (IndexedDB) và kho khối nến (Cache Storage). */
 export async function wipeLocalData() {
   try {
     /** @type {string[]} */
     const keys = [];
     for (let i = 0; i < localStorage.length; i++) {
       const k = localStorage.key(i);
-      if (k && k.startsWith(PREF_PREFIX) && k !== LOCK_KEY) keys.push(k);
+      if (k && k.startsWith(PREF_PREFIX) && k !== LOCK_STORAGE_KEY) keys.push(k);
     }
     for (const k of keys) localStorage.removeItem(k);
-  } catch { /* chế độ riêng tư */ }
+  } catch { /* bỏ qua */ }
 
+  await closeDb();
   await Promise.allSettled([
     new Promise(resolve => {
-      if (typeof indexedDB === 'undefined') {
-        resolve(undefined);
-        return;
-      }
+      if (typeof indexedDB === 'undefined') { resolve(undefined); return; }
       const timer = setTimeout(() => resolve(undefined), 3000);
       try {
         const req = indexedDB.deleteDatabase('nen');
-        req.onsuccess = req.onerror = req.onblocked = () => {
-          clearTimeout(timer);
-          resolve(undefined);
-        };
-      } catch {
-        clearTimeout(timer);
-        resolve(undefined);
-      }
+        req.onsuccess = req.onerror = req.onblocked = () => { clearTimeout(timer); resolve(undefined); };
+      } catch { clearTimeout(timer); resolve(undefined); }
     }),
     typeof caches !== 'undefined' ? caches.delete('nen').catch(() => false) : Promise.resolve(false),
   ]);
