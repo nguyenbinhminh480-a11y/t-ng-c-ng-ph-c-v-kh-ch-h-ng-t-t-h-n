@@ -5,6 +5,7 @@ import { createServer as createHttpsServer } from 'node:https';
 import { createReadStream, realpathSync } from 'node:fs';
 import { readFile, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
+import { performance } from 'node:perf_hooks';
 import { buildTlsOptions, PQC_ONLY_GROUP, TLS_MIN_VERSION } from './tls.mjs';
 import { CSP } from './stamp.mjs';
 
@@ -75,29 +76,57 @@ function sendError(req, res, code, message, headOnly, cspValue, extra = {}) {
 }
 
 /** Tạo bộ giới hạn tần suất theo IP có giới hạn bộ nhớ cố định (tránh rò rỉ RAM khi bị giả mạo nhiều IP).
- * @param {{ max: number, windowMs: number }} cfg */
-function createRateLimiter({ max, windowMs }) {
+ * Dùng đồng hồ đơn điệu performance.now() để không bị lệch khi giờ hệ thống nhảy lùi;
+ * khi bảng đầy ưu tiên thu hồi mục đã hết hạn trước, sau đó mới loại mục cũ nhất chưa bị chặn 429.
+ * @param {{ max: number, windowMs: number, maxBuckets?: number, now?: () => number }} cfg */
+export function createRateLimiter({ max, windowMs, maxBuckets = MAX_RATE_BUCKETS, now = () => performance.now() }) {
+  if (!Number.isSafeInteger(max) || max < 1) {
+    throw new RangeError(`Ngưỡng rateLimit.max không hợp lệ: ${max}`);
+  }
+  if (!Number.isFinite(windowMs) || windowMs <= 0) {
+    throw new RangeError(`Cửa sổ rateLimit.windowMs không hợp lệ: ${windowMs}`);
+  }
+  if (!Number.isSafeInteger(maxBuckets) || maxBuckets < 1) {
+    throw new RangeError(`Giới hạn bộ nhớ rateLimit.maxBuckets không hợp lệ: ${maxBuckets}`);
+  }
+  if (typeof now !== 'function') {
+    throw new TypeError('Đồng hồ rateLimit.now phải là hàm trả về mili giây đơn điệu.');
+  }
   /** @type {Map<string, { count: number, resetAt: number }>} */
   const buckets = new Map();
   return (/** @type {string} */ ip) => {
-    const now = Date.now();
+    const t = now();
     const cur = buckets.get(ip);
-    if (!cur || now >= cur.resetAt) {
-      if (buckets.size >= MAX_RATE_BUCKETS) {
-        for (const [k, v] of buckets) {
-          if (now >= v.resetAt || buckets.size >= MAX_RATE_BUCKETS) buckets.delete(k);
-          if (buckets.size < MAX_RATE_BUCKETS) break;
-        }
-      }
-      buckets.set(ip, { count: 1, resetAt: now + windowMs });
-      return 0;
+    if (cur && t < cur.resetAt) {
+      cur.count += 1;
+      return cur.count > max ? Math.max(1, Math.ceil((cur.resetAt - t) / 1000)) : 0;
     }
-    cur.count += 1;
-    return cur.count > max ? Math.max(1, Math.ceil((cur.resetAt - now) / 1000)) : 0;
+    if (cur) {
+      // Xoá trước khi ghi lại để đẩy IP về cuối Map (giữ thứ tự resetAt tăng dần) và không đẩy nhầm IP khác lúc bảng đầy.
+      buckets.delete(ip);
+    } else if (buckets.size >= maxBuckets) {
+      for (const [k, v] of buckets) {
+        if (t >= v.resetAt) buckets.delete(k);
+      }
+      if (buckets.size >= maxBuckets) {
+        /** @type {string | undefined} */
+        let victim;
+        for (const [k, v] of buckets) {
+          if (v.count <= max) {
+            victim = k;
+            break;
+          }
+        }
+        const dropKey = victim ?? buckets.keys().next().value;
+        if (dropKey !== undefined) buckets.delete(dropKey);
+      }
+    }
+    buckets.set(ip, { count: 1, resetAt: t + windowMs });
+    return 0;
   };
 }
 
-/** @param {string} [rootDir] @param {{ tls?: Parameters<typeof buildTlsOptions>[0], csp?: boolean | string, rateLimit?: false | { max: number, windowMs: number } }} [opts] */
+/** @param {string} [rootDir] @param {{ tls?: Parameters<typeof buildTlsOptions>[0], csp?: boolean | string, rateLimit?: false | Parameters<typeof createRateLimiter>[0] }} [opts] */
 export function createStaticServer(rootDir = DEFAULT_ROOT, { tls, csp = Boolean(tls), rateLimit = DEFAULT_RATE_LIMIT } = {}) {
   const root = path.resolve(rootDir);
   const cspValue = typeof csp === 'string' ? csp : csp ? CSP : '';

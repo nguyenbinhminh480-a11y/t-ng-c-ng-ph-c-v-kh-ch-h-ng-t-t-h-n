@@ -4,7 +4,7 @@ import http from 'node:http';
 import { mkdtemp, mkdir, rm, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { createStaticServer, parsePort } from '../tools/serve.mjs';
+import { createRateLimiter, createStaticServer, parsePort } from '../tools/serve.mjs';
 import { CSP } from '../tools/stamp.mjs';
 
 function request(port, reqPath, method = 'GET') {
@@ -359,6 +359,95 @@ test('máy chủ tĩnh mặc định phục vụ trọn tải lần đầu + to�
     server.closeAllConnections?.();
     await new Promise(ok => server.close(ok));
   }
+});
+
+test('bộ giới hạn tần suất trên máy chủ tĩnh không bị vượt 429 khi bị bão IP giả lấp đầy bảng bộ nhớ', async () => {
+  const server = createStaticServer(undefined, { rateLimit: { max: 2, windowMs: 60_000 } });
+  const hit = ip => new Promise(resolve => {
+    let status = 0;
+    let headers = {};
+    const fakeReq = {
+      method: 'GET',
+      url: '/robots.txt',
+      headers: {},
+      socket: { remoteAddress: ip },
+    };
+    const fakeRes = {
+      destroyed: false,
+      headersSent: false,
+      writeHead(code, hdrs) { status = code; headers = hdrs; this.headersSent = true; },
+      end() { resolve({ status, headers }); },
+      destroy() { this.destroyed = true; resolve({ status, headers }); },
+    };
+    server.emit('request', fakeReq, fakeRes);
+  });
+
+  // IP tấn công chạm ngưỡng 2 lượt và bị chặn 429 ở lượt thứ 3.
+  assert.equal((await hit('198.51.100.1')).status, 200);
+  assert.equal((await hit('198.51.100.1')).status, 200);
+  const blocked = await hit('198.51.100.1');
+  assert.equal(blocked.status, 429);
+
+  // Kẻ tấn công xả 2048 IP giả (mỗi IP 1 lượt) nhằm tràn bảng MAX_RATE_BUCKETS để xóa trạng thái chặn của chính mình.
+  for (let i = 0; i < 2048; i++) {
+    const res = await hit(`203.0.${i >> 8}.${i & 255}`);
+    assert.equal(res.status, 200);
+  }
+
+  // IP đang bị chặn phải tiếp tục nhận 429 trong suốt cửa sổ còn lại.
+  const retry = await hit('198.51.100.1');
+  assert.equal(retry.status, 429, 'bão IP giả không được đẩy IP đang bị chặn 429 ra khỏi bảng giới hạn tần suất');
+  assert.ok(Number(retry.headers['retry-after']) >= 1);
+});
+
+test('createRateLimiter dọn mục hết hạn trước, làm mới tại chỗ không đẩy IP đang hoạt động và kiểm chặt cấu hình', () => {
+  // 1. Kiểm định đầu vào (fail-closed)
+  assert.throws(() => createRateLimiter({ max: 0, windowMs: 1000 }), RangeError);
+  assert.throws(() => createRateLimiter({ max: 1.5, windowMs: 1000 }), RangeError);
+  assert.throws(() => createRateLimiter({ max: 2, windowMs: 0 }), RangeError);
+  assert.throws(() => createRateLimiter({ max: 2, windowMs: Number.NaN }), RangeError);
+  assert.throws(() => createRateLimiter({ max: 2, windowMs: 1000, maxBuckets: 0 }), RangeError);
+
+  // 2. Làm mới IP đã hết hạn khi bảng đầy không được đẩy IP đang hoạt động ra ngoài, đồng thời dọn mục hết hạn trước khi đẩy mục sống.
+  let clock = 0;
+  const check = createRateLimiter({ max: 2, windowMs: 10_000, maxBuckets: 4, now: () => clock });
+  assert.equal(check('A'), 0); // t=0, resetAt=10_000 (vị trí đầu)
+  clock = 1_000;
+  assert.equal(check('E1'), 0); // resetAt=11_000
+  assert.equal(check('E2'), 0); // resetAt=11_000
+
+  // A hết hạn ở t=10_500 và làm mới khi bảng chưa đầy (3/4); A được đưa về cuối Map và đạt ngưỡng chặn.
+  clock = 10_500;
+  assert.equal(check('A'), 0); // count=1, resetAt=20_500
+  assert.equal(check('A'), 0); // count=2
+  assert.equal(check('A'), 10); // count=3 -> bị chặn (10s)
+  assert.equal(check('B'), 0); // t=10_500, bảng đầy 4/4: [E1(11k), E2(11k), A(20.5k), B(20.5k)]
+  assert.equal(check('B'), 0); // B có count=2, còn hiệu lực tới 20_500
+
+  // Tại t=12_000: E1 và E2 đã hết hạn; A và B còn hiệu lực.
+  // Làm mới tại chỗ E1 không được đẩy A hay B.
+  clock = 12_000;
+  assert.equal(check('E1'), 0);
+  assert.equal(check('A'), 9, 'làm mới IP hết hạn tại chỗ không được xóa trạng thái chặn của A');
+  assert.equal(check('B'), 9, 'làm mới IP hết hạn tại chỗ không được xóa bộ đếm đang hoạt động của B');
+
+  // IP mới C đến lúc bảng đầy phải thu hồi E2 (đã hết hạn) thay vì đẩy A/B/E1 đang sống.
+  assert.equal(check('C'), 0);
+  assert.equal(check('A'), 9);
+  assert.equal(check('B'), 9);
+
+  // 3. Khi 100% bảng đều đang bị chặn 429, IP mới vẫn được chấp nhận và bộ nhớ vẫn giữ trần bằng cách loại mục bị chặn cũ nhất.
+  let t2 = 0;
+  const fullBlocked = createRateLimiter({ max: 1, windowMs: 10_000, maxBuckets: 2, now: () => t2 });
+  assert.equal(fullBlocked('X1'), 0);
+  assert.equal(fullBlocked('X1'), 10); // X1 bị chặn, resetAt=10_000
+  t2 = 2_000;
+  assert.equal(fullBlocked('X2'), 0);
+  assert.equal(fullBlocked('X2'), 10); // X2 bị chặn, resetAt=12_000
+  t2 = 3_000;
+  assert.equal(fullBlocked('X3'), 0); // bảng đầy 2/2 đều bị chặn -> loại X1 (sắp hết hạn nhất), giữ X2
+  assert.equal(fullBlocked('X2'), 9, 'X2 mới hơn phải còn bị chặn khi bảng bị tràn bởi toàn IP bị chặn');
+  assert.equal(fullBlocked('X1'), 0, 'X1 cũ nhất đã bị loại để giữ trần bộ nhớ maxBuckets=2');
 });
 
 

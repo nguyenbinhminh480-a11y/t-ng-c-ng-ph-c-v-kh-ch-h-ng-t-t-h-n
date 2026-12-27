@@ -43,6 +43,7 @@ function dropPrewarm() {
   void (async () => {
     try {
       const warm = await stale;
+      Object.values(warm.stores)[0]?.shelf?.destroy?.();
       warm.feeds.destroy?.();
       warm.pool.stop();
       warm.reader.stop();

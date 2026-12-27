@@ -8,6 +8,8 @@ export class Shelf {
   /** @type {Set<string>} */ #got = new Set();
   /** @type {Map<string, number>} */ #sizes = new Map();
   /** @type {string} */ #base;
+  /** @type {() => void} */ #off;
+  #dead = false;
   #asked = false;
   #news = false;
   full = false;
@@ -16,16 +18,30 @@ export class Shelf {
   /** @param {string | URL} base */
   constructor(base) {
     this.#base = String(base);
-    hear('shelf', async () => {
+    this.#off = hear('shelf', async () => {
+      if (this.#dead) return;
       await this.look();
-      this.onChange();
+      if (!this.#dead) this.onChange();
     });
+  }
+
+  destroy() {
+    if (this.#dead) return;
+    this.#dead = true;
+    this.#off();
+    this.onChange = () => {};
+    this.#have = null;
+    this.#got.clear();
+    this.#sizes.clear();
+    this.#news = false;
   }
 
   /** @param {Map<string, number>} [sizes] */
   async look(sizes = this.#sizes) {
+    if (this.#dead) return;
     this.#sizes = sizes;
-    this.#have = await prune(sizes.keys(), this.#base).catch(() => null);
+    const have = await prune(sizes.keys(), this.#base).catch(() => null);
+    if (!this.#dead) this.#have = have;
   }
 
   /** @param {string} url */

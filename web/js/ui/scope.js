@@ -44,11 +44,13 @@ export class Scope {
 
   /** @param {Record<string, StoreLike>} stores */
   open(stores) {
+    const prevShelf = this.shelf;
     const last = this.prefs.get('assets', Array.isArray, /** @type {unknown[]} */ ([]));
     this.stores = stores;
     this.tfs = this.#readTfs();
     this.assets = this.names.filter(a => last.includes(a));
     if (!this.assets.length) this.assets = this.names;
+    if (prevShelf && prevShelf !== this.shelf && prevShelf.onChange === this.onChange) prevShelf.onChange = () => {};
     if (this.shelf) this.shelf.onChange = this.onChange;
   }
 

@@ -261,6 +261,11 @@ export async function bootMatchScreen({ prefs, demo, free, worker, dataUrl, resc
   const renderStatus = () => {
     if (activeStores) put($('status'), summarizeStores(Object.values(activeStores), live?.ok ?? null, match.live?.feed.stale ?? false));
   };
+  /** @param {Record<string, StoreLike> | null | undefined} stores @param {PrewarmedMatchData['feeds'] | null | undefined} feeds */
+  const releaseBundle = (stores, feeds) => {
+    feeds?.destroy?.();
+    Object.values(stores ?? {})[0]?.shelf?.destroy?.();
+  };
 
   new MutationObserver(() => { resetInk(); if (!match.locked) match.paint(); })
     .observe(document.documentElement, { attributeFilter: ['data-theme'] });
@@ -271,15 +276,15 @@ export async function bootMatchScreen({ prefs, demo, free, worker, dataUrl, resc
     const gen = ++openGen;
     const stale = () => gen !== openGen || match.locked || !isSignedIn();
     const initial = fresh ? null : pendingWarm;
-    if (fresh) pendingWarm?.feeds.destroy?.();
+    if (fresh && pendingWarm) releaseBundle(pendingWarm.stores, pendingWarm.feeds);
     pendingWarm = null;
     openingFresh = fresh;
     opening = (async () => {
       try {
         const stores = initial?.stores ?? await Store.open(dataUrl, TFS, openBlock);
-        if (stale()) { initial?.feeds.destroy?.(); return; }
+        if (stale()) { releaseBundle(stores, initial?.feeds); return; }
         const feeds = initial?.feeds ?? new Feeds(stores);
-        if (activeFeeds && activeFeeds !== feeds) activeFeeds.destroy?.();
+        releaseBundle(activeStores !== stores ? activeStores : null, activeFeeds !== feeds ? activeFeeds : null);
         activeStores = stores; activeFeeds = feeds;
         match.open(stores, (asset, tf) => feeds.of(asset, tf), {
           canRefresh: () => live?.ok === true && !live.cooling,
@@ -311,8 +316,8 @@ export async function bootMatchScreen({ prefs, demo, free, worker, dataUrl, resc
     if (!isSignedIn()) return;
     if (reopen) {
       ++openGen; opening = null; openingFresh = false; opened = false; started = false;
-      pendingWarm?.feeds.destroy?.(); pendingWarm = null;
-      activeFeeds?.destroy?.(); activeFeeds = null; activeStores = null;
+      if (pendingWarm) { releaseBundle(pendingWarm.stores, pendingWarm.feeds); pendingWarm = null; }
+      releaseBundle(activeStores, activeFeeds); activeFeeds = null; activeStores = null;
     }
     match.resume();
     if (reopen || !opened) void openStores(reopen);

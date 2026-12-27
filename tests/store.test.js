@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { FakeBinance } from './fake-binance.js';
 import { candles, edition, pack, START, HOUR } from './fake-store.js';
 import { allScores, best } from './oracle.js';
-import { shelf, boxes, disk } from './fake-browser.js';
+import { shelf, boxes, disk, other } from './fake-browser.js';
 
 // Máy chủ mà bài kiểm thử đổi được từng phần.
 let menu, files, sea, asked = [], how = body => new Response(body), visits = 0;
@@ -975,5 +975,113 @@ test('tầng mạng và lưu trữ cục bộ: huỷ luồng đọc an toàn, t�
     boxes.tail.set = origSet;
   }
 });
+
+test('Shelf.destroy() tháo listener BroadcastChannel shelf để kệ cũ không xoá nhầm khối .bin mới của bản hiện hành', async () => {
+  const { Shelf } = await import('../web/js/service/shelf.js');
+  const base = 'https://shelf-test.local/data/';
+  const urlV1 = `${base}btc/1h-00.bin?h=hashv1`;
+  const urlV2 = `${base}btc/1h-00.bin?h=hashv2`;
+
+  shelf.clear();
+  const shelfV1 = new Shelf(base);
+  const shelfV2 = new Shelf(base);
+  let v1Changes = 0;
+  let v2Changes = 0;
+  shelfV1.onChange = () => { v1Changes++; };
+  shelfV2.onChange = () => { v2Changes++; };
+
+  await shelfV1.look(new Map([[urlV1, 1024]]));
+  await shelfV2.look(new Map([[urlV2, 2048]]));
+  assert.equal(typeof shelfV1.destroy, 'function', 'Shelf phải có destroy() để huỷ listener BroadcastChannel');
+
+  // Huỷ kệ V1 (lũy đẳng) sau khi chuyển sang kho V2, rồi nạp khối V2 vào CacheStorage và phát tín hiệu từ tab khác.
+  shelfV1.destroy();
+  shelfV1.destroy();
+  shelf.set(urlV2, Buffer.from([1, 2, 3, 4]));
+
+  other('shelf');
+  for (let i = 0; i < 6; i++) await new Promise(ok => setImmediate(ok));
+
+  assert.equal(shelf.has(urlV2), true, 'Shelf V1 đã destroy() không được chạy prune() xoá mất khối .bin mới của V2 trong CacheStorage');
+  assert.equal(v1Changes, 0, 'Shelf V1 đã destroy() không được gọi lại onChange');
+  assert.equal(v2Changes, 1, 'Shelf V2 đang hoạt động vẫn phải cập nhật đúng 1 lần');
+  assert.equal(shelfV2.has(urlV2), true);
+
+  shelfV2.destroy();
+});
+
+test('Store.load(): cô lập hàng đợi gộp microtask giữa các thực thể Store khác nhau và giữ nguyên gộp trong cùng một Store', async () => {
+  const rows = candles(600, 6e6);
+  const storeA = await visit(rows, 500);
+  const storeB = (await Store.open(new URL(storeA.base))).BTC;
+  const blockUrl = storeA.url('1h', 0);
+  assert.equal(storeB.url('1h', 0), blockUrl, 'hai thực thể Store phải trỏ tới cùng một URL khối');
+
+  const makeRun = ({ a, z, first }) => ({
+    first,
+    px: Int32Array.from(flat(rows, a, z)),
+    idle: new Uint8Array(z - a),
+  });
+
+  // 1. storeA thuộc phiên cũ có worker bị dừng (AbortError) không được làm hỏng storeB đang mở song song cùng tick.
+  let openACalls = 0, openBCalls = 0;
+  const notedA = [], notedB = [];
+  storeA.open = async () => { openACalls++; throw new DOMException('Đã dừng', 'AbortError'); };
+  storeA.shelf = { has: () => false, near: () => false, note: (u, kept) => notedA.push([u, kept]) };
+  storeB.open = async (_part, spans) => { openBCalls++; return { kept: 'full', runs: spans.map(makeRun) }; };
+  storeB.shelf = { has: () => false, near: () => false, note: (u, kept) => notedB.push([u, kept]) };
+
+  const [resA, resB] = await Promise.allSettled([
+    storeA.load('1h', 0, 0, 10),
+    storeB.load('1h', 0, 20, 30),
+  ]);
+  await new Promise(ok => setImmediate(ok));
+
+  assert.equal(resA.status, 'rejected', 'storeA phải bị từ chối bởi AbortError của chính nó');
+  assert.equal(resA.reason?.name, 'AbortError');
+  assert.equal(resB.status, 'fulfilled', 'storeB không được bị kéo chết theo storeA cùng URL');
+  assert.deepEqual([...resB.value.px], flat(rows, 20, 30));
+  assert.equal(openACalls, 1);
+  assert.equal(openBCalls, 1, 'storeB phải gọi đúng hàm open() của chính nó');
+  assert.deepEqual(notedA, []);
+  assert.deepEqual(notedB, [[blockUrl, 'full']], 'storeB.shelf.note() phải nhận đúng kết quả kept của storeB');
+
+  // 2. Hai Store cùng thành công trong cùng tick: mỗi Store phải tự cập nhật Shelf của riêng mình.
+  notedA.length = 0; notedB.length = 0;
+  openACalls = 0; openBCalls = 0;
+  storeA.open = async (_part, spans) => { openACalls++; return { kept: true, runs: spans.map(makeRun) }; };
+  storeB.open = async (_part, spans) => { openBCalls++; return { kept: 'full', runs: spans.map(makeRun) }; };
+
+  const [okA, okB] = await Promise.all([
+    storeA.load('1h', 0, 5, 15),
+    storeB.load('1h', 0, 25, 35),
+  ]);
+  await new Promise(ok => setImmediate(ok));
+
+  assert.deepEqual([...okA.px], flat(rows, 5, 15));
+  assert.deepEqual([...okB.px], flat(rows, 25, 35));
+  assert.equal(openACalls, 1);
+  assert.equal(openBCalls, 1);
+  assert.deepEqual(notedA, [[blockUrl, true]]);
+  assert.deepEqual(notedB, [[blockUrl, 'full']]);
+
+  // 3. Gộp nhiều lệnh load() trong cùng microtask trên CÙNG một thực thể Store vẫn chỉ gọi open() đúng 1 lần.
+  let batchSpans = 0;
+  openBCalls = 0;
+  storeB.open = async (_part, spans) => {
+    openBCalls++;
+    batchSpans = spans.length;
+    return { kept: true, runs: spans.map(makeRun) };
+  };
+  const [same1, same2] = await Promise.all([
+    storeB.load('1h', 0, 0, 10),
+    storeB.load('1h', 0, 40, 55),
+  ]);
+  assert.equal(openBCalls, 1, 'các lệnh load() cùng khối trên cùng một Store vẫn phải gộp vào 1 lần open()');
+  assert.equal(batchSpans, 2);
+  assert.deepEqual([...same1.px], flat(rows, 0, 10));
+  assert.deepEqual([...same2.px], flat(rows, 40, 55));
+});
+
 
 
