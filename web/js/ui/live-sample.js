@@ -43,6 +43,7 @@ export class LiveSample {
 
   destroy() {
     this.dead = true; this.#ro?.disconnect(); this.#ro = null; this.#ac.abort();
+    $('lv-now').onclick = null;
     this.assetPicker.destroy(); this.tfPicker.destroy();
   }
 
@@ -152,6 +153,7 @@ export class LiveSample {
 
   /** Vẽ phần nến đang thấy qua khung nhìn. Ô của từng nến tính theo vị trí thật trong lịch sử, nên có nến mới hay lấy thêm nến cũ thì chỗ đang xem vẫn đứng yên. */
   draw() {
+    if (this.dead) return;
     const { feed: { rows, form }, n, asset, tf, view } = this, store = this.stores[asset], head = rows[0];
     if (!store) return;
     drawLive(/** @type {HTMLCanvasElement} */ ($('lv-chart')), {
@@ -163,6 +165,7 @@ export class LiveSample {
   }
 
   tick() {
+    if (this.dead) return;
     const { dated, stale, left, latest } = this.feed, cur = latest?.px;
     const move = cur && cur[OPEN] > 0 && dated === null ? (cur[CLOSE] / cur[OPEN] - 1) * 100 : Number.NaN, up = pctClass(move);
     const el = $('lv-left'), wait = left === null ? '' : countdown(left / 1000);

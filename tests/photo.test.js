@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Photo } from '../web/js/ui/photo.js';
 import { PhotoSample } from '../web/js/ui/photo-sample.js';
+import { ours } from '../web/js/ui/notice.js';
 
 function makeHarness({ contextFail = false, drawFail = false } = {}) {
   const els = new Map();
@@ -946,3 +947,96 @@ test('PhotoSample.clear() huỷ sạch lượt open() đang giải mã và dừn
     }
   }
 });
+
+test('Photo.read() khi mất ngữ cảnh 2D của ảnh/canvas hoặc thiếu ảnh: không treo spinner, xoá nến cũ và báo lỗi tiếng Việt', async () => {
+  const h = makeHarness();
+  try {
+    const changes = [];
+    const waits = [];
+    let runs = 0;
+    const pool = {
+      async run() {
+        runs++;
+        return {
+          candles: [{ x: 10, o: -10, h: -20, l: -5, c: -15 }],
+          pitch: 10, width: 6,
+          colors: { up: [0, 192, 135], down: [246, 70, 93] },
+          warnings: [],
+        };
+      },
+      stop() {},
+    };
+    const photo = new Photo(
+      pool,
+      (err, fresh) => changes.push({ err, fresh, candles: photo.candles.slice() }),
+      () => waits.push(photo.reading),
+      () => {},
+    );
+
+    // 1) open() vẽ được lên canvas tạm nhưng sang read(id) thì image.getContext('2d') trả về null (thu hồi bộ nhớ GPU).
+    const origCreate = globalThis.document.createElement.bind(globalThis.document);
+    globalThis.document.createElement = tag => {
+      const cv = origCreate(tag);
+      const origCtx = cv.getContext.bind(cv);
+      let calls = 0;
+      cv.getContext = (...args) => (++calls === 1 ? origCtx(...args) : null);
+      return cv;
+    };
+    globalThis.createImageBitmap = async () => fakeBitmap(320, 180);
+
+    await photo.open({ name: 'evicted-after-draw.png' });
+    assert.equal(photo.reading, false, 'mất ngữ cảnh 2D khi read(id) sau open() không được treo reading = true');
+    assert.equal(h.els.get('shot-wait').hidden, true, 'vòng chờ #shot-wait bắt buộc phải ẩn sau lỗi');
+    assert.equal(runs, 0, 'không được gọi worker khi không lấy được ngữ cảnh 2D');
+    assert.equal(photo.candles.length, 0);
+    assert.equal(changes.length, 1, 'phải gọi onChange để thông báo lỗi ra giao diện');
+    assert.equal(changes[0].fresh, true);
+    assert.ok(changes[0].err instanceof Error && ours(changes[0].err), 'lỗi phải là câu tiếng Việt của trang');
+    assert.match(changes[0].err.message, /bộ nhớ/);
+
+    // 2) Ảnh đã đọc xong có nến; về sau khoanh vùng/đổi màu gọi read() đúng lúc mất ngữ cảnh 2D -> xoá nến cũ và báo lỗi.
+    globalThis.document.createElement = origCreate;
+    await photo.open({ name: 'healthy.png' });
+    assert.equal(photo.candles.length, 1);
+    assert.equal(runs, 1);
+
+    photo.image.getContext = () => null;
+    await photo.read();
+    assert.equal(photo.reading, false);
+    assert.equal(h.els.get('shot-wait').hidden, true);
+    assert.equal(photo.candles.length, 0, 'phải xoá danh sách nến cũ thay vì giữ lại âm thầm');
+    assert.equal(changes.at(-1).fresh, true);
+    assert.ok(changes.at(-1).err instanceof Error && ours(changes.at(-1).err));
+    assert.match(changes.at(-1).err.message, /bộ nhớ/);
+
+    // 3) Ngữ cảnh 2D của canvas hiển thị #shot trả về null khiến draw() -> fit() ném lỗi -> không reject unhandled, không treo spinner.
+    await photo.open({ name: 'shot-ctx-loss.png' });
+    assert.equal(photo.candles.length, 1);
+    const shotEl = h.els.get('shot');
+    const origShotCtx = shotEl.getContext;
+    shotEl.getContext = () => null;
+    await assert.doesNotReject(() => photo.read(), 'lỗi fit() trong draw() khi read() phải được bắt gọn');
+    assert.equal(photo.reading, false, 'lỗi draw() không được làm treo photo.reading');
+    assert.equal(h.els.get('shot-wait').hidden, true);
+    assert.equal(photo.candles.length, 0);
+    assert.ok(changes.at(-1).err instanceof Error && ours(changes.at(-1).err));
+    shotEl.getContext = origShotCtx;
+
+    // 4) Phòng thủ khi !this.image: chỉ tắt chờ nếu đang kẹt reading = true, không bắn onWait thừa khi đã nghỉ.
+    photo.image = null;
+    photo.reading = true;
+    h.els.get('shot-wait').hidden = false;
+    waits.length = 0;
+    await photo.read();
+    assert.equal(photo.reading, false);
+    assert.equal(h.els.get('shot-wait').hidden, true);
+    assert.deepEqual(waits, [false]);
+
+    waits.length = 0;
+    await photo.read();
+    assert.deepEqual(waits, [], 'không bắn onWait thừa khi không có ảnh và không ở trạng thái chờ');
+  } finally {
+    h.restore();
+  }
+});
+
