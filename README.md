@@ -1,7 +1,7 @@
 # t-ng-c-ng-ph-c-v-kh-ch-h-ng-t-t-h-n
 Tập trung vào nhiệm vụ phục vụ khách hàng chủ động
 
-## Soi nến
+## minhno1
 
 Trang web lưu hình dáng chính xác của mọi nến BTC, ETH, BNB, SOL và LINK ở 15 khung thời gian, từ ngày đầu có dữ liệu đến nay, và tìm những đoạn lịch sử giống với mẫu của bạn. Mẫu là ảnh chart, hoặc chính những nến đang chạy trên sàn. Dùng được trên cả máy tính lẫn điện thoại, không cần máy chủ: ảnh được xử lý ngay trên máy người xem và không gửi đi đâu.
 

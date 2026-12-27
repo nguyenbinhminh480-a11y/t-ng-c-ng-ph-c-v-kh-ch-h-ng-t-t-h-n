@@ -1,6 +1,6 @@
 ---
 name: cap-nhat-trang
-description: Dùng khi người dùng nói nến trên trang bị cũ hay dừng ở một ngày nào đó, muốn cập nhật dữ liệu nến, hoặc muốn đăng, đăng lại trang soi nến, nhất là trang riêng của họ trên claude.ai.
+description: Dùng khi người dùng nói nến trên trang bị cũ hay dừng ở một ngày nào đó, muốn cập nhật dữ liệu nến, hoặc muốn đăng, đăng lại trang minhno1, nhất là trang riêng của họ trên claude.ai.
 ---
 
 # Cập nhật nến và đăng lại trang

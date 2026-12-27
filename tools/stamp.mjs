@@ -12,7 +12,7 @@ export const CSP = [
   "default-src 'none'", "connect-src 'self' https://data-api.binance.vision", "style-src 'self'", "font-src 'self'", "manifest-src 'self'", "base-uri 'none'", "form-action 'none'",
   "script-src 'self' 'wasm-unsafe-eval'", // worker theo cùng chính sách, và nhân tìm nhanh là WebAssembly. eval của JavaScript vẫn bị cấm
   "worker-src 'self' blob:", "img-src 'self' data: blob:", // blob: chỉ là thứ do chính trang tạo ra, xem js/io/trust.js và lúc xem khổ ảnh trong js/ui/photo.js
-  "require-trusted-types-for 'script'", 'trusted-types soi-nen', // không chỗ nào được ghép chuỗi thành HTML hay thành địa chỉ mã, kể cả thư viện biểu đồ
+  "require-trusted-types-for 'script'", 'trusted-types minhno1', // không chỗ nào được ghép chuỗi thành HTML hay thành địa chỉ mã, kể cả thư viện biểu đồ
 ].join('; ');
 /** @param {string} text @param {string} spot @param {string} more */
 const put = (text, spot, more) => { if (text.split(spot).length !== 2) throw new Error(`phải có đúng một chỗ ghi ${spot}`); return text.replace(spot, () => more); };

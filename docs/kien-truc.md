@@ -1,4 +1,4 @@
-# Kiến trúc hệ thống — Soi nến
+# Kiến trúc hệ thống — minhno1
 
 Ứng dụng web tĩnh không có bước dựng (`web/` là sản phẩm chạy trực tiếp), không phụ thuộc thư viện runtime, hoạt động hoàn toàn trên máy người dùng và chỉ gọi một địa chỉ bên ngoài là `data-api.binance.vision`.
 
