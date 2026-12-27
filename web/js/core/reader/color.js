@@ -146,10 +146,11 @@ export function colorPairs(pal, d, m) {
   const pairs = [];
   for (let i = 0; i < reps.length; i++) for (let j = i + 1; j < reps.length; j++) pairs.push([(/** @type {PaletteEntry} */ (reps[i])).c, (/** @type {PaletteEntry} */ (reps[j])).c]);
   for (const r of reps.slice(0, 2)) for (const g of gray.slice(0, 2)) pairs.push([r.c, g.c]);
-  // Nến rỗng chỉ có viền mảnh nên ít điểm ảnh hơn hẳn cột khối lượng cùng màu: thử thêm bản đậm hơn.
+  // Nến bé, hay nến rỗng chỉ có viền mảnh, thì ít điểm ảnh hơn hẳn cột khối lượng cùng màu: thử thêm bản đậm hơn.
   const faint = groups.slice(0, 3).map(g => strong(g, 0.015));
   for (let i = 0; i < faint.length; i++) for (let j = i + 1; j < faint.length; j++)
     if (faint[i] !== reps[i] || faint[j] !== reps[j]) pairs.push([(/** @type {PaletteEntry} */ (faint[i])).c, (/** @type {PaletteEntry} */ (faint[j])).c]);
+  for (const r of faint.slice(0, 2)) if (!reps.includes(r)) for (const g of gray.slice(0, 2)) pairs.push([r.c, g.c]);
   // Viền nến rỗng quá mảnh nên màu đo được luôn nhạt hơn màu thật, và cột khối lượng (cũng là màu nến pha loãng) trông thành nến.
   // Cột thì rộng nên đo màu được chính xác, và cột của hai màu pha loãng như nhau: màu nào có nến đặc sẽ cho biết
   // độ pha loãng, từ đó suy ra màu thật của viền bên kia. Cột thật to không kém nến đặc; nhỏ hơn thì chỉ là rìa nhoè.

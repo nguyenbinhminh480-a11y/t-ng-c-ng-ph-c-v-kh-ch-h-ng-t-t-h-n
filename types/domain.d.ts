@@ -480,6 +480,7 @@ interface GridCandle {
 
 interface ReadingCandidate {
   quality: number;
+  rank: number;
   cover: number;
   fill: number;
   smooth: number;
