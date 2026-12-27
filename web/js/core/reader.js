@@ -9,10 +9,12 @@ import { fit } from './reader/fit.js';
 import { flat } from './reader/flat.js';
 import { extract, grids } from './reader/grid.js';
 import { axis, candleBand, dropPriceLine, dropVolume, gather, label, spots } from './reader/mask.js';
+import { guess, rising } from './reader/stick.js';
 
 export class ReadError extends Error {}
 const SHREDS = 20000; // cặp màu vỡ thành nhiều mảnh hơn thế thì không phải nến: ảnh chart nhiều hạt nhất từng đo có 6.729 mảnh, ảnh nhiễu có cả trăm nghìn và mất cả chục giây
 const WORTH = 0.6; // cách đọc có điểm hợp lý thấp hơn chừng này phần của cách tốt nhất thì khỏi đo hẳn
+const BARE = 'Giá mở, đóng là đoán: phóng to chart rồi chụp lại'; // nến chỉ còn là vạch
 /** @type {Record<'bad' | 'bg' | 'same', string>} */
 const COLOR_ERR = {
   bad: 'Cặp màu nến không hợp lệ. Hãy tự chỉ lại màu thân nến tăng và nến giảm.',
@@ -117,15 +119,16 @@ export function readChart(img, crop, colors) {
   const worth = all.filter((r, i) => r.quality >= first.quality * WORTH && Math.abs(r.grid.p / first.grid.p - 1) < 0.01 && sound(r) && all.findIndex(x => x.pair === r.pair) === i);
   /** @type {ReadingCandidate | null} */ let best = null;
   /** @type {FittedCandle[] | null} */ let cs = null;
-  let most = -Infinity;
+  let most = -Infinity, bare = false;
   for (const r of worth) {
     if (colors) r.up = 1; else if (!r.sureUp) r.up = habit(r);
-    const got = fit(v, found, r); if (columns(got)) continue;
-    const tints = new Set([...r.pair, ...r.edges ?? []].map(String)).size, sum = got.reduce((s, c) => s + c.score, 0) * (1 - 0.025 * tints);
-    if (sum > most) { best = r; cs = got; most = sum; }
+    const got = fit(v, found, r); if (columns(got.cs)) continue;
+    const tints = new Set([...r.pair, ...r.edges ?? []].map(String)).size, sum = got.cs.reduce((s, c) => s + c.score, 0) * (1 - 0.025 * tints);
+    if (sum > most) { best = r; ({ cs, bare } = got); most = sum; }
   }
   if (!best || !cs) throw new ReadError('Không đọc được dãy nến đều nhau. Hãy khoanh sát phần nến, dùng ảnh rõ hơn, hoặc tự chỉ màu nến.');
   const picked = best, { pair, grid } = picked;
+  if (bare) { if (!colors) picked.up = rising(cs); cs = guess(cs, picked.up); }
   const candles = cs.map(c => { const [open, close] = edges(c, picked.up); return { x: c.x + v.x, o: -open - v.y, h: -c.high - v.y, l: -c.low - v.y, c: -close - v.y, guess: !c.sure, score: c.score }; });
-  return { candles, pitch: grid.p, width: grid.bw, colors: { bg, up: /** @type {RgbTuple} */ (pair[picked.up - 1]), down: /** @type {RgbTuple} */ (pair[2 - picked.up]) } };
+  return { candles, pitch: grid.p, width: grid.bw, colors: { bg, up: /** @type {RgbTuple} */ (pair[picked.up - 1]), down: /** @type {RgbTuple} */ (pair[2 - picked.up]) }, warnings: bare ? [BARE] : [] };
 }

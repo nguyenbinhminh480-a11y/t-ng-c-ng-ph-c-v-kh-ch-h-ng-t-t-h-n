@@ -127,6 +127,33 @@ test('màn hình phóng to theo số lẻ: vài nến có râu lệch một cộ
   for (const body of [5, 6, 7, 8, 9, 10, 11, 12]) for (const [pen, side] of [[1, 1], [1, -1], [2, 1], [2, -1]]) if (body >= 5 * pen) exact(market(60, dice(body)), { pitch: body + 3, body, pen, lean: i => i % 4 === 1 ? side : 0 }, `thân ${body}, nét ${pen}, lệch ${side}`);
 });
 
+// Chart kiểu Binance thu nhỏ hết cỡ vẽ thân mảnh đúng bằng râu. Bộ đọc từng coi cả cây nến là thân: 24 ảnh như thế thì 20 ảnh hiện giá mở, giá đóng sai mà không nói gì.
+const STICKS = [{ pitch: 9, body: 3, pen: 3 }, { pitch: 6, body: 2, pen: 2 }, { pitch: 3, body: 1, pen: 1 }];
+test('thân mảnh bằng râu: đỉnh, đáy, màu vẫn đúng từng điểm; giá mở và giá đóng thì nói rõ là đoán', () => {
+  for (const how of STICKS) for (const [ways, up, down] of [['xanh tăng', GREEN, RED], ['đỏ tăng', RED, GREEN]]) {
+    const candles = market(95), say = `thân ${how.body}, nhịp ${how.pitch}, ${ways}`, { img, truth } = drawChart(candles, { ...how, look: { up: { fill: up }, down: { fill: down } } }), { candles: got, colors, warnings } = readChart(img);
+    assert.equal(got.length, truth.length, `${say}: số nến`); assert.deepEqual([colors.up, colors.down], [up, down], `${say}: chiều tăng phải tự suy ra từ dãy nến`);
+    assert.equal(warnings.length, 1, `${say}: phải báo rằng ảnh không còn giá mở, giá đóng`); assert.ok(got.every(c => c.guess), `${say}: nến nào cũng phải ghi là đoán`);
+    let off = 0, tall = 0;
+    got.forEach((g, i) => {
+      const t = truth[i]; for (const k of ['x', 'h', 'l']) assert.ok(Math.abs(g[k] - t[k]) <= 1.01, `${say}: nến ${i + 1}: ${k} đọc ra ${g[k].toFixed(1)}, đúng là ${t[k]}`);
+      assert.ok(g.o <= g.h && g.o >= g.l && g.c <= g.h && g.c >= g.l, `${say}: nến ${i + 1}: mở, đóng phải nằm giữa đỉnh và đáy`); assert.equal(Math.sign(g.c - g.o), candles[i].c >= candles[i].o ? 1 : -1, `${say}: nến ${i + 1}: sai chiều`);
+      off += Math.abs(g.o - t.o) + Math.abs(g.c - t.c); tall += t.h - t.l;
+    });
+    assert.ok(off / 2 < tall * 0.16, `${say}: mở, đóng lệch ${(50 * off / tall).toFixed(1)}% chiều cao nến; coi cả vạch là thân thì lệch 27%`);
+  }
+  assert.deepEqual(readChart(drawChart(market(60), {}).img).warnings, [], 'chart còn thấy thân thì không báo gì');
+});
+
+// Chart kiểu Binance làm tròn chỗ đứng của từng nến, nên giữa ảnh có một khoảng rộng hơn một điểm chart. Nhịp ba điểm thì nửa sau lệch hẳn một phần ba nhịp so với nửa trước, và một phần ba nhịp từng được coi là nhịp.
+test('giữa dãy nến có một khoảng rộng hơn một chút thì vẫn đọc đúng nhịp, đủ nến', () => {
+  for (const how of STICKS.slice(0, 2)) for (const [n, at] of [[110, 55], [110, 40], [95, 60]]) {
+    const say = `nhịp ${how.pitch}, ${n} nến, hở ở nến ${at}`, { img, truth } = drawChart(market(n), { ...how, shift: i => i < at ? 0 : how.pen }), { pitch, candles } = readChart(img);
+    assert.ok(Math.abs(pitch - how.pitch) < 0.1, `${say}: đọc ra nhịp ${pitch.toFixed(2)}`); assert.equal(candles.length, n, `${say}: số nến`);
+    candles.forEach((g, i) => { for (const k of ['h', 'l']) assert.ok(Math.abs(g[k] - truth[i][k]) <= 1.01, `${say}: nến ${i + 1}: ${k} đọc ra ${g[k].toFixed(1)}, đúng là ${truth[i][k]}`); });
+  }
+});
+
 test('nến cuối thân mỏng nằm ngay trên vạch giá vẫn được nhận', () => {
   const candles = market(60), o = candles.at(-1).c;
   exact([...candles, { o, c: o + 2, h: o + 12, l: o - 9 }], { line: true }, 'có vạch giá');

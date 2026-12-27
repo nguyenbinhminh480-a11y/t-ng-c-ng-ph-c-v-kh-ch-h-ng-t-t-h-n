@@ -3,6 +3,7 @@
 import { median } from './color.js';
 import { Evidence, IDLE } from './evidence.js';
 import { Paint } from './paint.js';
+import { sticks } from './stick.js';
 
 /** @typedef {{ s: number, L: number }} CellSlot */
 
@@ -14,8 +15,8 @@ const KEEP = 4; // nến ở hai đầu dãy đo lại mà dưới mức này l�
 // phép đo trên 44.510 nến: nến rõ đúng 99,4%, nến không rõ chỉ đúng 67%.
 const CLEAR = 10, CLEAR_ROW = 1.5, HIDDEN = 4;
 
-/** Trả về các nến theo hàng của ảnh: k là màu, top và bottom là mép thân, high và low là đầu râu.
- * @param {ReaderView} v @param {ColorPairsResult} colors @param {ReadingCandidate} best @returns {FittedCandle[]} */
+/** Trả về các nến theo hàng của ảnh: k là màu, top và bottom là mép thân, high và low là đầu râu. bare: thân mảnh bằng râu, nên top và bottom không nói gì về giá mở, giá đóng.
+ * @param {ReaderView} v @param {ColorPairsResult} colors @param {ReadingCandidate} best @returns {{ cs: FittedCandle[], bare: boolean }} */
 export function fit(v, colors, best) {
   const paint = new Paint(v, colors, best), ev = new Evidence(paint), known = new Map(best.cs.map(c => [c.slot, c])), { y0, rows, bw } = paint;
   /** @param {number} s */
@@ -39,7 +40,9 @@ export function fit(v, colors, best) {
   /** Số nến đầu nên bỏ: phần bị bỏ có bằng chứng ít nhất so với mức KEEP cho mỗi nến. @param {readonly FittedCandle[]} cs @returns {number} */
   const weak = cs => { let sum = 0, least = 0, cut = 0; cs.forEach((c, i) => { sum += c.score - KEEP; if (sum < least) { least = sum; cut = i + 1; } }); return Math.min(cut, cs.length - 1); };
   const a = weak(all), b = all.length - weak(all.slice(a).reverse());
-  return all.slice(a, b);
+  const cs = all.slice(a, b), bare = sticks(paint, cs);
+  if (bare) for (const c of cs) c.low += pen - 1; // không có thân thì bề dày nét mép dưới đo được cũng không có thật
+  return { cs, bare };
 }
 
 /** Nến đặc hay chỉ có viền: thử cả hai cách trên vài chục nến rải đều, cách nào hợp hơn hẳn thì theo.
