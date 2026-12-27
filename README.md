@@ -116,11 +116,15 @@ Vì vậy trang chỉ cho xem từng đoạn đã diễn ra thế nào, không �
 
 ### Bộ đọc ảnh chính xác đến đâu
 
-Đo trên 240 ảnh chart vẽ từ nến thật, theo kiểu TradingView và Binance: nền sáng và tối, có đường trung bình, khối lượng, ảnh nén mờ.
+Đo trên 432 ảnh chart vẽ từ nến thật bằng đúng thư viện của TradingView và thư viện kiểu Binance. "Tìm lại đúng" là đưa những nến đọc được đi tìm trong khối dữ liệu chứa đoạn đó (tối đa 262.144 nến) thì đoạn gốc đứng hạng 1.
 
-- 240/240 ảnh tìm lại đúng đoạn gốc ở hạng 1, xét trong khối dữ liệu chứa đoạn đó (tối đa 262.144 nến). Vì 240 ảnh này đã được xem đi xem lại khi chỉnh bộ đọc, con số đáng tin hơn là trên 320 ảnh chưa từng xem: 319 ảnh tìm lại đúng.
-- 225/240 ảnh có ít nhất 95% số nến được đọc đúng (320 ảnh kia: 297). Nến lệch thường chỉ sai vài điểm ảnh ở đầu râu.
-- Những bộ màu khác cũng đọc được: nến đen trắng (tăng rỗng, giảm đặc), nến kiểu MT4 (viền xanh, ruột trắng), nến có viền khác màu ruột, nền chuyển sắc. Trên 384 ảnh vẽ theo những kiểu đó, 381 ảnh tìm lại đúng.
+| Loại ảnh | Tìm lại đúng | Đúng từ 95% số nến | Tìm lại đúng, trên ảnh chưa từng xem lúc chỉnh |
+|---|---|---|---|
+| Thường gặp: nền sáng, nền tối, đường trung bình, khối lượng, ảnh nén mờ | 240/240 | 226/240 | 320/320 |
+| Kiểu vẽ lạ: nến đen trắng, nến kiểu MT4, viền khác màu ruột, nền chuyển sắc, nến chỉ rộng vài điểm, cả màn hình điện thoại, dải Bollinger, chữ chìm | 96/96 | 89/96 | 192/192 |
+| Phóng to, cả ảnh chỉ 5 đến 15 nến | 95/96 | 80/96 | 499/512 |
+
+Nến lệch thường chỉ sai vài điểm ảnh ở đầu râu. Cột cuối đáng tin hơn hai cột đầu, vì 432 ảnh kia đã được xem đi xem lại khi chỉnh bộ đọc.
 
 Chưa đo trên ảnh chụp màn hình thật của người dùng; kết quả ở đó có thể kém hơn.
 
@@ -132,7 +136,7 @@ npm run browser                                   # cài một lần: trình duy
 npm test                                          # khoảng 10 giây, chạy sau mỗi lần sửa
 npm run check                                     # khoảng 1 phút: thêm soát mã, thao tác thật trong trình duyệt, đo bộ đọc ảnh
 node tests/e2e.cjs [thư mục ảnh] [lọc tên]        # chỉ vài kịch bản trình duyệt, lưu cả ảnh chụp màn hình
-node tests/bench/run.mjs moc                      # đo bộ đọc ảnh trên 240 ảnh cất sẵn, khoảng nửa phút
+node tests/bench/run.mjs moc                      # đo bộ đọc ảnh trên 432 ảnh cất sẵn, khoảng nửa phút
 node tests/bench/speed.cjs                        # đo thời gian một lượt tìm, khoảng nửa phút
 node tests/bench/context.mjs                      # đo số tín hiệu bối cảnh khớp với mẫu, khoảng 20 giây
 node tests/bench/forecast.mjs 6000                # đo lại khả năng báo trước giá, khoảng 5 phút
