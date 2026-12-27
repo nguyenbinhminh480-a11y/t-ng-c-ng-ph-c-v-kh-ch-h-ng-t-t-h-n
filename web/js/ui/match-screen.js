@@ -248,12 +248,12 @@ export async function prewarmMatchData({ worker, dataUrl, prefetchLive = false }
   return { pool, reader, openBlock, stores, feeds };
 }
 
-/** @param {{ prefs: MatchScreenOpts['prefs'], demo: () => Promise<Blob | null>, free: () => number, worker: PoolOpts, dataUrl: URL, rescue: () => Promise<boolean>, isSignedIn: () => boolean, prewarmed?: Promise<PrewarmedMatchData> | null, onOnline?: (cb: () => void) => void }} cfg */
-export async function bootMatchScreen({ prefs, demo, free, worker, dataUrl, rescue, isSignedIn, prewarmed = null, onOnline }) {
+/** @param {{ prefs: MatchScreenOpts['prefs'], demo: () => Promise<Blob | null>, free: () => number, worker: PoolOpts, dataUrl: URL, rescue: () => Promise<boolean>, isSignedIn: () => boolean, prewarmed?: Promise<PrewarmedMatchData> | null, onOnline?: (cb: () => void) => void, onReady?: (rt: { stop: () => void, resume: (reopen: boolean) => void }) => void }} cfg */
+export async function bootMatchScreen({ prefs, demo, free, worker, dataUrl, rescue, isSignedIn, prewarmed = null, onOnline, onReady }) {
   /** @type {PrewarmedMatchData | null} */ let pendingWarm = prewarmed ? await prewarmed.catch(() => null) : null;
   const { pool, reader, openBlock } = pendingWarm ?? createPools(worker);
   /** @type {Live | null} */ let live = null;
-  let opened = false, started = false;
+  let opened = false, started = false, openGen = 0, openingFresh = false;
   /** @type {Promise<void> | null} */ let opening = null;
   const match = new MatchScreen({ pool, reader, prefs, demo, free, onFollow: () => live?.set(match.locked ? null : match.focus) });
 
@@ -262,12 +262,16 @@ export async function bootMatchScreen({ prefs, demo, free, worker, dataUrl, resc
 
   /** @param {boolean} [fresh] */
   function openStores(fresh = false) {
-    if (opening) return opening;
+    if (opening && (!fresh || openingFresh)) return opening;
+    const gen = ++openGen;
+    const stale = () => gen !== openGen || match.locked || !isSignedIn();
     const initial = fresh ? null : pendingWarm;
     pendingWarm = null;
+    openingFresh = fresh;
     opening = (async () => {
       try {
         const stores = initial?.stores ?? await Store.open(dataUrl, TFS, openBlock);
+        if (stale()) return;
         const feeds = initial?.feeds ?? new Feeds(stores);
         const status = () => put($('status'), summarizeStores(Object.values(stores), live?.ok ?? null, match.live?.feed.stale ?? false));
         match.open(stores, (asset, tf) => feeds.of(asset, tf), {
@@ -278,27 +282,42 @@ export async function bootMatchScreen({ prefs, demo, free, worker, dataUrl, resc
         if (!live) live = new Live(() => { status(); return !match.locked ? match.beat(live?.ok ?? null) : undefined; });
         if (match.focus?.live) { live.ok = true; match.live?.state(true); }
         status(); live.set(match.locked ? null : match.focus);
-        if (!match.locked) { started = true; await match.start(); }
+        if (!stale()) { await match.start(); if (!stale()) started = true; }
       } catch (e) {
-        if (!await rescue()) {
+        if (stale()) return;
+        if (!await rescue() && !stale()) {
           put($('status'), 'Không mở được dữ liệu nến'); fail(e, 'mở kho nến');
-          $('error').append(' ', h('button', { type: 'button', onclick: () => { void openStores(true); } }, 'Thử lại'));
+          $('error').append(' ', h('button', { type: 'button', onclick: () => { if (!match.locked && isSignedIn()) void openStores(true); } }, 'Thử lại'));
         }
-      } finally { opening = null; }
+      } finally {
+        if (gen === openGen) { opening = null; openingFresh = false; }
+      }
     })();
     return opening;
   }
 
   onOnline?.(() => { if (!opened && !match.locked && isSignedIn()) void openStores(true); });
-  const stop = () => { live?.set(null); pool.stop(); reader.stop(); match.pause(); };
+  const stop = () => { ++openGen; opening = null; openingFresh = false; live?.set(null); pool.stop(); reader.stop(); match.pause(); };
   /** @param {boolean} reopen */
   const resume = reopen => {
+    if (!isSignedIn()) return;
+    if (reopen) { ++openGen; opening = null; openingFresh = false; opened = false; started = false; pendingWarm = null; }
     match.resume();
     if (reopen || !opened) void openStores(reopen);
-    else if (!started) { started = true; void match.start(); }
+    else if (!started) {
+      const gen = openGen;
+      void (async () => { await match.start(); if (gen === openGen && !match.locked && isSignedIn()) started = true; })();
+    }
   };
 
-  if (!isSignedIn()) stop(); else await openStores(false);
-  return { stop, resume };
+  const rt = { stop, resume };
+  onReady?.(rt);
+  if (!isSignedIn()) stop();
+  else {
+    await openStores(false);
+    if (!isSignedIn() && !match.locked) stop();
+  }
+  return rt;
 }
+
 
