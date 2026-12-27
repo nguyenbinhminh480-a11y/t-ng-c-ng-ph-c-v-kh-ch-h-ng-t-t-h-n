@@ -46,10 +46,11 @@ try {
   const go = (path, body = {}) => call('POST', `/session/${id}${path}`, body), run = (f, ...args) => go('/execute/sync', { script: `return (${f}).apply(null, arguments)`, args });
   const until = async (what, f, ms = 90000) => { const t = Date.now(); for (;;) { const v = await run(f).catch(e => { if (Date.now() - t > ms) throw e; }); if (v) { log(`${what} (${((Date.now() - t) / 1000).toFixed(1)} giây)`); return v; } if (Date.now() - t > ms) throw new Error(`chờ mãi không thấy: ${what}. Trang đang ghi: ${await run(() => document.body.innerText.slice(0, 1500))}`); await pause(100); } };
   const press = id => run(id => { document.getElementById(id).click(); }, id);
-  // Khoá chỉ nằm trong bộ nhớ nên lần mở nào cũng phải đăng nhập. iPhone thấy một ô mật khẩu được gửi đi thì lần mở trang kế tiếp hiện bảng "Save Password?" ngay giữa màn hình,
-  // và cú vuốt sau đó trúng cái bảng chứ không trúng trang. Bảng đó của iPhone, trình điều khiển không đóng được, nên ở đây gửi đi từ một ô chữ thường.
+  // Khoá chỉ nằm trong bộ nhớ nên lần mở nào cũng phải đăng nhập. iPhone thấy một ô mật khẩu có chữ được gửi đi thì lần mở trang kế tiếp hiện bảng "Save Password?" ngay giữa màn hình,
+  // và cú vuốt sau đó trúng cái bảng chứ không trúng trang. Bảng đó của iPhone, trình điều khiển không đóng được. Đổi ô thành ô chữ thường cũng không tránh được, vì Safari nhớ ô nào từng là ô mật khẩu.
+  // Nên ô thật luôn để trống: mật khẩu chỉ nằm trong mã của trang, chỗ Safari không nhìn vào.
   const ready = async () => {
-    if (KIND === 'iphone') await run(() => { const e = document.getElementById('auth-pass'); e.type = 'text'; for (const name of ['name', 'autocomplete']) e.removeAttribute(name); });
+    if (KIND === 'iphone') await run(() => { let typed = ''; Object.defineProperty(document.getElementById('auth-pass'), 'value', { configurable: true, get: () => typed, set: v => { typed = v; } }); });
     await run(site.enter, site.WHO); await until('đăng nhập xong, bấm Tìm được', () => !document.getElementById('find').disabled);
   };
   const hits = () => run(() => [...document.querySelectorAll('#hits li')].map(li => [li.querySelector('.score'), ...li.querySelector('.where').children].map(b => b.textContent).join(' ')));
@@ -111,4 +112,4 @@ try {
     assert.ok(far >= 80 && far <= 160, `vuốt dọc 160 trên hình kết quả mà trang trôi ${far.toFixed(1)}`);
   }
   log(`ĐẠT trên ${KIND}`);
-} catch (e) { console.log(`HỎNG trên ${KIND}: ${e.stack}`); process.exitCode = 1; } finally { if (id && !held) await call('DELETE', `/session/${id}`).catch(() => {}); driver?.kill(); site.close(); }
+} catch (e) { console.log(`HỎNG trên ${KIND}: ${e.stack}${e.cause ? `\nvì: ${e.cause.stack ?? e.cause}` : ''}`); process.exitCode = 1; } finally { if (id && !held) await call('DELETE', `/session/${id}`).catch(() => {}); driver?.kill(); site.close(); }
