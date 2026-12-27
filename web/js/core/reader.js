@@ -14,6 +14,7 @@ import { guess, rising } from './reader/stick.js';
 export class ReadError extends Error {}
 const SHREDS = 20000; // cặp màu vỡ thành nhiều mảnh hơn thế thì không phải nến: ảnh chart nhiều hạt nhất từng đo có 6.729 mảnh, ảnh nhiễu có cả trăm nghìn và mất cả chục giây
 const WORTH = 0.6; // cách đọc có điểm hợp lý thấp hơn chừng này phần của cách tốt nhất thì khỏi đo hẳn
+const PITCHES = 5; // hỏi nhiều nhất chừng này nhịp
 const BARE = 'Giá mở, đóng là đoán: phóng to chart rồi chụp lại'; // nến chỉ còn là vạch
 /** @type {Record<'bad' | 'bg' | 'same', string>} */
 const COLOR_ERR = {
@@ -39,12 +40,12 @@ function cut(d, width, x, y, w, h) {
 
 /** [y mở, y đóng] @param {{ k: 1 | 2, top: number, bottom: number }} c @param {1 | 2} up @returns {[number, number]} */
 const edges = (c, up) => c.k === up ? [c.bottom, c.top] : [c.top, c.bottom];
-/** @param {readonly GridCandle[]} cs @param {1 | 2} up @returns {number} */
+/** Giá mở mỗi nến cách giá đóng nến trước bao xa, tính trung bình. @param {readonly Pick<GridCandle, 'k' | 'slot' | 'top' | 'bottom'>[]} cs @param {1 | 2} up @returns {number} */
 function continuity(cs, up) {
   /** @type {number[]} */
   const e = [];
   for (let i = 1; i < cs.length; i++) {
-    const cur = /** @type {GridCandle} */ (cs[i]), prev = /** @type {GridCandle} */ (cs[i - 1]);
+    const cur = /** @type {typeof cs[number]} */ (cs[i]), prev = /** @type {typeof cs[number]} */ (cs[i - 1]);
     if (cur.slot === prev.slot + 1) e.push(Math.abs(edges(cur, up)[0] - edges(prev, up)[1]));
   }
   return e.length ? e.reduce((a, b) => a + Math.min(b, 60), 0) / e.length : 60;
@@ -83,11 +84,16 @@ function habit({ pair, up }) {
   return red[0] === red[1] ? up : red[0] ? 2 : 1;
 }
 
-/** Gần hết nến cùng đứng trên một hàng mà cây nào cao một kiểu: đó là cột của ô khối lượng. Chart đi ngang cũng chung một hàng, nhưng nến thấp như nhau. @param {readonly FittedCandle[]} cs */
+/** Gần hết nến, hay gần hết nến của một màu, cùng đứng trên một hàng mà cây nào cao một kiểu: đó là cột của ô khối lượng. Chart đi ngang cũng chung một hàng, nhưng nến thấp như nhau.
+ * @param {readonly FittedCandle[]} cs */
 function columns(cs) {
-  const foot = median(cs.map(c => c.low)), tall = cs.map(c => c.low - c.high).sort((a, b) => a - b), n = cs.length;
-  return cs.filter(c => Math.abs(c.low - foot) < 2).length > n * 0.8 && /** @type {number} */ (tall[(3 * n) >> 2]) - /** @type {number} */ (tall[n >> 2]) > 6;
+  return [cs, cs.filter(c => c.k === 1), cs.filter(c => c.k === 2)].some(some => {
+    const n = some.length, foot = median(some.map(c => c.low)), tall = some.map(c => c.low - c.high).sort((a, b) => a - b);
+    return n >= 4 && some.filter(c => Math.abs(c.low - foot) < 2).length > n * 0.8 && /** @type {number} */ (tall[(3 * n) >> 2]) - /** @type {number} */ (tall[n >> 2]) > 6;
+  });
 }
+/** Những "nến" này là lát cắt của vài nến rất rộng: quá nửa giống hệt nến đứng ngay trước, cả màu lẫn hai mép thân. @param {readonly FittedCandle[]} cs @param {number} bw */
+const slices = (cs, bw) => cs.filter((c, i) => { const p = cs[i - 1]; return p && p.k === c.k && c.bottom - c.top > bw && Math.abs(c.top - p.top) < 2 && Math.abs(c.bottom - p.bottom) < 2; }).length > (cs.length - 1) / 2;
 
 /** colors (tuỳ chọn): [[r,g,b],[r,g,b]] do người dùng chỉ, màu tăng trước.
  * @param {{ width: number, height: number, data: Uint8ClampedArray }} img @param {CropRect | null} [crop] @param {ColorPair | null} [colors] @returns {ReadChartResult} */
@@ -111,23 +117,41 @@ export function readChart(img, crop, colors) {
   /** @type {ReadingCandidate[]} */ const all = []; let top = 0;
   for (const guess of tries) for (const r of readings(m, v, bg, guess, vivid, top * WORTH)) { all.push(r); top = Math.max(top, r.rank); }
   const first = all.sort((a, b) => b.rank - a.rank)[0];
-  /** @param {ReadingCandidate} r */
-  const sound = r => r.cs.length >= 5 && r.fill >= 0.6 && r.smooth >= 0.15 && r.cover >= 0.3;
-  if (!first || !sound(first)) throw new ReadError('Không đọc được dãy nến đều nhau. Hãy khoanh sát phần nến, dùng ảnh rõ hơn, hoặc tự chỉ màu nến.');
+  /** @param {ReadingCandidate} r @param {number} least số nến ít nhất */
+  const sound = (r, least) => r.cs.length >= least && r.fill >= 0.6 && r.smooth >= 0.15 && r.cover >= 0.3;
   // Cùng một nhịp mà khác cặp màu (đường MA hay cột khối lượng cũng có màu): đo hẳn từng cách, cách nào giải thích được nhiều mực nhất là đúng.
   // Thêm một màu thì lúc nào cũng giải thích thêm được chút ít, nên mỗi màu phải trả giá: thua sát nút mà ít màu hơn thì vẫn được chọn.
-  const worth = all.filter((r, i) => r.quality >= first.quality * WORTH && Math.abs(r.grid.p / first.grid.p - 1) < 0.01 && sound(r) && all.findIndex(x => x.pair === r.pair) === i);
-  /** @type {ReadingCandidate | null} */ let best = null;
-  /** @type {FittedCandle[] | null} */ let cs = null;
-  let most = -Infinity, bare = false;
-  for (const r of worth) {
-    if (colors) r.up = 1; else if (!r.sureUp) r.up = habit(r);
-    const got = fit(v, found, r); if (columns(got.cs)) continue;
-    const tints = new Set([...r.pair, ...r.edges ?? []].map(String)).size, sum = got.cs.reduce((s, c) => s + c.score, 0) * (1 - 0.025 * tints);
-    if (sum > most) { best = r; ({ cs, bare } = got); most = sum; }
+  /** @param {ReadingCandidate} lead cách đọc tốt nhất ở nhịp này @param {number} least @returns {Measured | null} */
+  const measure = (lead, least) => {
+    const same = all.filter(r => r.quality >= lead.quality * WORTH && Math.abs(r.grid.p / lead.grid.p - 1) < 0.01 && sound(r, least));
+    /** @type {Measured | null} */ let best = null;
+    for (const r of same) {
+      if (same.find(x => x.pair === r.pair) !== r) continue;
+      if (colors) r.up = 1; else if (!r.sureUp) r.up = habit(r);
+      let got = fit(v, found, r); const other = r.up === 1 ? 2 : 1;
+      // Bản đọc thô còn sai vài nến nên có khi hiểu ngược màu tăng, màu giảm. Đo kỹ rồi thì hỏi lại: hiểu theo chiều nào thì nến nối liền nhau hơn.
+      if (!colors && !got.bare && continuity(got.cs, other) < continuity(got.cs, r.up) - 1) { r.up = other; got = fit(v, found, r); }
+      const { cs, bare } = got; if (columns(cs) || slices(cs, r.grid.bw)) continue;
+      const tints = new Set([...r.pair, ...r.edges ?? []].map(String)).size, sum = cs.reduce((s, c) => s + c.score, 0) * (1 - 0.025 * tints);
+      if (!best || sum > best.sum) best = { r, cs, bare, sum, clear: cs.filter(c => c.sure).length / cs.length };
+    }
+    return best;
+  };
+  let best = first && sound(first, 5) ? measure(first, 5) : null;
+  // Không ra nến nào, hay quá nhiều nến không rõ: có thể đã lấy nhầm chữ hay lát cắt của một nến rất rộng làm nhịp. Hỏi thêm vài nhịp khác, chỉ nhận cách đọc
+  // mà gần như nến nào cũng rõ. Ảnh cắt sát chỉ còn bốn nến cũng được nhận ở đây.
+  if (!best || best.clear < 0.6) {
+    const tried = best && first ? [first.grid.p] : [];
+    for (const r of all) {
+      if (r.rank < 5 || tried.length >= PITCHES) break;
+      if (!sound(r, 3) || tried.some(p => Math.abs(r.grid.p / p - 1) < 0.01)) continue;
+      tried.push(r.grid.p);
+      const other = measure(r, 3);
+      if (other && other.cs.length >= 4 && other.clear >= 0.8 && other.sum > (best?.sum ?? 0) / 2) { best = other; break; }
+    }
   }
-  if (!best || !cs) throw new ReadError('Không đọc được dãy nến đều nhau. Hãy khoanh sát phần nến, dùng ảnh rõ hơn, hoặc tự chỉ màu nến.');
-  const picked = best, { pair, grid } = picked;
+  if (!best || best.cs.length < 3 || best.clear < 0.1) throw new ReadError('Không đọc được dãy nến đều nhau. Hãy khoanh sát phần nến, dùng ảnh rõ hơn, hoặc tự chỉ màu nến.');
+  const { r: picked, bare } = best, { pair, grid } = picked; let { cs } = best;
   if (bare) { if (!colors) picked.up = rising(cs); cs = guess(cs, picked.up); }
   const candles = cs.map(c => { const [open, close] = edges(c, picked.up); return { x: c.x + v.x, o: -open - v.y, h: -c.high - v.y, l: -c.low - v.y, c: -close - v.y, guess: !c.sure, score: c.score }; });
   return { candles, pitch: grid.p, width: grid.bw, colors: { bg, up: /** @type {RgbTuple} */ (pair[picked.up - 1]), down: /** @type {RgbTuple} */ (pair[2 - picked.up]) }, warnings: bare ? [BARE] : [] };

@@ -120,7 +120,7 @@ Vì vậy trang chỉ cho xem từng đoạn đã diễn ra thế nào, không �
 
 | Loại ảnh | Tìm lại đúng | Đúng từ 95% số nến | Tìm lại đúng, trên ảnh chưa từng xem lúc chỉnh |
 |---|---|---|---|
-| Thường gặp: nền sáng, nền tối, đường trung bình, khối lượng, ảnh nén mờ | 240/240 | 228/240 | 159/159 |
+| Thường gặp: nền sáng, nền tối, đường trung bình, khối lượng, ảnh nén mờ | 240/240 | 229/240 | 159/159 |
 | Kiểu vẽ lạ: nến đen trắng, nến kiểu MT4, viền khác màu ruột, nền chuyển sắc, nến chỉ rộng vài điểm, cả màn hình điện thoại, dải Bollinger, chữ chìm | 96/96 | 90/96 | 189/192 |
 | Phóng to, cả ảnh chỉ 5 đến 15 nến | 96/96 | 87/96 | 189/192 |
 

@@ -510,6 +510,15 @@ interface FittedCandle {
   sure: boolean;
 }
 
+/** Một cách đọc đã đo hẳn. sum: tổng bằng chứng, đã trừ giá của mỗi màu; clear: bao nhiêu phần nến đọc rõ. */
+interface Measured {
+  r: ReadingCandidate;
+  cs: FittedCandle[];
+  bare: boolean;
+  sum: number;
+  clear: number;
+}
+
 interface ReadChartCandle {
   x: number;
   o: number;

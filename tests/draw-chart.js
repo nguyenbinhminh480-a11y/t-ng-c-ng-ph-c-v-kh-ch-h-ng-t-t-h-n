@@ -5,7 +5,7 @@ const DARK = { bg: [19, 23, 34], grid: [32, 38, 52], up: [8, 153, 129], down: [2
 // candles: [{ o, h, l, c }] theo điểm ảnh, số nguyên, càng lớn càng cao. -> { img, truth }: truth là nến theo toạ độ trên ảnh, giá = -y như bộ đọc trả về.
 // look: màu riêng của nến tăng và nến giảm, mỗi loại { fill: ruột, bỏ trống là rỗng, rim: viền, wick: râu }. pen: bề dày của viền và râu. ground: [màu nền ở đỉnh, màu nền ở đáy].
 // line: có vạch giá đứt nét ở giá đóng cuối cùng; ghi số thì mỗi nét và mỗi khoảng hở dài chừng đó điểm, ghi Infinity thì vạch liền. blot: { slot, y, h }, một mảng cùng màu nến tăng nằm lạc ở cột của nến thứ slot. text: { ink, n, x, y }, n chữ màu ink bắt đầu ở điểm x, y, không ghi thì là góc trên bên trái.
-// volume: { gap, tall, up, down, sheer }: ô cột khối lượng nằm dưới nến gap điểm, âm thì lấn vào khung nến; cột cao nhất tall điểm, không ghi thì là 60; up, down: màu cột, không ghi thì là màu nến.
+// volume: { gap, tall, up, down, sheer, wide }: ô cột khối lượng nằm dưới nến gap điểm, âm thì lấn vào khung nến; cột cao nhất tall điểm, không ghi thì là 60; up, down: màu cột, không ghi thì là màu nến; mỗi bên rộng hơn thân nến wide điểm.
 // sheer: cột trong suốt một nửa, vẽ 'sau nến' hay 'trước nến'.
 // lean: (i) -> râu của nến thứ i lệch mấy cột so với giữa thân, như khi màn hình phóng to thu nhỏ theo số lẻ.
 // shift: (i) -> nến thứ i bị đẩy sang phải mấy cột, như khi chart làm tròn chỗ đứng của từng nến.
@@ -21,9 +21,9 @@ export function drawChart(candles, { pitch = 12, body = 7, pen = 1, dark = true,
   const columns = () => {
     const rnd = dice(11), foot = height - pad;
     candles.forEach(({ o, c }, i) => {
-      const tall = Math.round(5 + ((volume.tall ?? 60) - 5) * rnd() ** 3), color = c >= o ? volume.up ?? ink(ways.up) : volume.down ?? ink(ways.down), x0 = pad + i * pitch;
-      if (!volume.sheer) return fill(x0, foot - tall, body, tall, color);
-      for (let y = foot - tall; y < foot; y++) for (let x = x0; x < x0 + body; x++) { const q = 4 * (y * width + x); for (let j = 0; j < 3; j++) data[q + j] = (data[q + j] + color[j]) / 2; }
+      const tall = Math.round(5 + ((volume.tall ?? 60) - 5) * rnd() ** 3), color = c >= o ? volume.up ?? ink(ways.up) : volume.down ?? ink(ways.down), more = volume.wide ?? 0, x0 = pad + i * pitch - more, x1 = x0 + body + 2 * more;
+      if (!volume.sheer) return fill(x0, foot - tall, x1 - x0, tall, color);
+      for (let y = foot - tall; y < foot; y++) for (let x = x0; x < x1; x++) { const q = 4 * (y * width + x); for (let j = 0; j < 3; j++) data[q + j] = (data[q + j] + color[j]) / 2; }
     });
   };
   if (volume && volume.sheer !== 'trước nến') columns();

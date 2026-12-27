@@ -11,6 +11,7 @@ const SLIP = 0.6, JUMP = 5; // phạt mỗi hàng lệch giữa giá đóng nế
 const FAR = 0.6; // nhảy xa hơn một nến thường thì mỗi hàng thêm bị phạt chừng này, không có mức nhiều nhất
 const GROW = 7; // bằng chứng tối thiểu để nhận thêm một nến ở mép
 const KEEP = 4; // nến ở hai đầu dãy đo lại mà dưới mức này là chữ hay vạch: trong 638 nến như thế có 168 cây thừa, 463 cây sai giá, 7 cây đúng
+const BREAK = 10; // đoạn đầu dãy đứng rời hẳn khỏi dãy phải có thêm chừng này: đo trên 4.405 ảnh, mức 10 bỏ 16 cây thừa mà không mất cây đúng nào, mức 20 mới mất 1
 // Một nến là rõ khi đủ bằng chứng, đủ trên từng hàng, và không đầu râu nào khuất dài quá HIDDEN lần bề dày nét râu. Ba mức này chọn theo
 // phép đo trên 44.510 nến: nến rõ đúng 99,4%, nến không rõ chỉ đúng 67%.
 const CLEAR = 10, CLEAR_ROW = 1.5, HIDDEN = 4;
@@ -20,26 +21,29 @@ const CLEAR = 10, CLEAR_ROW = 1.5, HIDDEN = 4;
 export function fit(v, colors, best) {
   const paint = new Paint(v, colors, best), ev = new Evidence(paint), known = new Map(best.cs.map(c => [c.slot, c])), { y0, rows, bw } = paint;
   /** @param {number} s */
-  const place = s => ev.align(s, (known.get(s) ?? { high: best.band.y0 }).high, (known.get(s) ?? { low: best.band.y1 }).low);
+  const place = s => { const c = known.get(s); return c ? ev.align(s, c.high, c.low) : ev.settle(s); };
   if (bw >= 5 && !paint.shared) ev.hollow = pickHollow(ev, place);
   /** @type {CellSlot[]} */
   let cells = Array.from({ length: paint.last - paint.first + 1 }, (_, i) => ({ s: paint.first + i, L: place(paint.first + i) }));
   for (const dir of /** @type {const} */ ([-1, 1])) cells = grow(cells, dir, ev, place, best);
 
-  const { pen, joined } = pens(best.cs.filter(c => c.sure), best.up), trust = Math.max(0, Math.min(1, (joined - 0.15) / 0.45)), room = Math.round(median(best.cs.map(c => c.low - c.high))) + 8;
+  const thick = paint.w1 - paint.w0 + 1, { pen, joined } = pens(best.cs.filter(c => c.sure), best.up, thick), trust = Math.max(0, Math.min(1, (joined - 0.15) / 0.45)), room = Math.round(median(best.cs.map(c => c.low - c.high))) + 8;
   const path = thread(cells, ev, { up: best.up, pen, cap: JUMP * trust, room, far: FAR * trust });
   const all = path.map(({ k, b, c }, i) => {
     const { s, L } = /** @type {CellSlot} */ (cells[i]), e = ev.weigh(s, L, k)[k];
     const [a0, a1] = tie(q => /** @type {number} */ (e.out[q]) - /** @type {number} */ (e.wick[q]) - IDLE * q, /** @type {number} */ (e.high[b]), 0, b);
     const [d0, d1] = tie(q => /** @type {number} */ (e.wick[q]) - /** @type {number} */ (e.out[q]) + IDLE * q, /** @type {number} */ (e.low[c]), c, rows);
     // Đầu râu nằm trong một đoạn không rõ thì lấy giữa đoạn; đoạn quá dài thì lấy đầu gần thân.
-    const line = paint.w1 - paint.w0 + 1, zone = Math.max(4, Math.round(bw * 0.25), 8 * line), high = a1 - a0 <= zone ? (a0 + a1) / 2 : a1, low = d1 - d0 <= zone ? (d0 + d1) / 2 : d0;
+    const zone = Math.max(4, Math.round(bw * 0.25), 8 * thick), high = a1 - a0 <= zone ? (a0 + a1) / 2 : a1, low = d1 - d0 <= zone ? (d0 + d1) / 2 : d0;
     const score = ev.score(k, b, c), sure = score >= CLEAR && score >= CLEAR_ROW * (Math.max(low, c) - Math.min(high, b)) && Math.max(a1 - a0, d1 - d0) <= HIDDEN * paint.thick;
     return { slot: s, x: L + bw / 2, k, top: y0 + b, bottom: y0 + c - pen, high: y0 + Math.min(high, b), low: y0 + Math.max(low, c) - pen, score, sure };
   });
-  /** Số nến đầu nên bỏ: phần bị bỏ có bằng chứng ít nhất so với mức KEEP cho mỗi nến. @param {readonly FittedCandle[]} cs @returns {number} */
-  const weak = cs => { let sum = 0, least = 0, cut = 0; cs.forEach((c, i) => { sum += c.score - KEEP; if (sum < least) { least = sum; cut = i + 1; } }); return Math.min(cut, cs.length - 1); };
-  const a = weak(all), b = all.length - weak(all.slice(a).reverse());
+  // Chỗ gãy: thân hai nến liền nhau cách xa nhau, trong khi cả ảnh thì nến nào cũng nối liền nến trước.
+  const breaks = all.slice(1).map((c, i) => { const p = /** @type {FittedCandle} */ (all[i]); return Math.max(c.top - p.bottom, p.top - c.bottom) > Math.max(4, 2 * thick) ? BREAK * trust : 0; });
+  /** Số nến đầu nên bỏ: phần bị bỏ có bằng chứng ít nhất so với mức KEEP cho mỗi nến, và mức BREAK nếu ngay sau nó là chỗ gãy.
+   * @param {readonly FittedCandle[]} cs @param {readonly number[]} breaks @returns {number} */
+  const weak = (cs, breaks) => { let sum = 0, least = 0, cut = 0; cs.forEach((c, i) => { sum += c.score - KEEP; const t = sum - (breaks[i] ?? 0); if (t < least) { least = t; cut = i + 1; } }); return Math.min(cut, cs.length - 1); };
+  const a = weak(all, breaks), b = all.length - weak(all.slice(a).reverse(), breaks.slice(a).reverse());
   const cs = all.slice(a, b), bare = sticks(paint, cs);
   if (bare) for (const c of cs) c.low += pen - 1; // không có thân thì bề dày nét mép dưới đo được cũng không có thật
   return { cs, bare };
@@ -99,8 +103,9 @@ function grow(cells, dir, ev, place, { cs }) {
 }
 
 /** pen: nét vẽ mép dưới thân dày hơn mép trên bao nhiêu hàng, đo ở những cặp nến liền nhau cùng màu. joined: bao nhiêu phần nến nối liền nến trước.
- * @param {readonly GridCandle[]} real @param {1 | 2} up @returns {{ pen: number, joined: number }} */
-function pens(real, up) {
+ * Ít nến thì một hai cặp tình cờ gần nhau cũng thành số đông, nên cộng thêm điều đã biết: chart vẽ mép dưới dày thêm một hàng, hoặc không, hoặc đúng bằng nét viền.
+ * @param {readonly GridCandle[]} real @param {1 | 2} up @param {number} thick nét râu và viền dày mấy cột @returns {{ pen: number, joined: number }} */
+function pens(real, up, thick) {
   /** @type {Map<number, number>} */
   const tally = new Map(); let near = 0, pairs = 0;
   for (let i = 1; i < real.length; i++) {
@@ -109,8 +114,9 @@ function pens(real, up) {
     pairs++; if (Math.abs(g) <= 3) near++;
     if (a.k === b.k && g >= 0 && g <= 4) tally.set(g, (tally.get(g) ?? 0) + 1);
   }
-  const most = [...tally].sort((a, b) => b[1] - a[1] || Math.abs(a[0] - 1) - Math.abs(b[0] - 1))[0];
-  return { pen: most ? most[0] : 1, joined: pairs ? near / pairs : 0 };
+  /** @param {number} g */
+  const votes = g => (tally.get(g) ?? 0) + (g === 1 ? 2 : g ? +(g === thick) : 1.5);
+  return { pen: [1, 0, 2, 3, 4].reduce((a, b) => votes(b) > votes(a) ? b : a), joined: pairs ? near / pairs : 0 };
 }
 
 /** Dãy nến hợp nhau nhất. Trạng thái là (màu, hàng của giá đóng). Trả về màu và thân [b, c) của từng ô.

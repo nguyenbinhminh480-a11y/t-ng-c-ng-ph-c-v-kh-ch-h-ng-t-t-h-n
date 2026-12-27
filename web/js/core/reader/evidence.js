@@ -32,10 +32,13 @@ export class Evidence {
     this.k = [null, make(), make()];
   }
 
+  /** nến có thể lệch mấy cột so với nhịp đều @returns {number} */
+  #slack() { const { p, bw } = this.paint; return Math.max(1, Math.min(2, Math.max(Math.round(p * 0.12), Math.floor((p - bw) / 3)))); }
+
   /** Nến được làm tròn theo điểm ảnh nên có thể lệch một, hai cột so với nhịp đều: chọn chỗ mực nằm trong nhiều nhất, tràn ra ngoài ít nhất.
-   * @param {number} slot @param {number} high @param {number} low @returns {number} */
-  align(slot, high, low) {
-    const { w, y0, rows, bw, pale, line, gap, p } = this.paint, L = this.paint.left(slot), r = Math.max(1, Math.min(2, Math.max(Math.round(p * 0.12), Math.floor((p - bw) / 3))));
+   * says: bằng chứng ở từng độ lệch, để phân xử khi mực hoà nhau. @param {number} slot @param {number} high @param {number} low @param {Map<number, number>} [says] @returns {number} */
+  align(slot, high, low, says) {
+    const { w, y0, rows, bw, pale, line, gap } = this.paint, L = this.paint.left(slot), r = this.#slack();
     const from = Math.max(0, high - y0), to = Math.min(rows, low - y0 + 1), least = Math.max(0, ...pale[1], ...pale[2]) + 0.15;
     /** @type {number[]} */
     const sum = [];
@@ -44,13 +47,21 @@ export class Evidence {
       if (x >= 0 && x < w) for (let i = from; i < to; i++) if (!line[i] && !gap[i * w + x]) { const q = (y0 + i) * w + x, a = Math.max(this.paint.solid(q, 1), this.paint.solid(q, 2)); if (a > least) t += a; }
       sum.push(t);
     }
-    let pick = L, top = -Infinity;
+    let pick = L, top = -Infinity, said = 0;
     for (const shift of [0, -1, 1, -2, 2]) {
       if (Math.abs(shift) > r) break;
-      const at = r + 1 + shift, t = sum.slice(at, at + bw).reduce((a, b) => a + b, 0) - (/** @type {number} */ (sum[at - 1]) + /** @type {number} */ (sum[at + bw]));
-      if (t > top + 0.5) { top = t; pick = L + shift; }
+      const at = r + 1 + shift, t = sum.slice(at, at + bw).reduce((a, b) => a + b, 0) - (/** @type {number} */ (sum[at - 1]) + /** @type {number} */ (sum[at + bw])), say = says?.get(shift) ?? 0;
+      if (t > top + 0.5 || (t > top - 0.5 && say > said + 0.5)) { top = t; pick = L + shift; said = say; }
     }
     return pick;
+  }
+
+  /** Ô chưa đọc ra nến, như nến bị mép ảnh cắt: chưa biết nến cao từ đâu tới đâu, mà đếm mực trên cả cột thì chữ và nhãn cũng thành mực của nến.
+   * Nên cân thử trước để biết nến ở những hàng nào, rồi mới chọn chỗ theo mực của đúng những hàng đó. Nến bị cắt thì nhích qua lại một cột vẫn đủ mực như nhau: khi đó chỗ nào thấy râu thì theo. @param {number} slot @returns {number} */
+  settle(slot) {
+    const { w, y0, bw } = this.paint, L = this.paint.left(slot), r = this.#slack(), says = new Map(); this.weigh(slot, L); let best = this.strongest(); says.set(0, best.t);
+    for (const shift of [-1, 1, -2, 2]) { if (Math.abs(shift) > r) break; this.weigh(slot, L + shift); const q = this.strongest(); says.set(shift, q.t); if (q.t > best.t + 0.5) best = q; }
+    return this.align(slot, y0 + best.a, y0 + best.d - 1, L < r || L + bw + r > w ? says : undefined);
   }
 
   /** only: chỉ cần một màu thì khỏi cân màu kia. @param {number} slot @param {number} L @param {1 | 2} [only] @returns {[null, ChannelEvidence, ChannelEvidence]} */
