@@ -35,7 +35,7 @@ export class Evidence {
   /** Nến được làm tròn theo điểm ảnh nên có thể lệch một, hai cột so với nhịp đều: chọn chỗ mực nằm trong nhiều nhất, tràn ra ngoài ít nhất.
    * @param {number} slot @param {number} high @param {number} low @returns {number} */
   align(slot, high, low) {
-    const { w, y0, rows, bw, pale, line, gap, p } = this.paint, L = this.paint.left(slot), r = Math.max(1, Math.min(2, Math.round(p * 0.12)));
+    const { w, y0, rows, bw, pale, line, gap, p } = this.paint, L = this.paint.left(slot), r = Math.max(1, Math.min(2, Math.max(Math.round(p * 0.12), Math.floor((p - bw) / 3))));
     const from = Math.max(0, high - y0), to = Math.min(rows, low - y0 + 1), least = Math.max(0, ...pale[1], ...pale[2]) + 0.15;
     /** @type {number[]} */
     const sum = [];

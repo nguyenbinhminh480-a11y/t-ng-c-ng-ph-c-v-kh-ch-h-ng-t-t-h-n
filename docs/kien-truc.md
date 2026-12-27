@@ -22,7 +22,7 @@ Mọi tệp trong `web/js/` (trừ 4 điểm vào ghép tầng) thuộc đúng m
                       Được gọi: core, io           |  Cấm: DOM/window
                     │
                     ▼
-  core/     (19 tệp)  Thuật toán thuần hàm, tất định (deterministic)
+  core/     (20 tệp)  Thuật toán thuần hàm, tất định (deterministic)
                       Được gọi: core               |  Cấm: DOM, mạng, Storage, timer, Date.now, Math.random
 ```
 

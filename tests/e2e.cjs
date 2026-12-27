@@ -72,10 +72,11 @@ const fingers = async p => {
 };
 const settle = async (p, look) => { for (let was = null, now = JSON.stringify(await look()); was !== now;) { await p.waitForTimeout(250); was = now; now = JSON.stringify(await look()); } return look(); }; // đợi hình trôi hết đà
 const noSideScroll = async p => assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'trang bị tràn ngang');
-// Ảnh PNG một màu w×h: tệp bé tí mà mở ra thì khổng lồ.
-const plain = (w, h) => {
+// Ảnh PNG. Không đưa điểm ảnh thì được ảnh một màu: tệp bé tí mà mở ra thì khổng lồ.
+const png = ({ width: w, height: h, data }) => {
   const u32 = (...a) => { const b = Buffer.alloc(4 * a.length); a.forEach((v, i) => b.writeUInt32BE(v, 4 * i)); return b; }, chunk = (kind, data) => { const b = Buffer.concat([Buffer.from(kind), data]); return Buffer.concat([u32(data.length), b, u32(zlib.crc32(b))]); };
-  return Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), chunk('IHDR', Buffer.concat([u32(w, h), Buffer.from([1, 0, 0, 0, 0])])), chunk('IDAT', zlib.deflateSync(Buffer.alloc((Math.ceil(w / 8) + 1) * h))), chunk('IEND', Buffer.alloc(0))]);
+  const rows = data ? Buffer.concat(Array.from({ length: h }, (_, y) => Buffer.from([0, ...data.subarray(4 * w * y, 4 * w * (y + 1))]))) : Buffer.alloc((Math.ceil(w / 8) + 1) * h);
+  return Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), chunk('IHDR', Buffer.concat([u32(w, h), Buffer.from(data ? [8, 6, 0, 0, 0] : [1, 0, 0, 0, 0])])), chunk('IDAT', zlib.deflateSync(rows)), chunk('IEND', Buffer.alloc(0))]);
 };
 // Mọi cách mà mã lạ có thể dùng để gửi một thứ tới địa chỉ khác, trong trang và trong worker.
 const LEAKS = {
@@ -275,7 +276,7 @@ const tests = {
     await p.setInputFiles('#file', { name: 'a.txt', mimeType: 'text/plain', buffer: Buffer.from('không phải ảnh') });
     await p.waitForSelector('#error', { state: 'visible' }); assert.match(await text(p, '#error'), /Không mở được tệp/);
     // Tệp 25 KB mà mở hẳn ra thì tốn 800 MB: phải từ chối trước khi mở, và ảnh đang có vẫn còn nguyên.
-    await p.setInputFiles('#file', { name: 'to.png', mimeType: 'image/png', buffer: plain(16320, 12240) }); await says(p, '#error', /quá lớn, 16\.320×12\.240 điểm/); assert.match(await text(p, '#read-count'), /^64 nến$/); assert.ok(await p.isEnabled('#find'));
+    await p.setInputFiles('#file', { name: 'to.png', mimeType: 'image/png', buffer: png({ width: 16320, height: 12240 }) }); await says(p, '#error', /quá lớn, 16\.320×12\.240 điểm/); assert.match(await text(p, '#read-count'), /^64 nến$/); assert.ok(await p.isEnabled('#find'));
     const blank = Buffer.from(await p.evaluate(async () => { const c = new OffscreenCanvas(400, 300), g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, 400, 300); return [...new Uint8Array(await (await c.convertToBlob()).arrayBuffer())]; }));
     await p.setInputFiles('#file', { name: 'b.png', mimeType: 'image/png', buffer: blank });
     await p.waitForFunction(() => /Không thấy hai màu/.test(document.getElementById('error').textContent)); assert.ok(await p.isDisabled('#find') || await p.isHidden('#find'));
@@ -285,6 +286,16 @@ const tests = {
     for (const k of await p.$$eval('#as-chips [aria-pressed=true]', l => l.map(b => b.dataset.asset))) await p.click(`#as-chips [data-asset="${k}"]`);
     assert.match(await text(p, '#tf-text'), /chưa chọn/); await p.click('#find'); assert.match(await text(p, '#error'), /ít nhất một đồng/);
     await p.done();
+  },
+  async 'điện thoại: chart thu nhỏ hết cỡ, nến chỉ còn là vạch: nói rõ giá mở, đóng là đoán, mà vẫn tìm ra đúng đoạn'(br) {
+    const { drawChart } = await import('./draw-chart.js'), { px, at } = await cut('BTC', '4h', '2021-09-03T00:00Z', 95), low = Math.min(...px), k = 600 / (Math.max(...px) - low), v = px.map(x => Math.round((x - low) * k));
+    const { img } = drawChart(Array.from({ length: 95 }, (_, i) => ({ o: v[4 * i], h: v[4 * i + 1], l: v[4 * i + 2], c: v[4 * i + 3] })), { pitch: 9, body: 3, pen: 3 });
+    const { defaultBrowserType, ...iphone } = devices['iPhone 14 Pro Max'], p = await open(br, 'vach', { ...iphone, colorScheme: 'dark' }); await openScan(p);
+    await p.setInputFiles('#file', { name: 'vach.png', mimeType: 'image/png', buffer: png(img) }); await says(p, '#read-note', /^Giá mở, đóng là đoán: phóng to chart rồi chụp lại$/); assert.equal(await text(p, '#read-count'), '95 nến');
+    assert.ok(await p.isHidden('#unsure'), 'cả ảnh là đoán thì không có nút đi tìm từng nến đoán'); assert.ok((await p.locator('#readout').boundingBox()).height < 24, 'lời nhắn phải nằm gọn trong một dòng'); await p.snap('doc');
+    await openPop(p, '#scope-btn', '#scope-pop'); await p.tap('#tf-sets button:nth-child(1)'); await p.tap('#find'); await p.waitForSelector('#hits li');
+    const day = new Intl.DateTimeFormat('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Asia/Ho_Chi_Minh' }).format(MAN.BTC.tf['4h'].start + at * MAN.BTC.tf['4h'].step), first = await text(p, '#hits li .where');
+    assert.ok(first.startsWith(`BTC 4 giờ${day}`), `hạng 1 là ${first}, đúng phải là BTC 4 giờ, ${day}`); await noSideScroll(p); await p.done();
   },
   async 'máy tính: chọn ảnh lúc phần đọc ảnh còn đang tải thì đọc đúng ảnh đó, ảnh mẫu không đè lên'(br) {
     await Promise.all([[1200, 0], [0, 1200]].map(async ([code, demo]) => { // mã về trễ hơn ảnh mẫu, rồi ngược lại

@@ -30,15 +30,14 @@ function echoes(turn, ws, from, to, hop) {
  * @param {MaskState} m @param {readonly MaskBlob[]} parts @returns {GridSpec[]} */
 export function grids(m, parts) {
   /** @type {Map<number, number>} */
-  const tally = new Map();
-  for (const b of parts) if (b.w >= 2 && b.w < m.w / 6) tally.set(b.w, (tally.get(b.w) || 0) + Math.min(b.n, b.w * 60));
-  if (!tally.size) return [];
+  const tally = new Map(); let slim = 0; // slim: mực của những mảnh chỉ rộng một cột, là nến khi chart thu nhỏ hết cỡ trên màn hình thường
+  for (const b of parts) if (b.w < 2) slim += b.n; else if (b.w < m.w / 6) tally.set(b.w, (tally.get(b.w) || 0) + Math.min(b.n, b.w * 60));
   /** @param {number} w */
   const at = w => (tally.get(w - 1) || 0) + (tally.get(w) || 0) * 1.5 + (tally.get(w + 1) || 0);
-  const widths = [...tally.keys()].sort((a, b) => at(b) - at(a)), firstWidth = /** @type {number} */ (widths[0]);
+  const widths = [...tally.keys()].sort((a, b) => at(b) - at(a)), firstWidth = widths[0] ?? 1;
   /** @type {GridSpec[]} */
   const out = [];
-  for (const bw of new Set([firstWidth, widths.find(w => Math.abs(w - firstWidth) > 2) ?? firstWidth])) {
+  for (const bw of new Set([firstWidth, widths.find(w => Math.abs(w - firstWidth) > 2) ?? firstWidth, slim > at(firstWidth) ? 1 : firstWidth])) {
     const good = parts.filter(b => b.w >= bw * 0.7 && b.w <= bw * 1.3 + 1);
     if (good.length < 4) continue;
     const cs = good.map(mid), ws = good.map(b => Math.min(b.n, bw * 20)), sum = ws.reduce((a, b) => a + b, 0);
@@ -58,6 +57,9 @@ export function grids(m, parts) {
     const top = tried.reduce((a, t) => Math.max(a, t.echo), 0);
     let j = tried.findLastIndex(t => t.echo > top * 0.9); // nhịp lớn nhất; ước số của nó cũng cộng hưởng
     if (j < 0) continue;
+    // Chart làm tròn chỗ đứng của nến thì giữa ảnh có một khoảng rộng hơn, nhịp thật vì thế vang kém đi, còn một điểm chart lúc nào cũng vang hết cỡ. Đủ nhiều mảnh thì bội số vang kém một chút vẫn là nhịp.
+    const near = /** @type {{ p: number, echo: number }} */ (tried[j]).p * 1.5, far = good.length < 20 ? -1 : tried.findLastIndex(t => t.echo > top * 0.8 && t.p > near);
+    if (far >= 0) j = far;
     while (j && /** @type {{ p: number, echo: number }} */ (tried[j - 1]).echo > /** @type {{ p: number, echo: number }} */ (tried[j]).echo) j--; // mới ở sườn thì leo lên tới đỉnh đã
     let { p } = /** @type {{ p: number, echo: number }} */ (tried[j]);
     for (let d = 0.06 * p * p / span; d > 1e-6; d /= 2) for (const q of [p - d, p + d]) if (wave(q)[0] > wave(p)[0]) p = q;
@@ -105,7 +107,7 @@ function measure(m, band, cx, bw, at) {
   const rows = tally(m, L, R, from, to), one = rows[1].reduce((a, b) => a + b, 0), two = rows[2].reduce((a, b) => a + b, 0);
   /** @type {1 | 2} */
   const tint = one >= two ? 1 : 2;
-  const count = rows[tint], need = Math.max(2, W * 0.62);
+  const count = rows[tint], need = Math.max(Math.min(2, W), W * 0.62);
   if (Math.max(one, two) < Math.max(2, W * 0.6)) return null;
   /** @param {number} y @param {number} x */
   const inky = (y, x) => /** @type {number} */ (ink[y * w + x]) >= DARK;
