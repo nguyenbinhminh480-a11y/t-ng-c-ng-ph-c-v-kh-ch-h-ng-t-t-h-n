@@ -476,6 +476,9 @@ interface GridCandle {
   low: number;
   sure: boolean;
   slot: number;
+  /** Mảnh mực của ô, hàng đầu và hàng cuối. */
+  y0: number;
+  y1: number;
 }
 
 interface ReadingCandidate {

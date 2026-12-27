@@ -107,6 +107,12 @@ test('chữ hay logo cùng màu nến nằm lạc xa cả dãy thì không thàn
   }
 });
 
+// Dòng chữ của phần mềm chart (tên đồng, giá, chỉ báo) đứng ngay trước nến đầu, đều như nhịp nến và ngang tầm nến: từng chữ một từng thành nến.
+test('dòng chữ đứng ngay trước nến đầu thì không thành nến, dù cùng màu nến và đều như nhịp nến', () => {
+  for (const ink of [ASH, GREEN]) for (const [n, pitch, body] of [[6, 8, 7], [8, 16, 13], [12, 8, 5]]) for (const many of [6, 9]) for (const y of [220, 240])
+    exact(market(n, dice(2)), { pitch, body, pad: 200, dark: false, text: { ink, n: many, x: 194 - 8 * many, y } }, `${n} nến nhịp ${pitch}, ${many} chữ ${ink === ASH ? 'xám' : 'màu nến'}, hàng ${y}`);
+});
+
 test('nến cuối thân mỏng nằm ngay trên vạch giá vẫn được nhận', () => {
   const candles = market(60), o = candles.at(-1).c;
   exact([...candles, { o, c: o + 2, h: o + 12, l: o - 9 }], { line: true }, 'có vạch giá');
