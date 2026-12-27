@@ -52,7 +52,7 @@ function continuity(cs, up) {
  * @param {MaskState} m @param {ReaderView} v @param {RgbTuple} bg @param {PairGuess} guess @param {readonly RgbTuple[]} vivid @param {number} least @returns {Generator<ReadingCandidate>} */
 function* readings(m, v, bg, { pair, edges: rims, shared }, vivid, least) {
   /** điểm cao nhất có thể có với chừng này nến và chừng này điểm mang màu nến; nhích lên một chút để sai số làm tròn không bỏ nhầm @param {number} n @param {number} mass */
-  const most = (n, mass) => m.purity ** 2 * Math.min(1, n / 12) * Math.sqrt(n) * Math.log(mass + 1) * (1 + 1e-9);
+  const most = (n, mass) => m.purity ** 2 * Math.min(1, n / 12) * Math.sqrt(n * (mass + 1)) * (1 + 1e-9);
   m.shared = shared; if (!label(m, v.d, bg, pair, vivid, rims, all => most(v.w / 2.4 + 2, all) >= least)) return; // hai nến cách nhau ít nhất 2,5 cột
   dropPriceLine(m); gather(m);
   if (!m.blobs || m.blobs.length > SHREDS) return;
@@ -69,8 +69,8 @@ function* readings(m, v, bg, { pair, edges: rims, shared }, vivid, least) {
     const range = cs.reduce((a, c) => a + c.low - c.high, 0) / cs.length, smooth = Math.exp(-3 * Math.max(0, Math.min(e1, e2) - 0.5) / Math.max(3, range));
     const both = Math.min(cs.filter(c => c.k === 1).length, cs.filter(c => c.k === 2).length) / cs.length;
     const area = cs.reduce((a, c) => a + (c.R - c.L + 1) * (c.bottom - c.top) + (c.low - c.high), 0), cover = Math.min(1, 1.6 * area / (mass + 1));
-    const quality = cover * m.purity ** 2 * fill * smooth * Math.min(1, 0.4 + both * 3) * Math.min(1, cs.length / 12) * Math.sqrt(cs.length) * Math.log(mass + 1);
-    yield { quality, cover, fill, smooth, cs, grid, band: activeBand, pair, edges: rims, shared, up: e1 <= e2 ? 1 : 2, sureUp: Math.abs(e1 - e2) > 1, drop: m.drop };
+    const quality = cover * m.purity ** 2 * fill * smooth * Math.min(1, 0.4 + both * 3) * Math.min(1, cs.length / 12) * Math.sqrt(cs.length * (mass + 1));
+    yield { quality, rank: quality * smooth ** 2, cover, fill, smooth, cs, grid, band: activeBand, pair, edges: rims, shared, up: e1 <= e2 ? 1 : 2, sureUp: Math.abs(e1 - e2) > 1, drop: m.drop };
   }
 }
 
@@ -100,8 +100,8 @@ export function readChart(img, crop, colors) {
   const tries = colors != null ? [{ pair: colors, edges: [null, null], shared: false }] : found.pairs;
   if (!tries.length) throw new ReadError('Không thấy hai màu nến trong ảnh. Hãy khoanh sát phần nến, hoặc tự chỉ màu nến.');
   /** @type {ReadingCandidate[]} */ const all = []; let top = 0;
-  for (const guess of tries) for (const r of readings(m, v, bg, guess, vivid, top * WORTH)) { all.push(r); top = Math.max(top, r.quality); }
-  const first = all.sort((a, b) => b.quality - a.quality)[0];
+  for (const guess of tries) for (const r of readings(m, v, bg, guess, vivid, top * WORTH)) { all.push(r); top = Math.max(top, r.rank); }
+  const first = all.sort((a, b) => b.rank - a.rank)[0];
   /** @param {ReadingCandidate} r */
   const sound = r => r.cs.length >= 5 && r.fill >= 0.6 && r.smooth >= 0.15 && r.cover >= 0.3;
   if (!first || !sound(first)) throw new ReadError('Không đọc được dãy nến đều nhau. Hãy khoanh sát phần nến, dùng ảnh rõ hơn, hoặc tự chỉ màu nến.');

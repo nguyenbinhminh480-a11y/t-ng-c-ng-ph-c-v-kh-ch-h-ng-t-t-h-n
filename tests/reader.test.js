@@ -112,6 +112,39 @@ test('nến cuối thân mỏng nằm ngay trên vạch giá vẫn được nh�
   exact([...candles, { o, c: o + 2, h: o + 12, l: o - 9 }], { line: true }, 'có vạch giá');
 });
 
+test('vạch giá kéo suốt ảnh, nét ngắn, nét dài hay liền một mạch, thì không nét nào thành nến', () => {
+  for (const [n, pitch, body, pad] of [[5, 12, 9, 400], [6, 24, 19, 60], [9, 40, 31, 300], [30, 7, 5, 400], [80, 12, 9, 40]]) for (const line of [2, 6, 12, Infinity])
+    exact(market(n, dice(3)), { pitch, body, pad, line }, `${n} nến, nét ${line}`);
+});
+
+// Giá đứng yên rồi giật mạnh: cả ảnh chỉ còn một hàng nến cao vài điểm, trông y như vạch giá, lại chung một đáy như cột khối lượng.
+test('nến phẳng của chart đi ngang vẫn là nến, không phải vạch giá hay cột khối lượng', () => {
+  for (const wild of [1, 2]) for (const spike of [60, -60]) for (const volume of [undefined, { gap: 2 }, { gap: 20 }]) for (const [n, pitch, body] of [[60, 4, 3], [120, 10, 7]]) {
+    const rnd = dice(5), candles = []; let o = 300;
+    for (let i = 0; i < n; i++) { // giữa chừng giá giật đi rồi về lại chỗ cũ
+      const c = 300 + Math.round((rnd() - 0.5) * 2 * wild + spike * ([0.5, 1, 0.8, 0.4][i - n / 2] ?? 0)); candles.push({ o, c, h: Math.max(o, c) + Math.round(rnd() * 1.4), l: Math.min(o, c) - Math.round(rnd() * 1.4) }); o = c;
+    }
+    exact(candles, { pitch, body, volume }, `dao động ${wild}, giật ${spike}, ${n} nến, ${volume ? `khối lượng cách ${volume.gap}` : 'không khối lượng'}`);
+  }
+});
+
+test('ảnh chỉ có cột chung một đáy, như riêng ô khối lượng hay biểu đồ cột, thì không thành nến', () => {
+  for (const tail of [1, 4, 8]) for (const two of [false, true]) { // tail: càng lớn thì càng nhiều cột lùn tịt bên cạnh vài cột cao
+    const rnd = dice(9), cols = Array.from({ length: 40 }, () => ({ tall: Math.max(1, Math.round(200 * rnd() ** tail)), ink: two && rnd() < 0.5 ? RED : GREEN }));
+    assert.throws(() => readChart(flat(560, 280, (x, y) => { const c = cols[Math.floor((x - 40) / 12)]; return c && (x - 40) % 12 < 9 && y < 240 && y >= 240 - c.tall ? c.ink : INK; })), ReadError, `mũ ${tail}, ${two ? 'hai màu' : 'một màu'}`);
+  }
+});
+
+test('nến to che lưới một quãng thì đó chưa phải chỗ trục giá bắt đầu', () => {
+  const candles = [...market(30), { o: 300, c: 60, h: 305, l: 55 }, { o: 60, c: 300, h: 305, l: 55 }].map((c, i, all) => i < 30 ? { ...c, o: c.o - all[0].o + 300, c: c.c - all[0].o + 300, h: c.h - all[0].o + 300, l: c.l - all[0].o + 300 } : c);
+  const { img } = drawChart([...candles, ...candles.slice(0, 20)], { pitch: 14, body: 13 }); assert.equal(axis({ w: img.width, h: img.height, d: img.data }, INK), img.width);
+});
+
+test('cột khối lượng pha loãng đông điểm ảnh hơn nến cùng sắc thì vẫn nhận đúng màu nến', () => {
+  const BLUE = [41, 98, 255], { colors } = exact(market(80), { pitch: 8, body: 5, look: { up: { fill: WHITE }, down: { fill: BLUE } }, volume: { gap: 20, tall: 400, up: [137, 139, 145], down: [28, 53, 123] } }, 'nến trắng và xanh dương');
+  assert.deepEqual([colors.up, colors.down].map(c => c.map(Math.round)), [WHITE, BLUE]);
+});
+
 test('không có lưới lẫn nhãn giá thì đường kẻ dọc là chỗ trục giá bắt đầu; hai đường trở lên là lưới', () => {
   const bg = BLACK, ruled = at => { const { data: d } = flat(600, 300, x => at.includes(x) ? [60, 60, 70] : bg); return axis({ w: 600, h: 300, d }, bg); };
   assert.deepEqual([ruled([500]), ruled([500, 501]), ruled([100]), ruled([200, 500]), ruled([])], [500, 500, 600, 600, 600]);

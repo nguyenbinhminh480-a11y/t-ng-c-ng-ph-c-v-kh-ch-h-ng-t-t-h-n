@@ -165,6 +165,19 @@ function chain(cs) {
   return out;
 }
 
+/** Chuỗi có quá nhiều ô trống thật ra là hai chuỗi, vì chữ hay nhãn ở xa cũng bắc cầu sang được. Cắt ở quãng trống rộng nhất, giữ bên cao hơn cộng lại.
+ * @param {GridCandle[]} cs @returns {GridCandle[]} */
+function solid(cs) {
+  /** @param {number} i */
+  const slot = i => /** @type {GridCandle} */ (cs[i]).slot;
+  while (cs.length >= 4 && cs.length < 0.6 * (slot(cs.length - 1) - slot(0) + 1)) {
+    let cut = 1; for (let i = 2; i < cs.length; i++) if (slot(i) - slot(i - 1) > slot(cut) - slot(cut - 1)) cut = i;
+    const [left, right] = [cs.slice(0, cut), cs.slice(cut)], [a, b] = [left, right].map(side => side.reduce((s, c) => s + c.low - c.high, 0));
+    cs = /** @type {number} */ (a) > /** @type {number} */ (b) ? left : right;
+  }
+  return cs;
+}
+
 /** Dãy nến sơ bộ theo một nhịp, hoặc null.
  * @param {MaskState} m @param {MaskBand} band @param {GridSpec} grid @returns {GridCandle[] | null} */
 export function extract(m, band, grid) {
@@ -180,19 +193,22 @@ export function extract(m, band, grid) {
     if (c && c.L > 0 && c.R < m.w - 1) cs.push({ ...c, slot: k });
   }
   if (cs.length < 3) return null;
-  cs = chain(cs);
+  cs = solid(chain(cs));
   const end = cs[cs.length - 1];
   if (!end) return null;
-  // Vạch giá chỉ kéo sang phải nến cuối: một dãy "nến" mỏng cùng một độ cao.
+  // Vạch giá chỉ kéo sang phải nến cuối: một dãy "nến" mỏng cùng một độ cao, cùng một màu. Xen hai màu thì là nến thật của chart đi ngang.
   /** @param {GridCandle} c */
   const flat = c => c.low - c.high <= Math.max(4, m.h / 250);
   let tail = 0;
   while (tail < cs.length - 3) {
     const cur = /** @type {GridCandle} */ (cs[cs.length - 1 - tail]);
     if (!flat(cur) || Math.abs(cur.top - end.top) > 1) break;
+    if (cur.k !== end.k) { tail = 0; break; }
     tail++;
   }
   cs.length -= tail;
   while (cs.length > 5 && !(/** @type {GridCandle} */ (cs[cs.length - 1])).sure) cs.pop(); // chữ số trên trục giá
+  const least = 0.2 * median(cs.filter(c => c.sure).map(c => c.low - c.high)); // chữ và nhãn bên trái: bé hơn hẳn nến, lại không ra thân nến
+  while (cs.length > 5 && cs[0] && !cs[0].sure && cs[0].low - cs[0].high < least) cs.shift();
   return cs;
 }

@@ -132,7 +132,7 @@ function gridEnd(v, bg) {
   const left = x => mean(x - reach, x);
   /** @param {number} x */
   const right = x => mean(x, Math.min(w, x + reach));
-  let x = w - 8; while (x > half && !(left(x) >= 0.2 && right(x) <= left(x) * 0.5)) x--;
+  let x = w - 8; while (x > half && !(left(x) >= 0.2 && Math.max(right(x), mean(x, w)) <= left(x) * 0.5)) x--; // hết hẳn tới mép phải: nến to che lưới một quãng thì sau đó lưới còn chạy tiếp
   if (x <= half) return w;
   for (let q = x, end = x - 2 * reach; q >= end; q--) if (left(q) - right(q) >= left(x) - right(x)) x = q;
   const grid = median(faint);
@@ -168,34 +168,42 @@ function tag({ w, h, d }, [r, g, b]) {
   return real.length ? Math.min(...real.map(o => o.x0)) : w;
 }
 
-/** Xoá vạch giá hiện tại (nét đứt hoặc liền, cùng màu nến) để nó không nối các nến lại hay tạo nến giả.
- * Dấu hiệu: một hàng có nhiều mẩu mỏng nằm ở những cột vốn đã có nến ở độ cao khác.
+/** Xoá vạch giá hiện tại: một hàng mực mỏng chạy suốt bề ngang, liền hay đứt nét. Để nguyên thì nó nối các nến lại, hoặc mỗi nét đứt thành một cây nến.
+ * Nến của chart đi ngang cũng xếp thành hàng mỏng như thế, nên phải đủ ba dấu hiệu: không hở quãng nào dài, các mẩu cùng một dáng, các nét cùng một màu.
  * @param {MaskState} m */
 export function dropPriceLine({ w, h, on, n, lab, ink, run }) {
-  const T = Math.max(4, Math.round(h / 250)), tall = new Uint8Array(w), thin = new Uint32Array(h), over = new Uint32Array(h);
+  const T = Math.max(4, Math.round(h / 250)), thin = new Uint32Array(h), form = new Uint16Array(w); // mẩu dọc cao tới T điểm là mỏng; thin: mỗi hàng có bao nhiêu điểm thuộc mẩu mỏng
   // run: chiều cao của mẩu dọc chứa điểm này. Đi xuống để đếm, đi lên để chia đều con số cuối cùng cho cả mẩu.
   for (let j = 0; j < n; j++) { const i = /** @type {number} */ (on[j]); run[i] = i >= w && lab[i - w] ? /** @type {number} */ (run[i - w]) + 1 : 1; }
-  for (let j = n - 1; j >= 0; j--) {
-    const i = /** @type {number} */ (on[j]);
-    if (i + w < lab.length && lab[i + w]) run[i] = /** @type {number} */ (run[i + w]); else if (/** @type {number} */ (run[i]) > T) tall[i % w] = 1;
-  }
-  const busy = tall.reduce((a, b) => a + b, 0);
-  /** @type {number[]} */
-  const hit = [];
-  for (let j = 0, y = 0; j < n; j++) {
-    const i = /** @type {number} */ (on[j]);
-    if (/** @type {number} */ (run[i]) <= T) { while (i >= (y + 1) * w) y++; thin[y] = /** @type {number} */ (thin[y]) + 1; over[y] = /** @type {number} */ (over[y]) + /** @type {number} */ (tall[i - y * w]); }
-  }
-  for (let y = 0; y < h; y++) {
-    const ty = /** @type {number} */ (thin[y]), oy = /** @type {number} */ (over[y]);
-    if (ty > w * 0.12 && oy > busy * 0.12 && oy > ty * 0.2) hit.push(y);
-  }
-  for (let i = 0; i < hit.length;) {
-    let j = i; while (j + 1 < hit.length && /** @type {number} */ (hit[j + 1]) - /** @type {number} */ (hit[j]) <= 1) j++;
-    const hi = /** @type {number} */ (hit[i]), hj = /** @type {number} */ (hit[j]);
-    if (hj - hi < T + 1) // vạch thật chỉ dày vài điểm ảnh
-      for (let q = Math.max(0, hi - 1) * w; q < Math.min(h, hj + 2) * w; q++) if (lab[q] && /** @type {number} */ (run[q]) <= T) lab[q] = ink[q] = 0;
-    i = j + 1;
+  for (let j = n - 1; j >= 0; j--) { const i = /** @type {number} */ (on[j]); if (i + w < lab.length && lab[i + w]) run[i] = /** @type {number} */ (run[i + w]); }
+  for (let j = 0, y = 0; j < n; j++) { const i = /** @type {number} */ (on[j]); if (/** @type {number} */ (run[i]) <= T) { while (i >= (y + 1) * w) y++; thin[y] = /** @type {number} */ (thin[y]) + 1; } }
+  for (let y = 0; y < h; y++) if (/** @type {number} */ (thin[y]) > w * 0.12) {
+    /** @type {Map<number, number>} */
+    const forms = new Map(); let all = 0, blank = 0, gap = 0, wide = 0; // form: dáng của mẩu mỏng ở mỗi cột, tức là nó nhô lên trên và thò xuống dưới hàng này mấy điểm
+    for (let x = 0; x < w; x++) {
+      const i = y * w + x, tall = /** @type {number} */ (run[i]); form[x] = 0;
+      if (!lab[i]) { blank++; wide = Math.max(wide, ++gap); continue; }
+      gap = 0; if (tall > T) continue;
+      let up = 0; while (i >= (up + 1) * w && lab[i - (up + 1) * w]) up++;
+      const f = 1 + up * (T + 1) + tall - 1 - up; form[x] = f; forms.set(f, (forms.get(f) ?? 0) + 1); all++;
+    }
+    if (!all || wide > w / 12) continue;
+    const usual = [...forms].reduce((a, b) => b[1] > a[1] ? b : a)[0] - 1, up = Math.floor(usual / (T + 1)), down = usual % (T + 1);
+    /** @param {number} f */
+    const alike = f => f > 0 && Math.abs(Math.floor((f - 1) / (T + 1)) - up) <= 1 && Math.abs((f - 1) % (T + 1) - down) <= 1;
+    /** @type {Array<{ x: number, n: number, one: number }>} */
+    const dashes = []; let last = -2; // từng nét liền: bắt đầu ở cột nào, dài mấy điểm, trong đó mấy điểm mang nhãn 1
+    for (let x = 0; x < w; x++) if (alike(/** @type {number} */ (form[x]))) {
+      if (last !== x - 1) dashes.push({ x, n: 0, one: 0 });
+      const d = /** @type {{ x: number, n: number, one: number }} */ (dashes[dashes.length - 1]); d.n++; if (lab[y * w + x] === 1) d.one++; last = x;
+    }
+    if (dashes.reduce((s, d) => s + d.n, 0) < all * 0.75) continue;
+    const long = dashes.map(d => d.n).sort((a, b) => a - b)[Math.floor(dashes.length * 0.75)] ?? 0, full = dashes.filter(d => d.n >= long * 0.6); // nét cụt ở mép nến hay vụn của JPEG thì không xét màu
+    if (long >= 3 && Math.min(full.filter(d => d.one >= d.n * 0.8).length, full.filter(d => d.one <= d.n * 0.2).length) > full.length * 0.2) continue;
+    // Vạch chỉ có một màu. Vạch đứt nét thì nét nào dài hơn hẳn là thân một cây nến phẳng nằm đúng trên vạch.
+    const tint = dashes.reduce((s, d) => s + 2 * d.one - d.n, 0) >= 0 ? 1 : 2, most = blank < w * 0.15 ? w : long * 1.5 + 1;
+    for (const d of dashes) if (d.n <= most) for (let x = d.x; x < d.x + d.n; x++) if (lab[y * w + x] === tint)
+      for (let q = Math.max(0, y - up - 1); q <= Math.min(h - 1, y + down + 1); q++) { const i = q * w + x; if (lab[i] && /** @type {number} */ (run[i]) <= T) lab[i] = ink[i] = 0; }
   }
 }
 
@@ -230,10 +238,18 @@ export function gather(m) {
   m.blobs = blobs;
 }
 
+/** Mảnh đứng ở đáy dải này là cột (khối lượng, biểu đồ cột): nó cao hẳn lên, hoặc phía trên còn cây nến của nó. Nến của chart đi ngang cũng chung một đáy, nhưng lùn và phía trên trống trơn.
+ * @param {MaskState} m @param {MaskBand} band @param {MaskBlob} b @returns {boolean} */
+function column({ h, head }, { y0, y1 }, b) {
+  if (b.h > Math.max(4, h / 250, (y1 - y0) * 0.05)) return true;
+  for (let x = b.x0; x <= b.x1; x++) if (/** @type {number} */ (head[x]) < b.y0) return true;
+  return false;
+}
+
 /** Dải ngang chứa nến: tách các ô của chart, bỏ ô khối lượng vì các cột của nó chung một đáy.
  * @param {MaskState} m @returns {(MaskBand & { others: MaskBand[] }) | undefined} */
 export function candleBand(m) {
-  const { rows } = m, own = new Int32Array(m.h), feet = [0]; // own: hàng này thuộc dải thứ mấy; feet: mỗi dải có bao nhiêu mảnh chạm đáy
+  const { rows } = m, own = new Int32Array(m.h), feet = new Uint32Array(m.h), sure = new Uint32Array(m.h), flush = new Uint32Array(m.h); // own: hàng này thuộc dải thứ mấy; feet, sure, flush: mỗi dải có bao nhiêu mảnh chạm đáy, trong đó bao nhiêu mảnh chắc là cột, bao nhiêu mảnh khít đúng hàng cuối
   /** @type {MaskBand[]} */
   const bands = [];
   const gap = Math.max(2, Math.round(m.h * 0.006));
@@ -245,10 +261,13 @@ export function candleBand(m) {
     if (empty >= gap || !cur) { cur = { y0: y, y1: y, n: 0, parts: 0, volume: false }; bands.push(cur); }
     cur.y1 = y; cur.n += ry; empty = 0; own[y] = bands.length - 1;
   }
+  /** @param {Uint32Array} tally @param {number} q */
+  const add = (tally, q) => { tally[q] = /** @type {number} */ (tally[q]) + 1; };
   for (const c of m.blobs ?? []) if (c.n >= 4) { // mảnh nào cũng nằm gọn trong một dải
-    const q = /** @type {number} */ (own[c.y0]), b = /** @type {MaskBand} */ (bands[q]); b.parts++; if (b.y1 - c.y1 <= 2) feet[q] = (feet[q] ?? 0) + 1;
+    const q = /** @type {number} */ (own[c.y0]), b = /** @type {MaskBand} */ (bands[q]); b.parts++;
+    if (b.y1 - c.y1 <= 2) { add(feet, q); if (column(m, b, c)) add(sure, q); if (b.y1 === c.y1) add(flush, q); }
   }
-  bands.forEach((b, q) => { b.volume = b.parts >= 6 && (feet[q] ?? 0) > b.parts * 0.7; });
+  bands.forEach((b, q) => { b.volume = b.parts >= 6 && /** @type {number} */ (feet[q]) > b.parts * 0.7 && (/** @type {number} */ (sure[q]) > b.parts * 0.5 || /** @type {number} */ (flush[q]) > b.parts * 0.6); });
   const pick = bands.filter(b => !b.volume && b.parts >= 3).sort((a, b) => b.n * (b.y1 - b.y0 + 1) - a.n * (a.y1 - a.y0 + 1))[0];
   return pick && { ...pick, others: bands.filter(b => b !== pick && b.n > pick.n * 0.02) };
 }
@@ -256,9 +275,8 @@ export function candleBand(m) {
 /** Cột khối lượng sát ngay dưới nến: nhiều mảnh chung một đáy. Xoá chúng, nhớ đỉnh từng cột ở m.drop, rồi phải gom lại từ đầu.
  * @param {MaskState} m @param {MaskBand} band @returns {boolean} */
 export function dropVolume(m, band) {
-  const blobs = m.blobs ?? [];
-  const feet = blobs.filter(b => b.y1 <= band.y1 && b.y0 >= band.y0 && b.n >= 4 && band.y1 - b.y1 <= 1), width = median(feet.map(b => b.w));
-  if (feet.length < 8 || feet.reduce((a, b) => a + b.w, 0) < m.w * 0.2 || width < 2) return false;
+  const feet = (m.blobs ?? []).filter(b => b.y1 <= band.y1 && b.y0 >= band.y0 && b.n >= 4 && band.y1 - b.y1 <= 1), sure = feet.filter(b => column(m, band, b)), width = median(sure.map(b => b.w));
+  if (sure.length < 8 || sure.reduce((a, b) => a + b.w, 0) < m.w * 0.2 || width < 2) return false;
   m.drop = new Int32Array(m.w).fill(m.h);
   for (const f of feet) for (let x = f.x0; x <= f.x1; x++)
     for (let y = band.y1, miss = 0; y >= 0 && miss < 2; y--) {
