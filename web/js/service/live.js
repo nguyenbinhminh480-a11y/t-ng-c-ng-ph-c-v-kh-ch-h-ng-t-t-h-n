@@ -86,6 +86,7 @@ export class Feed {
   /** @type {unknown} */ storedErr = null;
   asked = -Infinity;
   shared = -Infinity;
+  /** @type {Promise<void> | null} */ #asking = null;
 
   /** @param {StoreLike} store @param {string} tf */
   constructor(store, tf) {
@@ -93,7 +94,10 @@ export class Feed {
     this.tf = tf;
   }
 
-  poll() { return alone(`nến ${this.store.asset}/${this.tf}`, () => this.#ask()); }
+  /** Khoá chỉ để nhường tab khác. Chính tab này đang hỏi dở, như lượt tải trước ở màn đăng nhập, thì chờ cùng lượt đó. */
+  poll() {
+    return this.#asking ??= alone(`nến ${this.store.asset}/${this.tf}`, () => this.#ask()).finally(() => { this.#asking = null; });
+  }
 
   async #ask() {
     await sync();
