@@ -12,7 +12,8 @@ function broken(e) {
   if (target !== window && !(target instanceof Element && target.tagName === 'SCRIPT')) return; // phông chữ hay ảnh hỏng thì trang vẫn dùng được
   const st = document.getElementById('status');
   if (st) st.textContent = 'Không mở được trang';
-  const box = document.getElementById('error');
+  const gate = document.getElementById('auth-gate');
+  const box = gate && !gate.hidden ? document.getElementById('auth-err') : document.getElementById('error');
   if (!box) return;
   box.textContent = 'Trang chưa nạp đủ, có thể do mạng yếu hoặc trang vừa có bản mới. Hãy tải lại trang.';
   // Bỏ bản giữ trên máy, để lần tải lại tới lấy mọi thứ từ máy chủ. Phải bỏ xong rồi mới tải lại, không thì lại nhận đúng bản đang hỏng.

@@ -727,7 +727,7 @@ type SearchTarget = { store: StoreLike; tf: string };
 type StandFn = (store: StoreLike, tf: string, first: number, size: number) => ContextStand;
 type SearchFn = (list: SearchTarget[], pool: WorkerPoolLike, sample: PriceSeries, onProgress: (done: number, total: number) => void, signal?: AbortSignal | null, opts?: SearchOptions) => Promise<SearchResult>;
 type SignSpec = [string | ((tf: string) => string), string | null, (v: SignalValue, closed: number) => string];
-type PhotoSourceLike = SampleSourceLike & { blank: boolean; filled: boolean; err: unknown; show(): void; quit(): boolean; open?(blob: Blob, note?: string | null): Promise<void> };
+type PhotoSourceLike = SampleSourceLike & { blank: boolean; filled: boolean; err: unknown; show(): void; quit(): boolean; open?(blob: Blob, note?: string | null): Promise<void>; clear?(): void };
 type PhotoSampleCtor = new (pool: WorkerPoolLike, callbacks: { onChange: (err: unknown, fresh: boolean) => void; onSpan: () => void; onWait: () => void }) => PhotoSourceLike;
 interface MatchScreenOpts {
   pool: WorkerPoolLike;
@@ -782,4 +782,29 @@ interface LiveSampleAsk {
   canRefresh?: () => boolean;
   onRateLimit?: () => void;
 }
+
+interface AuthLockState {
+  fails: number;
+  lockedUntil: number;
+}
+
+type AuthLockReason = 'manual' | 'idle' | 'tab' | 'wipe';
+
+interface AuthSignInResult {
+  ok: boolean;
+  message?: string;
+  lockedMs?: number;
+}
+
+interface AuthServiceLike {
+  readonly signedIn: boolean;
+  readonly username: string;
+  readonly idleMs: number;
+  remainingLockMs(): number;
+  signIn(username: string, password: string): Promise<AuthSignInResult>;
+  signOut(reason?: AuthLockReason, broadcast?: boolean): Promise<void>;
+  wipeAll(): Promise<void>;
+  touch(): void;
+}
+
 
