@@ -1452,6 +1452,84 @@ test('bootMatchScreen sau khi mở lại kho (resume(true)): nhịp Live cập n
   }
 });
 
+test('prefs.unlock đang giải mã không được ghi đè cache/last hay xoá bản mã mới vừa ghi bằng prefs.set', async t => {
+  const prevStorage = globalThis.localStorage;
+  const key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+  const oldModeCipher = await encryptText(key, 'nen.mode', '"live"');
+  const keepCipher = await encryptText(key, 'nen.keep', '"ok"');
+  const corruptCipher = 'v1:AAAAAAAAAAAAAAAA.AAAAAAAAAAAAAAAAAAAAAA==';
 
+  const store = makeStorage({
+    'nen.mode': oldModeCipher,
+    'nen.ahead': corruptCipher,
+    'nen.keep': keepCipher,
+    'nen.dead': corruptCipher,
+  });
+  globalThis.localStorage = /** @type {Storage} */ (/** @type {unknown} */ (store));
 
+  /** @type {() => void} */
+  let releaseDecrypt = () => {};
+  const decryptGate = new Promise(resolve => { releaseDecrypt = () => resolve(undefined); });
+  let inFlightDecrypts = 0;
+  const origDecrypt = crypto.subtle.decrypt.bind(crypto.subtle);
+  const decryptMock = t.mock.method(
+    crypto.subtle,
+    'decrypt',
+    async (/** @type {Parameters<SubtleCrypto['decrypt']>} */ ...args) => {
+      inFlightDecrypts++;
+      await decryptGate;
+      return origDecrypt(...args);
+    },
+  );
 
+  try {
+    const unlocking = prefs.unlock(key);
+    assert.equal(inFlightDecrypts, 4, 'unlock phải khởi chạy giải mã cho cả 4 khoá v1:');
+
+    // Ghi đè đồng thời trước khi các tác vụ giải mã cũ hoàn tất (và đợi bản mã mới ghi xong xuống localStorage).
+    prefs.set('mode', 'photo');
+    prefs.set('ahead', 42);
+    await prefs.flush();
+    assert.ok(store.map.get('nen.ahead')?.startsWith('v1:'), 'bản mã mới của nen.ahead phải đã được lưu');
+
+    // Nhả cổng giải mã cũ để xác minh unlock không ghi đè cache/last hay xoá bản mã mới.
+    releaseDecrypt();
+    await unlocking;
+    await prefs.flush();
+
+    assert.equal(
+      prefs.get('mode', v => v === 'photo' || v === 'live', 'live'),
+      'photo',
+      'bản giải mã cũ không được ghi đè giá trị mode mới trong bộ nhớ đệm',
+    );
+    assert.equal(
+      prefs.get('ahead', v => typeof v === 'number', 0),
+      42,
+      'bản mã hỏng cũ không được làm mất giá trị ahead mới trong bộ nhớ đệm',
+    );
+    assert.ok(
+      store.map.get('nen.ahead')?.startsWith('v1:'),
+      'bản mã hỏng cũ không được gọi localStorage.removeItem xoá mất bản mã mới của nen.ahead',
+    );
+    assert.equal(prefs.get('keep', v => typeof v === 'string', ''), 'ok', 'khoá hợp lệ không bị sửa phải giải mã bình thường');
+    assert.equal(store.map.has('nen.dead'), false, 'khoá hỏng không bị ghi mới vẫn phải được dọn sạch');
+
+    // Khôi phục decrypt thật rồi khoá/mở lại để xác minh dữ liệu lưu trên đĩa còn nguyên vẹn.
+    decryptMock.mock.restore();
+    prefs.lock();
+    await prefs.unlock(key);
+    assert.equal(prefs.get('mode', v => v === 'photo' || v === 'live', 'live'), 'photo');
+    assert.equal(prefs.get('ahead', v => typeof v === 'number', 0), 42);
+
+    // Xác minh last cũng không bị lệch: ghi lại 'live' sau khi đã là 'photo' phải thật sự lưu xuống đĩa.
+    prefs.set('mode', 'live');
+    await prefs.flush();
+    prefs.lock();
+    await prefs.unlock(key);
+    assert.equal(prefs.get('mode', v => v === 'photo' || v === 'live', 'photo'), 'live');
+  } finally {
+    releaseDecrypt();
+    prefs.lock();
+    globalThis.localStorage = prevStorage;
+  }
+});

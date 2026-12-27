@@ -46,11 +46,15 @@ export async function unlock(key) {
     }
   } catch { /* chế độ riêng tư */ }
 
+  // Bỏ qua khoá đã sang kỷ nguyên khác hoặc đã có lượt ghi mới hơn trong lúc đang giải mã.
+  /** @param {string} k */
+  const stale = k => atEpoch !== epoch || seqs.has(k);
+
   await Promise.all(entries.map(async ([k, raw]) => {
     const full = `${PREFIX}${k}`;
     if (raw.startsWith(VAULT_PREFIX)) {
       const plain = await decryptText(key, full, raw);
-      if (atEpoch !== epoch) return;
+      if (stale(k)) return;
       if (plain === null) {
         try { localStorage.removeItem(full); } catch { /* bỏ qua */ }
         return;
@@ -61,11 +65,12 @@ export async function unlock(key) {
     }
     try {
       const normalized = JSON.stringify(/** @type {unknown} */ (JSON.parse(raw)));
-      if (normalized === undefined || atEpoch !== epoch) return;
+      if (normalized === undefined || stale(k)) return;
       cache.set(k, normalized);
       last.set(k, normalized);
       writeEncrypted(k, normalized, key, atEpoch);
     } catch {
+      if (stale(k)) return;
       try { localStorage.removeItem(full); } catch { /* bỏ qua */ }
     }
   }));
