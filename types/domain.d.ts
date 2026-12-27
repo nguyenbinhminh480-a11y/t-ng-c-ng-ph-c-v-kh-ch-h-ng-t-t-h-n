@@ -897,5 +897,5 @@ interface PrewarmedMatchData {
   reader: WorkerPoolLike & { stop(): void };
   openBlock: (part: BlockPart, spans: BlockCutSpan[]) => Promise<BlockCutResult>;
   stores: Record<string, StoreLike>;
-  feeds: { of(asset: string, tf: string): LiveFeedLike };
+  feeds: { of(asset: string, tf: string): LiveFeedLike; destroy?: () => void };
 }

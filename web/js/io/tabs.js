@@ -21,10 +21,22 @@ function channel() {
   } catch { line = null; }
   return line;
 }
-/** @param {string} topic @param {(body: unknown) => void} f */
+/** @param {string} topic @param {(body: unknown) => void} f @returns {() => void} */
 export function hear(topic, f) {
   channel();
   ears.set(topic, [...ears.get(topic) ?? [], f]);
+  let active = true;
+  return () => {
+    if (!active) return;
+    active = false;
+    const list = ears.get(topic);
+    if (!list) return;
+    const idx = list.indexOf(f);
+    if (idx < 0) return;
+    const next = [...list.slice(0, idx), ...list.slice(idx + 1)];
+    if (next.length) ears.set(topic, next);
+    else ears.delete(topic);
+  };
 }
 /** @param {string} topic @param {unknown} [body] */
 export function say(topic, body) {
