@@ -1,4 +1,4 @@
-// Điểm vào của trang: dựng cổng đăng nhập bảo mật trước, tải trước dữ liệu công khai ở nền khi nhập và chỉ mở giao diện chính sau khi xác thực thành công.
+// Điểm vào: dựng cổng đăng nhập, khoá phóng to di động, tải trước nền và mở giao diện chính sau xác thực.
 import * as edition from './io/edition.js';
 import { hidden, thrifty } from './io/page.js';
 import * as prefs from './io/prefs.js';
@@ -6,49 +6,31 @@ import { script } from './io/trust.js';
 import { AuthService } from './service/auth.js';
 import { oops } from './service/journal.js';
 import { AuthGate } from './ui/auth-gate.js';
+import { lockMobileZoom } from './ui/dom.js';
 
-const worker = {
-  url: script('js/worker.js'),
-  here: async () => (await import('./service/jobs.js')).run,
-};
+lockMobileZoom();
+
+const worker = { url: script('js/worker.js'), here: async () => (await import('./service/jobs.js')).run };
 const dataUrl = new URL('../data/', import.meta.url);
 const demo = async () => {
-  try {
-    const res = await fetch(new URL('../sample.webp', import.meta.url));
-    return res.ok ? await res.blob() : null;
-  } catch {
-    return null;
-  }
+  try { const res = await fetch(new URL('../sample.webp', import.meta.url)); return res.ok ? await res.blob() : null; }
+  catch { return null; }
 };
 const free = () => (thrifty() ? 0 : 5e6);
 
-/** @type {{ stop: () => void, resume: (reopen: boolean) => void } | null} */
-let runtime = null;
-let needsReopen = false;
-let settled = false;
-let intentSeen = false;
-/** @type {Promise<typeof import('./ui/match-screen.js')> | null} */
-let matchModPromise = null;
-/** @type {Promise<PrewarmedMatchData> | null} */
-let prewarmPromise = null;
+/** @type {{ stop: () => void, resume: (reopen: boolean) => void } | null} */ let runtime = null;
+let needsReopen = false, settled = false, intentSeen = false;
+/** @type {Promise<typeof import('./ui/match-screen.js')> | null} */ let matchModPromise = null;
+/** @type {Promise<PrewarmedMatchData> | null} */ let prewarmPromise = null;
 
-function loadMatchModule() {
-  return matchModPromise ??= import('./ui/match-screen.js').catch(err => {
-    matchModPromise = null;
-    throw err;
-  });
-}
+const loadMatchModule = () => (matchModPromise ??= import('./ui/match-screen.js').catch(err => { matchModPromise = null; throw err; }));
 
 function startPrewarm() {
   if (!settled || runtime || auth.remainingLockMs() > 0) return null;
   if (!prewarmPromise) {
     prewarmPromise = loadMatchModule()
       .then(mod => mod.prewarmMatchData({ worker, dataUrl, prefetchLive: !thrifty() && !hidden() }))
-      .catch(err => {
-        prewarmPromise = null;
-        throw err;
-      });
-    // Không hiện lỗi tải trước ở màn hình đăng nhập; nếu có lỗi tạm thời, bootMatchScreen sẽ tự mở lại sau khi đăng nhập.
+      .catch(err => { prewarmPromise = null; throw err; });
     prewarmPromise.catch(() => {});
   }
   return prewarmPromise;
@@ -57,24 +39,17 @@ function startPrewarm() {
 addEventListener('error', e => oops(e.error ?? e.message, 'trang'));
 addEventListener('unhandledrejection', e => oops(e.reason, 'trang'));
 
-/** @type {AuthGate | null} */
-let gate = null;
+/** @type {AuthGate | null} */ let gate = null;
 const auth = new AuthService({
   onLock: reason => {
     runtime?.stop();
-    if (reason === 'wipe') {
-      needsReopen = true;
-      prewarmPromise = null;
-    }
+    if (reason === 'wipe') { needsReopen = true; prewarmPromise = null; }
     gate?.lock(reason);
   },
 });
 
 gate = new AuthGate(auth, {
-  onIntent: () => {
-    intentSeen = true;
-    startPrewarm();
-  },
+  onIntent: () => { intentSeen = true; startPrewarm(); },
   onUnlock: () => {
     if (!runtime) return;
     const reopen = needsReopen;
@@ -86,9 +61,7 @@ gate = new AuthGate(auth, {
 window.started?.();
 await edition.settle();
 settled = true;
-edition.keep(() => {
-  void import('./ui/fresh.js').then(({ offer }) => offer(edition.swap)).catch(() => {});
-}).catch(() => {});
+edition.keep(() => { void import('./ui/fresh.js').then(({ offer }) => offer(edition.swap)).catch(() => {}); }).catch(() => {});
 
 if (intentSeen) {
   startPrewarm();
@@ -96,9 +69,7 @@ if (intentSeen) {
   const schedule = typeof requestIdleCallback === 'function'
     ? (/** @type {() => void} */ fn) => requestIdleCallback(fn, { timeout: 600 })
     : (/** @type {() => void} */ fn) => setTimeout(fn, 120);
-  schedule(() => {
-    if (!runtime && !auth.signedIn) startPrewarm();
-  });
+  schedule(() => { if (!runtime && !auth.signedIn) startPrewarm(); });
 }
 
 await gate.waitUnlock();
@@ -107,14 +78,9 @@ const pendingPrewarm = prewarmPromise;
 prewarmPromise = null;
 const { bootMatchScreen } = await loadMatchModule();
 runtime = await bootMatchScreen({
-  prefs,
-  demo,
-  free,
-  worker,
-  dataUrl,
+  prefs, demo, free, worker, dataUrl,
   rescue: edition.rescue,
   isSignedIn: () => auth.signedIn,
   prewarmed: pendingPrewarm,
   onOnline: cb => addEventListener('online', cb),
 });
-

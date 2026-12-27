@@ -1,0 +1,107 @@
+// Hợp đồng và sổ đăng ký động cơ phân tích thuần hàm (nền móng mở rộng AI độc quyền).
+import { OHLC } from './candles.js';
+import { LEAD, NAMES, differ } from './context.js';
+import { scan } from './match.js';
+import { CTX_LEN, MIN_LEN, prepare, score } from './score.js';
+
+const { OPEN, HIGH, LOW, CLOSE, STRIDE } = OHLC;
+const ID_RE = /^[a-z0-9][a-z0-9._-]{1,47}$/;
+const EPS = 1e-12;
+const FNS = /** @type {const} */ (['extractFeatures', 'prepare', 'scan', 'score', 'leadBars', 'explainMisses']);
+
+export const ENGINE_SCHEMA_VERSION = 1;
+export const DEFAULT_ENGINE_ID = 'ohlc-hybrid-v1';
+export const FEATURE_VECTOR_DIMS = 6;
+
+/** @param {number} v */
+const finite = v => (Number.isFinite(v) ? v : 0);
+
+/** Vector đặc trưng 6 chiều bất biến tỷ lệ, không nhìn trước.
+ * @param {PriceSeries} px @param {ContextMeta | null} [meta] @returns {FeatureVector} */
+export function extractFeatures(px, meta = null) {
+  const n = px.length / STRIDE;
+  if (!Number.isInteger(n) || n < MIN_LEN) throw new RangeError(`Mẫu đặc trưng cần ít nhất ${MIN_LEN} nến`);
+  let sumRange = 0, sumBody = 0, sumUp = 0, sumLow = 0, sumPath = 0, lastRange = 0;
+  for (let i = 0; i < px.length; i += STRIDE) {
+    const o = px[i + OPEN] ?? 0, h = px[i + HIGH] ?? 0, l = px[i + LOW] ?? 0, c = px[i + CLOSE] ?? 0;
+    const r = Math.max(0, h - l), top = o > c ? o : c, bot = o > c ? c : o, body = c - o;
+    sumRange += r; lastRange = r; sumPath += Math.abs(body);
+    if (r > EPS) { sumBody += body / r; sumUp += Math.max(0, h - top) / r; sumLow += Math.max(0, bot - l) / r; }
+  }
+  const meanRange = sumRange / n, netMove = (px[px.length - 1] ?? 0) - (px[OPEN] ?? 0);
+  const values = Float64Array.of(
+    meanRange > EPS ? finite(netMove / (n * meanRange)) : 0,
+    finite(sumBody / n),
+    finite(sumUp / n),
+    finite(sumLow / n),
+    sumPath > EPS ? finite(Math.abs(netMove) / sumPath) : 0,
+    meta && Number.isFinite(meta.rel) && meta.rel > 0 ? meta.rel : (meanRange > EPS ? finite(lastRange / meanRange) : 0),
+  );
+  let normSq = 0;
+  for (let i = 0; i < FEATURE_VECTOR_DIMS; i++) normSq += (values[i] ?? 0) ** 2;
+  return Object.freeze({ schema: ENGINE_SCHEMA_VERSION, bars: n, values, normL2: Math.sqrt(normSq) });
+}
+
+/** @type {AnalysisEngineSpec} */
+const defaultSpec = {
+  id: DEFAULT_ENGINE_ID,
+  version: '1.0.0',
+  schema: ENGINE_SCHEMA_VERSION,
+  capabilities: Object.freeze({ wasm: true, contextSignals: NAMES.length, featureDims: FEATURE_VECTOR_DIMS }),
+  extractFeatures,
+  prepare,
+  scan,
+  score,
+  leadBars: (q, hasAround) => Math.max(q.weight > 0 && q.rel > 0 ? CTX_LEN : 0, hasAround ? LEAD + 1 - q.n : 0),
+  explainMisses: (q, px, endIndex, where) => (q.aim && where ? differ(q.aim, px, endIndex, where) : undefined),
+};
+export const DEFAULT_ENGINE = Object.freeze(defaultSpec);
+
+/** @param {AnalysisEngineSpec} spec @returns {AnalysisEngineSpec} */
+function validateSpec(spec) {
+  if (!spec || typeof spec !== 'object' || !ID_RE.test(spec.id)) throw new RangeError('Mã định danh động cơ phân tích không hợp lệ');
+  if (typeof spec.version !== 'string' || !spec.version.trim() || spec.schema !== ENGINE_SCHEMA_VERSION) {
+    throw new RangeError('Phiên bản hoặc lược đồ động cơ phân tích không khớp');
+  }
+  for (const fn of FNS) if (typeof spec[fn] !== 'function') throw new TypeError(`Động cơ phân tích thiếu hàm bắt buộc: ${fn}`);
+  return Object.isFrozen(spec) && Object.isFrozen(spec.capabilities)
+    ? spec
+    : Object.freeze({ ...spec, capabilities: Object.freeze({ ...spec.capabilities }) });
+}
+
+/** @param {readonly AnalysisEngineSpec[]} [initial] @returns {EngineRegistryLike} */
+export function createEngineRegistry(initial = [DEFAULT_ENGINE]) {
+  /** @type {Map<string, AnalysisEngineSpec>} */
+  const map = new Map();
+  /** @param {AnalysisEngineSpec} spec */
+  const register = spec => {
+    const clean = validateSpec(spec);
+    if (map.has(clean.id)) throw new Error(`Động cơ phân tích đã tồn tại: ${clean.id}`);
+    map.set(clean.id, clean);
+    return clean;
+  };
+  for (const item of initial) register(item);
+  /** @type {EngineRegistryLike} */
+  const api = { register, get: id => map.get(id) ?? null, has: id => map.has(id), list: () => Object.freeze([...map.values()]) };
+  return Object.freeze(api);
+}
+
+export const defaultEngineRegistry = createEngineRegistry();
+
+/** @param {string} [id] @param {EngineRegistryLike} [registry] @returns {AnalysisEngineSpec} */
+export function resolveEngine(id = DEFAULT_ENGINE_ID, registry = defaultEngineRegistry) {
+  const found = registry.get(id);
+  if (!found) throw new Error(`Không tìm thấy động cơ phân tích: ${id}`);
+  return found;
+}
+
+/** @param {AnalysisEngineSpec} engine @param {{ fast?: boolean | undefined, total: number, hits: number }} stats @returns {EngineRunMeta} */
+export const summarizeEngineRun = (engine, { fast, total, hits }) => Object.freeze({
+  id: engine.id,
+  version: engine.version,
+  schema: engine.schema,
+  accelerated: Boolean(fast),
+  candidatesScanned: total,
+  hitsReturned: hits,
+  featureDims: engine.capabilities.featureDims,
+});

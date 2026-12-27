@@ -18,8 +18,7 @@ const PHOTO_LABEL = 'đọc ảnh';
 const SETTLE_MS = 600;
 const PHOTO_CHUNK_RE = /^\.\/(?:photo-sample|chunks\/photo-sample-[\w-]+)\.js$/;
 
-/** Nạp mô-đun đọc ảnh; khi thử lại sau lỗi mạng gắn ?r=N để vượt cache lỗi của trình duyệt.
- * @param {number} attempt @returns {Promise<{ PhotoSample: PhotoSampleCtor }>} */
+/** @param {number} attempt @returns {Promise<{ PhotoSample: PhotoSampleCtor }>} */
 function loadPhotoModule(attempt) {
   if (!attempt) return import('./photo-sample.js');
   const raw = document.querySelector?.('script[data-photo]')?.getAttribute('data-photo') ?? '';
@@ -28,17 +27,8 @@ function loadPhotoModule(attempt) {
   return /** @type {Promise<{ PhotoSample: PhotoSampleCtor }>} */ (import(url.href));
 }
 
-/** Nguồn ảnh rỗng dùng trước khi người dùng mở chế độ ảnh (Null Object Pattern). @type {PhotoSourceLike} */
-const UNOPENED_PHOTO = {
-  blank: true,
-  filled: false,
-  ready: false,
-  err: null,
-  summary: '',
-  show() {},
-  quit: () => false,
-  take: () => null,
-};
+/** @type {PhotoSourceLike} */
+const UNOPENED_PHOTO = { blank: true, filled: false, ready: false, err: null, summary: '', show() {}, quit: () => false, take: () => null };
 
 export class MatchScreen {
   /** @type {PrefsLike} */ #prefs;
@@ -309,8 +299,7 @@ export class MatchScreen {
 const PREWARM_ASSET = 'BTC';
 const PREWARM_TF = '5m';
 
-/** Tạo cặp worker pool khởi tạo lười (chưa mở Web Worker cho tới khi cần) và hàm cắt khối nến dùng chung.
- * @param {PoolOpts} worker */
+/** @param {PoolOpts} worker */
 function createPools(worker) {
   const cores = navigator.hardwareConcurrency || 2;
   const pool = new Pool(Math.min(4, (navigator.deviceMemory ?? 8) <= 2 ? 1 : cores - 1), { ...worker, rescue: true });
@@ -321,23 +310,16 @@ function createPools(worker) {
   return { pool, reader, openBlock };
 }
 
-/** Tải trước dữ liệu công khai (danh mục kho nến, chỉ mục bộ đệm máy và tùy chọn 1 lượt nến BTC/5m)
- * trong lúc người dùng nhập thông tin đăng nhập. Không đọc tùy chọn mã hoá, không mở Web Worker và không chạm DOM.
- * @param {{ worker: PoolOpts, dataUrl: URL, prefetchLive?: boolean }} cfg
- * @returns {Promise<PrewarmedMatchData>} */
+/** @param {{ worker: PoolOpts, dataUrl: URL, prefetchLive?: boolean }} cfg @returns {Promise<PrewarmedMatchData>} */
 export async function prewarmMatchData({ worker, dataUrl, prefetchLive = false }) {
   const { pool, reader, openBlock } = createPools(worker);
   const stores = await Store.open(dataUrl, TFS, openBlock);
   const feeds = new Feeds(stores);
-  if (prefetchLive && stores[PREWARM_ASSET]) {
-    // Khởi động một lượt lấy nến công khai không chặn để đồng bộ đồng hồ Binance và làm nóng mẫu mặc định.
-    void feeds.of(PREWARM_ASSET, PREWARM_TF).poll().catch(() => undefined);
-  }
+  if (prefetchLive && stores[PREWARM_ASSET]) void feeds.of(PREWARM_ASSET, PREWARM_TF).poll().catch(() => undefined);
   return { pool, reader, openBlock, stores, feeds };
 }
 
-/** Khởi chạy toàn bộ cụm màn hình chính, kho nến và nến trực tiếp sau khi phiên đã đăng nhập.
- * @param {{ prefs: MatchScreenOpts['prefs'], demo: () => Promise<Blob | null>, free: () => number, worker: PoolOpts, dataUrl: URL, rescue: () => Promise<boolean>, isSignedIn: () => boolean, prewarmed?: Promise<PrewarmedMatchData> | null, onOnline?: (cb: () => void) => void }} cfg */
+/** @param {{ prefs: MatchScreenOpts['prefs'], demo: () => Promise<Blob | null>, free: () => number, worker: PoolOpts, dataUrl: URL, rescue: () => Promise<boolean>, isSignedIn: () => boolean, prewarmed?: Promise<PrewarmedMatchData> | null, onOnline?: (cb: () => void) => void }} cfg */
 export async function bootMatchScreen({ prefs, demo, free, worker, dataUrl, rescue, isSignedIn, prewarmed = null, onOnline }) {
   /** @type {PrewarmedMatchData | null} */
   let pendingWarm = prewarmed ? await prewarmed.catch(() => null) : null;

@@ -16,15 +16,13 @@ export class Results {
   /** @type {AbortController | null} */ #stop = null;
   /** @type {FoundPayload | null} */ #latest = null;
   #drawn = 0;
-  #view = new View(); // mọi hình chung một khung nhìn, nên vuốt một hình thì cả 20 đoạn cùng tới chỗ đó để so
-  #span = ''; // khung nhìn đó thuộc về đoạn dài mấy nến
+  #view = new View();
+  #span = '';
+  /** @type {HTMLCanvasElement[]} */ #canvases = [];
   /** @type {DisplayedFound | null} */ found = null;
 
   constructor() {
-    // Chỉ bề ngang mới làm hình đổi. Danh sách vừa thay hay vừa hiện lại thì trình duyệt cũng báo đổi khổ, mà hình đã vẽ đúng khổ đó rồi.
-    new ResizeObserver(() => {
-      if ($('hits').clientWidth !== this.#drawn) this.paint();
-    }).observe($('hits'));
+    new ResizeObserver(() => { if ($('hits').clientWidth !== this.#drawn) this.paint(); }).observe($('hits'));
     steer($('hits'), this.#view, { foot: FOOT, paint: moving => this.paint(moving) });
   }
 
@@ -69,6 +67,7 @@ export class Results {
     this.#stop = null;
     this.#latest = null;
     this.found = null;
+    this.#canvases = [];
     $('hits').replaceChildren();
     $('empty-hits').hidden = true;
     $('empty-hits').textContent = '';
@@ -86,7 +85,9 @@ export class Results {
     $('empty-hits').hidden = hits.length > 0;
     $('empty-hits').textContent = hits.length ? '' : 'Không có đoạn nào giống. Thử rút ngắn mẫu, thêm đồng hoặc thêm khung.';
     const known = this.#drawSigns();
-    $('hits').replaceChildren(...hits.map(x => buildRow(x, n, known)));
+    const list = $('hits');
+    list.replaceChildren(...hits.map(x => buildRow(x, n, known)));
+    this.#canvases = [...list.querySelectorAll('canvas')];
     this.paint();
   }
 
@@ -108,18 +109,24 @@ export class Results {
     if (!this.found) return;
     const { hits, n, sample } = this.found;
     const list = $('hits');
-    const all = [...list.querySelectorAll('canvas')];
-    /** @param {HTMLCanvasElement} canvas */
-    const near = canvas => {
-      const { top, bottom, height } = canvas.getBoundingClientRect();
-      return bottom > -height && top < innerHeight + height;
-    };
-    this.#drawn = list.clientWidth;
-    list.classList.toggle('long', (all[0]?.clientWidth ?? NaN) / (n + (hits[0]?.ahead ?? NaN)) < CLEAR);
-    all.forEach((canvas, idx) => {
+    const all = this.#canvases;
+    const width = list.clientWidth;
+    const firstW = all[0]?.clientWidth ?? NaN;
+    /** @type {Array<[HTMLCanvasElement, DisplayHit]>} */
+    const todo = [];
+    for (let idx = 0; idx < all.length; idx++) {
+      const canvas = all[idx];
       const hit = hits[idx];
-      if (hit && canvas.clientWidth && (!moving || near(canvas))) drawHit(canvas, hit, sample, this.#view);
-    });
+      if (!canvas || !hit || !canvas.clientWidth) continue;
+      if (moving) {
+        const { top, bottom, height } = canvas.getBoundingClientRect();
+        if (!(bottom > -height && top < innerHeight + height)) continue;
+      }
+      todo.push([canvas, hit]);
+    }
+    this.#drawn = width;
+    list.classList.toggle('long', firstW / (n + (hits[0]?.ahead ?? NaN)) < CLEAR);
+    for (const [canvas, hit] of todo) drawHit(canvas, hit, sample, this.#view);
   }
 }
 

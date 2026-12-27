@@ -266,3 +266,77 @@ test('tabs.hear cô lập ngoại lệ từng hàm nghe trên cùng chủ đề 
     globalThis.BroadcastChannel = oldBC;
   }
 });
+
+test('core/engine: trích xuất vector đặc trưng bất biến tỷ lệ, kiểm định chặt sổ đăng ký động cơ AI và nối thông service/jobs + search', async () => {
+  const {
+    DEFAULT_ENGINE, DEFAULT_ENGINE_ID, ENGINE_SCHEMA_VERSION, FEATURE_VECTOR_DIMS,
+    createEngineRegistry, extractFeatures, resolveEngine, summarizeEngineRun,
+  } = await import('../web/js/core/engine.js');
+  const { run } = await import('../web/js/service/jobs.js');
+  const { search } = await import('../web/js/service/search.js');
+
+  // 1. Vector đặc trưng 6 chiều bất biến tỷ lệ, hữu hạn tuyệt đối, không nhìn trước.
+  const basePx = Int32Array.of(100, 115, 95, 110, 110, 125, 105, 120, 120, 132, 118, 128);
+  const scaledPx = Int32Array.from(basePx, v => v * 10);
+  const f1 = extractFeatures(basePx);
+  const f2 = extractFeatures(scaledPx);
+  assert.equal(f1.schema, ENGINE_SCHEMA_VERSION);
+  assert.equal(f1.bars, 3);
+  assert.equal(f1.values.length, FEATURE_VECTOR_DIMS);
+  assert.equal(Object.isFrozen(f1), true);
+  for (let i = 0; i < FEATURE_VECTOR_DIMS; i++) {
+    assert.ok(Number.isFinite(f1.values[i]), `đặc trưng[${i}] phải hữu hạn`);
+    assert.ok(Math.abs(f1.values[i] - f2.values[i]) < 1e-12, `đặc trưng[${i}] phải bất biến khi nhân tỷ lệ giá`);
+  }
+  const flatFeat = extractFeatures([100, 100, 100, 100]);
+  assert.deepEqual([...flatFeat.values], [0, 0, 0, 0, 0, 0]);
+  assert.throws(() => extractFeatures([]), RangeError);
+
+  // 2. Sổ đăng ký động cơ cô lập kiểm định chặt hợp đồng và đóng băng.
+  const reg = createEngineRegistry();
+  assert.equal(reg.has(DEFAULT_ENGINE_ID), true);
+  assert.equal(resolveEngine(undefined, reg), DEFAULT_ENGINE);
+  assert.throws(() => resolveEngine('khong-ton-tai', reg), /Không tìm thấy động cơ phân tích/);
+  assert.throws(() => reg.register({ ...DEFAULT_ENGINE }), /đã tồn tại/);
+  assert.throws(() => reg.register({ ...DEFAULT_ENGINE, id: 'BAD ID!' }), RangeError);
+  assert.throws(() => reg.register({ ...DEFAULT_ENGINE, id: 'custom-v2', schema: 999 }), RangeError);
+
+  const custom = reg.register({ ...DEFAULT_ENGINE, id: 'proprietary-ai-v2', version: '2.0.0', capabilities: { wasm: false, contextSignals: 13, featureDims: 6 } });
+  assert.equal(Object.isFrozen(custom), true);
+  assert.equal(resolveEngine('proprietary-ai-v2', reg).version, '2.0.0');
+
+  const meta = summarizeEngineRun(custom, { fast: false, total: 1000, hits: 5 });
+  assert.equal(Object.isFrozen(meta), true);
+  assert.deepEqual(meta, {
+    id: 'proprietary-ai-v2', version: '2.0.0', schema: ENGINE_SCHEMA_VERSION,
+    accelerated: false, candidatesScanned: 1000, hitsReturned: 5, featureDims: FEATURE_VECTOR_DIMS,
+  });
+
+  // 3. service/jobs và service/search đi qua hợp đồng động cơ, từ chối engineId lạ và trả SearchResult.engine bất biến.
+  const blockPx = Int32Array.from([...basePx, ...basePx, ...basePx]);
+  const idle = new Uint8Array(blockPx.length / 4);
+  const jobRes = await run({
+    op: 'scan',
+    args: [{ raw: { n: 9, px: blockPx, idle }, sample: basePx, starts: 7, keep: 3, floor: 0, aheads: [] }],
+  });
+  assert.ok(jobRes.hits.length > 0);
+  await assert.rejects(
+    run({ op: 'scan', args: [{ raw: { n: 9, px: blockPx, idle }, sample: basePx, starts: 7, keep: 3, floor: 0, aheads: [], engineId: 'unknown-ai' }] }),
+    /Không tìm thấy động cơ phân tích/,
+  );
+
+  const fakeStore = {
+    asset: 'BTC', block: 100, overlap: 10, built: 1, shelf: null,
+    refresh: async () => {},
+    jobs: () => [],
+    slot: () => 10, count: () => 10, size: () => 10, tf: {},
+  };
+  const searchRes = await search([{ store: fakeStore, tf: '5m' }], { stop() {}, run: async () => jobRes }, basePx, () => {});
+  assert.equal(searchRes.engine?.id, DEFAULT_ENGINE_ID);
+  assert.equal(searchRes.engine?.schema, ENGINE_SCHEMA_VERSION);
+  assert.equal(Object.isFrozen(searchRes.engine), true);
+  await assert.rejects(
+    search([{ store: fakeStore, tf: '5m' }], { stop() {}, run: async () => jobRes }, basePx, () => {}, undefined, { engineId: 'unknown-ai' }),
+    /Không tìm thấy động cơ phân tích/,
+  );
+});

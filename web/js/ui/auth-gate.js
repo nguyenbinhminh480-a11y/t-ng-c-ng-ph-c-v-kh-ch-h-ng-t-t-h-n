@@ -5,6 +5,7 @@ import { bindPopover, closePopovers } from './popover.js';
 
 const ACTIVITY_THROTTLE_MS = 5000;
 const SCRUB_CANVASES = ['lv-chart', 'shot', 'loupe'];
+const BOT_ERR = 'Yêu cầu đăng nhập bị từ chối do thao tác tự động không hợp lệ.';
 
 export function scrubCanvases() {
   if (typeof HTMLCanvasElement !== 'function') return;
@@ -213,8 +214,8 @@ export class AuthGate {
     if (!trusted || Boolean(trapIn && trapIn.value.trim().length > 0)) {
       if (trapIn) trapIn.value = '';
       passIn.value = '';
-      const res = this.#auth.recordStrike?.() ?? { ok: false, message: 'Yêu cầu đăng nhập bị từ chối do thao tác tự động không hợp lệ.' };
-      put(errBox, res.message ?? 'Yêu cầu đăng nhập bị từ chối do thao tác tự động không hợp lệ.');
+      const res = this.#auth.recordStrike?.() ?? { ok: false, message: BOT_ERR };
+      put(errBox, res.message ?? BOT_ERR);
       hide(errBox, false);
       if (res.lockedMs && res.lockedMs > 0) this.#syncLockCountdown();
       return;
