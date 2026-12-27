@@ -8,35 +8,60 @@ const FALLBACK = {
   dark: { '--bg': '#000000', '--panel': '#0a0a0c', '--veil': '#17171b', '--ink': '#f5f5f7', '--soft': '#8e929b', '--line': '#202026', '--line-hi': '#35353e', '--up': '#00c087', '--down': '#f6465d' },
   light: { '--bg': '#f4f5f7', '--panel': '#ffffff', '--veil': '#eceef2', '--ink': '#0d0e11', '--soft': '#525864', '--line': '#dfe2e8', '--line-hi': '#bfc5cf', '--up': '#008a64', '--down': '#d92d43' },
 };
-/** Màu đã phân giải theo giao diện: đọc thẳng màu cụ thể (tránh lỗi cache 1 phần tử trên iOS WebKit), có lớp dự phòng chắc chắn. @param {readonly string[]} names */
-export function ink(names) {
-  const root = getComputedStyle(document.documentElement);
-  const pal = FALLBACK[document.documentElement.dataset['theme'] === 'light' ? 'light' : 'dark']; // như style.css: chỉ data-theme mới đổi nền, máy để nền sáng thì trang vẫn tối
-  const raw = names.map(n => root.getPropertyValue(n).trim() || pal[n] || '');
-  if (raw.every(v => PLAIN.test(v))) return raw;
-  const probes = names.map((n, i) => {
-    if (PLAIN.test(raw[i] ?? '')) return null;
-    const el = document.createElement('i'); el.style.color = `var(${n})`; return el;
-  });
-  const live = probes.filter(el => el !== null);
-  document.body.append(...live);
-  const out = raw.map((v, i) => (probes[i] ? getComputedStyle(probes[i]).color : v) || pal[names[i] ?? ''] || '#f5f5f7');
-  for (const el of live) el.remove();
-  return out;
+/** @type {Element | null} */
+let inkEl = null;
+/** @type {typeof getComputedStyle | null} */
+let inkFn = null;
+let inkKey = '';
+/** @type {Map<string, string>} */
+const inkCache = new Map();
+
+/** Xoá bộ nhớ đệm màu CSS (gọi khi người dùng đổi giao diện tối/sáng). */
+export function resetInk() {
+  inkEl = null;
+  inkFn = null;
+  inkKey = '';
+  inkCache.clear();
 }
-// Màu vẽ đè lên ảnh chart: phải nổi trên ảnh nền sáng lẫn nền tối, nên không đổi theo giao diện.
-export const MARKS = { read: '#d400d4', guess: '#ff8a00', chosen: '#101214', text: '#fff', dim: 'rgba(16,18,20,.5)' };
-export const FONT = '13px Inter, sans-serif';
-/** Khung của một nến đọc được, vẽ lên ảnh hoặc lên kính phóng to. wide: bề rộng thân; k: tỉ lệ; (ox, oy): góc trên trái; line: nét dày mấy điểm.
- * @param {CanvasRenderingContext2D} g @param {ReadChartCandle} c @param {number} wide @param {{ k: number, ox?: number, oy?: number, line?: number }} opts */
-export function outline(g, c, wide, { k, ox = 0, oy = 0, line = 1 }) {
-  const x = (c.x - ox) * k;
-  /** @param {number} v */
-  const y = v => (-v - oy) * k;
-  const bw = Math.max(2, wide * k), top = Math.max(c.o, c.c), bot = Math.min(c.o, c.c);
-  g.strokeStyle = c.guess ? MARKS.guess : MARKS.read; g.lineWidth = line;
-  g.beginPath(); g.moveTo(x, y(c.h)); g.lineTo(x, y(top)); g.moveTo(x, y(bot)); g.lineTo(x, y(c.l)); g.stroke();
-  g.strokeRect(x - bw / 2, y(top), bw, Math.max(1, y(bot) - y(top)));
+
+/** Màu đã phân giải theo giao diện: đệm theo (theme, forced-colors) để tránh gọi getComputedStyle lặp lại khi vuốt hay vẽ 20 kết quả. @param {readonly string[]} names */
+export function ink(names) {
+  const el = document.documentElement;
+  const theme = el.dataset['theme'] === 'light' ? 'light' : 'dark'; // như style.css: chỉ data-theme mới đổi nền, máy để nền sáng thì trang vẫn tối
+  const forced = globalThis.matchMedia?.('(forced-colors: active)')?.matches ? '1' : '0';
+  const key = `${theme}:${forced}`;
+  if (el !== inkEl || getComputedStyle !== inkFn || key !== inkKey) {
+    inkEl = el;
+    inkFn = getComputedStyle;
+    inkKey = key;
+    inkCache.clear();
+  }
+  const missing = names.filter(n => !inkCache.has(n));
+  if (missing.length) {
+    const root = getComputedStyle(el);
+    const pal = FALLBACK[theme];
+    const raw = missing.map(n => root.getPropertyValue(n).trim() || pal[n] || '');
+    if (raw.every(v => PLAIN.test(v))) {
+      for (let i = 0; i < missing.length; i++) inkCache.set(/** @type {string} */ (missing[i]), /** @type {string} */ (raw[i]));
+    } else {
+      const probes = missing.map((n, i) => {
+        if (PLAIN.test(raw[i] ?? '')) return null;
+        const node = document.createElement('i');
+        node.style.color = `var(${n})`;
+        return node;
+      });
+      const live = probes.filter(node => node !== null);
+      document.body.append(...live);
+      for (let i = 0; i < missing.length; i++) {
+        const name = /** @type {string} */ (missing[i]);
+        const probe = probes[i];
+        const resolved = (probe ? getComputedStyle(probe).color : raw[i]) || pal[name] || '#f5f5f7';
+        inkCache.set(name, resolved);
+      }
+      for (const node of live) node.remove();
+    }
+  }
+  return names.map(n => inkCache.get(n) ?? '#f5f5f7');
 }
 /** @param {HTMLCanvasElement} canvas @param {number} [height] */
 export function fit(canvas, height) {

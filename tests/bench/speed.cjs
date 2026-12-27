@@ -1,14 +1,14 @@
 // Một lượt tìm theo nến trực tiếp trong cả kho (mọi đồng, mọi khung) mất bao lâu, đo trong trình duyệt thật. Dữ liệu đã tải sẵn, không gọi Binance.
 //     node tests/bench/speed.cjs [số nến của mẫu...]          mặc định 1 5 20 60 300, mỗi cỡ ba lượt lấy lượt giữa, khoảng nửa phút
 //     WEB=/bản/khác/web node tests/bench/speed.cjs            đo bản khác để so trước và sau
-const { chromium } = require('playwright'), http = require('http'), fs = require('fs'), os = require('os'), path = require('path');
-const WEB = process.env.WEB || path.resolve(__dirname, '../../web'), sizes = process.argv.slice(2).length ? process.argv.slice(2) : ['1', '5', '20', '60', '300'];
+const { chromium } = require('playwright'), http = require('http'), fs = require('fs'), os = require('os'), path = require('path'), { WHO, enter, guest } = require('../site.cjs');
+const WEB = process.env.WEB || path.resolve(__dirname, '../../web'), AUTH = path.join(WEB, 'js/core/auth.js'), sizes = process.argv.slice(2).length ? process.argv.slice(2) : ['1', '5', '20', '60', '300'];
 const mime = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json' };
-const srv = http.createServer((q, r) => { const f = path.join(WEB, decodeURIComponent(q.url.split('?')[0]).replace(/\/$/, '/index.html')); fs.readFile(f, (e, b) => { r.statusCode = e ? 404 : 200; r.setHeader('content-type', mime[path.extname(f)] || 'application/octet-stream'); r.end(b); }); });
+const srv = http.createServer((q, r) => { const f = path.join(WEB, decodeURIComponent(q.url.split('?')[0]).replace(/\/$/, '/index.html')); fs.readFile(f, (e, b) => { r.statusCode = e ? 404 : 200; r.setHeader('content-type', mime[path.extname(f)] || 'application/octet-stream'); r.end(f === AUTH && b ? guest(String(b)) : b); }); });
 srv.listen(0, async () => {
   const br = await chromium.launch(), p = await br.newPage({ locale: 'vi-VN', viewport: { width: 1360, height: 860 } }), url = `http://127.0.0.1:${srv.address().port}/`;
   p.setDefaultTimeout(30000);
-  await p.route(u => !String(u).startsWith(url), r => r.abort());
+  await p.route(u => !String(u).startsWith(url), r => r.abort()); if (fs.existsSync(AUTH)) await p.addInitScript(enter, WHO); // bản cũ chưa có màn đăng nhập
   await p.goto(url); await p.waitForSelector('#find:enabled', { state: 'attached' });
   const setup = async () => { if (await p.isHidden('#scope-pop')) await p.click('#scope-btn'); }; // bấm Tìm là khung cấu hình đóng lại
   await setup(); await p.uncheck('#lv-auto'); await p.click('#tf-sets button:nth-child(4)');

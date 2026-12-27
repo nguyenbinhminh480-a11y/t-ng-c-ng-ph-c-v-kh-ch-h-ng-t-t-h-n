@@ -1,4 +1,4 @@
-# Soi nến: cách làm việc trong repo này
+# minhno1: cách làm việc trong repo này
 
 Trang tĩnh, không có bước dựng: `web/` là sản phẩm, mở lên là chạy. Người dùng đưa ảnh chart hoặc nến đang chạy, trang tìm 20 đoạn lịch sử giống nhất trong hơn 42 triệu nến. `README.md` nói trang làm gì, dữ liệu từ đâu, chính xác tới đâu.
 

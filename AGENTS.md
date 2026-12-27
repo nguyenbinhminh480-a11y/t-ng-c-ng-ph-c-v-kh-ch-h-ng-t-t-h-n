@@ -1,4 +1,4 @@
-# Quy tắc Antigravity cho Soi nến
+# Quy tắc Antigravity cho minhno1
 
 Đây là tài liệu ngắn riêng cho Antigravity; nguồn chuẩn vẫn là `CLAUDE.md`, `docs/kien-truc.md`, `docs/bao-mat.md` và `docs/bai-hoc.md`. Luôn giao tiếp, viết chú thích mã và commit bằng **tiếng Việt**.
 

@@ -4,6 +4,7 @@
 // Bộ kịch bản đầy đủ nằm ở tests/e2e.cjs. Ở đây chỉ hỏi những điều mà nhân WebKit chạy trên Linux không trả lời được: Safari thật có mở, đọc ảnh, tìm, vuốt được chart, và mở lại khi mất mạng không.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
+import { shoot, slide, small } from './screen.mjs';
 import site from './site.cjs';
 
 const PORT = 4723, DRIVER = `http://127.0.0.1:${PORT}`, KIND = process.argv[2] ?? 'mac', t0 = Date.now();
@@ -43,7 +44,7 @@ try {
   ({ sessionId: id } = await insist('đã nối được với Safari', () => call('POST', '/session', { capabilities: { alwaysMatch: { browserName: 'Safari', ...(udid ? { platformName: 'iOS', 'safari:useSimulator': true, 'safari:deviceUDID': udid } : {}) } } }), 300000));
   const go = (path, body = {}) => call('POST', `/session/${id}${path}`, body), run = (f, ...args) => go('/execute/sync', { script: `return (${f}).apply(null, arguments)`, args });
   const until = async (what, f, ms = 90000) => { const t = Date.now(); for (;;) { const v = await run(f).catch(e => { if (Date.now() - t > ms) throw e; }); if (v) { log(`${what} (${((Date.now() - t) / 1000).toFixed(1)} giây)`); return v; } if (Date.now() - t > ms) throw new Error(`chờ mãi không thấy: ${what}. Trang đang ghi: ${await run(() => document.body.innerText.slice(0, 1500))}`); await pause(100); } };
-  const press = id => run(id => { document.getElementById(id).click(); }, id), ready = () => until('mở xong, bấm Tìm được', () => !document.getElementById('find').disabled);
+  const press = id => run(id => { document.getElementById(id).click(); }, id), ready = async () => { await run(site.enter, site.WHO); await until('đăng nhập xong, bấm Tìm được', () => !document.getElementById('find').disabled); }; // khoá chỉ nằm trong bộ nhớ nên lần mở nào cũng phải đăng nhập
   const hits = () => run(() => [...document.querySelectorAll('#hits li')].map(li => [li.querySelector('.score'), ...li.querySelector('.where').children].map(b => b.textContent).join(' ')));
   // Ảnh mẫu đi qua đúng đường của một ảnh thật: worker, bộ đọc, tìm trong cả kho. Đáp án biết trước: ảnh vẽ từ một đoạn BTC 4 giờ.
   const photo = async () => {
@@ -88,14 +89,15 @@ try {
   assert.deepEqual(await run(() => [window.old ?? 'trang mới', !!navigator.serviceWorker.controller]), ['trang mới', true], 'chưa thật sự mở lại, hoặc mở lại mà không qua service worker');
   assert.deepEqual(await photo(), first);
   // Vuốt dọc trên hình kết quả thì trang phải cuộn. Lúc ngón tay đang cuộn trang thật, iPhone giả lập không nghe lệnh nào của trình điều khiển nữa, kể cả lệnh nhấc tay: hai bên chờ nhau mãi.
-  // Vì vậy việc này đứng cuối cùng, và chính trang gọi về máy chủ khi nó đã cuộn.
+  // Chính trang cũng không gọi về máy chủ được. Vì vậy việc này đứng cuối cùng, và xét bằng cách chụp màn hình trước và sau khi vuốt xem nội dung đã trôi đi bao xa.
   // Tìm xong thì trang tự cuộn tới kết quả. Trang đã cuộn thì iPhone giả lập đặt ngón tay cao hơn chỗ cần đúng bằng quãng đã cuộn, có khi ra ngoài màn hình và trang không hay biết gì. Nên về đầu trang rồi mới vuốt.
   if (KIND === 'iphone') {
     await host.open(); await press('src-live'); await live(); await pause(1500); await run(() => scrollTo({ top: 0, behavior: 'instant' })); await pause(500); assert.equal(await scrolled(), 0);
-    const told = new Promise(ok => { host.srv.on('request', q => { const at = q.url.match(/da-cuon-(\d+)$/); if (at) ok(Number(at[1])); }); }), [x, y] = await spot('#hits canvas');
-    await run(() => { addEventListener('scroll', () => { if (scrollY > 80 && !window.told) { window.told = true; fetch(`data/da-cuon-${Math.round(scrollY)}`); } }); });
-    held = true; await put([x, y], [x + 8, y - 160]); const now = await Promise.race([told, pause(20000)]);
-    assert.ok(now, 'vuốt dọc trên hình kết quả mà 20 giây sau trang vẫn chưa cuộn'); log(`vuốt dọc trên hình từ ${x},${y}: trang cuộn tới ${now}`);
+    const [x, y] = await spot('#hits canvas'), before = shoot(udid), k = before.w / await run(() => innerWidth); let after = before, far = 0;
+    held = true; await put([x, y], [x + 8, y - 160]); log(`vuốt dọc trên hình từ ${x},${y} đi 8,-160`);
+    for (let t = Date.now(); far < 80 && Date.now() - t < 20000;) { after = shoot(udid); const s = slide(before, after); far = s.by / k; log(`màn hình đã trôi ${far.toFixed(1)}, chỗ khớp nhất còn lệch ${s.off.toFixed(2)} mức sáng, đứng yên thì lệch ${s.still.toFixed(2)}`); }
+    if (far < 80) log(`màn hình trước và sau khi vuốt:\n${small(before)}\n${small(after)}`);
+    assert.ok(far >= 80 && far <= 160, `vuốt dọc 160 trên hình kết quả mà trang trôi ${far.toFixed(1)}`);
   }
   log(`ĐẠT trên ${KIND}`);
 } catch (e) { console.log(`HỎNG trên ${KIND}: ${e.stack}`); process.exitCode = 1; } finally { if (id && !held) await call('DELETE', `/session/${id}`).catch(() => {}); driver?.kill(); site.close(); }

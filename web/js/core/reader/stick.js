@@ -21,9 +21,9 @@ export function sticks(paint, cs) {
 const bars = (cs, up) => cs.map(c => { const h = Math.round(c.high); return { h, m: Math.max(1, Math.round(c.low) - h + 1), up: c.k === up }; });
 
 /** Mỗi nến mở và đóng ở từng hàng của nó khả dĩ tới đâu, nếu chỉ biết những nến đứng trước. Mở gần đầu này, đóng gần đầu kia thì khả dĩ hơn: nến thật có thân bằng 44% chiều cao.
- * log: cả dãy khả dĩ tới đâu. @param {readonly Stick[]} list @returns {{ steps: Array<[Float64Array, Float64Array]>, log: number }} */
+ * log: cả dãy khả dĩ tới đâu. @param {readonly Stick[]} list @returns {{ steps: Array<[F64, F64]>, log: number }} */
 function flow(list) {
-  /** @type {Float64Array | null} */ let was = null; // khả năng đóng của nến trước, kể từ hàng top
+  /** @type {F64 | null} */ let was = null; // khả năng đóng của nến trước, kể từ hàng top
   let top = 0, log = 0;
   const steps = list.map(({ h, m, up }) => {
     const open = new Float64Array(m), close = new Float64Array(m); let sum = 0, all = 0, total = 0, any = 0, chance = 0; // any, chance: như all, total, khi chưa biết gì về nến trước
@@ -34,7 +34,7 @@ function flow(list) {
       all += /** @type {number} */ (open[i]) * (1 - t) / sum; total += close[i] = all * t;
     }
     log += Math.log(total / chance); was = close.map(v => v / total); top = h;
-    return /** @type {[Float64Array, Float64Array]} */ ([open, was]);
+    return /** @type {[F64, F64]} */ ([open, was]);
   });
   return { steps, log };
 }
@@ -47,8 +47,8 @@ export const rising = cs => flow(bars(cs, 1)).log >= flow(bars(cs, 2)).log ? 1 :
 export function guess(cs, up) {
   const list = bars(cs, up), before = flow(list).steps, after = flow(list.map(b => ({ ...b, up: !b.up })).reverse()).steps.reverse();
   return cs.map((c, i) => {
-    const { h, m, up: rise } = /** @type {Stick} */ (list[i]), [open, close] = /** @type {[Float64Array, Float64Array]} */ (before[i]), [end, start] = /** @type {[Float64Array, Float64Array]} */ (after[i]);
-    /** @param {Float64Array} a @param {Float64Array} b @param {number} other */
+    const { h, m, up: rise } = /** @type {Stick} */ (list[i]), [open, close] = /** @type {[F64, F64]} */ (before[i]), [end, start] = /** @type {[F64, F64]} */ (after[i]);
+    /** @param {F64} a @param {F64} b @param {number} other */
     const at = (a, b, other) => { let n = 0, sum = 0; a.forEach((v, r) => { const t = v * /** @type {number} */ (b[r]); n += t; sum += t * r; }); return h + (n > 0 ? sum / n : other * (m - 1)); };
     const o = at(open, start, rise ? 0.75 : 0.25), e = at(close, end, rise ? 0.25 : 0.75);
     return { ...c, top: Math.min(o, e), bottom: Math.max(o, e), sure: false };

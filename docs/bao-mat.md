@@ -1,10 +1,11 @@
 # Bảo mật: chuyện xấu nào có thể xảy ra, và cái gì chặn lại
 
-Trang không có tài khoản, không có máy chủ nghiệp vụ riêng, không giữ khoá bí mật nào. Thứ phải giữ có ba:
+Trang chạy tĩnh hoàn toàn tại máy người dùng, không có máy chủ nghiệp vụ riêng và không lưu mật khẩu dạng rõ trong mã nguồn. Thứ phải giữ có bốn:
 
-1. **Ảnh chart của người xem** không được rời máy họ. Trong ảnh có thể có số dư, lệnh đang mở.
-2. **Nến và kết quả** phải đúng. Số sai mà trông như thật còn tệ hơn trang hỏng.
-3. **Trang đang đăng** phải đúng là mã trong repo này.
+1. **Quyền truy cập phiên làm việc** chỉ mở sau khi xác thực đúng tài khoản bằng PBKDF2-HMAC-SHA256 (600.000 vòng) + HKDF-SHA256 và so sánh hằng thời gian.
+2. **Ảnh chart và tùy chọn của người xem** không rời máy họ; tùy chọn lưu trên máy được mã hoá AES-256-GCM với khoá không xuất được giữ hoàn toàn trong bộ nhớ phiên.
+3. **Nến và kết quả** phải đúng. Số sai mà trông như thật còn tệ hơn trang hỏng.
+4. **Trang đang đăng** phải đúng là mã trong repo này.
 
 Mỗi mũi tên dưới đây là một chỗ dữ liệu đi từ nơi ta không kiểm soát vào nơi ta tin. Bảng nào cũng theo thứ tự đó.
 
@@ -44,7 +45,7 @@ Cột "Loại" theo STRIDE: **G**iả mạo, **S**ửa lén, **C**hối bỏ, **
 | Tệp nến hỏng, cụt, hay của bản khác | S | So mã kiểm 64-bit và số nến trong danh mục trước khi dùng | `tệp cùng độ dài nhưng khác nội dung cũng bị phát hiện`, `danh mục mới nhưng máy chủ còn trả tệp cũ` |
 | Mới đăng được nửa chừng, tệp cũ lẫn tệp mới | S | Service worker nhận trọn một bản đúng SHA-256 hoặc giữ nguyên bản cũ | `mới đăng được nửa chừng thì vẫn dùng bản cũ nguyên vẹn` |
 | Bản mới hỏng, người xem kẹt lại | N | `web/js/guard.js` và `web/js/io/edition.js` tự thấy trang không mở được, bỏ bản giữ trên máy | `máy tính: bản mới hỏng ngay lúc mở` |
-| Mã lạ chen vào trang | V | Chỉ chạy mã của chính trang; cấm `innerHTML`/`eval`, áp Trusted Types `soi-nen` | `máy tính: mã lạ trong trang hay trong worker không gửi được gì ra ngoài`, `mỗi tệp mã thuộc một tầng` |
+| Mã lạ chen vào trang | V | Chỉ chạy mã của chính trang; cấm `innerHTML`/`eval`, áp Trusted Types `minhno1` | `máy tính: mã lạ trong trang hay trong worker không gửi được gì ra ngoài`, `mỗi tệp mã thuộc một tầng` |
 | Truy cập tệp ngoài thư mục `web/` hoặc kết nối treo khi tự lưu trữ bằng `tools/serve.mjs` | L, N | Chuẩn hoá đường dẫn + `realpath` kiểm biên thư mục gốc, chặn symlink trỏ ra ngoài, đặt timeout kết nối và hỗ trợ TLS 1.3 + `X25519MLKEM768` (`tools/tls.mjs`) | `máy chủ tĩnh chặn symlink trỏ ra ngoài thư mục gốc`, `máy chủ tĩnh phục vụ đúng tệp web/` |
 
 ## 4. Nơi lưu trên máy và tab khác
@@ -52,7 +53,8 @@ Cột "Loại" theo STRIDE: **G**iả mạo, **S**ửa lén, **C**hối bỏ, **
 | Chuyện xấu | Loại | Chặn bằng | Canh |
 |---|---|---|---|
 | Nến giữ trên máy bị hỏng hay bị sửa | S | So mã kiểm mỗi lần đọc trong `web/js/io/blocks.js`, sai thì xoá và tải lại | `bản lưu trong máy bị cụt hoặc hỏng thì tải lại` |
-| Phần nến nối hoặc cài đặt lưu trong máy bị hỏng | S | Kiểm lại bước giá, tính liền mạch và từng mức giá nến; cài đặt kiểm kiểu từng khoá trong `web/js/io/prefs.js` | `phần nến nối từ sàn được giữ trên máy`, `cài đặt lưu trong máy bị hỏng vẫn dùng được` |
+| Phần nến nối hoặc cài đặt lưu trong máy bị đọc lén hay bị sửa | S, L | Tùy chọn người dùng mã hoá AES-256-GCM kèm IV 96-bit và AAD theo tên khoá trong `web/js/io/vault.js` + `web/js/io/prefs.js`; nến nối kiểm bước giá và tính liền mạch | `mã hoá AES-256-GCM bảo vệ cài đặt người dùng`, `phần nến nối từ sàn được giữ trên máy`, `cài đặt lưu trong máy bị hỏng vẫn dùng được` |
+| Dò mật khẩu hoặc bỏ quên máy không khoá | G, L, V | Xác thực PBKDF2-HMAC-SHA256 (600.000 vòng) + so sánh hằng thời gian, khoá lũy thừa sau 5 lần sai, tự khoá sau 30 phút, đồng bộ khoá giữa các tab và nút xoá sạch dữ liệu máy | `xác thực tài khoản bắt buộc đúng 145462415minh và mật khẩu`, `AuthService chống dò mật khẩu`, `AuthGate chặn màn hình chính trước khi đăng nhập` |
 | Máy hết chỗ | N | Dọn khối không dùng, không đánh dấu "đã có sẵn" khi chưa ghi được, và nói rõ cho người xem | `máy hết chỗ: không nhận là đã có sẵn`, `máy tính: máy hết chỗ thì nói rõ là lần nào cũng phải tải` |
 | Tab chạy bản khác gửi nến lạ | G, S | Nến từ tab khác đi qua cùng bộ kiểm `Store.read()` như nến từ sàn | `hai tab cùng cần một dãy nến` |
 
@@ -70,13 +72,13 @@ Cột "Loại" theo STRIDE: **G**iả mạo, **S**ửa lén, **C**hối bỏ, **
 
 | Mục | Ở đây |
 |---|---|
-| A01 Phân quyền hỏng | Không có tài khoản. Quyền duy nhất là đăng trang (bảng 5) và ranh giới thư mục tĩnh ở `tools/serve.mjs` |
+| A01 Phân quyền hỏng | Màn hình chính, kho dữ liệu và kết nối sàn chỉ khởi chạy sau khi vượt qua cổng xác thực `web/js/ui/auth-gate.js`; đăng xuất hoặc hết hạn sẽ khoá và xoá bộ đệm phiên |
 | A02 Cấu hình sai | Chính sách CSP đóng hết rồi mới mở từng thứ do `tools/stamp.mjs` ghi (và bật được ở `tools/serve.mjs` khi tự lưu trữ HTTPS / `SERVE_CSP=true`) |
 | A03 Chuỗi cung ứng | Bảng 5: ghim SHA-40 cho GitHub Actions, SHA-256 cho pip & vendor, `npm ci --ignore-scripts` kèm `package-lock.json` |
-| A04 Mã hoá sai | Mọi kết nối công khai là HTTPS; máy chủ tự lưu trữ dùng TLS 1.3 + `X25519MLKEM768` và kiểm chuỗi CA P-384/RSA-3072+ (`tools/tls.mjs`) |
+| A04 Mã hoá sai | Mọi kết nối công khai là HTTPS; máy chủ tự lưu trữ dùng TLS 1.3 + `X25519MLKEM768` (`tools/tls.mjs`); dữ liệu tùy chọn cục bộ mã hoá AES-256-GCM với khoá dẫn xuất PBKDF2-HMAC-SHA256 (600.000 vòng) + HKDF-SHA256 |
 | A05 Chèn mã | Không ghép chuỗi thành HTML ở đâu cả (`h()` trong `web/js/ui/dom.js`), và Trusted Types từ chối ngay tại trình duyệt |
 | A06 Thiết kế thiếu an toàn | Bốn tầng một chiều (`docs/kien-truc.md`), các luật tự động trong `tests/rules.test.js` và `CLAUDE.md` |
-| A07 Đăng nhập sai | Không có đăng nhập |
+| A07 Đăng nhập sai | Bắt buộc đăng nhập trước khi vào trang (`web/js/service/auth.js`), không lưu mật khẩu rõ, so sánh hằng thời gian, tạm khoá lũy thừa sau 5 lần sai, tự khoá sau 30 phút và đồng bộ khoá đa tab |
 | A08 Dữ liệu và phần mềm bị sửa | Bảng 3, 4 và 5: tệp nến, mã ứng dụng, vendor và mã máy WebAssembly đều đối chiếu mã băm trước khi dùng |
 | A09 Thiếu ghi chép | Lỗi được ghi cục bộ trong bộ nhớ tab (`web/js/service/journal.js`, tối đa 40 mục) và lỗi ngoài dự kiến in ra `console.error` ở máy người xem; không gửi đi đâu vì luật 1 |
 | A10 Xử lý lỗi sai | Lỗi từng nguồn (nến trực tiếp, đọc ảnh, tìm kiếm) được cô lập, hiện lời tiếng Việt dễ hiểu qua `web/js/ui/notice.js` và tự gỡ khi việc đó chạy lại được |

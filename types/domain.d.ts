@@ -389,6 +389,9 @@ interface ReaderView {
   d: Uint8ClampedArray;
 }
 
+/** Những điểm ảnh của một vùng, chưa cần biết vùng đó nằm đâu trong ảnh. */
+type Pixels = Pick<ReaderView, 'w' | 'h' | 'd'>;
+
 interface ImagePixels {
   width: number;
   height: number;
@@ -522,6 +525,38 @@ interface Measured {
   sum: number;
   clear: number;
   joined: number;
+}
+
+/** Nến hợp lý nhất của một ô nhịp: t là điểm, thân ở các hàng [b, c), đầu râu ở a và d. */
+interface PeakCandle {
+  t: number;
+  k: 1 | 2;
+  b: number;
+  c: number;
+  a: number;
+  d: number;
+}
+
+/** Bằng chứng của một màu trong một ô nhịp, đánh số theo hàng.
+ * out, wick, body: tổng điểm cộng dồn tới từng hàng. up[b], high[b]: râu trên tốt nhất và đầu râu nếu thân bắt đầu ở hàng b.
+ * down[c], low[c]: râu dưới tốt nhất và đầu râu nếu thân hết trước hàng c. slimUp, slimDown: như up, down, cho nến rỗng mà thân thấp hơn Evidence.tall(). */
+interface ChannelEvidence {
+  out: F64;
+  wick: F64;
+  body: F64;
+  up: F64;
+  down: F64;
+  slimUp: F64;
+  slimDown: F64;
+  high: I32;
+  low: I32;
+}
+
+/** Màu của một nét vẽ, đã trừ nền; l2 là bình phương độ dài. rivals: những màu khác có thể che lên nét này. */
+interface InkSpec {
+  u: RgbTuple;
+  l2: number;
+  rivals?: Array<{ u: RgbTuple; l2: number }>;
 }
 
 interface ReadChartCandle {
@@ -729,7 +764,7 @@ type SearchTarget = { store: StoreLike; tf: string };
 type StandFn = (store: StoreLike, tf: string, first: number, size: number) => ContextStand;
 type SearchFn = (list: SearchTarget[], pool: WorkerPoolLike, sample: PriceSeries, onProgress: (done: number, total: number) => void, signal?: AbortSignal | null, opts?: SearchOptions) => Promise<SearchResult>;
 type SignSpec = [string | ((tf: string) => string), string | null, (v: SignalValue, closed: number) => string];
-type PhotoSourceLike = SampleSourceLike & { blank: boolean; filled: boolean; err: unknown; show(): void; quit(): boolean; open?(blob: Blob, note?: string | null): Promise<void> };
+type PhotoSourceLike = SampleSourceLike & { blank: boolean; filled: boolean; err: unknown; show(): void; quit(): boolean; open?(blob: Blob, note?: string | null): Promise<void>; clear?(): void };
 type PhotoSampleCtor = new (pool: WorkerPoolLike, callbacks: { onChange: (err: unknown, fresh: boolean) => void; onSpan: () => void; onWait: () => void }) => PhotoSourceLike;
 interface MatchScreenOpts {
   pool: WorkerPoolLike;
@@ -784,4 +819,29 @@ interface LiveSampleAsk {
   canRefresh?: () => boolean;
   onRateLimit?: () => void;
 }
+
+interface AuthLockState {
+  fails: number;
+  lockedUntil: number;
+}
+
+type AuthLockReason = 'manual' | 'idle' | 'tab' | 'wipe';
+
+interface AuthSignInResult {
+  ok: boolean;
+  message?: string;
+  lockedMs?: number;
+}
+
+interface AuthServiceLike {
+  readonly signedIn: boolean;
+  readonly username: string;
+  readonly idleMs: number;
+  remainingLockMs(): number;
+  signIn(username: string, password: string): Promise<AuthSignInResult>;
+  signOut(reason?: AuthLockReason, broadcast?: boolean): Promise<void>;
+  wipeAll(): Promise<void>;
+  touch(): void;
+}
+
 

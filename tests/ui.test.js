@@ -571,3 +571,26 @@ test('chốt giao diện M1: tiến độ hẹp không hiện NaN%, nút xoá n�
   }
 });
 
+test('numberBox() bỏ qua phím Enter khi đang gõ tổ hợp IME (isComposing hoặc keyCode 229) và chỉ blur khi Enter thường', async () => {
+  const { numberBox } = await import('../web/js/ui/dom.js');
+  let val = 20, blurs = 0;
+  const box = { value: '20', blur() { blurs++; } };
+  numberBox(box, { min: 1, now: () => val, set: v => { val = v; } });
+
+  for (const imeEvent of [
+    { key: 'Enter', isComposing: true, keyCode: 13 },
+    { key: 'Enter', isComposing: false, keyCode: 229 },
+  ]) {
+    let prevented = false;
+    box.onkeydown({ ...imeEvent, preventDefault() { prevented = true; } });
+    assert.equal(prevented, false, 'Enter trong lúc gõ IME không được preventDefault');
+    assert.equal(blurs, 0, 'Enter trong lúc gõ IME không được blur sớm');
+  }
+
+  let prevented = false;
+  box.onkeydown({ key: 'Enter', isComposing: false, keyCode: 13, preventDefault() { prevented = true; } });
+  assert.equal(prevented, true);
+  assert.equal(blurs, 1);
+});
+
+

@@ -1,6 +1,5 @@
-// Định dạng chữ và số hiển thị trên trang: ngày giờ, giá, phần trăm, dung lượng, dáng nến và tín hiệu bối cảnh.
+// Định dạng chữ và số hiển thị trên trang: ngày giờ, giá, phần trăm, dung lượng và tín hiệu bối cảnh.
 import { BreakoutSide, RoundProximity, UPPER } from '../core/context.js';
-import { BIG, ENGULF, HAMMER, INSIDE, SOLID, STAR, TINY, UP } from '../core/shape.js';
 
 /** @type {Record<string, string>} */
 export const TF_NAME = {
@@ -17,8 +16,11 @@ export const TF_GROUPS = [
   ['Ngày & dài hạn', ['1d', '3d', '1w', '1M']],
 ];
 
-/** @type {ChipGroup[]} */
-export const TF_CHIPS = TF_GROUPS.map(([label, list]) => [label, list.map(tf => [tf, tf, TF_NAME[tf]])]);
+/** @type {readonly ChipGroup[]} */
+export const TF_CHIPS = Object.freeze(TF_GROUPS.map(([label, list]) => Object.freeze(/** @type {ChipGroup} */ ([
+  label,
+  Object.freeze(list.map(tf => Object.freeze(/** @type {ChipItem} */ ([tf, tf, TF_NAME[tf]])))),
+]))));
 
 const DAILY_TFS = new Set(['1d', '3d', '1w', '1M']);
 const UTC_DATE = new Intl.DateTimeFormat('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'UTC' });
@@ -64,8 +66,9 @@ export const since = (ms, today = Date.now()) => (
  * Giờ máy người xem với nến trong ngày, ngày UTC với nến từ 1 ngày, như when().
  * @param {number} a @param {number} z @param {(i: number) => number} time @param {number} need @returns {Array<[number, string]>} [[i, chữ], ...] */
 export function ticks(a, z, time, need) {
-  if (z - a < 2) return [];
+  if (z - a < 2 || !(need > 0)) return [];
   const each = (time(z - 1) - time(a)) / (z - 1 - a);
+  if (!(each > 0 && Number.isFinite(each))) return [];
   const least = need * each * 0.999;
   const step = TICK_STEPS.find(s => s >= least);
   const months = TICK_MONTHS.find(m => m * 30 * DAY_MS >= least) ?? 120;
@@ -85,7 +88,9 @@ export function ticks(a, z, time, need) {
   /** @type {Array<[number, string]>} */
   const out = [];
   for (let i = a, lastMark = NaN, lastDay = NaN; i < z; i++) {
-    const t = wall(time(i));
+    const raw = time(i);
+    if (!Number.isFinite(raw)) continue;
+    const t = wall(raw);
     const m = mark(t);
     const today = Math.floor(t / DAY_MS);
     if (i > a && m !== lastMark) out.push([i, label(new Date(t).toISOString(), today !== lastDay)]);
@@ -134,17 +139,6 @@ export const mb = bytes => (
 
 /** @param {number} bytes */
 export const big = bytes => (bytes >= 1e9 ? `${FMT_DEC1.format(bytes / 1e9)} GB` : mb(bytes));
-
-/** Mô tả hình dáng một cây nến từ mặt nạ cờ của core/shape.js.
- * @param {number} f */
-export const shapeName = f => [
-  f & ENGULF && `nhấn chìm ${f & UP ? 'tăng' : 'giảm'}`,
-  f & INSIDE && 'nằm trong nến trước',
-  f & TINY && 'doji',
-  f & BIG ? 'thân rất lớn' : f & SOLID && 'thân lớn',
-  f & HAMMER && 'râu dưới dài',
-  f & STAR && 'râu trên dài',
-].filter(Boolean).join(', ') || 'bình thường';
 
 /** @param {number} v */
 const formatWholePct = v => `${FMT_INT.format(100 * v)}%`;

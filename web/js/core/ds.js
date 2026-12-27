@@ -118,7 +118,7 @@ export class TopKHeap {
 
   /** @returns {T[]} */
   toSortedArray() {
-    return [...this.#items].sort((a, b) => (this.#worse(a, b) ? 1 : this.#worse(b, a) ? -1 : 0));
+    return this.#items.toSorted((a, b) => (this.#worse(a, b) ? 1 : this.#worse(b, a) ? -1 : 0));
   }
 
   /** @param {number} i */

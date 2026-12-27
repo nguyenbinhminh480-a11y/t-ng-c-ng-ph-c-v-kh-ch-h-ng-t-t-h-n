@@ -4,17 +4,36 @@ import { $ } from './dom.js';
 /** @param {FileList | null | undefined} list @param {boolean} [allowEmpty] */
 const picture = (list, allowEmpty = false) => [...list ?? []].find(f => f.type.startsWith('image/') || (allowEmpty && f.type === ''));
 
+/** @param {boolean} on */
+const mark = on => $('drop').classList.toggle('over', on);
+
 /** @param {HTMLElement} area @param {{ onImage: (file: File) => void, onWrong: () => void }} handlers */
 export function intake(area, { onImage, onWrong }) {
-  /** @param {boolean} on */
-  const mark = on => $('drop').classList.toggle('over', on);
   /** @type {HTMLInputElement} */ ($('file')).onchange = e => {
-    const input = /** @type {HTMLInputElement} */ (e.target), f = input.files?.[0];
+    const input = /** @type {HTMLInputElement} */ (e.target);
+    const f = input.files?.[0];
     input.value = ''; // xoá để chọn lại đúng tệp đó vẫn được
     if (f) onImage(f);
   };
-  addEventListener('paste', e => { const f = picture(e.clipboardData?.files); if (f) { e.preventDefault(); onImage(f); } });
-  area.ondragover = e => { e.preventDefault(); mark(true); };
-  area.ondragleave = e => { if (!(e.relatedTarget instanceof Node) || !area.contains(e.relatedTarget)) mark(false); };
-  area.ondrop = e => { e.preventDefault(); mark(false); const f = picture(e.dataTransfer?.files, true); if (f) onImage(f); else onWrong(); };
+  addEventListener('paste', e => {
+    const f = picture(e.clipboardData?.files);
+    if (f) {
+      e.preventDefault();
+      onImage(f);
+    }
+  });
+  area.ondragover = e => {
+    e.preventDefault();
+    mark(true);
+  };
+  area.ondragleave = e => {
+    if (!(e.relatedTarget instanceof Node) || !area.contains(e.relatedTarget)) mark(false);
+  };
+  area.ondrop = e => {
+    e.preventDefault();
+    mark(false);
+    const f = picture(e.dataTransfer?.files, true);
+    if (f) onImage(f);
+    else onWrong();
+  };
 }

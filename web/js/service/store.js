@@ -3,7 +3,7 @@ import { cut, recall, remember } from '../io/blocks.js';
 import { PAGE, klines, parseKlines } from '../io/binance.js';
 import * as db from '../io/db.js';
 import { late, pull, until } from '../io/net.js';
-import { ErrorCode, OHLC, TailBuffer, isErrorCode } from '../core/candles.js';
+import { ErrorCode, MAX_GAP, OHLC, TailBuffer, isErrorCode } from '../core/candles.js';
 import { catalog } from '../core/catalog.js';
 import { nests, slot, timeOf, weave } from '../core/frame.js';
 import { LEFT, RIGHT } from '../core/match.js';
@@ -11,7 +11,6 @@ import { Shelf } from './shelf.js';
 
 const { STRIDE } = OHLC;
 const EIGHT = '8h';
-const MAX_GAP = 10_000;
 /** @type {Map<string, { spans: BlockCutSpan[], job: Promise<BlockCutResult> }>} */
 const asks = new Map();
 
@@ -376,9 +375,12 @@ export class Store {
     const t = this.#tail(tf);
     const n = t.closedCount;
     if (!n || n === t.kept) return;
+    const prev = t.kept;
     t.kept = n;
     const rec = { t: this.timeOf(tf, this.#meta(tf).count), digits: this.digits, px: Int32Array.from(t.px), idle: Uint8Array.from(t.idle) };
-    db.put('tail', rec, `${this.asset}/${tf}`).catch(() => {});
+    db.put('tail', rec, `${this.asset}/${tf}`).catch(() => {
+      if (t.kept === n) t.kept = prev;
+    });
   }
 
   /** @param {string} tf @param {string[]} [tfs] @returns {ScanJobSpec[]} */
@@ -395,23 +397,24 @@ export class Store {
     const root = rootOf(tf);
     const into = Object.keys(this.tf)
       .filter(f => f !== tf && tfs.includes(f) && rootOf(f) === tf)
-      .map(f => ({ tf: f, of: /** @type {string} */ (via(f)), ...this.#grid(f) }));
+      .map(f => {
+        const g = this.#grid(f);
+        return { tf: f, of: /** @type {string} */ (via(f)), start: g.start, step: g.step };
+      });
     const short = meta.count - last * this.block <= this.overlap;
     const tail = this.#tail(tf).toCandleTail();
     return meta.blocks.map((_, b) => {
       const first = b * this.block;
       const { url, hash, n } = this.#part(tf, b);
+      const starts = b === last ? undefined : this.block;
+      const open = (b > 0 ? LEFT : 0) | (b < last ? RIGHT : 0);
+      const tailArg = b === last || (short && b === last - 1) ? tail : undefined;
+      if (root === tf) {
+        return { store: this, tf, first, n, starts, open, tail: tailArg, url, hash, grid: this.#grid(tf), into };
+      }
       return {
-        store: this,
-        tf,
-        first,
-        n,
-        starts: b === last ? undefined : this.block,
-        open: (b > 0 ? LEFT : 0) | (b < last ? RIGHT : 0),
-        tail: b === last || (short && b === last - 1) ? tail : undefined,
-        ...(root === tf
-          ? { url, hash, grid: this.#grid(tf), into }
-          : { root, under: this.#under(root, tf, first, first + n).list, seam: this.#seam(tf) }),
+        store: this, tf, first, n, starts, open, tail: tailArg,
+        root, under: this.#under(root, tf, first, first + n).list, seam: this.#seam(tf),
       };
     });
   }

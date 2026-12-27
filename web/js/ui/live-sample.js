@@ -127,13 +127,14 @@ export class LiveSample {
     const key = `${this.asset}/${this.tf}/${want}/${head.t}/${refresh}`;
     if (this.#asked.has(key)) return;
     this.#asked.add(key);
-    feed.ensure(want, { refresh, onRateLimit: this.onRateLimit })
-      .then(grew => {
+    void (async () => {
+      try {
+        const grew = await feed.ensure(want, { refresh, onRateLimit: this.onRateLimit });
         if (this.feed !== feed) return;
         this.show();
         if (grew && this.n !== n) this.#tell(false);
-      })
-      .catch(() => {});
+      } catch { /* giữ nến đang có khi kho tạm lỗi */ }
+    })();
   }
 
   #controls() {

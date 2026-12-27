@@ -4,22 +4,35 @@ const MOST = 40;
 /** @type {JournalEntry[]} */
 const lines = []; // dòng mới nhất đứng đầu
 export const notes = () => lines;
+export const clear = () => { lines.length = 0; };
 
 /** Dòng giống hệt dòng vừa ghi thì chỉ đếm thêm: một lỗi lặp lại mỗi nhịp không được đẩy hết những dòng khác ra ngoài.
  * @param {string} text @param {Partial<Omit<JournalEntry, 'at' | 'text' | 'times'>>} [more] */
 export function note(text, more) {
   const [top] = lines;
-  if (top?.text === text && !more?.laps) { top.times++; top.at = Date.now(); return; }
+  if (top?.text === text && !more?.laps) {
+    top.times++;
+    top.at = Date.now();
+    return;
+  }
   lines.unshift({ at: Date.now(), text, times: 1, ...more });
   lines.length = Math.min(lines.length, MOST);
 }
 /** where: đang làm gì thì lỗi. Trình duyệt ném được cả những thứ không phải Error.
  * @param {unknown} e @param {string} where */
 export function oops(e, where) {
-  const err = typeof e === 'object' && e !== null ? /** @type {{ name?: unknown, message?: unknown, stack?: unknown }} */ (e) : null;
+  const err = typeof e === 'object' && e !== null
+    ? /** @type {{ name?: unknown, message?: unknown, stack?: unknown }} */ (e)
+    : null;
   if (err?.name === 'AbortError') return; // người dùng bấm dừng
   let what;
-  try { what = typeof err?.message === 'string' && err.message ? `${String(err.name ?? 'Error')}: ${err.message}` : String(e); } catch { what = 'không rõ'; }
+  try {
+    what = typeof err?.message === 'string' && err.message
+      ? `${String(err.name ?? 'Error')}: ${err.message}`
+      : String(e);
+  } catch {
+    what = 'không rõ';
+  }
   const [, at] = String(err?.stack ?? '').match(/([\w-]+\.m?js[^\s)]*:\d+:\d+)/) ?? [];
   note(`Lỗi ở ${where}: ${what}${at ? ` (${at})` : ''}`, { bad: true });
 }
@@ -34,9 +47,11 @@ export function stopwatch(name) {
   let last = t0;
   return {
     lap(part) {
-      const t = performance.now(), label = `${name}: ${part}`;
+      const t = performance.now();
+      const label = `${name}: ${part}`;
       laps.push([part, t - last]);
-      performance.measure(label, { start: last, end: t }); performance.clearMeasures(label); // đã vào thẻ Performance rồi, đừng để tích lại trong trang
+      performance.measure(label, { start: last, end: t });
+      performance.clearMeasures(label); // đã vào thẻ Performance rồi, đừng để tích lại trong trang
       last = t;
     },
     done(text, more) { note(text, { laps, ms: last - t0, more }); },

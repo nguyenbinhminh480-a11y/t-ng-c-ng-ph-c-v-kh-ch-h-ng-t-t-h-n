@@ -1,18 +1,19 @@
-// Tìm nhịp đều của các nến theo chiều ngang rồi nhận từng nến một cách sơ bộ. Kết quả ở đây chỉ để chọn cách đọc hợp lý nhất
-// và để paint.js học màu; số đo cuối cùng do fit.js làm lại từ điểm ảnh.
+// Tìm nhịp đều của các nến theo chiều ngang rồi nhận sơ từng nến, để chọn cách đọc hợp lý nhất và để paint.js học màu. Số đo cuối cùng do fit.js làm lại từ điểm ảnh.
 import { median } from './color.js';
 
+/** @typedef {{ p: number, echo: number }} Echo */
 const DARK = 40; // mực từ mức này (thang của m.ink) thì ở đó có nét vẽ
 
+/** @typedef {{ y0: number, y1: number }} Run */
 /** tâm của một mảnh @param {MaskBlob} b */
 const mid = b => (b.x0 + b.x1 + 1) / 2;
 
-/** Các mảnh cộng hưởng với từng nhịp mạnh tới đâu. Dò theo tần số 1/p với bước đều, nên góc của từng mảnh cứ mỗi bước lại quay thêm đúng một góc: chỉ cần nhân, khỏi tính sin và cos.
- * @param {readonly number[]} turn góc của từng mảnh khi tần số là 1 @param {readonly number[]} ws @param {number} from @param {number} to @param {number} hop @returns {Array<{ p: number, echo: number }>} */
+/** Các mảnh cộng hưởng với từng nhịp mạnh tới đâu. Dò theo tần số 1/p với bước đều, nên mỗi bước góc của từng mảnh quay thêm đúng một góc: chỉ cần nhân, khỏi tính sin và cos.
+ * @param {readonly number[]} turn góc của từng mảnh khi tần số là 1 @param {readonly number[]} ws @param {number} from @param {number} to @param {number} hop */
 function echoes(turn, ws, from, to, hop) {
   const n = turn.length, sum = ws.reduce((a, b) => a + b, 0), re = new Float64Array(n), im = new Float64Array(n), cos = new Float64Array(n), sin = new Float64Array(n);
   for (let i = 0; i < n; i++) { const t = /** @type {number} */ (turn[i]), w = /** @type {number} */ (ws[i]); re[i] = w * Math.cos(t * from); im[i] = w * Math.sin(t * from); cos[i] = Math.cos(t * hop); sin[i] = -Math.sin(t * hop); }
-  /** @type {Array<{ p: number, echo: number }>} */
+  /** @type {Echo[]} */
   const out = [];
   for (let freq = from; freq > to; freq -= hop) {
     let a = 0, b = 0;
@@ -25,18 +26,17 @@ function echoes(turn, ws, from, to, hop) {
   return out;
 }
 
-/** Nhịp ngang: tâm nến = x0 + p·k. Dò p cộng hưởng mạnh nhất với tâm các mảnh (mảnh lớn nặng ký hơn),
- * nên vài mảnh lạc hay nến thiếu không làm lệch pha.
+/** Nhịp ngang: tâm nến = x0 + p·k. Dò p cộng hưởng mạnh nhất với tâm các mảnh, mảnh lớn nặng ký hơn.
  * @param {MaskState} m @param {readonly MaskBlob[]} parts @returns {GridSpec[]} */
 export function grids(m, parts) {
   /** @typedef {Map<number, number>} WidthTally */
-  /** @type {WidthTally} */ const tally = new Map();
+  /** @type {WidthTally} */ const counts = new Map();
   /** @type {WidthTally} */ const broad = new Map(); // mảnh rộng hơn một phần sáu ảnh: là nến khi người dùng khoanh sát vài cây, còn ở ảnh thường thì là nhãn, là mảng khối lượng
   let slim = 0; // mực của những mảnh chỉ rộng một cột, là nến khi chart thu nhỏ hết cỡ trên màn hình thường
-  for (const b of parts) if (b.w < 2) slim += b.n; else if (b.w < m.w / 3) { const t = b.w < m.w / 6 ? tally : broad; t.set(b.w, (t.get(b.w) || 0) + Math.min(b.n, b.w * 60)); }
+  for (const b of parts) if (b.w < 2) slim += b.n; else if (b.w < m.w / 3) { const t = b.w < m.w / 6 ? counts : broad; t.set(b.w, (t.get(b.w) || 0) + Math.min(b.n, b.w * 60)); }
   /** @param {number} w @param {WidthTally} [t] */
-  const at = (w, t = tally) => (t.get(w - 1) || 0) + (t.get(w) || 0) * 1.5 + (t.get(w + 1) || 0);
-  const wide = [...broad.keys()].sort((a, b) => at(b, broad) - at(a, broad))[0], widths = [...tally.keys()].sort((a, b) => at(b) - at(a)), firstWidth = widths[0] ?? wide ?? 1;
+  const at = (w, t = counts) => (t.get(w - 1) || 0) + (t.get(w) || 0) * 1.5 + (t.get(w + 1) || 0);
+  const wide = [...broad.keys()].sort((a, b) => at(b, broad) - at(a, broad))[0], widths = [...counts.keys()].sort((a, b) => at(b) - at(a)), firstWidth = widths[0] ?? wide ?? 1;
   /** @type {GridSpec[]} */
   const out = [];
   for (const bw of new Set([firstWidth, widths.find(w => Math.abs(w - firstWidth) > 2) ?? firstWidth, slim > at(firstWidth) ? 1 : firstWidth, wide ?? firstWidth])) {
@@ -60,10 +60,12 @@ export function grids(m, parts) {
     let j = tried.findLastIndex(t => t.echo > top * 0.9); // nhịp lớn nhất; ước số của nó cũng cộng hưởng
     if (j < 0) continue;
     // Chart làm tròn chỗ đứng của nến thì giữa ảnh có một khoảng rộng hơn, nhịp thật vì thế vang kém đi, còn một điểm chart lúc nào cũng vang hết cỡ. Đủ nhiều mảnh thì bội số vang kém một chút vẫn là nhịp.
-    const near = /** @type {{ p: number, echo: number }} */ (tried[j]).p * 1.5, far = good.length < 20 ? -1 : tried.findLastIndex(t => t.echo > top * 0.8 && t.p > near);
+    /** @param {number} i */
+    const tone = i => /** @type {Echo} */ (tried[i]);
+    const near = tone(j).p * 1.5, far = good.length < 20 ? -1 : tried.findLastIndex(t => t.echo > top * 0.8 && t.p > near);
     if (far >= 0) j = far;
-    while (j && /** @type {{ p: number, echo: number }} */ (tried[j - 1]).echo > /** @type {{ p: number, echo: number }} */ (tried[j]).echo) j--; // mới ở sườn thì leo lên tới đỉnh đã
-    let { p } = /** @type {{ p: number, echo: number }} */ (tried[j]);
+    while (j && tone(j - 1).echo > tone(j).echo) j--; // mới ở sườn thì leo lên tới đỉnh đã
+    let { p } = tone(j);
     for (let d = 0.06 * p * p / span; d > 1e-6; d /= 2) for (const q of [p - d, p + d]) if (wave(q)[0] > wave(p)[0]) p = q;
     out.push({ p, x0: left + wave(p)[1] / (2 * Math.PI) * p, bw });
   }
@@ -115,15 +117,15 @@ function measure(m, band, cx, bw, at) {
   const inky = (y, x) => /** @type {number} */ (ink[y * w + x]) >= DARK;
   /** @param {number} y @param {number} x */
   const mine = (y, x) => lab[y * w + x] === tint;
-  /** @type {Array<{ y0: number, y1: number }>} */
+  /** @type {Run[]} */
   const runs = []; // các đoạn dọc đủ rộng để là thân nến
-  /** @type {{ y0: number, y1: number } | null} */
+  /** @type {Run | null} */
   let cur = null;
   for (let y = from; y <= to; y++)
     if (/** @type {number} */ (count[y - from]) < need) cur = null; else if (cur) cur.y1 = y; else { cur = { y0: y, y1: y }; runs.push(cur); }
   // Nối hai đoạn nếu ở giữa bị đường khác che, hoặc nến rỗng chỉ có viền.
   for (let r = 0; r + 1 < runs.length;) {
-    const a = /** @type {{ y0: number, y1: number }} */ (runs[r]), b = /** @type {{ y0: number, y1: number }} */ (runs[r + 1]);
+    const a = /** @type {Run} */ (runs[r]), b = /** @type {Run} */ (runs[r + 1]);
     let covered = true, hollow = W >= 5;
     for (let y = a.y1 + 1; y < b.y0; y++) {
       let n = 0;
@@ -134,16 +136,37 @@ function measure(m, band, cx, bw, at) {
     if ((covered && b.y0 - a.y1 <= Math.max(8, W)) || hollow) { a.y1 = b.y1; runs.splice(r + 1, 1); } else r++;
   }
   const third = Math.max(1, Math.round(W / 3)), M0 = L + Math.floor((W - third) / 2), cols = { L, R, M0, M1: M0 + third - 1 };
-  let body = runs.sort((a, b) => (b.y1 - b.y0) - (a.y1 - a.y0))[0], sure = !!body;
-  if (body && body.y0 === body.y1 && runs.length > 1) // nhiều vạch một hàng: chọn vạch nằm trên râu dài nhất
-    body = runs.map(r => ({ ...r, len: walk(m, tint, r.y1, 1, band, cols) - walk(m, tint, r.y0, -1, band, cols) })).sort((a, b) => b.len - a.len)[0];
-  if (!body) { const y = from + count.indexOf(count.reduce((a, b) => Math.max(a, b), 0)); body = { y0: y, y1: y }; } // chỉ thấy râu: coi như thân phẳng ở hàng rộng nhất
+  let body = runs.sort((a, b) => (b.y1 - b.y0) - (a.y1 - a.y0))[0];
+  let sure = !!body;
+  if (body && body.y0 === body.y1 && runs.length > 1) { // nhiều vạch một hàng: chọn vạch nằm trên râu dài nhất
+    let bestRun = body;
+    let bestLen = -Infinity;
+    for (const r of runs) {
+      const len = walk(m, tint, r.y1, 1, band, cols) - walk(m, tint, r.y0, -1, band, cols);
+      if (len > bestLen) {
+        bestLen = len;
+        bestRun = r;
+      }
+    }
+    body = bestRun;
+  }
+  if (!body) {
+    const y = from + count.indexOf(count.reduce((a, b) => Math.max(a, b), 0));
+    body = { y0: y, y1: y };
+  } // chỉ thấy râu: coi như thân phẳng ở hàng rộng nhất
   /** @type {1 | 2} */
   let k = tint;
   if (shared) { // hai loại nến chung một màu: ruột rỗng là loại 1, đặc là loại 2, không thấy ruột thì chưa biết
-    let n = 0, blank = 0;
-    for (let y = body.y0 + 2; y <= body.y1 - 2; y++) for (let x = L + 2; x <= R - 2; x++) { n++; if (!inky(y, x)) blank++; }
-    k = blank > n / 2 ? 1 : 2; if (n < 4) sure = false;
+    let n = 0;
+    let blank = 0;
+    for (let y = body.y0 + 2; y <= body.y1 - 2; y++) {
+      for (let x = L + 2; x <= R - 2; x++) {
+        n++;
+        if (!inky(y, x)) blank++;
+      }
+    }
+    k = blank > n / 2 ? 1 : 2;
+    if (n < 4) sure = false;
   }
   return { k, x: (L + R + 1) / 2, L, R, top: body.y0, bottom: body.y1 + 1, high: walk(m, tint, body.y0, -1, band, cols), low: walk(m, tint, body.y1, 1, band, cols) + 1, sure, y0: own?.y0 ?? body.y0, y1: own?.y1 ?? body.y1 };
 }
@@ -151,23 +174,42 @@ function measure(m, band, cx, bw, at) {
 /** Chuỗi nến dài nhất mà nến sau nối liền nến trước theo chiều dọc. Chữ, nhãn, nét lạc không nối được nên bị loại, kể cả khi nằm giữa chuỗi.
  * @param {readonly GridCandle[]} cs @returns {GridCandle[]} */
 function chain(cs) {
-  const span = median(cs.map(c => c.low - c.high)) + 2, best = cs.map(() => 1), from = cs.map(() => -1);
+  const span = median(cs.map(c => c.low - c.high)) + 2;
+  const best = cs.map(() => 1);
+  const from = cs.map(() => -1);
   for (let i = 1; i < cs.length; i++) {
     const b = /** @type {GridCandle} */ (cs[i]);
     for (let j = i - 1; j >= 0 && b.slot - /** @type {GridCandle} */ (cs[j]).slot <= 80; j--) {
-      const a = /** @type {GridCandle} */ (cs[j]), step = b.slot - a.slot, room = 0.5 * (step - 1);
-      const body = Math.max(0, b.top - a.bottom, a.top - b.bottom), range = Math.max(b.high - a.low, a.high - b.low);
+      const a = /** @type {GridCandle} */ (cs[j]);
+      const step = b.slot - a.slot;
+      const room = 0.5 * (step - 1);
+      const body = Math.max(0, b.top - a.bottom, a.top - b.bottom);
+      const range = Math.max(b.high - a.low, a.high - b.low);
       // Sàn bảo trì: cả chục nến phẳng nằm lẫn dưới vạch ngang. Chỉ nối qua khoảng dài như vậy khi giá hai đầu khớp nhau.
       if (step > 9 && Math.min(Math.abs(a.top - b.top), Math.abs(a.top - b.bottom), Math.abs(a.bottom - b.top), Math.abs(a.bottom - b.bottom)) > 2) continue;
       if (range > span * (0.3 + room) + 2 || body > span * (1 + room) + 3) continue;
       const v = /** @type {number} */ (best[j]) + 1 - Math.min(4, room) - 0.5 * Math.min(1, body / span);
-      if (v > /** @type {number} */ (best[i])) { best[i] = v; from[i] = j; }
+      if (v > /** @type {number} */ (best[i])) {
+        best[i] = v;
+        from[i] = j;
+      }
+    }
+  }
+  let bestIdx = 0;
+  let bestVal = /** @type {number} */ (best[0]);
+  for (let i = 1; i < best.length; i++) {
+    const v = /** @type {number} */ (best[i]);
+    if (v > bestVal) {
+      bestVal = v;
+      bestIdx = i;
     }
   }
   /** @type {GridCandle[]} */
   const out = [];
-  for (let i = best.indexOf(Math.max(...best)); i >= 0; i = /** @type {number} */ (from[i])) out.unshift(/** @type {GridCandle} */ (cs[i]));
-  return out;
+  for (let i = bestIdx; i >= 0; i = /** @type {number} */ (from[i])) {
+    out.push(/** @type {GridCandle} */ (cs[i]));
+  }
+  return out.reverse();
 }
 
 /** Chuỗi có quá nhiều ô trống thật ra là hai chuỗi, vì chữ hay nhãn ở xa cũng bắc cầu sang được. Cắt ở quãng trống rộng nhất, giữ bên cao hơn cộng lại.

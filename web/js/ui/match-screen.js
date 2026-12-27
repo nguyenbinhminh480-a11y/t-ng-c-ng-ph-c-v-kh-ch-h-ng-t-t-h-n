@@ -1,7 +1,11 @@
 // Màn hình chính: ghép nguồn mẫu (trực tiếp hoặc ảnh), phạm vi tìm, bộ điều phối lượt tìm và danh sách kết quả.
+import { Feeds, Live } from '../service/live.js';
+import { Pool } from '../service/pool.js';
+import { Store } from '../service/store.js';
 import { $, attr, h, hide, numberBox, put } from './dom.js';
+import { resetInk } from './draw.js';
 import { Finder } from './finder.js';
-import { findLabel, summarizeConfig } from './format.js';
+import { TFS, findLabel, summarizeConfig, summarizeStores } from './format.js';
 import { intake } from './intake.js';
 import { LiveSample } from './live-sample.js';
 import { clear, fail } from './notice.js';
@@ -96,9 +100,30 @@ export class MatchScreen {
       if (e.key === 'Escape' && !e.defaultPrevented && this.photo.quit()) e.preventDefault();
     });
     setInterval(() => {
-      if (this.mode === 'live' && !document.hidden) this.live?.tick();
+      if (!this.locked && this.mode === 'live' && !document.hidden) this.live?.tick();
     }, 1000);
     this.draw();
+  }
+
+  locked = false;
+
+  pause() {
+    this.locked = true;
+    ++this.#beatSeq;
+    clearTimeout(this.#calmTimer);
+    this.#calmTimer = undefined;
+    closePopovers();
+    clear();
+    this.finder.forget();
+    this.photo.clear?.();
+  }
+
+  resume() {
+    this.locked = false;
+    this.ahead = this.#prefs.get('ahead', v => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0, 0);
+    this.draw();
+    this.paint();
+    this.onFollow();
   }
 
   /** @returns {SampleSourceLike | null} */
@@ -162,19 +187,20 @@ export class MatchScreen {
     });
   }
 
-  #loadPhotoComponent() {
+  async #loadPhotoComponent() {
     hide($('shot-wait'), false);
-    return this.#loadPhoto(this.#loadAttempt++)
-      .then(({ PhotoSample }) => {
-        this.photo = new PhotoSample(this.reader, {
-          onChange: (err, fresh) => this.#onPhotoRead(err, fresh),
-          onSpan: () => this.draw(),
-          onWait: () => this.#updateFindGate(),
-        });
-      }, cause => {
-        throw new Error('Chưa tải được phần đọc ảnh, có thể do mạng yếu. Hãy tải lại trang.', { cause });
-      })
-      .finally(() => hide($('shot-wait'), true));
+    try {
+      const { PhotoSample } = await this.#loadPhoto(this.#loadAttempt++);
+      this.photo = new PhotoSample(this.reader, {
+        onChange: (err, fresh) => this.#onPhotoRead(err, fresh),
+        onSpan: () => this.draw(),
+        onWait: () => this.#updateFindGate(),
+      });
+    } catch (cause) {
+      throw new Error('Chưa tải được phần đọc ảnh, có thể do mạng yếu. Hãy tải lại trang.', { cause });
+    } finally {
+      hide($('shot-wait'), true);
+    }
   }
 
   /** @param {Blob} blob @param {string | null} [note] */
@@ -278,4 +304,75 @@ export class MatchScreen {
     this.live?.show();
     this.results.paint();
   }
+}
+
+/** Khởi chạy toàn bộ cụm màn hình chính, kho nến và nến trực tiếp sau khi phiên đã đăng nhập.
+ * @param {{ prefs: MatchScreenOpts['prefs'], demo: () => Promise<Blob | null>, free: () => number, worker: PoolOpts, dataUrl: URL, rescue: () => Promise<boolean>, isSignedIn: () => boolean }} cfg */
+export async function bootMatchScreen({ prefs, demo, free, worker, dataUrl, rescue, isSignedIn }) {
+  const cores = navigator.hardwareConcurrency || 2;
+  const pool = new Pool(Math.min(4, (navigator.deviceMemory ?? 8) <= 2 ? 1 : cores - 1), { ...worker, rescue: true });
+  const reader = new Pool(1, worker);
+
+  /** @type {Live | null} */
+  let live = null;
+  const match = new MatchScreen({
+    pool,
+    reader,
+    prefs,
+    demo,
+    free,
+    onFollow: () => live?.set(match.locked ? null : match.focus),
+  });
+
+  new MutationObserver(() => {
+    resetInk();
+    if (!match.locked) match.paint();
+  }).observe(document.documentElement, { attributeFilter: ['data-theme'] });
+
+  async function openStores() {
+    try {
+      const openBlock = (/** @type {BlockPart} */ part, /** @type {BlockCutSpan[]} */ spans) => (
+        /** @type {Promise<BlockCutResult>} */ (pool.run('cut', [part, spans], true))
+      );
+      const stores = await Store.open(dataUrl, TFS, openBlock);
+      const feeds = new Feeds(stores);
+      const status = () => put($('status'), summarizeStores(Object.values(stores), live?.ok ?? null, match.live?.feed.stale ?? false));
+      match.open(stores, (asset, tf) => feeds.of(asset, tf), {
+        canRefresh: () => live?.ok === true && !live.cooling,
+        onRateLimit: () => live?.pauseForRateLimit(),
+      });
+      if (!live) {
+        live = new Live(() => {
+          status();
+          return !match.locked ? match.beat(live?.ok ?? null) : undefined;
+        });
+      }
+      status();
+      live.set(match.locked ? null : match.focus);
+      await match.start();
+    } catch (e) {
+      if (!await rescue()) {
+        put($('status'), 'Không mở được dữ liệu nến');
+        fail(e, 'mở kho nến');
+      }
+    }
+  }
+
+  const stop = () => {
+    live?.set(null);
+    pool.stop();
+    reader.stop();
+    match.pause();
+  };
+
+  /** @param {boolean} reopen */
+  const resume = reopen => {
+    match.resume();
+    if (reopen) void openStores();
+  };
+
+  if (!isSignedIn()) stop();
+  else await openStores();
+
+  return { stop, resume };
 }
