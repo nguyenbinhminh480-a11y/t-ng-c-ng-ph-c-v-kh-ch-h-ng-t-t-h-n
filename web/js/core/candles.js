@@ -1,6 +1,7 @@
 // Mô hình nến OHLC (số nguyên 10^-digits USD), TailBuffer và mã lỗi miền dùng chung.
 
 export const MOST = 2 ** 30 - 1;
+export const MAX_GAP = 10_000;
 
 export const OHLC = Object.freeze({ OPEN: 0, HIGH: 1, LOW: 2, CLOSE: 3, STRIDE: 4 });
 const { OPEN, HIGH, LOW, CLOSE, STRIDE } = OHLC;

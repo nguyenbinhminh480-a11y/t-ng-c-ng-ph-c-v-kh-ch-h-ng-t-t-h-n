@@ -144,6 +144,7 @@ export function createStaticServer(rootDir = DEFAULT_ROOT, { tls, csp = Boolean(
       headers['cache-control'] = 'public, max-age=31536000, immutable';
     }
 
+    if (res.destroyed) return;
     res.writeHead(200, headers);
     if (headOnly) {
       res.end();
@@ -151,6 +152,9 @@ export function createStaticServer(rootDir = DEFAULT_ROOT, { tls, csp = Boolean(
     }
 
     const stream = createReadStream(filePath);
+    res.on('close', () => {
+      if (!res.writableEnded) stream.destroy();
+    });
     stream.on('error', () => {
       if (!res.headersSent) {
         sendError(req, res, 500, 'Internal Server Error', false, cspValue);
@@ -166,9 +170,19 @@ export function createStaticServer(rootDir = DEFAULT_ROOT, { tls, csp = Boolean(
   return server;
 }
 
+/** Kiểm định cổng TCP từ biến môi trường PORT: chỉ nhận số nguyên [0, 65535].
+ * @param {string | undefined} raw @returns {number} */
+export function parsePort(raw) {
+  if (raw === undefined || raw === '') return 3000;
+  if (!/^\d+$/.test(raw)) throw new RangeError(`Cổng PORT không hợp lệ: ${raw}`);
+  const port = Number(raw);
+  if (!Number.isSafeInteger(port) || port > 65535) throw new RangeError(`Cổng PORT phải nằm trong [0, 65535]: ${raw}`);
+  return port;
+}
+
 async function startFromEnv() {
   const devMode = process.argv.includes('--dev');
-  const port = devMode ? 3000 : (Number(process.env['PORT']) || 3000);
+  const port = devMode ? 3000 : parsePort(process.env['PORT']);
   const host = devMode ? '0.0.0.0' : (process.env['HOST'] || '0.0.0.0');
   const rootDir = process.env['SERVE_DIR'] ? path.resolve(process.env['SERVE_DIR']) : DEFAULT_ROOT;
   const certPath = process.env['TLS_CERT'];

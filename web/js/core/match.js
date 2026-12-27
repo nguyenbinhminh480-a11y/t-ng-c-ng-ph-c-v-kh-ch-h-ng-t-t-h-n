@@ -318,7 +318,7 @@ export function merge(hits, n, keep = 20) {
   const filter = new SpacingFilter(n / 2);
   /** @type {T[]} */
   const out = [];
-  for (const h of [...hits].sort(order)) {
+  for (const h of hits.toSorted(order)) {
     if (!filter.accept(h.store, h.tf, h.i)) continue;
     out.push(h);
     if (out.length === limit) break;

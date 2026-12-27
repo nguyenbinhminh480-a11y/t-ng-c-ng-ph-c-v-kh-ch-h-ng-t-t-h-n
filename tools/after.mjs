@@ -52,14 +52,28 @@ export async function inspect(home) {
   });
   await Promise.all(Object.entries(files).map(([f, sum]) => look(f, b => hash(b) === sum ? '' : 'không đúng mã băm')));
   await look('data/manifest.json', b => {
-    man = /** @type {{ block?: number, assets: Record<string, ManifestAsset> }} */ (JSON.parse(String(b)));
-    return Object.keys(man.assets).length ? '' : 'danh mục rỗng';
+    const raw = /** @type {unknown} */ (JSON.parse(String(b)));
+    if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return 'danh mục sai cấu trúc';
+    const obj = /** @type {{ block?: unknown, assets?: unknown }} */ (raw);
+    if (typeof obj.assets !== 'object' || obj.assets === null || Array.isArray(obj.assets)) return 'danh mục sai cấu trúc';
+    if (typeof obj.block !== 'number' || !Number.isInteger(obj.block) || obj.block <= 0) return 'danh mục thiếu cỡ khối hợp lệ';
+    const assets = /** @type {Record<string, ManifestAsset>} */ (obj.assets);
+    if (!Object.keys(assets).length) return 'danh mục rỗng';
+    man = { block: obj.block, assets };
+    return '';
   });
-  for (const asset of Object.values(man.assets)) { // mỗi đồng một tệp: đủ biết kho đi cùng bản này
+  for (const [name, asset] of Object.entries(man.assets)) { // mỗi đồng một tệp: đủ biết kho đi cùng bản này
+    if (typeof asset !== 'object' || asset === null || typeof asset.tf !== 'object' || asset.tf === null) {
+      wrong.push(`data/manifest.json: đồng ${name} sai cấu trúc`);
+      continue;
+    }
     const tf1h = asset.tf['1h'];
-    if (!tf1h || !tf1h.blocks.length) continue;
+    if (!tf1h || !Array.isArray(tf1h.blocks) || !tf1h.blocks.length) continue;
     const k = tf1h.blocks.length - 1, blk = tf1h.blocks[k];
-    if (!blk) continue;
+    if (!blk || typeof blk.file !== 'string' || typeof blk.hash !== 'string') {
+      wrong.push(`data/manifest.json: khối cuối 1h của ${name} sai cấu trúc`);
+      continue;
+    }
     await look(`data/${blk.file}`, file => decode(file, blk.hash).n === tf1h.count - k * (man.block ?? 0) ? '' : 'thiếu nến');
   }
   return wrong;

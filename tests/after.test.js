@@ -40,9 +40,25 @@ test('kiểm trang sau khi đăng hỗ trợ bản đóng gói esbuild (dist/) �
     writeFileSync(swPath, "const FILES = {}, CSP = '';\n");
     const unstamped = await inspect(host.url);
     assert.ok(unstamped.includes('sw.js: chưa được đóng dấu'), `phải phát hiện sw.js chưa đóng dấu, thực tế: ${unstamped.join('; ')}`);
+
+    // data/manifest.json sai cấu trúc (null, mảng, assets=null, thiếu block): phải trả danh sách lỗi thay vì ném TypeError.
+    writeFileSync(swPath, cleanSw);
+    const manPath = path.join(tmp, 'data', 'manifest.json');
+    rmSync(manPath, { force: true }); // tách khỏi hardlink tới web/data/manifest.json trước khi ghi thử
+    for (const [label, body] of [
+      ['null', 'null'],
+      ['mảng', '[]'],
+      ['assets null', '{"block":262144,"assets":null}'],
+      ['thiếu block', '{"assets":{"BTC":{"tf":{}}}}'],
+    ]) {
+      writeFileSync(manPath, body);
+      const errs = await inspect(host.url);
+      assert.ok(errs.some(e => e.startsWith('data/manifest.json: ')), `${label}: phải báo lỗi manifest có cấu trúc, thực tế: ${errs.join('; ')}`);
+    }
   } finally {
     site.close();
     rmSync(tmp, { recursive: true, force: true });
   }
 });
+
 

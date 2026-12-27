@@ -1,6 +1,6 @@
 // Màu trong ảnh chart: phép đo màu, bảng màu của ảnh, và những cặp màu có thể là màu nến.
 /** @param {readonly number[]} a @returns {number} */
-export const median = a => { const s = [...a].sort((x, y) => x - y); return s.length ? /** @type {number} */ (s[s.length >> 1]) : 0; };
+export const median = a => { const s = a.toSorted((x, y) => x - y); return s.length ? /** @type {number} */ (s[s.length >> 1]) : 0; };
 /** @param {RgbTuple} a @param {RgbTuple} b @returns {number} */
 const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 /** @param {RgbTuple} c @returns {number} */
@@ -110,7 +110,7 @@ function frames(d, { w, h, at, tone, tints }, bg, inks) {
     // Ruột trắng, đen, xám mà hai bên là cùng một sắc tươi thì chỉ có thể là nến kiểu MT4. Viền bị nhoè thành nhiều sắc độ, và cột khối lượng không viền cũng màu ấy, nên không đòi quá nửa.
     if (chroma(p.c) >= 45) return;
     const lively = inks.map((q, a) => ({ ...q, a: a + 1 })).filter(q => chroma(q.c) >= 45);
-    for (const q of [...lively].sort((x, y) => chroma(y.c) - chroma(x.c))) {
+    for (const q of lively.toSorted((x, y) => chroma(y.c) - chroma(x.c))) {
       const kin = lively.filter(o => hueGap(o.c, q.c) < 22), sum = kin.reduce((s, x) => s + kin.reduce((t, y) => t + met(x.a, y.a), 0), 0);
       if (sum > 20 && sum > runs * 0.25) { out.set(p, q.c); return; }
     }

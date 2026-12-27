@@ -34,7 +34,7 @@ export function steer(el, view, { foot, paint, ends = false }) {
     if (glide) soon();
   }
   /** Canvas mà sự kiện này rơi vào. @param {Event} e */
-  const under = e => /** @type {Element} */ (e.target).closest('canvas');
+  const under = e => (e.target && 'closest' in e.target ? /** @type {Element} */ (e.target).closest('canvas') : null);
 
   el.addEventListener('pointerdown', e => {
     const canvas = under(e);

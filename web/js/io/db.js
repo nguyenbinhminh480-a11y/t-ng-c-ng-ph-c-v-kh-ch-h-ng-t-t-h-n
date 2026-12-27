@@ -36,14 +36,26 @@ function open() {
     throw e;
   });
 }
-/** @template T @param {string} box @param {IDBTransactionMode} mode @param {(store: IDBObjectStore) => IDBRequest<T>} work @returns {Promise<T>} */
-async function run(box, mode, work) {
+/** @template T @param {string} box @param {IDBTransactionMode} mode @param {(store: IDBObjectStore) => IDBRequest<T>} work @param {boolean} [retry] @returns {Promise<T>} */
+async function run(box, mode, work, retry = true) {
   const db = await open();
+  /** @type {IDBTransaction} */
+  let t;
+  try {
+    t = db.transaction(box, mode);
+  } catch (e) {
+    if (retry && typeof e === 'object' && e !== null && 'name' in e && /** @type {{ name?: unknown }} */ (e).name === 'InvalidStateError') {
+      ready = null;
+      return run(box, mode, work, false);
+    }
+    throw e;
+  }
   return new Promise((ok, no) => {
-    const t = db.transaction(box, mode);
     const ask = work(t.objectStore(box));
+    const fail = () => no(t.error ?? ask.error ?? new Error('Giao dịch dữ liệu cục bộ bị huỷ'));
     t.oncomplete = () => ok(ask.result); // chỉ báo xong khi đã thật sự ghi xuống
-    t.onabort = () => no(t.error ?? ask.error);
+    t.onabort = fail;
+    t.onerror = fail;
   });
 }
 /** @param {string} box @param {IDBValidKey} key @returns {Promise<unknown>} */

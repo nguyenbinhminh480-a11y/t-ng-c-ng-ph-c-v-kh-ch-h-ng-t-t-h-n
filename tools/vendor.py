@@ -26,9 +26,11 @@ KEEP = ["kern", "mark", "mkmk", "ccmp", "locl", "tnum", "calt"]
 def package(name, integrity):
     pkg, version = name.rsplit("@", 1)
     url = f"https://registry.npmjs.org/{pkg}/-/{pkg.split('/')[-1]}-{version}.tgz"
-    data = urllib.request.urlopen(url, timeout=60).read()
+    with urllib.request.urlopen(url, timeout=60) as resp:
+        data = resp.read()
     got = "sha512-" + base64.b64encode(hashlib.sha512(data).digest()).decode()
-    assert got == integrity, f"{name}: gói tải về có mã {got}, khác với mã đã ghi"
+    if got != integrity:
+        raise ValueError(f"{name}: gói tải về có mã {got}, khác với mã đã ghi")
     return tarfile.open(fileobj=io.BytesIO(data))
 
 
@@ -57,7 +59,12 @@ def shrink(data, only=None):
 def main():
     write, book, wrong = sys.argv[1:] == ["ghi"], json.loads(BOOK.read_text()), []
     for item in book:
-        data = package(item["gói"], item["mã npm"]).extractfile(f"package/{item['đường dẫn trong gói']}").read()
+        member_path = f"package/{item['đường dẫn trong gói']}"
+        with package(item["gói"], item["mã npm"]) as tar:
+            member = tar.extractfile(member_path)
+            if member is None:
+                raise FileNotFoundError(f"{item['gói']}: không thấy {member_path} trong gói")
+            data = member.read()
         data = shrink(data, item.get("chỉ giữ")) if item.get("rút gọn") else data
         path = ROOT / item["tệp"]
         if write:

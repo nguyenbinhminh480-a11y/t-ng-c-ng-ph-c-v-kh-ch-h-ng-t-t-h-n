@@ -16,8 +16,10 @@ const key = f => `${HOME}${f}?${MANIFEST[f] ?? ''}`;
 /** @param {string} f @returns {Promise<Response>} */
 async function pull(f) {
   for (const cache of /** @type {const} */ (['default', 'reload'])) { // reload: bỏ qua bản trình duyệt đang nhớ tạm
-    const res = await fetch(HOME + f, { cache }), body = await res.arrayBuffer(), sum = new Uint8Array(await crypto.subtle.digest('SHA-256', body));
-    if (res.ok && Array.from(sum.subarray(0, 8), b => b.toString(16).padStart(2, '0')).join('') === MANIFEST[f]) return new Response(body, { headers: { 'content-type': res.headers.get('content-type') ?? '' } });
+    const res = await fetch(HOME + f, { cache });
+    if (!res.ok) continue;
+    const body = await res.arrayBuffer(), sum = new Uint8Array(await crypto.subtle.digest('SHA-256', body));
+    if (Array.from(sum.subarray(0, 8), b => b.toString(16).padStart(2, '0')).join('') === MANIFEST[f]) return new Response(body, { headers: { 'content-type': res.headers.get('content-type') ?? '' } });
   }
   throw new Error(`${f} trên máy chủ không phải của bản này`);
 }
@@ -45,7 +47,7 @@ sw.onmessage = e => e.waitUntil((async () => {
 
 /** Tệp giữ trên máy bị mất thì chỉ nhận đúng tệp của bản này từ máy chủ; không có thì thôi, để trang báo lỗi chứ không trộn hai bản.
  * @param {string} f */
-const take = async f => await (await box()).match(key(f)) ?? pull(f);
+const take = async f => await box().then(c => c.match(key(f))).catch(() => null) ?? pull(f);
 /** Worker chỉ theo chính sách gửi kèm tệp của nó. Gắn lúc trả chứ không lúc cất: tệp không đổi thì bản sau dùng lại, mà chính sách có thể đã đổi.
  * @param {string} f */
 const seal = async f => { const res = await take(f); return new Response(res.body, { headers: { 'content-type': res.headers.get('content-type') ?? '', 'content-security-policy': CSP } }); };
