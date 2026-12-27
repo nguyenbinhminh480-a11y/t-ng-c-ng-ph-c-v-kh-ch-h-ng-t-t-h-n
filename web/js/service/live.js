@@ -204,11 +204,12 @@ export class Feed {
 
 export class Feeds {
   /** @type {Map<string, Feed>} */ #all = new Map();
+  /** @type {() => void} */ #off;
 
   /** @param {Record<string, StoreLike>} stores */
   constructor(stores) {
     this.stores = stores;
-    hear('klines', body => {
+    this.#off = hear('klines', body => {
       if (typeof body !== 'object' || body === null) return;
       const msg = /** @type {{ asset?: unknown, tf?: unknown, raw?: unknown, asked?: unknown }} */ (body);
       if (typeof msg.asset !== 'string' || typeof msg.tf !== 'string' || typeof msg.asked !== 'number') return;
@@ -216,6 +217,11 @@ export class Feeds {
         this.#all.get(`${msg.asset}/${msg.tf}`)?.heard({ raw: msg.raw, asked: msg.asked });
       } catch { /* bỏ qua khác bản */ }
     });
+  }
+
+  destroy() {
+    this.#off();
+    this.#all.clear();
   }
 
   /** @param {string} asset @param {string} tf */

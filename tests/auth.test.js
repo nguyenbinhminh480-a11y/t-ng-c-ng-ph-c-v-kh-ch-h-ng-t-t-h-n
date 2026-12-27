@@ -1213,5 +1213,145 @@ test('chống tranh chấp khoá/xoá phiên trong bootMatchScreen và openStore
   }
 });
 
+test('bootMatchScreen sau khi mở lại kho (resume(true)): nhịp Live cập nhật #status theo kho mới và gọi destroy() trên Feeds cũ', async t => {
+  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout'] });
+  const manifestV1 = JSON.parse(readFileSync(path.join(ROOT, 'web/data/manifest.json'), 'utf8'));
+  const manifestV2 = { ...manifestV1, assets: { BTC: manifestV1.assets.BTC } };
+  const assetCountV1 = Object.keys(manifestV1.assets).length;
+  assert.ok(assetCountV1 > 1, 'manifest chuẩn phải có nhiều hơn 1 đồng để phân biệt kho cũ và kho mới');
+
+  const prevBc = globalThis.BroadcastChannel;
+  const prevStorage = globalThis.localStorage;
+  const prevFetch = globalThis.fetch;
+  const prevCaches = globalThis.caches;
+  const prevDoc = globalThis.document;
+  const prevAdd = globalThis.addEventListener;
+  const prevMut = globalThis.MutationObserver;
+  const prevResize = globalThis.ResizeObserver;
+  const prevDpr = globalThis.devicePixelRatio;
+  const prevStyle = globalThis.getComputedStyle;
+
+  const store = makeStorage();
+  globalThis.localStorage = /** @type {Storage} */ (/** @type {unknown} */ (store));
+  const fakeKey = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+
+  let activeManifest = manifestV1;
+  let klinePolls = 0;
+  const btc5m = manifestV1.assets.BTC.tf['5m'];
+  const stepMs = btc5m.step;
+  const nowServer = btc5m.end + stepMs + 10_000;
+  const klinePayload = Array.from({ length: 321 }, (_, idx) => {
+    const t0 = btc5m.end + stepMs - (320 - idx) * stepMs;
+    return [t0, '47000.00', '47100.00', '46900.00', '47050.00', '1', t0 + stepMs - 1];
+  });
+
+  globalThis.BroadcastChannel = undefined;
+  globalThis.caches = /** @type {CacheStorage} */ (/** @type {unknown} */ ({
+    open: async () => ({ match: async () => undefined, keys: async () => [], put: async () => {}, delete: async () => true }),
+  }));
+  globalThis.fetch = /** @type {typeof fetch} */ (async input => {
+    const url = String(input);
+    if (url.endsWith('/manifest.json')) {
+      return new Response(JSON.stringify(activeManifest), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    if (url.includes('data-api.binance.vision/api/v3/time')) {
+      return Response.json({ serverTime: nowServer }, { status: 200 });
+    }
+    if (url.includes('data-api.binance.vision/api/v3/klines')) {
+      klinePolls++;
+      return Response.json(klinePayload, { status: 200 });
+    }
+    return new Response('', { status: 404 });
+  });
+
+  const makeDomEl = () => ({
+    hidden: false, disabled: false, value: '', type: 'text', textContent: '', style: {},
+    width: 0, height: 0, clientWidth: 320, clientHeight: 200, dataset: {},
+    parentElement: null, children: [],
+    classList: { toggle() {}, add() {}, remove() {} },
+    addEventListener() {}, removeEventListener() {},
+    setAttribute(k, v) { this[k] = v; }, getAttribute(k) { return this[k] ?? null; }, removeAttribute() {},
+    querySelector: () => null, querySelectorAll: () => [],
+    replaceChildren(...nodes) { this.children = [...nodes]; },
+    append(...nodes) { this.children.push(...nodes); },
+    focus() {}, matches: () => false,
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 320, height: 200 }),
+    getContext: () => new Proxy({ measureText: () => ({ width: 20 }) }, { get: (o, k) => (k in o ? o[k] : () => {}) }),
+  });
+  const dom = new Proxy({}, { get: (o, id) => o[id] ??= makeDomEl() });
+  globalThis.addEventListener = () => {};
+  globalThis.devicePixelRatio = 1;
+  globalThis.getComputedStyle = /** @type {typeof getComputedStyle} */ (/** @type {unknown} */ (() => ({ getPropertyValue: () => '' })));
+  globalThis.MutationObserver = /** @type {typeof MutationObserver} */ (/** @type {unknown} */ (class { observe() {} disconnect() {} }));
+  globalThis.ResizeObserver = /** @type {typeof ResizeObserver} */ (/** @type {unknown} */ (class { observe() {} disconnect() {} }));
+  globalThis.document = /** @type {Document} */ (/** @type {unknown} */ ({
+    hidden: false, activeElement: null, documentElement: makeDomEl(), body: makeDomEl(),
+    getElementById: id => dom[id], createElement: () => makeDomEl(), createTextNode: text => ({ textContent: text }),
+    querySelector: () => null, querySelectorAll: () => [], addEventListener() {}, removeEventListener() {},
+  }));
+
+  const flushMicro = async (rounds = 12) => {
+    for (let i = 0; i < rounds; i++) await new Promise(ok => setImmediate(ok));
+  };
+
+  try {
+    await prefs.unlock(fakeKey);
+    const { prewarmMatchData, bootMatchScreen } = await import('../web/js/ui/match-screen.js');
+    const worker = { url: 'https://example.test/js/worker.js', here: async () => async () => null };
+    const dataUrl = new URL('https://example.test/data/');
+
+    // Tải trước kho V1 (nhiều đồng) và gắn bộ đếm destroy() để kiểm chứng giải phóng Feeds cũ khi mở lại kho.
+    const warm = await prewarmMatchData({ worker, dataUrl, prefetchLive: false });
+    let warmDestroyed = 0;
+    const origDestroy = warm.feeds.destroy?.bind(warm.feeds);
+    warm.feeds.destroy = () => {
+      warmDestroyed++;
+      origDestroy?.();
+    };
+
+    const rt = await bootMatchScreen({
+      prefs,
+      demo: async () => null,
+      free: () => 0,
+      worker,
+      dataUrl,
+      rescue: async () => false,
+      isSignedIn: () => true,
+      prewarmed: Promise.resolve(warm),
+    });
+    await flushMicro();
+    assert.ok(klinePolls >= 1, 'lượt mở kho đầu phải chạy ít nhất 1 nhịp Live poll');
+    assert.ok(dom['status'].textContent.includes(`${assetCountV1} đồng`), `trạng thái đầu phải phản ánh kho V1 (${assetCountV1} đồng), thực tế: ${dom['status'].textContent}`);
+
+    // Giả lập wipe + đăng nhập lại: mở kho V2 (chỉ còn 1 đồng BTC), rồi chờ nhịp Live beat hoàn tất.
+    rt.stop();
+    activeManifest = manifestV2;
+    const pollsBeforeReopen = klinePolls;
+    rt.resume(true);
+    await flushMicro();
+    t.mock.timers.tick(2500);
+    await flushMicro();
+
+    assert.ok(klinePolls > pollsBeforeReopen, 'sau resume(true), nhịp Live phải poll trên feed của kho mới');
+    assert.ok(dom['status'].textContent.includes('1 đồng'), `nhịp Live sau resume(true) không được ghi đè #status bằng closure kho cũ; thực tế: ${dom['status'].textContent}`);
+    assert.equal(warmDestroyed, 1, 'Feeds cũ phải được destroy() đúng 1 lần khi mở lại kho mới');
+    rt.stop();
+    await flushMicro();
+  } finally {
+    prefs.lock();
+    globalThis.BroadcastChannel = prevBc;
+    globalThis.localStorage = prevStorage;
+    globalThis.fetch = prevFetch;
+    globalThis.caches = prevCaches;
+    globalThis.document = prevDoc;
+    globalThis.MutationObserver = prevMut;
+    globalThis.ResizeObserver = prevResize;
+    if (prevDpr === undefined) delete globalThis.devicePixelRatio; else globalThis.devicePixelRatio = prevDpr;
+    if (prevStyle === undefined) delete globalThis.getComputedStyle; else globalThis.getComputedStyle = prevStyle;
+    if (prevAdd === undefined) delete globalThis.addEventListener; else globalThis.addEventListener = prevAdd;
+  }
+});
+
+
 
 

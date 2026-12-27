@@ -267,6 +267,55 @@ test('tabs.hear cô lập ngoại lệ từng hàm nghe trên cùng chủ đề 
   }
 });
 
+test('tabs.hear trả về hàm huỷ đăng ký lũy đẳng, an toàn khi gọi giữa lúc phát và chỉ gỡ đúng 1 lượt đăng ký', async () => {
+  const oldBC = globalThis.BroadcastChannel;
+  /** @type {Array<{ onmessage: ((ev: { data: unknown }) => void) | null }>} */
+  const instances = [];
+  class FakeBroadcastChannel {
+    /** @type {((ev: { data: unknown }) => void) | null} */
+    onmessage = null;
+    constructor() { instances.push(this); }
+    postMessage() {}
+  }
+  globalThis.BroadcastChannel = /** @type {typeof BroadcastChannel} */ (/** @type {unknown} */ (FakeBroadcastChannel));
+  try {
+    const tabs = await import('../web/js/io/tabs.js?isolated-test=2');
+    /** @type {string[]} */
+    const seen = [];
+    /** @type {(() => void) | undefined} */
+    let offSelf;
+    const selfRemoving = (/** @type {unknown} */ v) => {
+      seen.push(`self:${String(v)}`);
+      offSelf?.();
+    };
+    const shared = (/** @type {unknown} */ v) => { seen.push(`dup:${String(v)}`); };
+
+    offSelf = tabs.hear('klines', selfRemoving);
+    const offDup1 = tabs.hear('klines', shared);
+    const offDup2 = tabs.hear('klines', shared);
+    assert.equal(typeof offSelf, 'function', 'tabs.hear phải trả về hàm huỷ đăng ký');
+
+    // Lần 1: selfRemoving tự gỡ giữa lúc phát -> cả hai lượt shared vẫn phải nhận đủ.
+    instances[0].onmessage?.({ data: { topic: 'klines', body: 1 } });
+    assert.deepEqual(seen, ['self:1', 'dup:1', 'dup:1']);
+
+    // Gỡ lặp lại offSelf (lũy đẳng) và gỡ đúng 1 trong 2 lượt shared.
+    offSelf();
+    offDup1();
+    offDup1();
+    seen.length = 0;
+    instances[0].onmessage?.({ data: { topic: 'klines', body: 2 } });
+    assert.deepEqual(seen, ['dup:2'], 'huỷ 1 lượt đăng ký chỉ được gỡ đúng lượt đó, giữ nguyên lượt còn lại');
+
+    offDup2();
+    seen.length = 0;
+    instances[0].onmessage?.({ data: { topic: 'klines', body: 3 } });
+    assert.deepEqual(seen, [], 'sau khi gỡ hết, không còn hàm nghe nào chạy');
+  } finally {
+    globalThis.BroadcastChannel = oldBC;
+  }
+});
+
 test('core/engine: trích xuất vector đặc trưng bất biến tỷ lệ, kiểm định chặt sổ đăng ký động cơ AI và nối thông service/jobs + search', async () => {
   const {
     DEFAULT_ENGINE, DEFAULT_ENGINE_ID, ENGINE_SCHEMA_VERSION, FEATURE_VECTOR_DIMS,

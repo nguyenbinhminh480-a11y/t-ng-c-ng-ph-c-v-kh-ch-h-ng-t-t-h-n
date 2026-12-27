@@ -253,9 +253,14 @@ export async function bootMatchScreen({ prefs, demo, free, worker, dataUrl, resc
   /** @type {PrewarmedMatchData | null} */ let pendingWarm = prewarmed ? await prewarmed.catch(() => null) : null;
   const { pool, reader, openBlock } = pendingWarm ?? createPools(worker);
   /** @type {Live | null} */ let live = null;
+  /** @type {Record<string, StoreLike> | null} */ let activeStores = null;
+  /** @type {PrewarmedMatchData['feeds'] | null} */ let activeFeeds = null;
   let opened = false, started = false, openGen = 0, openingFresh = false;
   /** @type {Promise<void> | null} */ let opening = null;
   const match = new MatchScreen({ pool, reader, prefs, demo, free, onFollow: () => live?.set(match.locked ? null : match.focus) });
+  const renderStatus = () => {
+    if (activeStores) put($('status'), summarizeStores(Object.values(activeStores), live?.ok ?? null, match.live?.feed.stale ?? false));
+  };
 
   new MutationObserver(() => { resetInk(); if (!match.locked) match.paint(); })
     .observe(document.documentElement, { attributeFilter: ['data-theme'] });
@@ -266,22 +271,25 @@ export async function bootMatchScreen({ prefs, demo, free, worker, dataUrl, resc
     const gen = ++openGen;
     const stale = () => gen !== openGen || match.locked || !isSignedIn();
     const initial = fresh ? null : pendingWarm;
+    if (fresh) pendingWarm?.feeds.destroy?.();
     pendingWarm = null;
     openingFresh = fresh;
     opening = (async () => {
       try {
         const stores = initial?.stores ?? await Store.open(dataUrl, TFS, openBlock);
-        if (stale()) return;
+        if (stale()) { initial?.feeds.destroy?.(); return; }
         const feeds = initial?.feeds ?? new Feeds(stores);
-        const status = () => put($('status'), summarizeStores(Object.values(stores), live?.ok ?? null, match.live?.feed.stale ?? false));
+        if (activeFeeds && activeFeeds !== feeds) activeFeeds.destroy?.();
+        activeStores = stores; activeFeeds = feeds;
         match.open(stores, (asset, tf) => feeds.of(asset, tf), {
           canRefresh: () => live?.ok === true && !live.cooling,
           onRateLimit: () => live?.pauseForRateLimit(),
         });
         opened = true; clear('mở kho nến');
-        if (!live) live = new Live(() => { status(); return !match.locked ? match.beat(live?.ok ?? null) : undefined; });
+        if (!live) live = new Live(() => { renderStatus(); return !match.locked ? match.beat(live?.ok ?? null) : undefined; });
+        else if (fresh) { live.ok = null; live.fails = 0; live.why = null; }
         if (match.focus?.live) { live.ok = true; match.live?.state(true); }
-        status(); live.set(match.locked ? null : match.focus);
+        renderStatus(); live.set(match.locked ? null : match.focus);
         if (!stale()) { await match.start(); if (!stale()) started = true; }
       } catch (e) {
         if (stale()) return;
@@ -301,7 +309,11 @@ export async function bootMatchScreen({ prefs, demo, free, worker, dataUrl, resc
   /** @param {boolean} reopen */
   const resume = reopen => {
     if (!isSignedIn()) return;
-    if (reopen) { ++openGen; opening = null; openingFresh = false; opened = false; started = false; pendingWarm = null; }
+    if (reopen) {
+      ++openGen; opening = null; openingFresh = false; opened = false; started = false;
+      pendingWarm?.feeds.destroy?.(); pendingWarm = null;
+      activeFeeds?.destroy?.(); activeFeeds = null; activeStores = null;
+    }
     match.resume();
     if (reopen || !opened) void openStores(reopen);
     else if (!started) {

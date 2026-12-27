@@ -714,4 +714,27 @@ test('Feed.heard() trên tab lạnh không nối hàng trăm nghìn nến giả 
   }
 });
 
+test('Feeds.destroy() huỷ đăng ký BroadcastChannel klines và giải phóng toàn bộ feed cũ', () => {
+  const feeds1 = new Feeds(stores);
+  const feeds2 = new Feeds(stores);
+  const oldFeed = feeds1.of('ETH', '5m');
+  const activeFeed = feeds2.of('ETH', '5m');
+  assert.equal(typeof feeds1.destroy, 'function', 'Feeds phải có phương thức destroy() để tháo listener klines');
+
+  feeds1.destroy();
+  feeds1.destroy(); // gọi lại phải lũy đẳng, không báo lỗi
+
+  const { body } = site.reply(new URL(`https://x/klines?symbol=ETHUSDT&interval=5m&limit=${activeFeed.keep + 1}`));
+  site.calls.pop();
+  other('klines', { asset: 'ETH', tf: '5m', raw: body, asked: site.now() - 500 });
+
+  assert.equal(oldFeed.rows.length, 0, 'Feeds đã destroy() không được nhận tin BroadcastChannel klines nữa');
+  assert.equal(oldFeed.shared, -Infinity);
+  assert.ok(activeFeed.rows.length > 0, 'Feeds còn hoạt động vẫn phải nhận tin klines bình thường');
+  assert.ok(activeFeed.shared >= 0);
+
+  feeds2.destroy();
+});
+
+
 
