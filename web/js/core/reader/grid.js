@@ -37,9 +37,12 @@ export function grids(m, parts) {
   /** @param {number} w @param {WidthTally} [t] */
   const at = (w, t = counts) => (t.get(w - 1) || 0) + (t.get(w) || 0) * 1.5 + (t.get(w + 1) || 0);
   const wide = [...broad.keys()].sort((a, b) => at(b, broad) - at(a, broad))[0], widths = [...counts.keys()].sort((a, b) => at(b) - at(a)), firstWidth = widths[0] ?? wide ?? 1;
+  // Nến chạm nhau thì mấy cây cùng màu dính thành một mảnh rộng gấp đôi, gấp ba: thử cả bề rộng của một cây, miễn là nhịp cũng đúng bằng ấy.
+  const unit = widths.find(w => w <= firstWidth * 0.6 && at(w) >= at(firstWidth) * 0.5 && Math.abs(firstWidth - Math.round(firstWidth / w) * w) <= 1) ?? firstWidth;
+  const usual = new Set([firstWidth, widths.find(w => Math.abs(w - firstWidth) > 2) ?? firstWidth, slim > at(firstWidth) ? 1 : firstWidth, wide ?? firstWidth]);
   /** @type {GridSpec[]} */
   const out = [];
-  for (const bw of new Set([firstWidth, widths.find(w => Math.abs(w - firstWidth) > 2) ?? firstWidth, slim > at(firstWidth) ? 1 : firstWidth, wide ?? firstWidth])) {
+  for (const bw of new Set([...usual, unit])) {
     const good = parts.filter(b => b.w >= bw * 0.7 && b.w <= bw * 1.3 + 1);
     if (good.length < 3) continue;
     const cs = good.map(mid), ws = good.map(b => Math.min(b.n, bw * 20)), sum = ws.reduce((a, b) => a + b, 0);
@@ -67,7 +70,7 @@ export function grids(m, parts) {
     while (j && tone(j - 1).echo > tone(j).echo) j--; // mới ở sườn thì leo lên tới đỉnh đã
     let { p } = tone(j);
     for (let d = 0.06 * p * p / span; d > 1e-6; d /= 2) for (const q of [p - d, p + d]) if (wave(q)[0] > wave(p)[0]) p = q;
-    out.push({ p, x0: left + wave(p)[1] / (2 * Math.PI) * p, bw });
+    if (p - bw < 1 || usual.has(bw)) out.push({ p, x0: left + wave(p)[1] / (2 * Math.PI) * p, bw });
   }
   return out;
 }
@@ -110,8 +113,8 @@ function measure(m, band, cx, bw, at) {
   for (let x = L; x <= R; x++) { from = Math.min(from, Math.max(y0, /** @type {number} */ (head[x]))); to = Math.max(to, Math.min(y1, /** @type {number} */ (foot[x]))); }
   const rows = tally(m, L, R, from, to), one = rows[1].reduce((a, b) => a + b, 0), two = rows[2].reduce((a, b) => a + b, 0);
   /** @type {1 | 2} */
-  const tint = one >= two ? 1 : 2;
-  const count = rows[tint], need = Math.max(Math.min(2, W), W * 0.62);
+  const tint = shared || one >= two ? 1 : 2; // hai loại nến chung một màu viền thì ruột màu gì cũng là thân của cây mang viền ấy
+  const count = shared ? rows[1].map((n, i) => n + /** @type {number} */ (rows[2][i])) : rows[tint], need = Math.max(Math.min(2, W), W * 0.62);
   if (Math.max(one, two) < Math.max(2, W * 0.6)) return null;
   /** @param {number} y @param {number} x */
   const inky = (y, x) => /** @type {number} */ (ink[y * w + x]) >= DARK;

@@ -1,6 +1,6 @@
 // Một cửa kiểm, dùng chung cho người, cho AI và cho GitHub.
-//     npm test                        phần nhanh (js, py): vài giây, cần Node, npm ci (esbuild) và numpy
-//     npm run check                   mọi bước, khoảng 1 phút. Đạt hết mới được coi là xong việc
+//     npm test                        phần nhanh (js, py): khoảng 40 giây, cần Node, npm ci (esbuild) và numpy
+//     npm run check                   mọi bước, khoảng 3 phút. Đạt hết mới được coi là xong việc
 //     node tools/check.mjs web anh    chỉ vài bước
 // Hỏng thì hỏng hẳn: thiếu công cụ, không có bài nào chạy hay có bài bị bỏ qua đều tính là hỏng. Bước đạt in một dòng, bước hỏng chỉ in phần hỏng.
 import { spawn } from 'node:child_process';

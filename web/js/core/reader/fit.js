@@ -6,12 +6,14 @@ import { Paint } from './paint.js';
 import { sticks } from './stick.js';
 
 /** @typedef {{ s: number, L: number }} CellSlot */
+/** Nến kèm chỗ mép thân có thể nằm: [từ hàng, tới hàng]. flush: thân chạm đầu râu trên, đầu râu dưới, nên nến không có râu ở phía đó.
+ * @typedef {FittedCandle & { rim: { top: [number, number], bottom: [number, number] }, flush: [boolean, boolean] }} Rimmed */
 
 const SLIP = 0.6, JUMP = 5; // phạt mỗi hàng lệch giữa giá đóng nến trước và giá mở nến sau, và mức phạt nhiều nhất khi còn trong tầm một nến
 const FAR = 0.6; // nhảy xa hơn một nến thường thì mỗi hàng thêm bị phạt chừng này, không có mức nhiều nhất
 const GROW = 7; // bằng chứng tối thiểu để nhận thêm một nến ở mép
 const KEEP = 4; // nến ở hai đầu dãy đo lại mà dưới mức này là chữ hay vạch: trong 638 nến như thế có 168 cây thừa, 463 cây sai giá, 7 cây đúng
-const BREAK = 10; // đoạn đầu dãy đứng rời hẳn khỏi dãy phải có thêm chừng này: đo trên 4.405 ảnh, mức 10 bỏ 16 cây thừa mà không mất cây đúng nào, mức 20 mới mất 1
+const BREAK = 20; // đoạn đầu dãy đứng rời hẳn khỏi dãy phải có thêm chừng này
 const EMPTY = -10; // ô chỉ có nền thì điểm từ -30 trở xuống, ô có gì đó thì chưa thấy cây nào dưới -10
 // Một nến là rõ khi đủ bằng chứng, đủ trên từng hàng, và không đầu râu nào khuất dài quá HIDDEN lần bề dày nét râu. Ba mức này chọn theo
 // phép đo trên 44.510 nến: nến rõ đúng 99,4%, nến không rõ chỉ đúng 67%.
@@ -28,23 +30,49 @@ export function fit(v, colors, best) {
 
   const thick = paint.w1 - paint.w0 + 1, { pen, joined } = pens(best.cs.filter(c => c.sure), best.up, thick), trust = Math.max(0, Math.min(1, (joined - 0.15) / 0.45)), room = Math.round(median(best.cs.map(c => c.low - c.high))) + 8;
   const path = thread(cells, ev, { up: best.up, pen, cap: JUMP * trust, room, far: FAR * trust });
+  /** @type {Rimmed[]} */
   const all = path.map(({ k, b, c }, i) => {
     const { s, L } = /** @type {CellSlot} */ (cells[i]), e = ev.weigh(s, L, k)[k];
     const [a0, a1] = tie(q => /** @type {number} */ (e.out[q]) - /** @type {number} */ (e.wick[q]) - IDLE * q, /** @type {number} */ (e.high[b]), 0, b);
     const [d0, d1] = tie(q => /** @type {number} */ (e.wick[q]) - /** @type {number} */ (e.out[q]) + IDLE * q, /** @type {number} */ (e.low[c]), c, rows);
     // Đầu râu nằm trong một đoạn không rõ thì lấy giữa đoạn; đoạn quá dài thì lấy đầu gần thân.
     const zone = Math.max(4, Math.round(bw * 0.25), 8 * thick), high = a1 - a0 <= zone ? (a0 + a1) / 2 : a1, low = d1 - d0 <= zone ? (d0 + d1) / 2 : d0;
+    const [b0, b1] = tie(q => /** @type {number} */ (e.up[q]), b, 0, c - 1), [c0, c1] = tie(q => /** @type {number} */ (e.down[q]), c, b + 1, rows);
     const score = ev.score(k, b, c), sure = score >= CLEAR && score >= CLEAR_ROW * (Math.max(low, c) - Math.min(high, b)) && Math.max(a1 - a0, d1 - d0) <= HIDDEN * paint.thick;
-    return { slot: s, x: L + bw / 2, k, top: y0 + b, bottom: y0 + c - pen, high: y0 + Math.min(high, b), low: y0 + Math.max(low, c) - pen, score, sure };
+    return { slot: s, x: L + bw / 2, k, top: y0 + b, bottom: y0 + c - pen, high: y0 + Math.min(high, b), low: y0 + Math.max(low, c) - pen, score, sure, rim: { top: [y0 + b0, y0 + b1], bottom: [y0 + c0 - pen, y0 + c1 - pen] }, flush: [high >= b, low <= c] };
   });
+  if (bw > thick) settle(all, best.up, HIDDEN * paint.thick);
   // Chỗ gãy: thân hai nến liền nhau cách xa nhau, trong khi cả ảnh thì nến nào cũng nối liền nến trước.
   const breaks = all.slice(1).map((c, i) => { const p = /** @type {FittedCandle} */ (all[i]); return Math.max(c.top - p.bottom, p.top - c.bottom) > Math.max(4, 2 * thick) ? BREAK * trust : 0; });
-  /** Số nến đầu nên bỏ: phần bị bỏ có ít bằng chứng nhất so với mức KEEP cho mỗi nến, và mức BREAK nếu ngay sau nó là chỗ gãy. @param {readonly FittedCandle[]} cs @param {readonly number[]} gaps */
-  const weak = (cs, gaps) => { let sum = 0, least = 0, cut = 0; cs.forEach((c, i) => { sum += c.score - KEEP; const t = sum - (gaps[i] ?? 0); if (t < least) { least = t; cut = i + 1; } }); return Math.min(cut, cs.length - 1); };
+  /** Số nến đầu nên bỏ: phần bị bỏ có ít bằng chứng nhất so với mức KEEP cho mỗi nến, và mức BREAK nếu ngay sau nó là chỗ gãy. Bỏ xong thì xét lại phần còn lại, vì trong một hàng chữ có khi có vài chữ giống nến.
+   * @type {(cs: readonly FittedCandle[], gaps: readonly number[]) => number} */
+  const weak = (cs, gaps) => {
+    let sum = 0, least = 0, cut = 0;
+    cs.forEach((c, i) => { sum += c.score - KEEP; const t = sum - (gaps[i] ?? 0); if (t < least) { least = t; cut = i + 1; } });
+    return Math.min(cut && cut < cs.length - 1 ? cut + weak(cs.slice(cut), gaps.slice(cut)) : cut, cs.length - 1);
+  };
   const a = weak(all, breaks), b = all.length - weak(all.slice(a).reverse(), breaks.slice(a).reverse());
   const kept = all.slice(a, b), cs = paint.p >= 5 ? whole(kept) : kept, bare = sticks(paint, cs);
   if (bare) for (const c of cs) c.low += pen - 1; // không có thân thì bề dày nét mép dưới đo được cũng không có thật
   return { cs, bare, ev };
+}
+
+/** Mép thân khuất dưới đường khác thì hàng nào trong đoạn khuất cũng hợp như nhau: lấy giữa đoạn, và không dám chắc khi đoạn dài quá most hàng. Hai nến nối liền nhau thì mép chung nằm trong cả hai đoạn.
+ * @param {Rimmed[]} cs @param {1 | 2} up @param {number} most */
+function settle(cs, up, most) {
+  /** @param {Rimmed} c @param {'top' | 'bottom'} side @param {number} from @param {number} to */
+  const put = (c, side, from, to) => { c[side] = (from + to) / 2; if (to - from > most) c.sure = false; };
+  for (let i = 0; i <= cs.length; i++) {
+    const a = cs[i - 1], z = cs[i], end = a?.k === up ? 'top' : 'bottom', start = z?.k === up ? 'bottom' : 'top'; // giá đóng của cây trước, giá mở của cây sau
+    if (a && z && Math.abs(a[end] - z[start]) <= 1) {
+      const from = Math.max(a.rim[end][0], z.rim[start][0]), to = Math.min(a.rim[end][1], z.rim[start][1]);
+      if (from <= to) { put(a, end, from, to); put(z, start, from, to); }
+      continue;
+    }
+    if (a) put(a, end, ...a.rim[end]);
+    if (z) put(z, start, ...z.rim[start]);
+  }
+  for (const c of cs) { c.top = Math.min(c.top, c.bottom); c.high = c.flush[0] ? c.top : Math.min(c.high, c.top); c.low = c.flush[1] ? c.bottom : Math.max(c.low, c.bottom); }
 }
 
 /** Tiền điện tử giao dịch 24/7 nên dãy nến không có ô nào trống trơn: gặp ô trống thì đứt ở đó, chỉ giữ phần nhiều bằng chứng nhất. Phần kia là vạch dọc của trục giá, số hay chữ.
@@ -64,7 +92,7 @@ function whole(cs) {
 /** Những nến mọc thêm sau cây cuối cùng khi đo cách đọc known trên ảnh chưa cắt trục giá, kèm cây đứng ngay trước chúng. Hầu hết ảnh không có gì mọc thêm, và khi đó khỏi đo cả dãy.
  * @param {ReaderView} v @param {ColorPairsResult} colors @param {Measured} known @returns {FittedCandle[]} */
 export function further(v, colors, { r, cs, ev }) {
-  const place = placer(ev, r.cs), last = cs[cs.length - 1]?.slot ?? 0; ev.paint.over(v);
+  const place = placer(ev, r.cs), last = cs[cs.length - 1]?.slot ?? 0; ev.paint.over(v, last);
   if (grow([{ s: last, L: place(last) }], 1, ev, place, r).length < 2) return [];
   const all = fit(v, colors, { ...r, drop: null }).cs; return all.slice(Math.max(0, all.findLastIndex(c => c.slot <= last)));
 }
@@ -83,11 +111,17 @@ function pickHollow(ev, place) {
   const sum = [null, [0, 0], [0, 0]];
   /** @param {number} s @param {number} L @param {boolean} hollow @returns {[number, number, number]} */
   const as = (s, L, hollow) => { ev.hollow = [false, hollow, hollow]; ev.weigh(s, L); return [0, ev.peak(1).t, ev.peak(2).t]; };
-  for (let s = first; s <= last; s += Math.max(1, Math.floor((last - first + 1) / 48))) {
-    const L = place(s), full = as(s, L, false), bare = as(s, L, true);
-    /** @type {1 | 2} */
-    const k = Math.max(full[1], bare[1]) >= Math.max(full[2], bare[2]) ? 1 : 2;
-    sum[k][0] += Math.max(0, full[k]); sum[k][1] += Math.max(0, bare[k]);
+  /** Đã ngã ngũ: đo thêm cũng vậy. Trên 710 màu nến, cứ đủ 300 điểm và cách mốc 1,08 chừng này thì một phần tư số nến đã nói đúng như tất cả. @param {[number, number]} pair */
+  const settled = ([full, bare]) => Math.max(full, bare) > 300 && (bare < full * 0.9 || bare > full * 1.3);
+  const step = Math.max(1, Math.floor((last - first + 1) / 48));
+  for (const from of [0, 2, 1, 3]) {
+    if (settled(sum[1]) && settled(sum[2])) break;
+    for (let s = first + from * step; s <= last; s += 4 * step) {
+      const L = place(s), full = as(s, L, false), bare = as(s, L, true);
+      /** @type {1 | 2} */
+      const k = Math.max(full[1], bare[1]) >= Math.max(full[2], bare[2]) ? 1 : 2;
+      sum[k][0] += Math.max(0, full[k]); sum[k][1] += Math.max(0, bare[k]);
+    }
   }
   return [
     ev.paint.hollow[0],
@@ -120,7 +154,8 @@ function grow(cells, dir, ev, place, { cs }) {
       if (L + w0 < 0 || L < -bw * 0.5 || L + bw > w) break; // mép phải là trục giá nên nến bị cắt ở đó là nhãn
       ev.weigh(s, L); let q = ev.strongest(); fresh.push({ s, L });
       if (t === 1 && q.t >= GROW && !meets(q, e)) q = ev.beside(e, near); // ngay ô kế bên có gì đó rõ nhưng hở xa: hỏi xem ô ấy có cây nào nối được không
-      const alone = spill(L - 2, q) <= 0.35 && spill(L + bw + 1, q) <= 0.35 && (bw + 4 >= p || spill(L + bw + 3, q) <= 0.35); // mực tràn sang hai bên thì là chữ hay nhãn
+      // Mực tràn sang hai bên thì là chữ hay nhãn; nhưng nến chạm nhau thì hai bên lúc nào cũng có mực của cây kề bên.
+      const alone = p - bw < 1 || (Math.min(spill(L - 1, q), spill(L - 2, q)) <= 0.35 && Math.min(spill(L + bw, q), spill(L + bw + 1, q)) <= 0.35 && (bw + 4 >= p || spill(L + bw + 3, q) <= 0.35));
       if (q.t < GROW * t || q.d - q.a < least || !alone || !meets(q, e)) continue;
       if (dir < 0) out.unshift(...fresh.reverse()); else out.push(...fresh);
       more = true; e = q; at = s;
