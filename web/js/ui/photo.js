@@ -12,6 +12,7 @@ const clip = (v, hi) => Math.max(0, Math.min(hi, v));
 const MAX_SIDE = 2400;
 const PICK_RADIUS_PX = 4;
 const MOST = 60e6; // MOST điểm ảnh: ảnh chụp 50 triệu điểm của điện thoại vẫn mở được
+const MEM_ERR = 'Trình duyệt không đủ bộ nhớ để mở ảnh này.';
 /** @type {Record<'null' | 'crop' | 'pick', readonly string[]>} */
 const HINT = {
   null: [globalThis.matchMedia?.('(hover:hover)').matches ? 'Dán (Ctrl+V) hoặc thả ảnh · xử lý tại máy' : 'Ảnh được đọc ngay trên máy này'], // máy cảm ứng không có Ctrl, không thả ảnh vào được
@@ -132,7 +133,7 @@ export class Photo {
       c = document.createElement('canvas');
       c.width = Math.max(1, Math.round(bmp.width * k)); c.height = Math.max(1, Math.round(bmp.height * k));
       const g = c.getContext('2d', { willReadFrequently: true });
-      if (!g) throw new Error('Trình duyệt không đủ bộ nhớ để mở ảnh này.');
+      if (!g) throw new Error(MEM_ERR);
       g.imageSmoothingQuality = 'high'; g.fillStyle = '#fff';
       g.fillRect(0, 0, c.width, c.height); g.drawImage(bmp, 0, 0, c.width, c.height);
     } catch (e) {
@@ -146,12 +147,16 @@ export class Photo {
 
   /** @param {number} [id] */
   async read(id = this.#advance()) {
-    if (!this.image) return;
-    const { width, height } = this.image, ctx = this.image.getContext('2d');
-    if (!ctx) return;
-    this.#mode(null); this.editor.select(-1); this.editor.undo = [];
-    this.#wait(true); $('whole').hidden = !this.crop; this.draw();
+    if (!this.image) {
+      if (id === this.job && this.reading) this.#wait(false);
+      return;
+    }
+    this.#wait(true);
     try {
+      this.#mode(null); this.editor.select(-1); this.editor.undo = [];
+      $('whole').hidden = !this.crop; this.draw();
+      const { width, height } = this.image, ctx = this.image.getContext('2d');
+      if (!ctx) throw new Error(MEM_ERR);
       const data = ctx.getImageData(0, 0, width, height);
       this.#inWorker = true;
       const r = await /** @type {Promise<ReadChartResult>} */ (
@@ -165,7 +170,10 @@ export class Photo {
       if (id !== this.job) return;
       this.#inWorker = false; this.candles = []; this.onChange(e, true);
     } finally {
-      if (id === this.job) { this.#inWorker = false; this.#wait(false); this.draw(); }
+      if (id === this.job) {
+        this.#inWorker = false; this.#wait(false);
+        try { this.draw(); } catch { /* lỗi ngữ cảnh khung vẽ đã được xử lý ở catch */ }
+      }
     }
   }
 
