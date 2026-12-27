@@ -65,8 +65,8 @@ try {
     if (!await comes('up', 'cancel')) { await call('DELETE', `/session/${id}/actions`); log(`trình điều khiển chưa nhấc tay, bảo nó nhấc: ${await comes('up', 'cancel') ? 'được' : 'vẫn chưa'}`); }
   };
   const drag = async (sel, dx, dy) => {
-    const [x, y] = await run(sel => { const b = document.querySelector(sel).getBoundingClientRect(); return [Math.round(b.x + b.width / 2), Math.round(b.y + b.height / 3)]; }, sel);
-    await hand([x, y], [x + dx, y + dy]);
+    const [x, y, on] = await run(sel => { const e = document.querySelector(sel), b = e.getBoundingClientRect(), x = Math.round(b.x + b.width / 2), y = Math.round(b.y + b.height / 3); return [x, y, document.elementFromPoint(x, y) === e]; }, sel);
+    assert.ok(on, `${sel} ở ${x},${y}: bị che hay nằm ngoài màn hình, vuốt không tới`); await hand([x, y], [x + dx, y + dy]);
     log(`vuốt ${sel} từ ${x},${y} đi ${dx},${dy}. Trang nhận được: ${await heard()}`);
   };
   const tap = async sel => {
@@ -78,7 +78,11 @@ try {
   await drag('#lv-chart', 120, 6); await until('vuốt ngang thì chart đi về quá khứ', () => !document.getElementById('lv-now').hidden, 10000); assert.equal(await scrolled(), 0, 'vuốt ngang mà trang cuộn');
   await tap('#lv-now'); await until('chạm nút thì về nến mới nhất', () => document.getElementById('lv-now').hidden, 10000);
   await press('find'); await until('tìm theo nến trực tiếp, ra 20 đoạn', () => document.querySelectorAll('#hits li').length === 20); log((await hits())[0]);
-  if (KIND === 'iphone') { await pause(1500); const was = await scrolled(); await drag('#hits canvas', 8, -160); await pause(1500); const now = await scrolled(); assert.ok(now > was + 80, `vuốt dọc trên hình kết quả phải cuộn trang, mà trang chỉ đi từ ${was} tới ${now}`); log(`vuốt dọc trên hình: trang cuộn từ ${was} tới ${now}`); }
+  // Tìm xong thì trang tự cuộn tới kết quả. Trang đã cuộn thì iPhone giả lập đặt ngón tay cao hơn chỗ cần đúng bằng quãng đã cuộn, có khi ra ngoài màn hình và trang không hay biết gì. Nên về đầu trang rồi mới vuốt.
+  if (KIND === 'iphone') {
+    await pause(1500); await run(() => scrollTo({ top: 0, behavior: 'instant' })); await pause(500); const was = await scrolled(); assert.equal(was, 0);
+    await drag('#hits canvas', 8, -160); await pause(1500); const now = await scrolled(); assert.ok(now > was + 80, `vuốt dọc trên hình kết quả phải cuộn trang, mà trang chỉ đi từ ${was} tới ${now}`); log(`vuốt dọc trên hình: trang cuộn từ ${was} tới ${now}`);
+  }
   const first = await photo(); assert.equal(new Set(first).size, 20, first.join('\n'));
   assert.ok(await run(() => document.documentElement.scrollWidth <= innerWidth), 'trang bị tràn ngang'); assert.equal(await run(() => document.getElementById('error').hidden ? '' : document.getElementById('error').textContent), '');
   await until('service worker đã giữ trọn trang', () => navigator.serviceWorker.controller || (navigator.serviceWorker.getRegistration().then(r => { window.held = r?.active; }), window.held?.state === 'activated'));
