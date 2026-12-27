@@ -1,4 +1,4 @@
-// Kiểm kiểu TypeScript nghiêm ngặt (TS 7) trên cả ba môi trường: trình duyệt (DOM), Worker/SW, và công cụ Node ESM.
+// Kiểm kiểu TypeScript nghiêm ngặt (TS 7) trên cả bốn môi trường: tầng thuần core (ES2024), trình duyệt (DOM), Worker/SW, và công cụ Node ESM.
 //     node tools/typecheck.mjs
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -8,6 +8,7 @@ const ROOT = path.resolve(import.meta.dirname, '..');
 const TSC_BIN = path.join(ROOT, 'node_modules', 'typescript', 'bin', 'tsc');
 
 export const PROJECTS = /** @type {const} */ ([
+  { name: 'core', config: 'tsconfig.core.json' },
   { name: 'browser', config: 'tsconfig.json' },
   { name: 'worker', config: 'tsconfig.worker.json' },
   { name: 'tools', config: 'tsconfig.tools.json' },

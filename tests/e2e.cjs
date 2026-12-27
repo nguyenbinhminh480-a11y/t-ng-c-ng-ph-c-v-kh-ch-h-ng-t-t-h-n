@@ -1,5 +1,5 @@
 // Thử toàn bộ thao tác trong trình duyệt thật, khổ máy tính và điện thoại.   node tests/e2e.cjs [thư mục ảnh chụp] [lọc theo tên] [chromium | firefox | webkit]
-const { devices, ...engines } = require('playwright'), assert = require('assert/strict'), fs = require('fs'), os = require('os'), path = require('path'), zlib = require('zlib'), { WEB, WHO, Host, publish, enter, ran, close } = require('./site.cjs');
+const { devices, ...engines } = require('playwright'), assert = require('assert/strict'), fs = require('fs'), os = require('os'), path = require('path'), zlib = require('zlib'), { WEB, WHO, Host, publish, publishDist, enter, ran, close } = require('./site.cjs');
 const FX = path.resolve(__dirname, 'fixtures'), OUT = process.argv[2], ENGINE = process.argv[4] || 'chromium';
 let home; // máy chủ chung của các kịch bản: trang đã đóng dấu như lúc đăng thật
 const MAN = JSON.parse(fs.readFileSync(path.join(WEB, 'data/manifest.json'))).assets, API = 'https://data-api.binance.vision/**', M = 60000;
@@ -387,7 +387,7 @@ const tests = {
       await type(`${WHO.pass}!`); await says(p, '#auth-err', /^Sai tên tài khoản hoặc mật khẩu/); assert.ok(await p.isHidden('#view-match')); await fair(p, 'đăng nhập sai');
       await p.clock.fastForward(20000); await p.waitForTimeout(200); assert.deepEqual([site.calls.map(q => new URL(q).pathname.split('/').pop()).sort(), p.bins], [['klines', 'time'], []], 'chưa đăng nhập thì chỉ lấy sẵn một lượt nến mới, không hỏi sàn mãi, không tải tệp nến');
       await type(WHO.pass); await live(); assert.ok(await p.isHidden('#auth-gate')); await pickTf(p, '#lv-tf-btn', '#lv-tf-pop', '#lv-tf-grid', '15m'); await p.click('#find'); await p.waitForSelector('#hits li');
-      await p.waitForFunction(() => Object.entries(localStorage).filter(([k]) => /^nen\.[^_]/.test(k)).length > 0 && Object.entries(localStorage).every(([k, v]) => !/^nen\.[^_]/.test(k) || v.startsWith('v1:')), null, { timeout: 3000 });
+      await p.waitForFunction(() => Object.entries(localStorage).some(([k]) => /^nen\.[^_]/.test(k)) && Object.entries(localStorage).every(([k, v]) => !/^nen\.[^_]/.test(k) || v.startsWith('v1:')), null, { timeout: 3000 });
       await openPop(p, '#sec-btn', '#sec-pop'); assert.equal(await text(p, '#sec-user'), WHO.user); await fair(p, 'bảng bảo mật'); await p.snap('bang'); await p.click('#sec-lock'); await says(p, '#auth-msg', /đăng xuất/); await out();
       await type(WHO.pass); await live(); assert.equal(await text(p, '#lv-tf-btn .pop-v'), '15m', 'mở lại thì vẫn đúng khung đang xem');
       await p.clock.fastForward(31 * M); await says(p, '#auth-msg', /tự khoá sau 30 phút/); await out(); await p.reload(); await p.waitForSelector('#auth-gate', { state: 'visible' }); assert.ok(await p.isHidden('#view-match')); await p.done();
@@ -763,6 +763,34 @@ const tests = {
     await p.waitForFunction(() => /sau 500 nến/.test(document.querySelector('#hits li .then')?.textContent ?? ''));
     assert.match(await text(p, '#scope-summary'), /^500 nến/);
     await noSideScroll(p); await p.done();
+  },
+  async 'máy tính: bản đóng gói sản xuất dist/ đăng nhập, nến trực tiếp, tìm kiếm và tải lười màn ảnh'(br) {
+    const distHost = await new Host(await publishDist()).open();
+    try {
+      const site = await market(), p = await open(br, 'distprod', { viewport: { width: 1360, height: 860 } }, site, undefined, distHost);
+      const meta = await p.evaluate(() => ({
+        version: document.documentElement.dataset.version ?? '',
+        photo: document.querySelector('script[data-photo]')?.getAttribute('data-photo') ?? '',
+      }));
+      assert.match(meta.version, /^[0-9a-f]{8}$/, 'dist/index.html phải có số hiệu bản đã đóng dấu');
+      assert.match(meta.photo, /^\.\/chunks\/photo-sample-[\w-]+\.js$/, 'dist/index.html phải gắn đúng chunk tải lười data-photo');
+      await p.waitForFunction(() => document.getElementById('lv-state')?.textContent === 'Trực tiếp' && /USDT/.test(document.getElementById('lv-price')?.textContent ?? ''));
+      await openPop(p, '#scope-btn', '#scope-pop');
+      await p.click('#tf-sets button:nth-child(1)');
+      await p.click('#find');
+      await p.waitForSelector('#hits li');
+      assert.equal(await p.locator('#hits li').count(), 20);
+      assert.ok(await p.isVisible('#signs'));
+      await openScan(p);
+      assert.match(await text(p, '#read-count'), /\d+ nến/);
+      await p.click('#find');
+      await p.waitForSelector('#hits li');
+      assert.equal(await p.locator('#hits li').count(), 20);
+      await noSideScroll(p);
+      await p.done();
+    } finally {
+      distHost.close();
+    }
   },
 };
 for (const [name, opt] of Object.entries({ 'máy tính': { viewport: { width: 1360, height: 860 } }, 'điện thoại': (({ defaultBrowserType, ...x }) => x)(devices['iPhone 13']) })) for (const [look, colorScheme] of [['sáng', 'light'], ['tối', 'dark']])

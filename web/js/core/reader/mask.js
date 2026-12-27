@@ -37,7 +37,7 @@ export function label(m, d, bg, pair, vivid, edges, enough = () => true) {
   const { tints, many } = m, u = minus(pair[0], bg), z = minus(pair[1], bg), kind = new Uint8Array(tints.length), shade = new Uint8Array(tints.length); // nhãn và mực của từng màu
   m.blobs = null; m.drop = null; m.purity = 0;
   if (len2(u) > 0 && len2(z) > 0) {
-    let { all, pure } = judge(m, d, bg, u, z, others(vivid, pair).map(c => minus(c, bg)), kind, shade); m.purity = all ? pure / all : 0;
+    const judged = judge(m, d, bg, u, z, others(vivid, pair).map(c => minus(c, bg)), kind, shade); let { all } = judged; m.purity = all ? judged.pure / all : 0;
     // Viền khác màu ruột cũng là nến, miễn là mỗi loại một màu viền.
     const [e1, e2] = edges ?? [null, null];
     if (!m.shared && (e1 || e2) && !(e1 && e2 && len2(minus(e1, e2)) < NEAR)) {

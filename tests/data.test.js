@@ -50,7 +50,7 @@ test('nến đã biết: ngày 17/08/2017 trở đi và tháng 09/2017 trên Bin
   assert.equal(s.source('1d', day.i), 'Binance BTC/USDT');
   assert.equal(new Date(s.timeOf('1M', s.tf['1M'].binanceFrom)).toISOString(), '2017-09-01T00:00:00.000Z');
   assert.equal(s.source('1M', s.tf['1M'].binanceFrom - 1), 'Bitstamp BTC/USD');
-  for (const tf in s.tf) for (const i of [0, 7, s.tf[tf].count - 1]) assert.equal(s.indexOf(tf, s.timeOf(tf, i)), i);
+  for (const tf of Object.keys(s.tf)) for (const i of [0, 7, s.tf[tf].count - 1]) assert.equal(s.indexOf(tf, s.timeOf(tf, i)), i);
 });
 
 test('nến đã biết của từng đồng: ngày niêm yết và đỉnh lịch sử trên Binance', async () => {
@@ -62,7 +62,7 @@ test('nến đã biết của từng đồng: ngày niêm yết và đỉnh lị
   for (const [a, day, high] of KNOWN.high) assert.equal((await at(a, '1d', day))[1], high);
   for (const [a, t, px] of KNOWN.minute) assert.deepEqual(await at(a, '1m', t), px); // sau khi sàn đổi bước giá
   // Lưới 3 ngày tính từ ngày niêm yết, nên SOL và LINK lệch pha với BTC.
-  for (const a in all) for (const tf in all[a].tf) for (const i of [0, 7, all[a].tf[tf].count - 1]) assert.equal(all[a].indexOf(tf, all[a].timeOf(tf, i)), i, `${a} ${tf}`);
+  for (const a of Object.keys(all)) for (const tf of Object.keys(all[a].tf)) for (const i of [0, 7, all[a].tf[tf].count - 1]) assert.equal(all[a].indexOf(tf, all[a].timeOf(tf, i)), i, `${a} ${tf}`);
   assert.equal(new Date(all.SOL.timeOf('3d', 0)).toISOString(), '2020-08-11T00:00:00.000Z');
 });
 

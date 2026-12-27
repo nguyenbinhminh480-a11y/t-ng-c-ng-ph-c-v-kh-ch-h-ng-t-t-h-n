@@ -488,7 +488,7 @@ test('tín hiệu của mẫu và tín hiệu bị lệch được ghi bằng l�
   assert.deepEqual(signs({ ...full, day: null, session: null }, '5m', closed).map(([k]) => k).filter(k => /trước/.test(k)), []);
   // Đoạn 1 giờ thì nến lớn của nó là 4 giờ và 1 ngày; khung tuần không có nến nào lớn hơn để so.
   assert.equal(signNames(['pace', 'hour', 'up2', 'up1'], '1h'), 'nến 4h, nến 1d, giờ, ATR 14/100'); assert.equal(signNames(['day', 'up1', 'up2', 'ibs', 'round'], '1w'), 'nến khung lớn, IBS và râu, hôm trước, số tròn'); assert.equal(signNames([], '5m'), '');
-  for (const tf in TF_NAME) assert.equal(signNames(NAMES, tf).split(', ').length, UPPER[tf] ? NAMES.length : NAMES.length - 1, tf);
+  for (const tf of Object.keys(TF_NAME)) assert.equal(signNames(NAMES, tf).split(', ').length, UPPER[tf] ? NAMES.length : NAMES.length - 1, tf);
 });
 
 test('price, int, score và mb trả chuỗi rỗng với đầu vào không hữu hạn hoặc digits không hợp lệ', () => {

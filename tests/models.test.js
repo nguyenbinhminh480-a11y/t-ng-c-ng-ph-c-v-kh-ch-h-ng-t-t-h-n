@@ -282,15 +282,13 @@ test('tabs.hear trả về hàm huỷ đăng ký lũy đẳng, an toàn khi gọ
     const tabs = await import('../web/js/io/tabs.js?isolated-test=2');
     /** @type {string[]} */
     const seen = [];
-    /** @type {(() => void) | undefined} */
-    let offSelf;
     const selfRemoving = (/** @type {unknown} */ v) => {
       seen.push(`self:${String(v)}`);
-      offSelf?.();
+      offSelf();
     };
     const shared = (/** @type {unknown} */ v) => { seen.push(`dup:${String(v)}`); };
 
-    offSelf = tabs.hear('klines', selfRemoving);
+    const offSelf = tabs.hear('klines', selfRemoving);
     const offDup1 = tabs.hear('klines', shared);
     const offDup2 = tabs.hear('klines', shared);
     assert.equal(typeof offSelf, 'function', 'tabs.hear phải trả về hàm huỷ đăng ký');

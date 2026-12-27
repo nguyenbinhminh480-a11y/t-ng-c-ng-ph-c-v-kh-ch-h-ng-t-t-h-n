@@ -32,7 +32,7 @@ export function hear(topic, f) {
     const list = ears.get(topic);
     if (!list) return;
     const idx = list.indexOf(f);
-    if (idx < 0) return;
+    if (idx === -1) return;
     const next = [...list.slice(0, idx), ...list.slice(idx + 1)];
     if (next.length) ears.set(topic, next);
     else ears.delete(topic);

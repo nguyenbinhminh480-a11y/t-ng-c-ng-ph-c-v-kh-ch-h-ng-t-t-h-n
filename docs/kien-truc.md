@@ -4,7 +4,7 @@
 
 ## 1. Bốn tầng kiến trúc một chiều
 
-Mọi tệp trong `web/js/` (trừ 4 điểm vào ghép tầng) thuộc đúng một tầng, chỉ được gọi tầng bên dưới và không có phụ thuộc vòng. Luật này do `tests/rules.test.js` kiểm tra tự động trong mọi lượt `npm test`.
+Mọi tệp trong `web/js/` (trừ 4 điểm vào ghép tầng) thuộc đúng một tầng, chỉ được gọi tầng bên dưới và không có phụ thuộc vòng. Luật này do `tests/rules.test.js`, `tsconfig.core.json` (cô lập thuần `ES2024` cho `core/`) và `.oxlintrc.json` kiểm tra tự động trong mọi lượt `npm run check` (tóm lược tại `ARCHITECTURE.md`).
 
 ```text
 Điểm vào: web/js/guard.js · web/js/main.js · web/js/worker.js · web/sw.js
