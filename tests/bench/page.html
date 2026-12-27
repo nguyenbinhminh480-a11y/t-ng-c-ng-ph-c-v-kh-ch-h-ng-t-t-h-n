@@ -1,44 +1,71 @@
-<!doctype html><meta charset=utf-8><style>@font-face{font-family:Chart;src:url(/web/vendor/fonts/inter-latin.woff2)}body{margin:0}#c{position:absolute;left:0;top:0}</style><div id=c></div>
+<!doctype html><meta charset=utf-8><style>@font-face{font-family:Chart;src:url(/web/vendor/fonts/inter-latin.woff2)}body{margin:0;font-family:Chart}#c{position:absolute;left:0;top:0;overflow:hidden}#in{position:absolute}.t{position:absolute;white-space:nowrap}</style><div id=c></div>
 <script src="/npm/klinecharts/dist/umd/klinecharts.min.js"></script>
 <script type=module>
+// Vẽ một chart theo công thức của recipe.mjs, rồi đưa ảnh cho các bộ đọc.
 import * as L from '/vendor/lightweight-charts-5.4.0.mjs';
 const el=document.getElementById('c');
 const FONT='Chart'; await document.fonts.load('12px Chart'); // phông của repo, để máy nào vẽ cũng ra cùng một ảnh
-const THEMES={
- tvLight:{bg:'#ffffff',grid:'#f0f3fa',text:'#131722',up:'#089981',down:'#f23645'},
- tvDark:{bg:'#131722',grid:'#1e222d',text:'#d1d4dc',up:'#26a69a',down:'#ef5350'},
- bnDark:{bg:'#181a20',grid:'#22262d',text:'#848e9c',up:'#0ecb81',down:'#f6465d'},
- bnLight:{bg:'#ffffff',grid:'#eaecef',text:'#707a8a',up:'#2ebd85',down:'#f6465d'},
- blueRed:{bg:'#ffffff',grid:'#eeeeee',text:'#333333',up:'#2962ff',down:'#e91e63'},
- whiteBlue:{bg:'#0c0e15',grid:'#1a1d26',text:'#aaaaaa',up:'#ffffff',down:'#2962ff'},
-};
+const frame=()=>new Promise(r=>requestAnimationFrame(r)), quiet={priceLineVisible:false,lastValueVisible:false};
 const ma=(bars,n)=>bars.map((b,i)=>i<n-1?null:{time:b.time,value:bars.slice(i-n+1,i+1).reduce((a,x)=>a+x.close,0)/n}).filter(Boolean);
+const boll=(bars,n=20,k=2)=>bars.map((b,i)=>{
+  if(i<n-1)return null; const s=bars.slice(i-n+1,i+1).map(x=>x.close),mid=s.reduce((a,x)=>a+x,0)/n,d=Math.sqrt(s.reduce((a,x)=>a+(x-mid)**2,0)/n);
+  return{time:b.time,mid,up:mid+k*d,dn:mid-k*d};
+}).filter(Boolean);
+// Mảng màu trong suốt giữa hai dải Bollinger, nằm dưới nến như ở TradingView.
+class Fill{
+  constructor(ch,s,pts,color){Object.assign(this,{ch,s,pts,color})}
+  updateAllViews(){}
+  paneViews(){return[{zOrder:()=>'bottom',renderer:()=>({draw:t=>t.useBitmapCoordinateSpace(({context:g,horizontalPixelRatio:hx,verticalPixelRatio:vy})=>{
+    const P=this.pts.map(p=>[this.ch.timeScale().timeToCoordinate(p.time)*hx,this.s.priceToCoordinate(p.up)*vy,this.s.priceToCoordinate(p.dn)*vy]);
+    g.beginPath(); P.forEach(([x,a],i)=>i?g.lineTo(x,a):g.moveTo(x,a)); for(const[x,,b]of[...P].reverse())g.lineTo(x,b); g.closePath(); g.fillStyle=this.color; g.fill();
+  })})}]}
+}
+// Cả màn hình một ứng dụng điện thoại quanh chart: giá to cùng màu nến ở trên, nút Mua và Bán cùng màu nến ở dưới.
+function shell(c,t){
+  const put=(x,y,s,css)=>{const e=document.createElement('div');e.className='t';e.textContent=s;e.style.cssText=`left:${x}px;top:${y}px;${css}`;el.append(e)};
+  const {top,bottom,name,tf}=c.shell,last=c.bars.at(-1),col=last.close>=last.open?t.up:t.down,ink=`color:${t.text}`;
+  put(26,16,'9:41',`font:600 16px Chart;${ink}`); put(c.w-62,18,'100%',`font:600 12px Chart;${ink}`); put(16,54,name,`font:700 18px Chart;${ink}`);
+  put(16,86,last.close.toFixed(2),`font:700 32px Chart;color:${col}`); put(16,126,`≈ ${last.close.toFixed(2)}  +1.24%`,`font:500 13px Chart;color:${col}`);
+  ['24h High','24h Low','24h Vol(BTC)','24h Vol(USDT)'].forEach((s,i)=>{const x=c.w-190+(i%2)*100,y=86+(i>>1)*32;put(x,y,s,`font:400 10px Chart;${ink};opacity:.7`);put(x,y+13,(last.high*(1+i/50)).toFixed(2),`font:500 11px Chart;${ink}`)});
+  ['Time','15m','1h','4h','1D','More','Depth'].forEach((s,i)=>put(16+i*52,top-26,s,`font:${s===tf?700:400} 13px Chart;${ink};opacity:${s===tf?1:.65}`));
+  ['MA','EMA','BOLL','SAR','VOL','MACD','RSI','KDJ'].forEach((s,i)=>put(16+i*46,c.h-bottom+12,s,`font:400 12px Chart;${ink};opacity:.7`));
+  const w=(c.w-110-28)/2,button=(x,s,bg)=>put(x,c.h-74,s,`width:${w}px;height:44px;line-height:44px;text-align:center;border-radius:8px;background:${bg};color:#fff;font:600 16px/44px Chart`);
+  button(110,'Buy',t.up); button(110+w+12,'Sell',t.down); ['More','Hub'].forEach((s,i)=>put(18+i*44,c.h-56,s,`font:400 11px Chart;${ink}`));
+}
 let dispose=()=>{};
+async function lwc(c,t,box,w,h,top){
+  const {bars}=c,ch=L.createChart(box,{width:w,height:h,layout:{background:t.bg2?{type:'gradient',topColor:t.bg,bottomColor:t.bg2}:{color:t.bg},textColor:t.text,fontFamily:FONT},grid:{vertLines:{color:t.grid,visible:!c.nogrid},horzLines:{color:t.grid,visible:!c.nogrid}},timeScale:{timeVisible:true},rightPriceScale:{mode:0},crosshair:{mode:c.cross===null?2:1}}); // cross là null: giấu hẳn vạch ngắm; không nói gì: vạch ngắm đi theo con trỏ chuột, đang nằm ở góc trên bên trái
+  if(c.mark)L.createTextWatermark(ch.panes()[0],{horzAlign:'center',vertAlign:'center',lines:[{text:c.mark,color:'rgba(128,128,128,.18)',fontSize:44,fontFamily:FONT}]});
+  const s=ch.addSeries(L.CandlestickSeries,{upColor:t.upBody??t.up,downColor:t.downBody??t.down,borderUpColor:t.upEdge??t.up,borderDownColor:t.downEdge??t.down,borderVisible:!!c.border,wickUpColor:t.upWick??t.up,wickDownColor:t.downWick??t.down,priceLineVisible:c.line,lastValueVisible:c.line});
+  const line=(color,pts,lineWidth=1)=>ch.addSeries(L.LineSeries,{color,lineWidth,...quiet}).setData(pts);
+  s.setData(bars);
+  if(c.vol){const v=ch.addSeries(L.HistogramSeries,{priceScaleId:'',priceFormat:{type:'volume'},...quiet});v.priceScale().applyOptions({scaleMargins:{top:.8,bottom:0}});v.setData(bars.map(b=>({time:b.time,value:b.volume,color:(b.close>=b.open?t.up:t.down)+'80'})))}
+  if(c.boll){const P=boll(bars);for(const[k,color]of[['up','#2962ff'],['dn','#2962ff'],['mid','#ff6d00']])line(color,P.map(p=>({time:p.time,value:p[k]})));s.attachPrimitive(new Fill(ch,s,P,'rgba(33,150,243,.1)'))}
+  if(c.ma){line('#f7a600',ma(bars,7));line('#9c27b0',ma(bars,20),2)}
+  ch.timeScale().fitContent();
+  if(c.cross!=null){await frame();ch.setCrosshairPosition(bars[c.cross].close,bars[c.cross].time,s)}
+  await frame(); await frame();
+  const y=p=>-(s.priceToCoordinate(p)+top);
+  window.truth=bars.map(b=>({x:ch.timeScale().timeToCoordinate(b.time),o:y(b.open),h:y(b.high),l:y(b.low),c:y(b.close)}));
+  dispose=()=>ch.remove();
+}
+async function kline(c,t,box,w,top){
+  const {bars}=c,text={family:FONT},line={color:t.grid,show:!c.nogrid},ch=klinecharts.init(box,{styles:{grid:{horizontal:line,vertical:line},candle:{bar:{upColor:t.upBody??t.up,downColor:t.downBody??t.down,upBorderColor:t.upEdge??t.up,downBorderColor:t.downEdge??t.down,upWickColor:t.upWick??t.up,downWickColor:t.downWick??t.down},priceMark:{last:{upColor:t.up,downColor:t.down,show:c.line,text},high:{color:t.text,textFamily:FONT},low:{color:t.text,textFamily:FONT}},tooltip:{text}},indicator:{bars:[{upColor:t.up,downColor:t.down,noChangeColor:'#888'}],tooltip:{text},lastValueMark:{text}},xAxis:{tickText:{color:t.text,...text}},yAxis:{tickText:{color:t.text,...text}}}});
+  box.style.background=t.bg;
+  if(c.ma)ch.createIndicator('MA',false,{id:'candle_pane'}); if(c.boll)ch.createIndicator('BOLL',true,{id:'candle_pane'}); if(c.vol)ch.createIndicator('VOL');
+  ch.setOffsetRightDistance(20); ch.setBarSpace((w-90)/bars.length);
+  ch.applyNewData(bars.map(b=>({timestamp:b.time*1000,open:b.open,high:b.high,low:b.low,close:b.close,volume:b.volume})));
+  await new Promise(r=>setTimeout(r,120));
+  const q=(b,p)=>ch.convertToPixel({timestamp:b.time*1000,value:p},{paneId:'candle_pane'}),y=(b,p)=>-(q(b,p).y+top);
+  window.truth=bars.map(b=>({x:q(b,b.open).x,o:y(b,b.open),h:y(b,b.high),l:y(b,b.low),c:y(b,b.close)}));
+  dispose=()=>klinecharts.dispose(box);
+}
 window.draw=async c=>{
-  dispose(); el.innerHTML=''; el.style.width=c.w+'px'; el.style.height=c.h+'px';
-  const t=THEMES[c.theme], bars=c.bars;
-  if(c.lib==='lwc'){
-    const ch=L.createChart(el,{width:c.w,height:c.h,layout:{background:{color:t.bg},textColor:t.text,fontFamily:FONT},grid:{vertLines:{color:t.grid},horzLines:{color:t.grid}},timeScale:{timeVisible:true},rightPriceScale:{mode:0}});
-    const s=ch.addSeries(L.CandlestickSeries,{upColor:c.hollow?t.bg:t.up,downColor:t.down,borderUpColor:t.up,borderDownColor:t.down,borderVisible:!!c.hollow,wickUpColor:t.up,wickDownColor:t.down,priceLineVisible:c.line,lastValueVisible:c.line});
-    s.setData(bars);
-    if(c.vol){const v=ch.addSeries(L.HistogramSeries,{priceScaleId:'',priceFormat:{type:'volume'},priceLineVisible:false,lastValueVisible:false});v.priceScale().applyOptions({scaleMargins:{top:.8,bottom:0}});v.setData(bars.map(b=>({time:b.time,value:b.volume,color:(b.close>=b.open?t.up:t.down)+'80'})))}
-    if(c.ma){ch.addSeries(L.LineSeries,{color:'#f7a600',lineWidth:1,priceLineVisible:false,lastValueVisible:false}).setData(ma(bars,7));ch.addSeries(L.LineSeries,{color:'#9c27b0',lineWidth:2,priceLineVisible:false,lastValueVisible:false}).setData(ma(bars,20))}
-    ch.timeScale().fitContent();
-    await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
-    const y=p=>s.priceToCoordinate(p);
-    window.truth=bars.map(b=>({x:ch.timeScale().timeToCoordinate(b.time),o:-y(b.open),h:-y(b.high),l:-y(b.low),c:-y(b.close)}));
-    dispose=()=>ch.remove();
-  }else{
-    const ch=klinecharts.init(el,{styles:{grid:{horizontal:{color:t.grid},vertical:{color:t.grid}},candle:{bar:{upColor:t.up,downColor:t.down,upBorderColor:t.up,downBorderColor:t.down,upWickColor:t.up,downWickColor:t.down},priceMark:{last:{upColor:t.up,downColor:t.down,show:c.line,text:{family:FONT}},high:{color:t.text,textFamily:FONT},low:{color:t.text,textFamily:FONT}},tooltip:{text:{family:FONT}}},indicator:{bars:[{upColor:t.up,downColor:t.down,noChangeColor:'#888'}],tooltip:{text:{family:FONT}},lastValueMark:{text:{family:FONT}}},xAxis:{tickText:{color:t.text,family:FONT}},yAxis:{tickText:{color:t.text,family:FONT}}}});
-    el.style.background=t.bg;
-    if(c.ma)ch.createIndicator('MA',false,{id:'candle_pane'}); if(c.vol)ch.createIndicator('VOL');
-    ch.setOffsetRightDistance(20); ch.setBarSpace((c.w-90)/bars.length);
-    ch.applyNewData(bars.map(b=>({timestamp:b.time*1000,open:b.open,high:b.high,low:b.low,close:b.close,volume:b.volume})));
-    await new Promise(r=>setTimeout(r,120));
-    const q=(b,p)=>ch.convertToPixel({timestamp:b.time*1000,value:p},{paneId:'candle_pane'});
-    window.truth=bars.map(b=>({x:q(b,b.open).x,o:-q(b,b.open).y,h:-q(b,b.high).y,l:-q(b,b.low).y,c:-q(b,b.close).y}));
-    dispose=()=>klinecharts.dispose(el);
-  }
+  dispose(); el.innerHTML='<div id=in></div>'; el.style.width=c.w+'px'; el.style.height=c.h+'px';
+  const {t}=c,box=document.getElementById('in'),top=c.shell?.top??0,h=c.h-top-(c.shell?.bottom??0);
+  box.style.cssText=`left:0;top:${top}px;width:${c.w}px;height:${h}px`; el.style.background=document.body.style.background=t.bg;
+  await (c.lib==='lwc'?lwc(c,t,box,c.w,h,top):kline(c,t,box,c.w,top));
+  if(c.shell){shell(c,t);await frame();await frame()}
   return true;
 };
 window.read=async(url,scale,q,out,readers)=>{ // cùng một ảnh, lần lượt từng bộ đọc

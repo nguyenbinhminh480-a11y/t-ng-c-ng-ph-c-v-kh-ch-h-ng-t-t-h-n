@@ -1,7 +1,9 @@
 // Danh sách đoạn giống: hình vẽ, thông tin bối cảnh và diễn biến sau đó.
 import { $, h, hide, put } from './dom.js';
-import { drawHit } from './draw.js';
+import { FOOT, drawHit } from './draw.js';
 import { TF_NAME, pct, pctClass, rangePct, score, signNames, signs, when } from './format.js';
+import { steer } from './steer.js';
+import { CLEAR, View } from './view.js';
 import { OHLC } from '../core/candles.js';
 import { fine } from '../core/score.js';
 import { unlike } from '../core/shape.js';
@@ -14,12 +16,16 @@ export class Results {
   /** @type {AbortController | null} */ #stop = null;
   /** @type {FoundPayload | null} */ #latest = null;
   #drawn = 0;
+  #view = new View(); // mọi hình chung một khung nhìn, nên vuốt một hình thì cả 20 đoạn cùng tới chỗ đó để so
+  #span = ''; // khung nhìn đó thuộc về đoạn dài mấy nến
   /** @type {DisplayedFound | null} */ found = null;
 
   constructor() {
+    // Chỉ bề ngang mới làm hình đổi. Danh sách vừa thay hay vừa hiện lại thì trình duyệt cũng báo đổi khổ, mà hình đã vẽ đúng khổ đó rồi.
     new ResizeObserver(() => {
       if ($('hits').clientWidth !== this.#drawn) this.paint();
     }).observe($('hits'));
+    steer($('hits'), this.#view, { foot: FOOT, paint: moving => this.paint(moving) });
   }
 
   /** @param {FoundPayload} found @param {number} ahead @param {AbortSignal} [signal] @returns {Promise<boolean>} */
@@ -72,6 +78,11 @@ export class Results {
   #draw() {
     if (!this.found) return;
     const { hits, n } = this.found;
+    const span = `${n}+${hits[0]?.ahead}`;
+    if (span !== this.#span) { // tự tìm lại với cùng số nến thì giữ chỗ đang xem
+      this.#span = span;
+      this.#view.reset();
+    }
     $('empty-hits').hidden = hits.length > 0;
     $('empty-hits').textContent = hits.length ? '' : 'Không có đoạn nào giống. Thử rút ngắn mẫu, thêm đồng hoặc thêm khung.';
     const known = this.#drawSigns();
@@ -92,14 +103,22 @@ export class Results {
     return list.length;
   }
 
-  paint() {
+  /** moving: đang vuốt dở, chỉ cần vẽ những hình trên màn và sát mép màn; dừng lại rồi mới vẽ nốt. @param {boolean} [moving] */
+  paint(moving = false) {
     if (!this.found) return;
-    const { hits, sample } = this.found;
+    const { hits, n, sample } = this.found;
     const list = $('hits');
+    const all = [...list.querySelectorAll('canvas')];
+    /** @param {HTMLCanvasElement} canvas */
+    const near = canvas => {
+      const { top, bottom, height } = canvas.getBoundingClientRect();
+      return bottom > -height && top < innerHeight + height;
+    };
     this.#drawn = list.clientWidth;
-    list.querySelectorAll('canvas').forEach((canvas, idx) => {
+    list.classList.toggle('long', (all[0]?.clientWidth ?? NaN) / (n + (hits[0]?.ahead ?? NaN)) < CLEAR);
+    all.forEach((canvas, idx) => {
       const hit = hits[idx];
-      if (canvas.clientWidth && hit) drawHit(canvas, hit, sample);
+      if (hit && canvas.clientWidth && (!moving || near(canvas))) drawHit(canvas, hit, sample, this.#view);
     });
   }
 }

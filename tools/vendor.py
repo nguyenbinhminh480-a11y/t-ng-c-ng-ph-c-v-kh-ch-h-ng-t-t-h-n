@@ -5,8 +5,9 @@
     python3 tools/vendor.py ghi                      ghi đè tệp trong repo và mã băm trong tools/vendor.json
 
 Đổi phiên bản: sửa "gói", "mã npm" trong tools/vendor.json (npm view <gói> dist.integrity) rồi chạy với "ghi".
-Phông Inter được rút gọn: chỉ giữ độ đậm 400 đến 700 và những tính năng trang dùng, nên nhẹ hơn 33%. Inter Tight chỉ để viết giá và
-điểm giống, nên chỉ giữ đúng những ký tự ở "chỉ giữ": 2 KB thay vì 28 KB.
+Phông được rút gọn: Inter chỉ giữ độ đậm 400 đến 700, những tính năng trang dùng, và những ký tự ở "chỉ giữ" (ASCII, đủ chữ Việt, vài dấu câu):
+25 KB thay vì 59 KB. Inter Tight chỉ để viết giá và điểm giống nên chỉ giữ chữ số: 2 KB thay vì 23 KB. Trang viết ra ký tự nào ngoài đó thì
+tests/rules.test.js báo; thêm nó vào "chỉ giữ" rồi chạy với "ghi".
 """
 import base64
 import hashlib

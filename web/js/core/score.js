@@ -8,6 +8,7 @@ export const MIN_LEN = 1;
 export const CTX_LEN = 14;
 const SIZE_WEIGHT = [0, 0.55, 0.35, 0.2, 0.1];
 const AROUND = 0.5;
+const CHEAP = 8; // mẫu tới chừng này nến thì so hình rẻ hơn xét tín hiệu bối cảnh, nên so hình trước
 
 /** @param {number} n */
 export const fine = n => (n > 300 ? 0 : Math.min(0.1, 25 / n ** 1.5));
@@ -127,25 +128,27 @@ function fit({ n, amp, rel }, px, i) {
   return amp && rel ? size ** 0.55 * around ** 0.45 : amp ? size : around;
 }
 
-/** Chặn trên O(1) sau hệ số phạt bối cảnh.
- * @param {PreparedQuery} q @param {PriceSeries} px @param {number} i @param {ContextPlace} where @param {number} most */
-export function cap(q, px, i, where, most) {
-  const { aim: use, blame, n } = q;
-  if (!use || !(most > 0)) return most;
-  return most * (1 - blame * misses(use, px, i + n - 1, where, use.length) / use.length);
-}
-
-/** @param {PreparedQuery} q @param {PriceSeries} px @param {number} i @param {number} [cut] @param {ContextPlace | null} [where] @param {number} [most] */
-export function score(q, px, i, cut = -Infinity, where = null, most = 1 + 1e-9) {
-  const { aim: use, blame, n } = q;
-  if (!use || !where) return form(q, px, i, cut);
+/** Điểm hình của đoạn này còn giữ lại được bao nhiêu phần sau khi xét tín hiệu bối cảnh; -1 nếu lệch nhiều tới mức chắc chắn không vượt được cut.
+ * most: chặn trên của điểm hình. Tốn như nhau với mẫu dài hay ngắn, còn điểm hình thì mẫu dài gấp đôi là lâu gấp đôi.
+ * @param {PreparedQuery} q @param {PriceSeries} px @param {number} i @param {number} [cut] @param {ContextPlace | null} [where] @param {number} [most] */
+export function share({ aim: use, blame, n }, px, i, cut = -Infinity, where = null, most = 1 + 1e-9) {
+  if (!use || !where) return 1;
   const all = use.length;
   const spare = cut > 0 ? (1 - cut / most) * all / blame + 1e-9 : all;
   const bad = misses(use, px, i + n - 1, where, spare);
-  if (bad > spare) return -Infinity;
-  const left = 1 - blame * bad / all;
-  const s = form(q, px, i, cut / left - 1e-12);
-  return s > 0 ? Math.min(1, s * left) : s;
+  return bad > spare ? -1 : 1 - blame * bad / all;
+}
+
+/** Điểm của đoạn bắt đầu ở nến i. Chỉ chắc là đúng khi lớn hơn cut; còn lại chỉ chắc là không vượt được cut.
+ * left: phần điểm giữ lại sau khi xét tín hiệu bối cảnh, nếu đã biết.
+ * @param {PreparedQuery} q @param {PriceSeries} px @param {number} i @param {number} [cut] @param {ContextPlace | null} [where] @param {number} [left] */
+export function score(q, px, i, cut = -Infinity, where = null, left) {
+  if (left === undefined && q.n > CHEAP) left = share(q, px, i, cut, where);
+  if (left !== undefined && left < 0) return -Infinity;
+  const s = form(q, px, i, cut / (left ?? 1) - 1e-12);
+  if (!(s > 0 && s > cut)) return s;
+  left ??= share(q, px, i, cut, where, s);
+  return left < 0 ? -Infinity : s * left;
 }
 
 /** @param {PreparedQuery} q @param {PriceSeries} px @param {number} i @param {number} cut */

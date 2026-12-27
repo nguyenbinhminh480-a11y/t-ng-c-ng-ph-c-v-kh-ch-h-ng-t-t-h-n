@@ -23,4 +23,4 @@ jobs:
         run: node tests/safari.mjs iphone
       - name: Nhật ký của trình điều khiển, để biết vì sao hỏng
         if: failure()
-        run: for f in $(ls -t ~/Library/Logs/com.apple.WebDriver/* | head -n 4); do echo "== $f"; tail -n 60 "$f"; done
+        run: for f in $(ls -t ~/Library/Logs/com.apple.WebDriver/* | head -n 2); do echo "== $f, những lần vuốt và chạm"; grep -E 'Interaction|/actions|/click' "$f" | cut -c1-1600 | tail -n 30; echo "== $f, đoạn cuối"; tail -n 40 "$f" | cut -c1-600; done

@@ -7,6 +7,7 @@ import path from 'node:path';
 import './fake-browser.js';
 import { join } from '../web/js/core/candles.js';
 import { check, unpack } from '../web/js/core/codec.js';
+import { fold } from '../web/js/core/frame.js';
 import { SOURCE } from '../web/js/core/kernel-code.js';
 import { make } from '../web/js/core/kernel.js';
 import { scan } from '../web/js/core/match.js';
@@ -53,6 +54,29 @@ test('mọi kiểu nến nghĩ ra được: nhân và JavaScript giải ra cùng
     const file = check(encode({ n, px, idle })), slow = unpack(file);
     same(wasm.unpack(file), slow, `dãy ${k}`); assert.deepEqual([...slow.px.subarray(0, 8)], px.slice(0, 8));
   }
+});
+
+test('gộp khung lớn: nhân và JavaScript ra cùng từng nến, dù khối bắt đầu giữa chừng nến lớn hay có quãng không giao dịch', () => {
+  let s = 20261226;
+  const rnd = () => (s = s * 16807 % 2147483647) / 2147483647, M = 6e4, fine = { start: Date.UTC(2020, 0, 1), step: M };
+  for (let k = 0; k < 300; k++) {
+    const n = 1 + Math.floor(rnd() ** 2 * 900), sleep = k % 3 ? 0.05 : 0.8, px = new Int32Array(4 * n), idle = new Uint8Array(n);
+    for (let i = 0, p = 1e6; i < n; i++) { const o = p + Math.floor(rnd() * 90) - 45, c = o + Math.floor(rnd() * 900) - 450; idle[i] = rnd() < sleep ? 1 : 0; px.set(idle[i] ? [p, p, p, p] : [o, Math.max(o, c) + Math.floor(rnd() * 99), Math.min(o, c) - Math.floor(rnd() * 99), c], 4 * i); p = px[4 * i + 3]; }
+    const first = Math.floor(rnd() * 5000), many = [3, 5, 15, 60, 1440][k % 5], big = { start: fine.start, step: many * M }, block = { n, px, idle }, slow = fold({ first, px, idle }, fine, big), fast = fold({ first, ...wasm.hold(block) }, fine, big);
+    assert.equal(fast.first, slow.first); same({ n: fast.idle.length, ...fast }, { n: slow.idle.length, ...slow }, `dãy ${k}: ${n} nến từ ${first}, gộp ${many}`);
+    assert.notEqual(fast.px.buffer, wasm.hold(block).px.buffer, 'phải là bản riêng, vì worker trao luôn bộ nhớ này cho trang');
+  }
+});
+
+test('khối lớn hơn chỗ dành sẵn: gộp một lần rồi thì khối đang giữ vẫn đọc được, và gộp lần nữa vẫn đúng', async () => {
+  const n = 640_000, px = new Int32Array(4 * n), idle = new Uint8Array(n), fresh = await make(), fine = { start: 0, step: 6e4 };
+  for (let i = 0; i < n; i++) { const p = 5e5 + i * 7919 % 9973; px.set([p, p + i % 31, p - i % 17, p + i % 5 - 2], 4 * i); }
+  const held = fresh.hold({ n, px, idle });
+  for (const many of [3, 5, 2]) {
+    const big = { start: 0, step: many * 6e4 }, slow = fold({ first: 1, px, idle }, fine, big), fast = fold({ first: 1, ...held }, fine, big);
+    same({ n: fast.idle.length, ...fast }, { n: slow.idle.length, ...slow }, `gộp ${many}`);
+  }
+  assert.deepEqual(held.px.subarray(4 * n - 4), px.subarray(4 * n - 4));
 });
 
 test('đọc hết tệp mà trạng thái nén không về đúng chỗ thì cả hai đường cùng báo lỗi, không trả nến bịa', async () => {

@@ -1,17 +1,22 @@
 // Nguồn mẫu trực tiếp: các nến mới nhất trên sàn, cập nhật liên tục và nạp ngược từ kho khi thiếu độ dài.
-import { $, attr, numberBox, put } from './dom.js';
-import { drawLive } from './draw.js';
+import { $, attr, hide, numberBox, put } from './dom.js';
+import { FOOT, drawLive } from './draw.js';
 import { TF_NAME, countdown, liveStatus, pct, pctClass, price, since } from './format.js';
 import { AssetPicker, TimeframePicker } from './pickers.js';
+import { steer } from './steer.js';
+import { View } from './view.js';
 import { OHLC } from '../core/candles.js';
 import { LEAD } from '../core/context.js';
 import { CTX_LEN, MIN_LEN, contextMeta } from '../core/score.js';
 
 const { OPEN, CLOSE } = OHLC;
+const MAX_HELD = 20000; // vuốt về quá khứ thì giữ nhiều nhất bấy nhiêu nến
+const GROW_BY = 1500; // mỗi lần lấy thêm chừng này
 
 export class LiveSample {
-  /** @type {string | null} */ #grown = null;
+  /** @type {Set<string>} */ #asked = new Set(); // những lần đã xin thêm nến cũ: chỗ hổng không lấp được thì đừng xin mãi
   /** @type {() => void} */ #len;
+  view = new View(); // đang xem chỗ nào của dãy nến
   /** @type {boolean | null} */ ok = null;
   /** @type {Record<string, StoreLike>} */ stores;
   /** @type {(asset: string, tf: string) => LiveFeedLike} */ feedOf;
@@ -43,6 +48,12 @@ export class LiveSample {
     this.#len = numberBox(/** @type {HTMLInputElement} */ ($('lv-len')), { min: MIN_LEN, now: () => this.len, set: v => this.#set({ len: v }) });
     const parent = $('lv-chart').parentElement;
     if (parent) new ResizeObserver(() => this.paint()).observe(parent);
+    steer($('lv-chart'), this.view, { foot: FOOT, paint: () => this.draw(), ends: true });
+    $('lv-now').onclick = () => {
+      this.view.home();
+      this.draw();
+      $('lv-chart').focus({ preventScroll: true });
+    };
     this.#controls();
   }
 
@@ -92,9 +103,11 @@ export class LiveSample {
     if (pick.asset !== undefined) this.asset = pick.asset;
     if (pick.tf !== undefined) this.tf = pick.tf;
     if (pick.len !== undefined && Number.isSafeInteger(pick.len) && pick.len >= MIN_LEN) this.len = pick.len;
+    this.view.reset();
+    this.#asked.clear();
     this.#controls();
     this.show();
-    this.#grow(true);
+    this.#grow();
     this.#tell(this.feed !== was);
   }
 
@@ -104,21 +117,21 @@ export class LiveSample {
     this.onPick({ asset, tf, len }, moved);
   }
 
-  /** @param {boolean} [force] */
-  #grow(force = false) {
-    const { feed, len: want } = this;
+  /** Mẫu dài hơn số nến đang có, hay người xem vuốt về gần hết, thì lấy thêm nến cũ từ kho; lấy không được thì so bằng số nến đang có.
+   * @param {number} [want] */
+  #grow(want = this.len) {
+    const { feed, n } = this;
     const head = feed.rows[0];
     if (want <= feed.rows.length || !head) return;
     const refresh = this.canRefresh();
     const key = `${this.asset}/${this.tf}/${want}/${head.t}/${refresh}`;
-    if (!force && key === this.#grown) return;
-    this.#grown = key;
+    if (this.#asked.has(key)) return;
+    this.#asked.add(key);
     feed.ensure(want, { refresh, onRateLimit: this.onRateLimit })
       .then(grew => {
-        if (grew && this.feed === feed) {
-          this.show();
-          this.#tell(false);
-        }
+        if (this.feed !== feed) return;
+        this.show();
+        if (grew && this.n !== n) this.#tell(false);
       })
       .catch(() => {});
   }
@@ -142,15 +155,33 @@ export class LiveSample {
     const store = stores[asset];
     if (!store) return;
     const cur = (form ?? rows.at(-1))?.px;
-    const more = Math.min(80, Math.max(8, Math.round(n * 0.3)));
     const shown = cur ? price(cur[CLOSE], store.digits) : '';
     put($('lv-num'), shown || (feed.storedErr ? 'Chưa có dữ liệu' : 'Đang tải…'));
     put($('lv-unit'), shown ? ' USDT' : '');
     const sig = `${canvas.clientWidth}x${canvas.clientHeight}|${asset}|${tf}|${n}|${rows.at(-1)?.t ?? ''}|${form ? form.px.join(',') : ''}`;
     if (!force && sig === this.frameSig) return;
     this.frameSig = sig;
-    drawLive(canvas, rows.slice(-n - more, -n || undefined).flatMap(r => r.px), this.sample(), form?.px);
-    attr(canvas, 'aria-label', `Biểu đồ ${this.name}, ${n} nến gần nhất`);
+    this.draw();
+    attr(canvas, 'aria-label', `Biểu đồ ${this.name}, ${n} nến gần nhất. Mũi tên trái, phải để xem nến cũ hơn, mới hơn; phím cộng, trừ để phóng; End để về nến mới nhất.`);
+  }
+
+  /** Vẽ phần nến đang thấy qua khung nhìn. Ô của từng nến tính theo vị trí thật trong lịch sử, nên có nến mới hay lấy thêm nến cũ thì chỗ đang xem vẫn đứng yên. */
+  draw() {
+    const { feed, n, asset, tf, view } = this;
+    const { rows, form } = feed;
+    const store = this.stores[asset];
+    const head = rows[0];
+    if (!store) return;
+    drawLive(/** @type {HTMLCanvasElement} */ ($('lv-chart')), {
+      rows,
+      form: form?.px,
+      n,
+      digits: store.digits,
+      more: Math.min(80, Math.max(8, Math.round(n * 0.3))),
+      first: head ? store.slot(tf, head.t) : 0,
+    }, view);
+    hide($('lv-now'), !view.moved);
+    if (view.moved && view.left - view.from < 2 * view.vis) this.#grow(Math.max(this.len, Math.min(MAX_HELD, rows.length + GROW_BY)));
   }
 
   tick() {

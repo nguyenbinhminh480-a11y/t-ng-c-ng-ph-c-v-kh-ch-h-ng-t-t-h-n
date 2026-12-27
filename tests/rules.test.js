@@ -88,6 +88,12 @@ test('tệp lấy từ ngoài đúng từng byte với bản đã ghi nguồn g�
   for (const x of book) assert.equal(createHash('sha256').update(readFileSync(at(x['tệp']))).digest('hex'), x.sha256, `${x['tệp']} khác với bản dựng từ ${x['gói']}`);
 });
 
+test('phông đã rút gọn vẫn đủ mọi chữ trang viết ra: thiếu một chữ thì chữ đó hiện bằng phông khác, lạc hẳn giữa câu', () => {
+  const kept = new Set(JSON.parse(text('tools/vendor.json')).filter(x => /fonts\/inter-(?!tight)/.test(x['tệp'])).map(x => x['chỉ giữ']).join('')), signs = '▲▼◀▶▾←→✕≥'; // signs: hình chứ không phải chữ, Inter không có nên máy nào cũng vẽ bằng phông của máy
+  const seen = new Set([text('web/index.html'), text('web/style.css'), ...OURS.map(plain)].join('').normalize('NFC')); assert.ok(seen.has('ẵ') && kept.has('Ỹ'));
+  assert.deepEqual([...seen].filter(c => c >= ' ' && !kept.has(c) && !signs.includes(c)), []);
+});
+
 test('quy trình trên GitHub: mã ngoài ghim đúng bản, quyền ghi chỉ có ở bước đăng, và bước đó không chạy lệnh nào', () => {
   const flows = files('.github/workflows'), jobs = f => text(f).split(/^jobs:\n/m)[1].split(/^(?= {2}\w+:)/m);
   assert.ok(flows.length >= 2);
@@ -132,8 +138,13 @@ test('bảng dữ liệu và dung lượng tải trong README khớp với kho n
 });
 
 test('README nói đúng những con số đã đo', () => {
-  const { 'số ảnh': n, 'tìm lại đúng ở hạng 1': first, 'đọc đúng từ 95% số nến': good } = MOC['đọc ảnh'], readme = text('README.md');
-  says(readme, `${first}/${n} ảnh tìm lại đúng đoạn gốc ở hạng 1`); says(readme, `${good}/${n} ảnh có ít nhất 95% số nến được đọc đúng`);
+  const readme = text('README.md'), kept = JSON.parse(text('tests/bench/anh/de.json')); let all = 0;
+  for (const [mark, name, first] of [['đọc ảnh', 'Thường gặp', /^\d/], ['đọc ảnh kiểu lạ', 'Kiểu vẽ lạ', /^la/], ['đọc ảnh ít nến', 'Phóng to', /^it/]]) {
+    const { 'số ảnh': n, 'tìm lại đúng ở hạng 1': found, 'đọc đúng từ 95% số nến': good } = MOC[mark]; all += n;
+    assert.match(readme, new RegExp(`^\\| ${name}[^|]*\\| ${found}/${n} \\| ${good}/${n} \\|`, 'm'), `README phải ghi đúng mốc "${mark}"`);
+    assert.equal(kept.filter(d => first.test(d.key)).length, n, `số ảnh trong mốc "${mark}" phải đúng với số ảnh đang cất`);
+  }
+  assert.equal(kept.length, all); says(readme, `Đo trên ${all} ảnh`); says(readme, `trên ${all} ảnh cất sẵn`);
   const [measured] = text('web/index.html').match(/Thử ở [\d.]+ thời điểm[^.]*số lần/) ?? assert.fail('trang phải nói rõ đã đo khả năng dự báo');
   says(readme, measured);
 });
@@ -186,6 +197,7 @@ test('sổ bài học và tài liệu bảo mật: mọi bài kiểm được nh
   for (const l of tried) assert.match(l, /\d/, `chưa có số đo thì chưa phải là đã thử: ${l}`);
   // Tài liệu kiến trúc được dẫn chiếu trong luật tầng phải tồn tại, và mọi bài canh trong docs/bao-mat.md phải còn thật.
   assert.ok(existsSync(at('docs/kien-truc.md')), 'thiếu docs/kien-truc.md');
+  for (const tier of ['ui', 'service', 'io', 'core']) assert.equal(+(text('docs/kien-truc.md').match(new RegExp(`${tier}/ +\\((\\d+) tệp\\)`))?.[1] ?? -1), files(`web/js/${tier}`).length, `docs/kien-truc.md ghi sai số tệp của tầng ${tier}`);
   const secRows = text('docs/bao-mat.md').split('\n').filter(l => /^\| .+ \| [GSCLNV, ]+ \| .+ \| `.+` \|$/.test(l));
   assert.ok(secRows.length >= 15, `docs/bao-mat.md chỉ còn ${secRows.length} dòng canh bảo mật`);
   for (const row of secRows) {
@@ -197,6 +209,7 @@ test('sổ bài học và tài liệu bảo mật: mọi bài kiểm được nh
   if (files('.github/workflows').some(f => /\bnpm ci\b/.test(text(f)))) assert.ok(existsSync(at('package-lock.json')), 'CI chạy npm ci nhưng thiếu package-lock.json');
 });
 
+// Tệp khoá do bun hay AI Studio ghi lại thì rơi mất mã băm, và chỉ còn gói cho đúng một loại máy: npm 10 vẫn cài được, npm 11 trên GitHub thì từ chối, nên mọi lần kiểm đều đỏ.
 test('khóa gói (package-lock.json) khớp package.json, ghim mã băm toàn vẹn, không trùng khóa và CI chạy đủ mọi bước kiểm', () => {
   const pkg = JSON.parse(text('package.json')), lock = JSON.parse(text('package-lock.json')), pkgs = lock.packages ?? {};
   assert.ok(lock.lockfileVersion >= 3, `lockfileVersion phải >= 3, đang là ${lock.lockfileVersion}`);
@@ -224,7 +237,7 @@ test('khóa gói (package-lock.json) khớp package.json, ghim mã băm toàn v�
     if (!resolveInLock('', dep)) missing.push(`root -> ${dep}`);
   }
   assert.deepEqual(unpinned, [], `gói chưa ghim nguồn/mã băm toàn vẹn:\n${unpinned.slice(0, 10).join('\n')}`);
-  assert.deepEqual(missing, [], `package-lock.json thiếu gói phụ thuộc (làm npm ci hỏng):\n${missing.slice(0, 10).join('\n')}`);
+  assert.deepEqual(missing, [], `package-lock.json thiếu gói phụ thuộc (làm npm ci hỏng). Dựng lại: xoá tệp đó và node_modules, rồi npm install --ignore-scripts:\n${missing.slice(0, 10).join('\n')}`);
 
   const competing = ['bun.lock', 'bun.lockb', 'yarn.lock', 'pnpm-lock.yaml'].filter(f => existsSync(at(f)));
   assert.deepEqual(competing, [], `chỉ dùng một nguồn khóa gói duy nhất là package-lock.json, không giữ khóa trùng: ${competing.join(', ')}`);

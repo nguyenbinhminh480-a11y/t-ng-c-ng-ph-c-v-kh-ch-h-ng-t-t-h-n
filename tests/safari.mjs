@@ -1,7 +1,7 @@
 // Trang chạy trên Safari thật của Apple, qua trình điều khiển có sẵn của nó (safaridriver, theo chuẩn WebDriver). Chỉ chạy được trên macOS, nên GitHub chạy hộ.
 //     node tests/safari.mjs mac        Safari trên máy Mac
 //     node tests/safari.mjs iphone     Safari trên iPhone giả lập
-// Bộ kịch bản đầy đủ nằm ở tests/e2e.cjs. Ở đây chỉ hỏi những điều mà nhân WebKit chạy trên Linux không trả lời được: Safari thật có mở, đọc ảnh, tìm, và mở lại khi mất mạng không.
+// Bộ kịch bản đầy đủ nằm ở tests/e2e.cjs. Ở đây chỉ hỏi những điều mà nhân WebKit chạy trên Linux không trả lời được: Safari thật có mở, đọc ảnh, tìm, vuốt được chart, và mở lại khi mất mạng không.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import site from './site.cjs';
@@ -51,8 +51,38 @@ try {
     await press('find'); await until('tìm theo ảnh, ra 20 đoạn', () => document.querySelectorAll('#hits li').length === 20 && document.querySelector('#hits .where b').textContent === 'BTC 4 giờ' && document.querySelector('#hits .score').textContent === '99,9%');
     return hits();
   };
-  await go('/url', { url: host.url }); log(await run(() => navigator.userAgent)); await ready();
+  // Trang nhận được những sự kiện nào trong một cú vuốt hay một cú chạm, ở phần tử nào. Safari bị điều khiển báo khác ngón tay thật (cả cú vuốt có khi chỉ một lần dời), mà ở đây không ai xem tận mắt được, nên ghi hết ra.
+  const watch = () => run(() => { window.seen = []; for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'touchend', 'touchcancel', 'click']) addEventListener(type, e => { const at = e.changedTouches?.[0] ?? e; window.seen.push(`${type.replace('pointer', '')} ${e.target.id || e.target.nodeName} ${Math.round(at.clientX)},${Math.round(at.clientY)}`); }, { capture: true, passive: true }); });
+  const heard = () => run(() => window.seen.splice(0).join(' | ') || 'không gì cả');
+  // Đợi tối đa hai giây cho trang nhận được một trong những sự kiện này, vì máy bận thì nó tới trễ. -> có tới không
+  const comes = async (...types) => { for (let k = 0; k < 20; k++) { if (await run(types => window.seen.some(s => types.includes(s.split(' ')[0])), types)) return true; await pause(100); } return false; };
+  // Ngón tay của iPhone, hay chuột của máy Mac, đặt xuống ở điểm đầu, đi qua những điểm sau rồi nhấc lên.
+  // Nhấc tay là một lệnh riêng: iPhone giả lập không hiểu nhịp nhấc của trình điều khiển, suốt một lệnh nó coi như tay còn nhấn. Lệnh sau mở đầu bằng tay không nhấn,
+  // nên chỉ cần trỏ lại đúng chỗ là ngón tay nhấc lên ở đó. Bảo trình điều khiển thả hết ra (DELETE) thì tay cũng nhấc, nhưng nhấc ở góc màn hình, và iPhone không coi đó là một cú chạm.
+  const hand = async (...at) => {
+    const [from, ...on] = at.map(([x, y], k) => ({ type: 'pointerMove', duration: k ? 250 : 0, x, y })), last = { ...(on.at(-1) ?? from), duration: 0 };
+    for (const actions of [[from, { type: 'pointerDown', button: 0 }, ...on, { type: 'pointerUp', button: 0 }], [last]]) await go('/actions', { actions: [{ type: 'pointer', id: 'tay', parameters: { pointerType: KIND === 'iphone' ? 'touch' : 'mouse' }, actions }] });
+    if (!await comes('up', 'cancel')) { await call('DELETE', `/session/${id}/actions`); log(`trình điều khiển chưa nhấc tay, bảo nó nhấc: ${await comes('up', 'cancel') ? 'được' : 'vẫn chưa'}`); }
+  };
+  const drag = async (sel, dx, dy) => {
+    const [x, y, on] = await run(sel => { const e = document.querySelector(sel), b = e.getBoundingClientRect(), x = Math.round(b.x + b.width / 2), y = Math.round(b.y + b.height / 3); return [x, y, document.elementFromPoint(x, y) === e]; }, sel);
+    assert.ok(on, `${sel} ở ${x},${y}: bị che hay nằm ngoài màn hình, vuốt không tới`); await hand([x, y], [x + dx, y + dy]);
+    log(`vuốt ${sel} từ ${x},${y} đi ${dx},${dy}. Trang nhận được: ${await heard()}`);
+  };
+  const tap = async sel => {
+    const [x, y, over] = await run(sel => { const b = document.querySelector(sel).getBoundingClientRect(), x = Math.round(b.x + b.width / 2), y = Math.round(b.y + b.height / 2), e = document.elementFromPoint(x, y); return [x, y, e?.closest(sel) ? '' : e?.outerHTML.slice(0, 80) ?? 'ngoài màn hình']; }, sel);
+    assert.equal(over, '', `${sel} bị che, chạm không tới`); await hand([x, y]); await comes('click'); log(`chạm ${sel}. Trang nhận được: ${await heard()}`);
+  }, scrolled = () => run(() => Math.round(scrollY));
+  await go('/url', { url: host.url }); log(await run(() => navigator.userAgent)); await watch(); await ready();
+  await until('có nến trên chart', () => /\d/.test(document.getElementById('lv-num').textContent)); assert.equal(await run(() => document.getElementById('lv-now').hidden), true);
+  await drag('#lv-chart', 120, 6); await until('vuốt ngang thì chart đi về quá khứ', () => !document.getElementById('lv-now').hidden, 10000); assert.equal(await scrolled(), 0, 'vuốt ngang mà trang cuộn');
+  await tap('#lv-now'); await until('chạm nút thì về nến mới nhất', () => document.getElementById('lv-now').hidden, 10000);
   await press('find'); await until('tìm theo nến trực tiếp, ra 20 đoạn', () => document.querySelectorAll('#hits li').length === 20); log((await hits())[0]);
+  // Tìm xong thì trang tự cuộn tới kết quả. Trang đã cuộn thì iPhone giả lập đặt ngón tay cao hơn chỗ cần đúng bằng quãng đã cuộn, có khi ra ngoài màn hình và trang không hay biết gì. Nên về đầu trang rồi mới vuốt.
+  if (KIND === 'iphone') {
+    await pause(1500); await run(() => scrollTo({ top: 0, behavior: 'instant' })); await pause(500); const was = await scrolled(); assert.equal(was, 0);
+    await drag('#hits canvas', 8, -160); await pause(1500); const now = await scrolled(); assert.ok(now > was + 80, `vuốt dọc trên hình kết quả phải cuộn trang, mà trang chỉ đi từ ${was} tới ${now}`); log(`vuốt dọc trên hình: trang cuộn từ ${was} tới ${now}`);
+  }
   const first = await photo(); assert.equal(new Set(first).size, 20, first.join('\n'));
   assert.ok(await run(() => document.documentElement.scrollWidth <= innerWidth), 'trang bị tràn ngang'); assert.equal(await run(() => document.getElementById('error').hidden ? '' : document.getElementById('error').textContent), '');
   await until('service worker đã giữ trọn trang', () => navigator.serviceWorker.controller || (navigator.serviceWorker.getRegistration().then(r => { window.held = r?.active; }), window.held?.state === 'activated'));

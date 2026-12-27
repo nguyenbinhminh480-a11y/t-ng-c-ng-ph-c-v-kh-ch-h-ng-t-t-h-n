@@ -8,8 +8,9 @@ Trang web lưu hình dáng chính xác của mọi nến BTC, ETH, BNB, SOL và 
 - **Nến trực tiếp:** chọn đồng, khung (5 phút, 15 phút hay bất kỳ khung nào) và số nến, từ 1 nến. Mẫu là những nến vừa đóng trên Binance; mỗi khi có nến mới đóng, trang tự tìm lại. Ngoài hình nến, trang so cả 13 tín hiệu bối cảnh: nến khung lớn, quét thanh khoản, FVG, đỉnh đáy hôm trước, giờ trong ngày…
 - **Ảnh chart:** dán, chọn hoặc kéo thả ảnh. Trang đọc từng nến và vẽ đè lên ảnh để bạn kiểm tra, sửa.
 - **Kết quả:** 20 đoạn giống nhất trong lịch sử của các đồng và khung đã chọn, kèm ngày giờ, độ giống, những tín hiệu bị lệch và diễn biến sau đó.
+- **Chart vuốt được như TradingView:** đoạn dài thì không ép hết vào một khổ hình nữa. Mỗi cây nến giữ bề ngang dễ nhìn (6 điểm, hình chưa vuốt thì không bao giờ dưới 4), vuốt ngang để xem tiếp, chụm để phóng, chạm hai lần để xem trọn, chạm dải thu nhỏ dưới chân hình để nhảy tới. Vuốt một hình kết quả thì cả 20 hình cùng tới chỗ đó để so với nhau. Nến trực tiếp vuốt về quá khứ được tới 20.000 cây; đang xem chỗ nào thì nến mới cũng không kéo đi.
 
-Mọi thao tác trên ảnh và biểu đồ làm được bằng chuột, bằng ngón tay, hoặc chỉ bằng bàn phím: mũi tên trái, phải để chọn nến, Enter để sửa, mũi tên lên, xuống để dời từng mức giá, Esc để thôi. Trang nhắc phím ngay tại chỗ cần dùng.
+Mọi thao tác trên ảnh và biểu đồ làm được bằng chuột, bằng ngón tay, hoặc chỉ bằng bàn phím: mũi tên trái, phải để chọn nến, Enter để sửa, mũi tên lên, xuống để dời từng mức giá, Esc để thôi; trên chart thì mũi tên trái, phải để dời, phím + và − để phóng, End để về nến mới nhất. Trang nhắc phím ngay tại chỗ cần dùng.
 
 Phần nến vẽ tiếp sau mỗi đoạn là chuyện đã xảy ra, không phải dự báo.
 
@@ -103,7 +104,7 @@ Với mẫu ngắn thì chỉ so hình là không đủ: 20 đoạn đứng đ�
 
 #### Đủ và đúng 20 đoạn
 
-Mẫu được so với mọi đoạn trong những đồng và khung bạn chọn. Danh sách 20 đoạn đúng như khi so lần lượt từng đoạn một: bài kiểm thử đối chiếu hai cách trên cả nến thật. Các đoạn cách nhau chưa tới nửa mẫu chỉ giữ lại đoạn giống nhất. Tìm trong cả 42 triệu nến mất 1,4 đến 2 giây trên máy 4 nhân với mẫu 1 đến 300 nến, kể cả việc so tín hiệu, nhờ phần tính nặng chạy bằng WebAssembly; trình duyệt không chạy được WebAssembly thì trang dùng JavaScript, lâu gấp đôi mà kết quả y hệt. Mẫu 2.000 nến mất khoảng 7,5 giây. Điện thoại lâu hơn.
+Mẫu được so với mọi đoạn trong những đồng và khung bạn chọn. Danh sách 20 đoạn đúng như khi so lần lượt từng đoạn một: bài kiểm thử đối chiếu hai cách trên cả nến thật. Các đoạn cách nhau chưa tới nửa mẫu chỉ giữ lại đoạn giống nhất. Tìm trong cả 42 triệu nến mất 1,2 đến 1,7 giây trên máy 4 nhân với mẫu 1 đến 300 nến, kể cả việc so tín hiệu, nhờ phần tính nặng chạy bằng WebAssembly; trình duyệt không chạy được WebAssembly thì trang dùng JavaScript, lâu gấp đôi mà kết quả y hệt. Mẫu 2.000 nến mất khoảng 2,1 giây. Điện thoại lâu hơn.
 
 ### Đoạn giống có báo trước được giá không
 
@@ -115,10 +116,15 @@ Vì vậy trang chỉ cho xem từng đoạn đã diễn ra thế nào, không �
 
 ### Bộ đọc ảnh chính xác đến đâu
 
-Đo trên 240 ảnh chart vẽ từ nến thật, theo kiểu TradingView và Binance: nền sáng và tối, có đường trung bình, khối lượng, ảnh nén mờ.
+Đo trên 432 ảnh chart vẽ từ nến thật bằng đúng thư viện của TradingView và thư viện kiểu Binance. "Tìm lại đúng" là đưa những nến đọc được đi tìm trong khối dữ liệu chứa đoạn đó (tối đa 262.144 nến) thì đoạn gốc đứng hạng 1.
 
-- 239/240 ảnh tìm lại đúng đoạn gốc ở hạng 1, xét trong khối dữ liệu chứa đoạn đó (tối đa 262.144 nến). Vì 240 ảnh này đã được xem đi xem lại khi chỉnh bộ đọc, con số đáng tin hơn là trên 320 ảnh chưa từng xem: 319 ảnh tìm lại đúng.
-- 220/240 ảnh có ít nhất 95% số nến được đọc đúng (320 ảnh kia: 280). Nến lệch thường chỉ sai vài điểm ảnh ở đầu râu.
+| Loại ảnh | Tìm lại đúng | Đúng từ 95% số nến | Tìm lại đúng, trên ảnh chưa từng xem lúc chỉnh |
+|---|---|---|---|
+| Thường gặp: nền sáng, nền tối, đường trung bình, khối lượng, ảnh nén mờ | 240/240 | 229/240 | 159/159 |
+| Kiểu vẽ lạ: nến đen trắng, nến kiểu MT4, viền khác màu ruột, nền chuyển sắc, nến chỉ rộng vài điểm, cả màn hình điện thoại, dải Bollinger, chữ chìm | 96/96 | 90/96 | 189/192 |
+| Phóng to, cả ảnh chỉ 5 đến 15 nến | 96/96 | 87/96 | 189/192 |
+
+Nến lệch thường chỉ sai vài điểm ảnh ở đầu râu. Cột cuối đáng tin hơn hai cột đầu, vì 432 ảnh kia đã được xem đi xem lại khi chỉnh bộ đọc.
 
 Chưa đo trên ảnh chụp màn hình thật của người dùng; kết quả ở đó có thể kém hơn.
 
@@ -130,7 +136,7 @@ npm run browser                                   # cài một lần: trình duy
 npm test                                          # khoảng 10 giây, chạy sau mỗi lần sửa
 npm run check                                     # khoảng 1 phút: thêm soát mã, thao tác thật trong trình duyệt, đo bộ đọc ảnh
 node tests/e2e.cjs [thư mục ảnh] [lọc tên]        # chỉ vài kịch bản trình duyệt, lưu cả ảnh chụp màn hình
-node tests/bench/run.mjs moc                      # đo bộ đọc ảnh trên 240 ảnh cất sẵn, khoảng nửa phút
+node tests/bench/run.mjs moc                      # đo bộ đọc ảnh trên 432 ảnh cất sẵn, khoảng nửa phút
 node tests/bench/speed.cjs                        # đo thời gian một lượt tìm, khoảng nửa phút
 node tests/bench/context.mjs                      # đo số tín hiệu bối cảnh khớp với mẫu, khoảng 20 giây
 node tests/bench/forecast.mjs 6000                # đo lại khả năng báo trước giá, khoảng 5 phút
