@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { assertDistBudgets, buildWeb, BUILD_TARGET } from '../tools/build-web.mjs';
+import { assertDistBudgets, buildWeb, BUILD_TARGET, formatBudgetSummaryMarkdown } from '../tools/build-web.mjs';
 import { CSP, stamp } from '../tools/stamp.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -136,22 +136,35 @@ test('bản đóng gói esbuild tất định từng byte, UTF-8 gọn, tách g�
   try {
     const dirA = path.join(tmpBase, 'a');
     const dirB = path.join(tmpBase, 'b');
-    const repA = await buildWeb({ outDir: dirA, stampOutput: false, includeData: false });
+    const summaryFile = path.join(tmpBase, 'step-summary.md');
+    const repA = await buildWeb({ outDir: dirA, stampOutput: false, includeData: false, summaryPath: summaryFile });
     const repB = await buildWeb({ outDir: dirB, stampOutput: false, includeData: false });
 
     assert.ok(BUILD_TARGET.includes('es2024'));
     assert.deepEqual(repA.files, repB.files);
     assert.ok(repA.lazyChunks.length >= 1, 'phải tách ít nhất một gói tải lười cho bộ đọc ảnh');
+    assert.ok(repA.postUnlockChunks.length >= 1, 'phải tách đồ thị pha vào màn chính match-screen');
     const staticSet = new Set(repA.staticPreloads.map(f => `js/${f}.js`));
     assert.deepEqual(repA.lazyChunks.filter(p => staticSet.has(p.slice(p.indexOf('js/')))), [], 'lazyChunks không được lẫn gói tải đầu tĩnh');
+    assert.deepEqual(repA.postUnlockChunks.filter(p => staticSet.has(p)), [], 'postUnlockChunks không được trùng staticPreloads');
     const moc = JSON.parse(readFileSync(at('tests/moc.json'), 'utf8'));
-    const firstBudgetKb = moc['trang']['trần tải lần mở đầu bản đóng gói, đã nén (KB)'];
+    const gateBudgetKb = moc['trang']['trần pha mở cổng bản đóng gói, đã nén (KB)'];
+    const postBudgetKb = moc['trang']['trần pha vào màn chính bản đóng gói, đã nén (KB)'];
+    const parseBudgetKb = moc['trang']['trần phân tích JS luồng chính bản đóng gói (KB)'];
     const lazyBudgetKb = moc['trang']['trần mỗi gói tải lười bản đóng gói, đã nén (KB)'];
     const totalBudgetKb = moc['trang']['trần tổng bản đóng gói, đã nén (KB)'];
     assert.equal(repA.lazyChunkSizes.length, repA.lazyChunks.length, 'phải đo đầy đủ từng gói tải lười');
-    assert.ok(repA.firstLoadGzipKb > 10 && repA.firstLoadGzipKb <= firstBudgetKb, `tải đầu vượt trần: ${repA.firstLoadGzipKb} KB > ${firstBudgetKb} KB`);
+    assert.ok(repA.gateCriticalGzipKb > 10 && repA.gateCriticalGzipKb <= gateBudgetKb, `pha mở cổng vượt trần: ${repA.gateCriticalGzipKb} KB > ${gateBudgetKb} KB`);
+    assert.ok(repA.gateCriticalBrotliKb > 10 && repA.gateCriticalBrotliKb <= repA.gateCriticalGzipKb + 1, 'Brotli pha mở cổng phải hợp lệ');
+    assert.ok(repA.postUnlockGzipKb > 10 && repA.postUnlockGzipKb <= postBudgetKb, `pha vào màn chính vượt trần: ${repA.postUnlockGzipKb} KB > ${postBudgetKb} KB`);
+    assert.ok(repA.postUnlockBrotliKb > 10 && repA.postUnlockBrotliKb <= repA.postUnlockGzipKb + 1, 'Brotli pha vào màn chính phải hợp lệ');
+    assert.ok(repA.mainThreadJsParseKb > 20 && repA.mainThreadJsParseKb <= parseBudgetKb, `JS parse luồng chính vượt trần: ${repA.mainThreadJsParseKb} KB > ${parseBudgetKb} KB`);
     assert.ok(repA.maxLazyChunkGzipKb > 1 && repA.maxLazyChunkGzipKb <= lazyBudgetKb, `gói tải lười vượt trần: ${repA.maxLazyChunkGzipKb} KB > ${lazyBudgetKb} KB`);
-    assert.ok(repA.totalGzipKb >= repA.firstLoadGzipKb && repA.totalGzipKb <= totalBudgetKb, `tổng bản đóng gói vượt trần: ${repA.totalGzipKb} KB > ${totalBudgetKb} KB`);
+    assert.ok(repA.totalGzipKb >= repA.gateCriticalGzipKb && repA.totalGzipKb <= totalBudgetKb, `tổng bản đóng gói vượt trần: ${repA.totalGzipKb} KB > ${totalBudgetKb} KB`);
+    assert.ok(repA.totalBrotliKb > 10 && repA.totalBrotliKb <= repA.totalGzipKb + 1, 'Brotli tổng phải hợp lệ');
+    assert.deepEqual(Object.keys(repA.groups).sort(), ['assets', 'fonts', 'gateCritical', 'lazyChunks', 'mainThreadJsParse', 'postUnlock', 'total', 'worker']);
+    const summaryMd = readFileSync(summaryFile, 'utf8');
+    assert.ok(summaryMd.includes('Pha mở cổng (Gate Critical)') && summaryMd.includes('Pha vào màn chính (Post-Unlock)') && summaryMd.includes('Phân tích JS luồng chính (Parse)'), 'GITHUB_STEP_SUMMARY phải ghi đủ 4 trụ cột');
 
     // Đầu ra JS dùng UTF-8 thuần (không phình chuỗi tiếng Việt thành \uXXXX) và HTML gắn đúng data-photo
     const mainJs = readFileSync(path.join(dirA, 'js/main.js'), 'utf8');
@@ -240,39 +253,79 @@ test('quy trình phát hành GitHub Pages đóng gói dist/ đã đóng dấu v�
   assert.match(pagesYml, /node tools\/build-web\.mjs --stamp/);
   assert.match(pagesYml, /with: \{ path: dist \}/);
 
-  const tmpOut = mkdtempSync(path.join(os.tmpdir(), 'soi-nen-pages-cli-'));
+  const tmpRoot = mkdtempSync(path.join(os.tmpdir(), 'soi-nen-pages-cli-'));
+  const tmpOut = path.join(tmpRoot, 'dist');
+  const stepSummary = path.join(tmpRoot, 'github-step-summary.md');
   try {
     const out = execFileSync(process.execPath, [at('tools/build-web.mjs'), '--out', tmpOut, '--stamp'], {
       cwd: ROOT,
       encoding: 'utf8',
+      env: { ...process.env, GITHUB_STEP_SUMMARY: stepSummary },
     }).trim();
     const matched = out.match(/, bản ([0-9a-f]{8})\)$/);
     assert.ok(matched, `Đầu ra CLI tools/build-web.mjs --stamp không khớp mẫu lấy số hiệu của pages.yml: ${out}`);
     const html = readFileSync(path.join(tmpOut, 'index.html'), 'utf8');
     assert.ok(html.includes(`data-version="${matched[1]}"`));
+    const summaryMd = readFileSync(stepSummary, 'utf8');
+    assert.ok(summaryMd.includes(`(bản \`${matched[1]}\`)`), 'GITHUB_STEP_SUMMARY phải ghi đúng số hiệu bản');
+    assert.ok(summaryMd.includes('Phân rã theo nhóm tài nguyên'), 'GITHUB_STEP_SUMMARY phải có bảng phân rã theo nhóm');
   } finally {
-    rmSync(tmpOut, { recursive: true, force: true });
+    rmSync(tmpRoot, { recursive: true, force: true });
   }
 });
 
-test('ngân sách hiệu năng 3 tầng bản đóng gói chặn đúng khi vượt trần tải đầu, gói tải lười hoặc tổng gói', () => {
-  const budgets = { firstLoadGzipKb: 130, lazyChunkGzipKb: 50, totalGzipKb: 260 };
+test('ngân sách hiệu năng 4 trụ cột bản đóng gói chặn đúng khi vượt từng chốt và xuất bảng tóm tắt CI', () => {
+  const budgets = { gateCriticalGzipKb: 68, postUnlockGzipKb: 105, mainThreadJsParseKb: 155, lazyChunkGzipKb: 35, totalGzipKb: 230 };
   const ok = {
-    firstLoadGzipKb: 130,
-    lazyChunkSizes: [{ file: 'js/chunks/reader-a.js', gzipKb: 50 }],
-    totalGzipKb: 260,
+    gateCriticalGzipKb: 68,
+    postUnlockGzipKb: 105,
+    mainThreadJsParseKb: 155,
+    lazyChunkSizes: [{ file: 'js/chunks/reader-a.js', rawKb: 48, gzipKb: 35, brotliKb: 34 }],
+    totalGzipKb: 230,
   };
   assert.doesNotThrow(() => assertDistBudgets(ok, budgets));
   assert.throws(
-    () => assertDistBudgets({ ...ok, firstLoadGzipKb: 130.1 }, budgets),
-    /tải lần đầu 130\.1 KB gzip vượt trần 130 KB/,
+    () => assertDistBudgets({ ...ok, gateCriticalGzipKb: 68.1 }, budgets),
+    /Pha mở cổng bản đóng gói 68\.1 KB gzip vượt trần 68 KB/,
   );
   assert.throws(
-    () => assertDistBudgets({ ...ok, lazyChunkSizes: [{ file: 'js/chunks/reader-a.js', gzipKb: 50.1 }] }, budgets),
-    /Gói tải lười js\/chunks\/reader-a\.js nặng 50\.1 KB gzip vượt trần 50 KB/,
+    () => assertDistBudgets({ ...ok, postUnlockGzipKb: 105.1 }, budgets),
+    /Pha vào màn chính bản đóng gói 105\.1 KB gzip vượt trần 105 KB/,
   );
   assert.throws(
-    () => assertDistBudgets({ ...ok, totalGzipKb: 260.1 }, budgets),
-    /Tổng bản đóng gói nặng 260\.1 KB gzip vượt trần 260 KB/,
+    () => assertDistBudgets({ ...ok, mainThreadJsParseKb: 155.1 }, budgets),
+    /Khối JS phân tích luồng chính 155\.1 KB vượt trần 155 KB/,
   );
+  assert.throws(
+    () => assertDistBudgets({ ...ok, lazyChunkSizes: [{ file: 'js/chunks/reader-a.js', rawKb: 50, gzipKb: 35.1, brotliKb: 34.5 }] }, budgets),
+    /Gói tải lười js\/chunks\/reader-a\.js nặng 35\.1 KB gzip vượt trần 35 KB/,
+  );
+  assert.throws(
+    () => assertDistBudgets({ ...ok, totalGzipKb: 230.1 }, budgets),
+    /Tổng bản đóng gói nặng 230\.1 KB gzip vượt trần 230 KB/,
+  );
+
+  const g = { files: 1, rawKb: 10, gzipKb: 5, brotliKb: 4.5 };
+  const md = formatBudgetSummaryMarkdown({
+    outDir: 'dist',
+    files: [],
+    gateCriticalGzipKb: 57.2,
+    gateCriticalBrotliKb: 55.7,
+    postUnlockGzipKb: 90.6,
+    postUnlockBrotliKb: 87.1,
+    mainThreadJsParseKb: 133.2,
+    maxLazyChunkGzipKb: 21.8,
+    totalGzipKb: 199.6,
+    totalBrotliKb: 194.2,
+    lazyChunkSizes: [{ file: 'js/chunks/reader-a.js', rawKb: 47.4, gzipKb: 21.8, brotliKb: 21.4 }],
+    groups: { gateCritical: g, postUnlock: g, mainThreadJsParse: g, worker: g, lazyChunks: g, fonts: g, assets: g, total: g },
+    budgets,
+    staticPreloads: [],
+    postUnlockChunks: [],
+    lazyChunks: [],
+    version: 'a1b2c3d4',
+  });
+  for (const piece of ['a1b2c3d4', '57.2 KB gzip', '90.6 KB gzip', '133.2 KB raw', '199.6 KB gzip', '194.2 KB', '`gateCritical`', '`postUnlock`', '`mainThreadJsParse`', '`worker`', '`fonts`', '`assets`', '`js/chunks/reader-a.js`']) {
+    assert.ok(md.includes(piece), `bảng tóm tắt CI thiếu mục ${piece}`);
+  }
 });

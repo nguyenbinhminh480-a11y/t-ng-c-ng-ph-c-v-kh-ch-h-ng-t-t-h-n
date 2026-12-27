@@ -8,8 +8,10 @@
   "kho nến": { "trần dung lượng (bit mỗi nến)": 22.5 },
   "trang": {
     "trần tải lần mở đầu, đã nén (KB)": 160,
-    "trần tải lần mở đầu bản đóng gói, đã nén (KB)": 130,
-    "trần mỗi gói tải lười bản đóng gói, đã nén (KB)": 50,
-    "trần tổng bản đóng gói, đã nén (KB)": 260
+    "trần pha mở cổng bản đóng gói, đã nén (KB)": 68,
+    "trần pha vào màn chính bản đóng gói, đã nén (KB)": 105,
+    "trần phân tích JS luồng chính bản đóng gói (KB)": 155,
+    "trần mỗi gói tải lười bản đóng gói, đã nén (KB)": 35,
+    "trần tổng bản đóng gói, đã nén (KB)": 230
   }
 }

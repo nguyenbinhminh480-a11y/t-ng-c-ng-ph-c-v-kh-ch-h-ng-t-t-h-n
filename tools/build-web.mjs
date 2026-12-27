@@ -4,10 +4,10 @@
 // - Sinh source map tách rời (.map), không bỏ qua bất kỳ cảnh báo nào, đầu ra tất định theo byte
 // - Giữ nguyên khả năng đóng dấu CSP + Service Worker qua tools/stamp.mjs
 //     node tools/build-web.mjs [--out dist] [--stamp]
-import { cp, link, mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { appendFile, cp, link, mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
-import { gzipSync } from 'node:zlib';
+import { brotliCompressSync, constants as zlibConstants, gzipSync } from 'node:zlib';
 import * as esbuild from 'esbuild';
 import { stamp } from './stamp.mjs';
 
@@ -230,11 +230,43 @@ async function populateDataDir(srcDir, dstDir) {
   }
 }
 
-/** @typedef {{ firstLoadGzipKb: number, lazyChunkGzipKb: number, totalGzipKb: number }} DistBudgets */
-/** @typedef {{ file: string, gzipKb: number }} ChunkSize */
-/** @typedef {{ outDir: string, files: string[], firstLoadGzipKb: number, maxLazyChunkGzipKb: number, totalGzipKb: number, lazyChunkSizes: ChunkSize[], staticPreloads: string[], lazyChunks: string[], version: string | null }} BuildReport */
+/** @typedef {{ raw: number, gzip: number, brotli: number }} ByteTriplet */
+/** @typedef {{ files: number, rawKb: number, gzipKb: number, brotliKb: number }} GroupSize */
+/** @typedef {{ file: string, rawKb: number, gzipKb: number, brotliKb: number }} ChunkSize */
+/** @typedef {{ gateCriticalGzipKb: number, postUnlockGzipKb: number, mainThreadJsParseKb: number, lazyChunkGzipKb: number, totalGzipKb: number }} DistBudgets */
+/** @typedef {{
+ *   gateCritical: GroupSize,
+ *   postUnlock: GroupSize,
+ *   mainThreadJsParse: GroupSize,
+ *   worker: GroupSize,
+ *   lazyChunks: GroupSize,
+ *   fonts: GroupSize,
+ *   assets: GroupSize,
+ *   total: GroupSize,
+ * }} DistGroupBreakdown */
+/** @typedef {{
+ *   outDir: string,
+ *   files: string[],
+ *   gateCriticalGzipKb: number,
+ *   gateCriticalBrotliKb: number,
+ *   postUnlockGzipKb: number,
+ *   postUnlockBrotliKb: number,
+ *   mainThreadJsParseKb: number,
+ *   maxLazyChunkGzipKb: number,
+ *   totalGzipKb: number,
+ *   totalBrotliKb: number,
+ *   lazyChunkSizes: ChunkSize[],
+ *   groups: DistGroupBreakdown,
+ *   budgets: DistBudgets,
+ *   staticPreloads: string[],
+ *   postUnlockChunks: string[],
+ *   lazyChunks: string[],
+ *   version: string | null,
+ * }} BuildReport */
 
-/** Đọc và xác thực fail-closed bộ trần ngân sách 3 tầng của bản đóng gói từ tests/moc.json.
+const BROTLI_OPTS = Object.freeze({ params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 6 } });
+
+/** Đọc và xác thực fail-closed bộ trần ngân sách 4 trụ cột của bản đóng gói từ tests/moc.json.
  * @returns {Promise<DistBudgets>} */
 async function readDistBudgets() {
   const mocRaw = await readFile(path.join(ROOT, 'tests', 'moc.json'), 'utf8');
@@ -252,25 +284,61 @@ async function readDistBudgets() {
     return val;
   };
   return {
-    firstLoadGzipKb: pick('trần tải lần mở đầu bản đóng gói, đã nén (KB)'),
+    gateCriticalGzipKb: pick('trần pha mở cổng bản đóng gói, đã nén (KB)'),
+    postUnlockGzipKb: pick('trần pha vào màn chính bản đóng gói, đã nén (KB)'),
+    mainThreadJsParseKb: pick('trần phân tích JS luồng chính bản đóng gói (KB)'),
     lazyChunkGzipKb: pick('trần mỗi gói tải lười bản đóng gói, đã nén (KB)'),
     totalGzipKb: pick('trần tổng bản đóng gói, đã nén (KB)'),
   };
 }
 
-/** Đo dung lượng truyền qua mạng của một tệp (.woff2 giữ nguyên vì đã nén sẵn, còn lại gzip mức 6).
- * @param {string} abs @param {string} rel @returns {Promise<number>} */
-async function wireBytes(abs, rel) {
-  if (rel.endsWith('.woff2')) return (await stat(abs)).size;
-  return gzipSync(await readFile(abs), { level: 6 }).length;
+/** Đo đủ 3 trục kích thước của một bộ đệm (.woff2 giữ nguyên byte thật vì đã nén sẵn).
+ * @param {Buffer} buf @param {string} rel @returns {ByteTriplet} */
+function measureBuffer(buf, rel) {
+  if (rel.endsWith('.woff2')) return { raw: buf.length, gzip: buf.length, brotli: buf.length };
+  return {
+    raw: buf.length,
+    gzip: gzipSync(buf, { level: 6 }).length,
+    brotli: brotliCompressSync(buf, BROTLI_OPTS).length,
+  };
 }
 
-/** Kiểm tra fail-closed cả ba tầng ngân sách hiệu năng của bản đóng gói sản xuất.
- * @param {{ firstLoadGzipKb: number, lazyChunkSizes: ChunkSize[], totalGzipKb: number }} metrics
+/** Cộng dồn kích thước raw/gzip/brotli cho một tập tệp trong bản đóng gói.
+ * @param {Iterable<string>} rels @param {Map<string, ByteTriplet>} table @param {ByteTriplet[]} [extras] @returns {GroupSize} */
+function sumGroup(rels, table, extras = []) {
+  let files = 0;
+  let raw = 0;
+  let gzip = 0;
+  let brotli = 0;
+  for (const rel of rels) {
+    const entry = table.get(rel);
+    if (!entry) throw new Error(`Thiếu tệp khi tổng hợp nhóm ngân sách: ${rel}`);
+    files++;
+    raw += entry.raw;
+    gzip += entry.gzip;
+    brotli += entry.brotli;
+  }
+  for (const extra of extras) {
+    files++;
+    raw += extra.raw;
+    gzip += extra.gzip;
+    brotli += extra.brotli;
+  }
+  return { files, rawKb: raw / 1000, gzipKb: gzip / 1000, brotliKb: brotli / 1000 };
+}
+
+/** Kiểm tra fail-closed cả năm chốt chặn ngân sách hiệu năng của bản đóng gói sản xuất.
+ * @param {{ gateCriticalGzipKb: number, postUnlockGzipKb: number, mainThreadJsParseKb: number, lazyChunkSizes: ChunkSize[], totalGzipKb: number }} metrics
  * @param {DistBudgets} budgets */
 export function assertDistBudgets(metrics, budgets) {
-  if (metrics.firstLoadGzipKb > budgets.firstLoadGzipKb) {
-    throw new Error(`Bản đóng gói tải lần đầu ${metrics.firstLoadGzipKb.toFixed(1)} KB gzip vượt trần ${budgets.firstLoadGzipKb} KB`);
+  if (metrics.gateCriticalGzipKb > budgets.gateCriticalGzipKb) {
+    throw new Error(`Pha mở cổng bản đóng gói ${metrics.gateCriticalGzipKb.toFixed(1)} KB gzip vượt trần ${budgets.gateCriticalGzipKb} KB`);
+  }
+  if (metrics.postUnlockGzipKb > budgets.postUnlockGzipKb) {
+    throw new Error(`Pha vào màn chính bản đóng gói ${metrics.postUnlockGzipKb.toFixed(1)} KB gzip vượt trần ${budgets.postUnlockGzipKb} KB`);
+  }
+  if (metrics.mainThreadJsParseKb > budgets.mainThreadJsParseKb) {
+    throw new Error(`Khối JS phân tích luồng chính ${metrics.mainThreadJsParseKb.toFixed(1)} KB vượt trần ${budgets.mainThreadJsParseKb} KB`);
   }
   for (const item of metrics.lazyChunkSizes) {
     if (item.gzipKb > budgets.lazyChunkGzipKb) {
@@ -282,13 +350,60 @@ export function assertDistBudgets(metrics, budgets) {
   }
 }
 
+/** Tạo bảng Markdown phân rã ngân sách hiệu năng 4 trụ cột cho GITHUB_STEP_SUMMARY.
+ * @param {BuildReport} report @returns {string} */
+export function formatBudgetSummaryMarkdown(report) {
+  const { budgets, groups } = report;
+  /** @param {string} label @param {number} actual @param {number} limit @param {string} unit @param {string} ref */
+  const budgetRow = (label, actual, limit, unit, ref) => {
+    const pct = (actual / limit) * 100;
+    const left = limit - actual;
+    const status = actual <= limit ? 'ĐẠT' : 'VƯỢT';
+    return `| ${label} | ${actual.toFixed(1)} ${unit} | ${ref} | ${limit} ${unit} | ${pct.toFixed(1)}% | ${left >= 0 ? '+' : ''}${left.toFixed(1)} ${unit} | ${status} |`;
+  };
+  /** @param {string} name @param {GroupSize} g */
+  const groupRow = (name, g) => `| ${name} | ${g.files} | ${g.rawKb.toFixed(1)} KB | ${g.gzipKb.toFixed(1)} KB | ${g.brotliKb.toFixed(1)} KB |`;
+  const sortedLazy = [...report.lazyChunkSizes].sort((a, b) => b.gzipKb - a.gzipKb);
+  return [
+    `### Ngân sách hiệu năng bản đóng gói \`dist/\`${report.version ? ` (bản \`${report.version}\`)` : ''}`,
+    '',
+    '| Trụ cột / Chốt chặn | Thực tế | Brotli (q6) | Trần | Mức dùng | Còn dư | Kết quả |',
+    '|---|---:|---:|---:|---:|---:|---|',
+    budgetRow('Pha mở cổng (Gate Critical)', report.gateCriticalGzipKb, budgets.gateCriticalGzipKb, 'KB gzip', `${report.gateCriticalBrotliKb.toFixed(1)} KB`),
+    budgetRow('Pha vào màn chính (Post-Unlock)', report.postUnlockGzipKb, budgets.postUnlockGzipKb, 'KB gzip', `${report.postUnlockBrotliKb.toFixed(1)} KB`),
+    budgetRow('Phân tích JS luồng chính (Parse)', report.mainThreadJsParseKb, budgets.mainThreadJsParseKb, 'KB raw', `${groups.mainThreadJsParse.brotliKb.toFixed(1)} KB`),
+    budgetRow('Gói tải lười lớn nhất', report.maxLazyChunkGzipKb, budgets.lazyChunkGzipKb, 'KB gzip', `${(sortedLazy[0]?.brotliKb ?? 0).toFixed(1)} KB`),
+    budgetRow('Tổng bản đóng gói (App Shell)', report.totalGzipKb, budgets.totalGzipKb, 'KB gzip', `${report.totalBrotliKb.toFixed(1)} KB`),
+    '',
+    '#### Phân rã theo nhóm tài nguyên',
+    '',
+    '| Nhóm | Số tệp | Sau minify (raw) | Gzip (mức 6) | Brotli (q6) |',
+    '|---|---:|---:|---:|---:|',
+    groupRow('`gateCritical` (mở cổng)', groups.gateCritical),
+    groupRow('`postUnlock` (vào màn chính + worker + manifest)', groups.postUnlock),
+    groupRow('`mainThreadJsParse` (JS luồng chính)', groups.mainThreadJsParse),
+    groupRow('`worker` (`js/worker.js`)', groups.worker),
+    groupRow('`lazyChunks` (các gói tải lười)', groups.lazyChunks),
+    groupRow('`fonts` (`.woff2`)', groups.fonts),
+    groupRow('`assets` (HTML, CSS, ảnh, biểu tượng, SW)', groups.assets),
+    groupRow('**`total` (toàn bộ `dist/`, trừ `data/` và `.map`)**', groups.total),
+    '',
+    '#### Chi tiết từng gói tải lười (`js/chunks/`)',
+    '',
+    '| Gói | Raw | Gzip | Brotli (q6) | Trần |',
+    '|---|---:|---:|---:|---:|',
+    ...sortedLazy.map(c => `| \`${c.file}\` | ${c.rawKb.toFixed(1)} KB | ${c.gzipKb.toFixed(1)} KB | ${c.brotliKb.toFixed(1)} KB | ${budgets.lazyChunkGzipKb} KB |`),
+  ].join('\n');
+}
+
 /** Đóng gói toàn bộ ứng dụng web vào thư mục đích.
- * @param {{ outDir?: string, stampOutput?: boolean, includeData?: boolean }} [options]
+ * @param {{ outDir?: string, stampOutput?: boolean, includeData?: boolean, summaryPath?: string | null }} [options]
  * @returns {Promise<BuildReport>} */
 export async function buildWeb(options = {}) {
   const outDir = path.resolve(options.outDir ?? DEFAULT_OUT);
   const stampOutput = options.stampOutput === true;
   const includeData = options.includeData !== false;
+  const summaryPath = options.summaryPath ?? null;
 
   await rm(outDir, { recursive: true, force: true });
   await mkdir(path.join(outDir, 'js'), { recursive: true });
@@ -364,9 +479,13 @@ export async function buildWeb(options = {}) {
   const staticGraphKeys = collectStaticGraph(mainResult.metafile, mainKey);
   const matchScreenKey = Object.keys(mainResult.metafile.outputs)
     .find(outPath => /\/js\/chunks\/match-screen-[\w-]+\.js$/.test(toPosix(outPath)));
+  if (!matchScreenKey) {
+    throw new Error('Không tìm thấy gói màn chính match-screen trong bản đóng gói');
+  }
+  const matchScreenGraphKeys = collectStaticGraph(mainResult.metafile, matchScreenKey);
   const eagerKeys = new Set([
     ...staticGraphKeys,
-    ...(matchScreenKey ? collectStaticGraph(mainResult.metafile, matchScreenKey) : []),
+    ...matchScreenGraphKeys,
   ]);
   for (const outKey of eagerKeys) {
     const meta = mainResult.metafile.outputs[outKey];
@@ -396,6 +515,11 @@ export async function buildWeb(options = {}) {
       const rel = path.posix.relative(jsDirRel, toPosix(k));
       return rel.endsWith('.js') ? rel.slice(0, -3) : rel;
     })
+    .sort();
+  const postUnlockChunks = matchScreenGraphKeys
+    .map(toPosix)
+    .filter(k => !staticGraphSet.has(k))
+    .map(k => toPosix(path.relative(outDir, path.resolve(ROOT, k))))
     .sort();
   const lazyChunks = Object.keys(mainResult.metafile.outputs)
     .map(toPosix)
@@ -432,7 +556,7 @@ export async function buildWeb(options = {}) {
     version = await stamp(outDir);
   }
 
-  // 7. Quét an toàn SAST trên toàn bộ tệp JS/HTML/CSS/source map xuất ra và đo trần ngân sách tải lần đầu (gzip mức 6)
+  // 7. Quét an toàn SAST trên toàn bộ tệp JS/HTML/CSS/source map xuất ra và đo ngân sách 4 trụ cột (raw + gzip + brotli)
   const allFiles = await listFiles(outDir);
   const fileSet = new Set(allFiles);
   const finalHtml = await readFile(path.join(outDir, 'index.html'), 'utf8');
@@ -444,53 +568,85 @@ export async function buildWeb(options = {}) {
   assertEmittedHtmlSafety(outDir, finalHtml, fileSet);
 
   const runtimeFiles = allFiles.filter(f => !f.endsWith('.map'));
-  const wireEntries = await Promise.all(runtimeFiles.map(async rel => /** @type {const} */ ([rel, await wireBytes(path.join(outDir, rel), rel)])));
-  /** @type {Map<string, number>} */
-  const runtimeWireBytes = new Map(wireEntries);
+  const measuredEntries = await Promise.all(runtimeFiles.map(async rel => {
+    const buf = await readFile(path.join(outDir, rel));
+    return /** @type {const} */ ([rel, measureBuffer(buf, rel)]);
+  }));
+  /** @type {Map<string, ByteTriplet>} */
+  const runtimeTable = new Map(measuredEntries);
 
-  const firstLoadFiles = new Set([
-    'index.html',
-    'style.css',
-    'js/guard.js',
-    'js/main.js',
-    'js/worker.js',
-    ...staticPreloads.map(f => `js/${f}.js`),
-    ...allFiles.filter(f => f.endsWith('.woff2')),
-  ]);
+  const fontFiles = runtimeFiles.filter(f => f.endsWith('.woff2'));
+  const assetFiles = runtimeFiles.filter(f => !f.endsWith('.js') && !f.endsWith('.woff2'));
+  const gateJsFiles = ['js/guard.js', 'js/main.js', ...staticPreloads.map(f => `js/${f}.js`)];
+  const gateFiles = new Set(['index.html', 'style.css', ...gateJsFiles, ...fontFiles]);
+  const postUnlockFiles = new Set([...postUnlockChunks, 'js/worker.js']);
+  const mainThreadJsFiles = new Set([...gateJsFiles, ...postUnlockChunks]);
 
-  let firstLoadBytes = 0;
-  for (const rel of firstLoadFiles) {
-    const bytes = runtimeWireBytes.get(rel);
-    if (bytes === undefined) {
-      throw new Error(`Thiếu tệp đường găng mở đầu trong bản đóng gói: ${rel}`);
-    }
-    firstLoadBytes += bytes;
-  }
+  /** @type {ByteTriplet[]} */
+  const postUnlockExtras = [];
   const manifestPath = path.join(WEB_DIR, 'data', 'manifest.json');
   if (existsSync(manifestPath)) {
-    firstLoadBytes += gzipSync(await readFile(manifestPath), { level: 6 }).length;
+    postUnlockExtras.push(measureBuffer(await readFile(manifestPath), 'data/manifest.json'));
   }
 
+  const lazyChunkRels = lazyChunks.map(metaPath => toPosix(path.relative(outDir, path.resolve(ROOT, metaPath))));
   /** @type {ChunkSize[]} */
-  const lazyChunkSizes = lazyChunks.map(metaPath => {
-    const rel = toPosix(path.relative(outDir, path.resolve(ROOT, metaPath)));
-    const bytes = runtimeWireBytes.get(rel);
-    if (bytes === undefined) {
+  const lazyChunkSizes = lazyChunkRels.map(rel => {
+    const entry = runtimeTable.get(rel);
+    if (!entry) {
       throw new Error(`Thiếu gói tải lười trong bản đóng gói: ${rel}`);
     }
-    return { file: rel, gzipKb: bytes / 1000 };
+    return { file: rel, rawKb: entry.raw / 1000, gzipKb: entry.gzip / 1000, brotliKb: entry.brotli / 1000 };
   });
   const maxLazyChunkGzipKb = lazyChunkSizes.reduce((max, item) => Math.max(max, item.gzipKb), 0);
 
-  let totalBytes = 0;
-  for (const bytes of runtimeWireBytes.values()) totalBytes += bytes;
+  /** @type {DistGroupBreakdown} */
+  const groups = {
+    gateCritical: sumGroup(gateFiles, runtimeTable),
+    postUnlock: sumGroup(postUnlockFiles, runtimeTable, postUnlockExtras),
+    mainThreadJsParse: sumGroup(mainThreadJsFiles, runtimeTable),
+    worker: sumGroup(['js/worker.js'], runtimeTable),
+    lazyChunks: sumGroup(lazyChunkRels, runtimeTable),
+    fonts: sumGroup(fontFiles, runtimeTable),
+    assets: sumGroup(assetFiles, runtimeTable),
+    total: sumGroup(runtimeFiles, runtimeTable),
+  };
 
-  const firstLoadGzipKb = firstLoadBytes / 1000;
-  const totalGzipKb = totalBytes / 1000;
+  const gateCriticalGzipKb = groups.gateCritical.gzipKb;
+  const gateCriticalBrotliKb = groups.gateCritical.brotliKb;
+  const postUnlockGzipKb = groups.postUnlock.gzipKb;
+  const postUnlockBrotliKb = groups.postUnlock.brotliKb;
+  const mainThreadJsParseKb = groups.mainThreadJsParse.rawKb;
+  const totalGzipKb = groups.total.gzipKb;
+  const totalBrotliKb = groups.total.brotliKb;
+
   const budgets = await readDistBudgets();
-  assertDistBudgets({ firstLoadGzipKb, lazyChunkSizes, totalGzipKb }, budgets);
+  assertDistBudgets({ gateCriticalGzipKb, postUnlockGzipKb, mainThreadJsParseKb, lazyChunkSizes, totalGzipKb }, budgets);
 
-  return { outDir, files: allFiles, firstLoadGzipKb, maxLazyChunkGzipKb, totalGzipKb, lazyChunkSizes, staticPreloads, lazyChunks, version };
+  /** @type {BuildReport} */
+  const report = {
+    outDir,
+    files: allFiles,
+    gateCriticalGzipKb,
+    gateCriticalBrotliKb,
+    postUnlockGzipKb,
+    postUnlockBrotliKb,
+    mainThreadJsParseKb,
+    maxLazyChunkGzipKb,
+    totalGzipKb,
+    totalBrotliKb,
+    lazyChunkSizes,
+    groups,
+    budgets,
+    staticPreloads,
+    postUnlockChunks,
+    lazyChunks,
+    version,
+  };
+  if (summaryPath) {
+    await appendFile(summaryPath, `${formatBudgetSummaryMarkdown(report)}\n`, 'utf8');
+  }
+  return report;
 }
 
 if (import.meta.filename === process.argv[1]) {
@@ -509,8 +665,9 @@ if (import.meta.filename === process.argv[1]) {
       throw new Error(`Tham số không hợp lệ: ${a}`);
     }
   }
-  const report = await buildWeb({ outDir, stampOutput });
+  const envSummary = process.env['GITHUB_STEP_SUMMARY']?.trim() || null;
+  const report = await buildWeb({ outDir, stampOutput, summaryPath: envSummary });
   console.log(
-    `Đóng gói sản xuất đạt: ${report.files.length} tệp (tải đầu ${report.firstLoadGzipKb.toFixed(1)} KB, gói lười lớn nhất ${report.maxLazyChunkGzipKb.toFixed(1)} KB, tổng ${report.totalGzipKb.toFixed(1)} KB gzip, ${report.lazyChunks.length} gói tải lười, mục tiêu ${BUILD_TARGET.join('/')}${report.version ? `, bản ${report.version}` : ''})`,
+    `Đóng gói sản xuất đạt: ${report.files.length} tệp (mở cổng ${report.gateCriticalGzipKb.toFixed(1)} KB, màn chính ${report.postUnlockGzipKb.toFixed(1)} KB, parse JS ${report.mainThreadJsParseKb.toFixed(1)} KB, gói lười ≤ ${report.maxLazyChunkGzipKb.toFixed(1)} KB, tổng ${report.totalGzipKb.toFixed(1)} KB gzip / ${report.totalBrotliKb.toFixed(1)} KB br, ${report.lazyChunks.length} gói tải lười, mục tiêu ${BUILD_TARGET.join('/')}${report.version ? `, bản ${report.version}` : ''})`,
   );
 }
