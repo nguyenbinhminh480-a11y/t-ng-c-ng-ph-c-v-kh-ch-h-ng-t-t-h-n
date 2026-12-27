@@ -62,24 +62,25 @@ export class Finder {
 
   /** @param {boolean} [asked] */
   async find(asked = false) {
-    clear();
     if (this.running) return;
     const { scope } = this;
     const from = this.source();
     const { list } = scope;
     if (!from) return;
+    clear();
     if (!list.length) {
       fail(new Error('Hãy chọn ít nhất một đồng và một khung thời gian.'), TASK_NAME);
       return;
     }
     const round = this.#round;
+    const loadAlive = () => round === this.#round && !this.running && this.source() === from;
     try {
       if (await from.load?.() === false) return;
     } catch (err) {
-      if (round === this.#round) fail(err, TASK_NAME);
+      if (loadAlive()) fail(err, TASK_NAME);
       return;
     }
-    const sample = round !== this.#round || this.running || this.source() !== from ? null : from.take();
+    const sample = loadAlive() ? from.take() : null;
     if (!sample) return;
 
     this.#tried = sample.key ?? null;
@@ -94,6 +95,7 @@ export class Finder {
     try {
       const bar = /** @type {HTMLProgressElement} */ ($('bar'));
       const onProgress = (/** @type {number} */ done, /** @type {number} */ all) => {
+        if (round !== this.#round || stop.signal.aborted) return;
         bar.value = all > 0 ? done / all : 0;
         const label = this.#tight
           ? `Đã so ${all > 0 ? Math.floor(100 * done / all) : 0}%`
@@ -112,7 +114,7 @@ export class Finder {
         this.ahead(),
         stop.signal,
       );
-      if (!shown) return;
+      if (!shown || round !== this.#round) return;
       this.#shown = sample.key ?? null;
       watch.lap('vẽ');
       watch.done(`Tìm ${n} nến trong ${int(result.total)} nến`, {
@@ -125,12 +127,14 @@ export class Finder {
         $('hits').parentElement?.scrollIntoView({ behavior });
       }
     } catch (err) {
-      fail(err, TASK_NAME);
+      if (round === this.#round) fail(err, TASK_NAME);
     } finally {
-      if (stop.signal.aborted && this.#stop === stop) this.#tried = this.#shown;
-      this.#autoRun = false;
-      this.#setBusy(false);
-      this.onIdle();
+      if (this.#stop === stop) {
+        if (stop.signal.aborted) this.#tried = this.#shown;
+        this.#autoRun = false;
+        this.#setBusy(false);
+        this.onIdle();
+      }
     }
   }
 

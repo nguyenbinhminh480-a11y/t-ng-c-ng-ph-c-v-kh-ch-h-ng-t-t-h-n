@@ -643,3 +643,104 @@ test('Finder.find() huỷ gọn khi forget() xảy ra giữa lúc chờ from.loa
     globalThis.document = prevDoc;
   }
 });
+
+test('Finder.find() không xoá nhầm lỗi đang hiện khi no-op và không rò lỗi hay ghi #shown của lượt đã bị forget()', async () => {
+  const stubEl = () => ({
+    hidden: true, disabled: false, checked: true, value: '', textContent: '', clientWidth: 300, style: {},
+    classList: { toggle() {}, add() {}, remove() {} },
+    addEventListener() {}, removeEventListener() {},
+    setAttribute() {}, getAttribute: () => null, removeAttribute() {},
+    replaceChildren() {}, querySelector: () => null, querySelectorAll: () => [],
+    matches: () => false, focus() {},
+  });
+  const els = new Proxy({}, { get: (o, id) => o[id] ??= stubEl() });
+  const prevDoc = globalThis.document;
+  const prevMatchMedia = globalThis.matchMedia;
+  globalThis.document = { activeElement: null, hidden: false, getElementById: id => els[id], addEventListener() {}, removeEventListener() {} };
+  globalThis.matchMedia = () => ({ matches: false });
+  try {
+    const { Finder } = await import('../web/js/ui/finder.js');
+    const { fail, clear } = await import('../web/js/ui/notice.js');
+
+    /** @type {((err: Error) => void) | null} */
+    let rejectShow = null;
+    /** @type {((ok: boolean) => void) | null} */
+    let resolveShow = null;
+    let hasSource = true;
+    const store = {
+      asset: 'BTC', block: 100, overlap: 10, built: 1, shelf: null,
+      refresh: async () => {},
+      jobs: () => [], slot: () => 0, count: () => 10, size: () => 10,
+    };
+    const src = { key: 'BTC/5m/40/1000', take: () => ({ key: 'BTC/5m/40/1000', px: [100, 110, 90, 105] }) };
+    const finder = new Finder({
+      pool: { stop() {}, run: async () => ({ hits: [], folds: {}, rise: [], spent: [0, 0, 0, 0], fast: false, kept: true }) },
+      scope: { list: [{ store, tf: '5m' }], bytes: 0, shelf: undefined },
+      results: {
+        show: () => new Promise((ok, bad) => {
+          resolveShow = ok;
+          rejectShow = bad;
+        }),
+        clear() {},
+      },
+      prefs: { get: (_, __, d) => d, set() {} },
+      source: () => (hasSource ? src : null),
+      ahead: () => 0, free: () => 5e6, onIdle() {},
+    });
+
+    // Ca 1: Khi source() rỗng -> find() là no-op, không được gọi clear() xoá thông báo lỗi khác đang hiện.
+    hasSource = false;
+    fail(new Error('Lỗi đang hiện từ nguồn khác.'), 'nến trực tiếp');
+    assert.equal(els.error.hidden, false);
+    await finder.find(true);
+    assert.equal(els.error.hidden, false, 'find() khi thiếu nguồn không được xoá thông báo lỗi đang hiện');
+    clear();
+
+    // Ca 2: Khi lượt tìm đang chạy -> gọi find() lặp lại phải là no-op và không xoá lỗi đang hiện;
+    // đồng thời nếu forget() xảy ra trước khi results.show() reject bằng lỗi không phải AbortError,
+    // lỗi của lượt cũ không được rò ra #error.
+    hasSource = true;
+    const run1 = finder.find(true);
+    await new Promise(ok => setImmediate(ok));
+    assert.equal(finder.running, true);
+
+    fail(new Error('Cảnh báo ngoại lệ khác.'), 'đọc ảnh');
+    assert.equal(els.error.hidden, false);
+    await finder.find(true);
+    assert.equal(els.error.hidden, false, 'find() gọi lại khi đang chạy không được xoá thông báo lỗi đang hiện');
+    clear();
+
+    finder.forget();
+    rejectShow?.(new Error('Không tải được dữ liệu nến.'));
+    await run1;
+    assert.equal(els.error.hidden, true, 'lỗi không phải AbortError từ lượt đã bị forget() không được hiện ra #error');
+    assert.equal(finder.running, false);
+
+    // Ca 3: Đối chứng — lỗi cùng vòng khi không forget() vẫn phải hiện đúng ra #error.
+    const runActiveErr = finder.find(true);
+    await new Promise(ok => setImmediate(ok));
+    rejectShow?.(new Error('Không tải được dữ liệu nến.'));
+    await runActiveErr;
+    assert.equal(els.error.hidden, false, 'lỗi của lượt hiện hành phải vẫn hiện ra #error');
+    clear();
+
+    // Ca 4: Khi results.show() resolve true sau khi forget() đã chạy -> không được ghi lại #shown (để auto() sau đó vẫn tìm được).
+    const run2 = finder.find(true);
+    await new Promise(ok => setImmediate(ok));
+    assert.equal(finder.running, true);
+    finder.forget();
+    resolveShow?.(true);
+    await run2;
+    assert.equal(finder.running, false);
+
+    let autoTriggered = 0;
+    finder.armed = true;
+    finder.find = async () => { autoTriggered++; };
+    finder.auto();
+    assert.equal(autoTriggered, 1, 'forget() trước khi results.show() resolve không được để lượt cũ ghi đè #shown/#tried');
+  } finally {
+    globalThis.document = prevDoc;
+    if (prevMatchMedia === undefined) delete globalThis.matchMedia; else globalThis.matchMedia = prevMatchMedia;
+  }
+});
+
