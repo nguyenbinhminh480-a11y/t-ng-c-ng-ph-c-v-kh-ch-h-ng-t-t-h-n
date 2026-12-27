@@ -115,19 +115,21 @@ test('số hiệu cách ghi tệp nến ở trang và ở công cụ dựng kho 
   assert.equal(at('web/js/core/catalog.js', /const FORMAT = (\d+);/), at('tools/build.py', /^FORMAT = (\d+) /m));
 });
 
-test('không tệp nào của trang bị bỏ quên, và bộ trần ngân sách 3 tầng hợp lệ', () => {
+test('không tệp nào của trang bị bỏ quên, và bộ trần ngân sách 4 trụ cột hợp lệ', () => {
   for (const f of WEB.filter(f => !/LICENSE$|index\.html$/.test(f))) assert.ok(CODE.some(g => g !== f && text(g).includes(path.basename(f))), `${f} không được dùng ở đâu`);
   const page = MOC['trang'];
   const devFirst = page['trần tải lần mở đầu, đã nén (KB)'];
-  const distFirst = page['trần tải lần mở đầu bản đóng gói, đã nén (KB)'];
-  const distLazy = page['trần mỗi gói tải lười bản đóng gói, đã nén (KB)'];
-  const distTotal = page['trần tổng bản đóng gói, đã nén (KB)'];
-  for (const [k, v] of [['devFirst', devFirst], ['distFirst', distFirst], ['distLazy', distLazy], ['distTotal', distTotal]]) {
+  const gate = page['trần pha mở cổng bản đóng gói, đã nén (KB)'];
+  const postUnlock = page['trần pha vào màn chính bản đóng gói, đã nén (KB)'];
+  const jsParse = page['trần phân tích JS luồng chính bản đóng gói (KB)'];
+  const lazy = page['trần mỗi gói tải lười bản đóng gói, đã nén (KB)'];
+  const total = page['trần tổng bản đóng gói, đã nén (KB)'];
+  for (const [k, v] of [['devFirst', devFirst], ['gate', gate], ['postUnlock', postUnlock], ['jsParse', jsParse], ['lazy', lazy], ['total', total]]) {
     assert.ok(typeof v === 'number' && Number.isFinite(v) && v > 0, `mốc ${k} không hợp lệ: ${v}`);
   }
-  assert.ok(distFirst <= devFirst, `trần tải đầu bản đóng gói (${distFirst} KB) phải <= bản gốc (${devFirst} KB)`);
-  assert.ok(distFirst < distTotal, `trần tải đầu (${distFirst} KB) phải nhỏ hơn tổng bản đóng gói (${distTotal} KB)`);
-  assert.ok(distLazy < distTotal, `trần mỗi gói tải lười (${distLazy} KB) phải nhỏ hơn tổng bản đóng gói (${distTotal} KB)`);
+  assert.ok(gate < devFirst, `trần pha mở cổng (${gate} KB) phải nhỏ hơn trần tải đầu bản gốc (${devFirst} KB)`);
+  assert.ok(gate < total && postUnlock < total, `mỗi pha (${gate}/${postUnlock} KB) phải nhỏ hơn tổng bản đóng gói (${total} KB)`);
+  assert.ok(lazy < total, `trần mỗi gói tải lười (${lazy} KB) phải nhỏ hơn tổng bản đóng gói (${total} KB)`);
 });
 
 test('bảng dữ liệu và dung lượng tải trong README khớp với kho nến', () => {
