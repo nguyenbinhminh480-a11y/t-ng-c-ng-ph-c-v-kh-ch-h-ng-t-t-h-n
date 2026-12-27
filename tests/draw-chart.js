@@ -1,5 +1,5 @@
 // Vẽ một ảnh chart đơn giản từ những cây nến cho trước, để thử bộ đọc ngay trong Node. Ảnh nào cũng sắc nét và sạch, nên đây chỉ canh cho bộ đọc
-// khỏi hỏng; đọc giỏi đến đâu thì đo bằng 240 ảnh như thật trong tests/bench.
+// khỏi hỏng; đọc giỏi đến đâu thì đo bằng những ảnh như thật trong tests/bench.
 const DARK = { bg: [19, 23, 34], grid: [32, 38, 52], up: [8, 153, 129], down: [242, 54, 69] }, LIGHT = { bg: [255, 255, 255], grid: [240, 243, 250], up: [38, 166, 154], down: [239, 83, 80] };
 
 // candles: [{ o, h, l, c }] theo điểm ảnh, số nguyên, càng lớn càng cao. -> { img, truth }: truth là nến theo toạ độ trên ảnh, giá = -y như bộ đọc trả về.

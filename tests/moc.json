@@ -1,5 +1,7 @@
 {
-  "đọc ảnh": { "số ảnh": 240, "tìm lại đúng ở hạng 1": 240, "đọc đúng từ 95% số nến": 225 },
+  "đọc ảnh": { "số ảnh": 240, "tìm lại đúng ở hạng 1": 240, "đọc đúng từ 95% số nến": 226 },
+  "đọc ảnh kiểu lạ": { "số ảnh": 96, "tìm lại đúng ở hạng 1": 96, "đọc đúng từ 95% số nến": 89 },
+  "đọc ảnh ít nến": { "số ảnh": 96, "tìm lại đúng ở hạng 1": 95, "đọc đúng từ 95% số nến": 80 },
   "kho nến": { "trần dung lượng (bit mỗi nến)": 22.5 },
   "trang": { "trần dung lượng, không kể kho nến (KB)": 600, "trần tải lần mở đầu, đã nén (KB)": 160 }
 }
