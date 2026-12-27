@@ -18,6 +18,7 @@ const STEPS = {
   bundle: { what: 'đóng gói bản sản xuất esbuild', run: ['node', 'tools/build-web.mjs'], proof: /Đóng gói sản xuất đạt: (\d+) tệp/, need: NPM, heavy: true },
   js: { what: 'kiểm thử JavaScript', run: ['node', '--test', '--test-timeout=60000', '--test-reporter=spec', 'tests/*.test.js'], proof: /pass ([1-9]\d*)/, need: '' },
   py: { what: 'kiểm thử Python', run: ['python3', '-m', 'unittest', 'tests/test_build.py'], proof: /Ran ([1-9]\d*) test/, need: PIP },
+  pyopt: { what: 'kiểm thử Python (-O)', run: ['python3', '-O', '-m', 'unittest', 'tests/test_build.py'], proof: /Ran ([1-9]\d*) test/, need: PIP, heavy: true },
   web: { what: 'thao tác thật trong trình duyệt', run: ['node', 'tests/e2e.cjs'], proof: /([1-9]\d*) kịch bản đạt/, need: `${NPM} && ${PW}`, heavy: true },
   anh: { what: 'bộ đọc ảnh, tìm lại đúng đoạn gốc', run: ['node', 'tests/bench/run.mjs', 'moc'], proof: /tìm lại đúng đoạn gốc: ([1-9]\d*\/\d+ ảnh)/, need: `${NPM} && ${PW}`, heavy: true },
 };

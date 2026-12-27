@@ -39,7 +39,7 @@ const spoken = f => ({ ...f, up1: f.up1 && { part: [f.up1.k, f.up1.m], way: f.up
 
 test('mỗi tín hiệu đọc đúng như định nghĩa viết lại, ở mọi khung và cả chỗ đầu dãy', () => {
   const met = new Map();
-  for (const tf in STEP) {
+  for (const tf of Object.keys(STEP)) {
     const { series, where, around } = world(tf, 900, { seed: tf.length + STEP[tf] % 97 });
     for (let e = 0; e < series.n; e += e < 130 ? 1 : 3) {
       const got = read(series.px, e, where), want = signals(series, e, around);
@@ -66,7 +66,7 @@ test('khung nào không có tín hiệu nào thì ghi là không có, chứ khô
 
 test('giờ mở nến của các khung lớn trong kho đúng như cách tính ở đây: tuần mở thứ Hai, tháng mở mùng một, còn lại đếm từ 0 giờ UTC', async () => {
   const { assets } = JSON.parse(await readFile(new URL('../web/data/manifest.json', import.meta.url)));
-  for (const [asset, { tf: all }] of Object.entries(assets)) for (const tf in UPPER) for (const up of UPPER[tf]) {
+  for (const [asset, { tf: all }] of Object.entries(assets)) for (const tf of Object.keys(UPPER)) for (const up of UPPER[tf]) {
     const own = all[tf], at = i => timeOf(own, i), open = Array.from({ length: 1000 }, (_, i) => i).find(i => read(new Int32Array(4 * 1000), i, place({ tf, start: own.start, step: own.step }))[UPPER[tf].indexOf(up) ? 'up2' : 'up1']?.k === 1);
     assert.equal(timeOf(all[up], slot(all[up], at(open))), at(open), `${asset}: nến ${tf} thứ ${open} phải mở đầu một nến ${up}`);
   }
@@ -144,7 +144,7 @@ test('có tín hiệu bối cảnh thì vẫn tìm đúng như vét cạn, cả 
     const scores = allScores(sample, series, meta, { want, world: around });
     for (const [keep, floor, begin, starts] of [[20, 0, 0, series.n], [5, 0.2, 60, 1100], [40, -1, 0, series.n]]) {
       const list = best(scores.map((s, k) => k < begin || k >= starts ? -Infinity : s), n, keep, floor);
-      for (const way in WAYS) {
+      for (const way of Object.keys(WAYS)) {
         const got = scan(q, { ...WAYS[way](series), where }, starts, keep, floor, undefined, begin), same = (h, k) => Math.abs(scores[h.i] - list[k]?.score) < 1e-9 ? list[k].i : h.i, what = `${way}: ${n} nến ${from} tìm trong ${tf}, giữ ${keep}, ngưỡng ${floor}`;
         assert.deepEqual(got.map(same), list.map(h => h.i), what);
         got.forEach((h, k) => assert.ok(Math.abs(h.score - list[k].score) < 1e-9, `${what}, hạng ${k}: ${h.score} thay vì ${list[k].score}`));
@@ -156,7 +156,7 @@ test('có tín hiệu bối cảnh thì vẫn tìm đúng như vét cạn, cả 
 
 test('mẫu dài có tín hiệu bối cảnh: xét tín hiệu trước, chỉ tính lại điểm hình cho vài đoạn còn có thể thắng', () => {
   const n = 600, { series, where } = LANDS['5m'], sample = [...series.px.subarray(4 * 500, 4 * (500 + n))], q = prepare(sample, null, read(series.px, 500 + n - 1, where)), { path } = q;
-  for (const way in WAYS) {
+  for (const way of Object.keys(WAYS)) {
     let times = 0; const counted = Object.defineProperty({ ...q }, 'path', { get() { times++; return path; } }), hits = scan(counted, { ...WAYS[way](series), where }, series.n); // mỗi lần tính điểm hình là một lần đọc đường giá của mẫu
     assert.equal(hits[0].i, 500); assert.ok(times < 60, `${way}: ${times} lần tính trên ${series.n - n + 1} đoạn`);
   }

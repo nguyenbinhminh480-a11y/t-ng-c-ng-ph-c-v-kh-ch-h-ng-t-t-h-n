@@ -286,7 +286,7 @@ test('đánh số màu và gom mảnh theo vệt ra đúng như đi từng đi�
       const xs = own.map(i => i % w), ys = own.map(i => Math.floor(i / w)), [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)]; blobs.push({ k: lab[s], n: own.length, x0, x1, y0, y1, w: x1 - x0 + 1, h: y1 - y0 + 1 });
     }
     assert.deepEqual(m.blobs, blobs); assert.ok(blobs.length > 1);
-    assert.deepEqual([...m.rows], Array.from({ length: h }, (_, y) => lab.subarray(y * w, y * w + w).filter(k => k).length));
+    assert.deepEqual([...m.rows], Array.from({ length: h }, (_, y) => lab.subarray(y * w, y * w + w).filter(Boolean).length));
     for (let x = 0; x < w; x++) { const col = Array.from({ length: h }, (_, y) => y).filter(y => lab[y * w + x]); assert.deepEqual([m.head[x], m.foot[x]], [col[0] ?? h, col.at(-1) ?? -1]); }
   }
 });

@@ -10,7 +10,13 @@ import { extract, grids } from './reader/grid.js';
 import { axis, candleBand, dropPriceLine, dropVolume, gather, label, spots } from './reader/mask.js';
 import { guess, rising } from './reader/stick.js';
 
-export class ReadError extends Error {}
+export class ReadError extends Error {
+  /** @param {string} message */
+  constructor(message) {
+    super(message);
+    this.name = 'ReadError';
+  }
+}
 const SHREDS = 20000; // nhiều mảnh hơn thế thì không phải nến: ảnh chart nhiều hạt nhất từng đo có 6.729 mảnh, ảnh nhiễu có cả trăm nghìn và mất cả chục giây
 const WORTH = 0.6; // cách đọc có điểm hợp lý thấp hơn chừng này phần của cách tốt nhất thì khỏi đo hẳn
 const PITCHES = 5; // hỏi nhiều nhất chừng này nhịp
@@ -128,7 +134,7 @@ function proven(cs, up, tall) {
     const p = cs[i - 1], at = p ? edges(p, up)[1] : 0, body = c.bottom - c.top;
     return p && c.low - c.high - body < 3 && Math.min(at - c.top, c.bottom - at) > Math.max(2, body * 0.2);
   });
-  return Math.max(0, (tag < 0 ? cs : cs.slice(0, tag)).findLastIndex((c, i) => i && c.sure && cs.slice(1, i + 1).filter(q => q.sure).length / i + joined(cs.slice(0, i + 1), up, tall) >= FURTHER));
+  return Math.max(0, (tag === -1 ? cs : cs.slice(0, tag)).findLastIndex((c, i) => i && c.sure && cs.slice(1, i + 1).filter(q => q.sure).length / i + joined(cs.slice(0, i + 1), up, tall) >= FURTHER));
 }
 
 /** colors (tuỳ chọn): [[r,g,b],[r,g,b]] do người dùng chỉ, màu tăng trước.

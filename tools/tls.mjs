@@ -417,9 +417,11 @@ export function renderEdgeConfig(target) {
 export function formatMarkdownSummary(title, chain, meta = null) {
   const lines = [`### ${title}`, ''];
   if (meta) {
-    lines.push(`- **Kết quả tổng**: ${meta.ok ? 'ĐẠT TOÀN DIỆN' : 'CẦN NÂNG CẤP'}`);
-    lines.push(`- **Giao thức / Mã hóa**: \`${meta.protocol}\` · \`${meta.cipher}\``);
-    lines.push(`- **Hybrid PQC (${PQC_ONLY_GROUP})**: ${meta.pqc ? 'ĐÃ BẬT' : `CHƯA BẬT (đang dùng \`${meta.keyExchange}\`)`}`);
+    lines.push(
+      `- **Kết quả tổng**: ${meta.ok ? 'ĐẠT TOÀN DIỆN' : 'CẦN NÂNG CẤP'}`,
+      `- **Giao thức / Mã hóa**: \`${meta.protocol}\` · \`${meta.cipher}\``,
+      `- **Hybrid PQC (${PQC_ONLY_GROUP})**: ${meta.pqc ? 'ĐÃ BẬT' : `CHƯA BẬT (đang dùng \`${meta.keyExchange}\`)`}`,
+    );
   } else {
     lines.push(`- **Kết quả chuỗi CA**: ${chain.ok ? 'ĐẠT' : 'KHÔNG ĐẠT'}`);
   }
