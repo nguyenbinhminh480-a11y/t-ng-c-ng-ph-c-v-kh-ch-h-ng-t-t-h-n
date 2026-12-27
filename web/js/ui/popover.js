@@ -18,6 +18,13 @@ export function placePopover(anchor, panel, vw, vh, { align = 'start', gap = 6, 
 /** @type {Set<PopoverApi>} */
 const active = new Set();
 let wired = false;
+let placeFrame = 0;
+function schedulePlace() {
+  if (placeFrame || !active.size) return;
+  placeFrame = typeof requestAnimationFrame === 'function'
+    ? requestAnimationFrame(() => { placeFrame = 0; for (const p of active) p.place(); })
+    : (queueMicrotask(() => { placeFrame = 0; for (const p of active) p.place(); }), 1);
+}
 function wireGlobals() {
   if (wired) return;
   wired = true;
@@ -35,15 +42,15 @@ function wireGlobals() {
     e.stopPropagation();
     last.close(true);
   }, true);
-  addEventListener('resize', () => {
-    for (const p of active) p.place();
-  }, { passive: true });
+  addEventListener('resize', schedulePlace, { passive: true });
   addEventListener('scroll', e => {
     const target = e.target;
     for (const p of active) {
-      if (!(target instanceof Node) || !p.panel.contains(target)) p.place();
+      if (!(target instanceof Node) || !p.panel.contains(target)) { schedulePlace(); break; }
     }
   }, { passive: true, capture: true });
+  globalThis.visualViewport?.addEventListener('resize', schedulePlace, { passive: true });
+  globalThis.visualViewport?.addEventListener('scroll', schedulePlace, { passive: true });
 }
 
 /** @param {PopoverApi | null} [except] */
@@ -66,10 +73,13 @@ export function bindPopover(trigger, panel, { align = 'start', onOpen, onClose }
     openNow: false,
     place() {
       if (!api.openNow) return;
+      const vv = globalThis.visualViewport;
+      const vw = vv ? Math.round(vv.width) : innerWidth;
+      const vh = vv ? Math.round(vv.height) : innerHeight;
       const scrollTop = panel.scrollTop;
-      panel.style.maxWidth = `${Math.max(200, innerWidth - 16)}px`;
+      panel.style.maxWidth = `${Math.max(200, vw - 16)}px`;
       panel.style.maxHeight = '';
-      const pos = placePopover(trigger.getBoundingClientRect(), panel.getBoundingClientRect(), innerWidth, innerHeight, { align });
+      const pos = placePopover(trigger.getBoundingClientRect(), panel.getBoundingClientRect(), vw, vh, { align });
       panel.style.top = `${pos.top}px`;
       panel.style.left = `${pos.left}px`;
       panel.style.maxHeight = `${pos.maxHeight}px`;

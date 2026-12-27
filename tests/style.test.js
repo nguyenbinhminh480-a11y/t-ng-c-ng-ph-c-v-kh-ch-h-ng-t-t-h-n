@@ -98,3 +98,41 @@ test('bảng màu dự phòng của canvas trong draw.js khớp từng mã hex v
     globalThis.document = prevDoc; globalThis.getComputedStyle = prevStyle; globalThis.matchMedia = prevMatch;
   }
 });
+
+test('di động: khoá chống phóng to khung hình, ô nhập >=16px ở mọi hướng cảm ứng và tối ưu mượt cuộn', async () => {
+  const html = file('index.html');
+  assert.match(html, /<meta name="viewport" content="[^"]*maximum-scale=1[^"]*user-scalable=no[^"]*viewport-fit=cover[^"]*">/);
+  assert.match(CSS, /@media\(pointer:coarse\)\{[^\n]*font-size:16px/, 'mọi thiết bị cảm ứng phải giữ ô nhập >= 16px để Safari không tự phóng to');
+  assert.match(CSS, /@media\(pointer:coarse\)\{[^\n]*min-height:44px/, 'nút chính trên cảm ứng phải đạt vùng chạm tối thiểu 44px');
+  assert.match(CSS, /touch-action:manipulation/, 'phải chặn trễ và phóng to chạm đúp bằng touch-action:manipulation');
+  assert.match(CSS, /overscroll-behavior-y:contain/, 'phải giữ cuộn gọn không kéo giật toàn trang');
+  assert.match(CSS, /#hits li\{[^}]*content-visibility:auto/, 'danh sách kết quả phải cô lập vẽ bằng content-visibility:auto');
+
+  const prevDoc = globalThis.document;
+  /** @type {Record<string, Array<(e: unknown) => void>>} */
+  const handlers = {};
+  globalThis.document = /** @type {Document} */ (/** @type {unknown} */ ({
+    addEventListener(type, fn) { (handlers[type] ??= []).push(fn); },
+  }));
+  try {
+    const { lockMobileZoom } = await import('../web/js/ui/dom.js?zoom-test=1');
+    lockMobileZoom();
+    lockMobileZoom(); // gọi lặp không gắn trùng bộ nghe
+    assert.equal(handlers.gesturestart?.length, 1);
+    assert.equal(handlers.touchmove?.length, 1);
+
+    let gPrevented = false;
+    handlers.gesturestart[0]({ cancelable: true, preventDefault() { gPrevented = true; } });
+    assert.equal(gPrevented, true, 'gesturestart trên Safari phải bị chặn');
+
+    let oneFinger = false;
+    handlers.touchmove[0]({ touches: [{}], cancelable: true, preventDefault() { oneFinger = true; } });
+    assert.equal(oneFinger, false, 'cuộn 1 ngón bình thường không được bị chặn');
+
+    let twoFinger = false;
+    handlers.touchmove[0]({ touches: [{}, {}], cancelable: true, preventDefault() { twoFinger = true; } });
+    assert.equal(twoFinger, true, 'chụm 2 ngón phóng to màn hình phải bị chặn');
+  } finally {
+    globalThis.document = prevDoc;
+  }
+});
