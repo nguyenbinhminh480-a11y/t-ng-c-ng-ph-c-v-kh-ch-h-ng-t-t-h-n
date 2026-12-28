@@ -1852,4 +1852,155 @@ test('bootMatchScreen.resume(true) sau wipe phải huỷ ngay LiveSample/Scope c
   }
 });
 
+test('signOut khoá đồng bộ khoá phiên trong RAM: signIn chen ngang thất bại không rò rỉ khoá/cache, signIn đúng giữ trọn cài đặt vừa ghi, và wipe huỷ mọi lượt ghi đang bay', async t => {
+  const prevStorage = globalThis.localStorage;
+  const prevCaches = globalThis.caches;
+  const store = makeStorage();
+  globalThis.localStorage = /** @type {Storage} */ (/** @type {unknown} */ (store));
+  globalThis.caches = /** @type {CacheStorage} */ (/** @type {unknown} */ ({
+    delete: async () => true,
+  }));
 
+  const fakeKey = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+  const origEncrypt = crypto.subtle.encrypt.bind(crypto.subtle);
+  /** @type {Array<() => void>} */
+  const encryptGates = [];
+  let holdEncrypt = false;
+  const encryptMock = t.mock.method(
+    crypto.subtle,
+    'encrypt',
+    async (/** @type {Parameters<SubtleCrypto['encrypt']>} */ ...args) => {
+      if (holdEncrypt) {
+        await new Promise(resolve => { encryptGates.push(() => resolve(undefined)); });
+      }
+      return origEncrypt(...args);
+    },
+  );
+
+  /** @type {(() => void) | null} */
+  let releaseVerify = null;
+  let verifyMode = 'normal';
+  /** @type {boolean[]} */
+  const encryptedAtOnLock = [];
+
+  try {
+    const auth = new AuthService({
+      listen: false,
+      idleMs: 0,
+      onLock: () => { encryptedAtOnLock.push(prefs.isEncrypted()); },
+      verify: async (u, p) => {
+        if (verifyMode === 'throw') throw new Error('Lỗi bộ mật mã tạm thời.');
+        if (verifyMode === 'defer-fail') {
+          await new Promise(resolve => { releaseVerify = () => resolve(undefined); });
+          return { ok: false, key: null };
+        }
+        return u === DEMO_USER && p === DEMO_PASS ? { ok: true, key: fakeKey } : { ok: false, key: null };
+      },
+    });
+
+    // 1. Khoá đồng bộ ngay khi signOut() chạy (trước cả onLock và trước khi lượt encrypt hoàn tất),
+    //    và khi signIn() chen ngang đang chờ PBKDF2 rồi thất bại hoặc throw, khoá phiên không bao giờ rò rỉ.
+    assert.equal((await auth.signIn(DEMO_USER, DEMO_PASS)).ok, true);
+    prefs.set('ahead', 10);
+    await prefs.flush();
+
+    holdEncrypt = true;
+    prefs.set('mode', 'photo');
+    assert.equal(encryptGates.length, 1);
+
+    const out1 = auth.signOut('manual', false);
+    assert.deepEqual(encryptedAtOnLock, [false], 'onLock phải thấy prefs đã khoá đồng bộ ngay lập tức');
+    assert.equal(prefs.isEncrypted(), false, 'ngay sau lời gọi signOut đồng bộ (như pagehide), vaultKey phải đã bị xoá');
+    assert.equal(prefs.get('mode', v => v === 'photo' || v === 'live', 'live'), 'live', 'không được rò rỉ bản rõ trong cache sau signOut');
+
+    verifyMode = 'defer-fail';
+    const failIn = auth.signIn(DEMO_USER, 'sai-mat-khau');
+    while (!releaseVerify) await new Promise(ok => setImmediate(ok));
+    encryptGates.shift()?.();
+    await out1;
+    assert.equal(prefs.isEncrypted(), false, 'trong lúc signIn đang chạy PBKDF2 sau signOut, prefs phải vẫn khoá');
+    releaseVerify();
+    releaseVerify = null;
+    const failRes = await failIn;
+    assert.equal(failRes.ok, false);
+    assert.equal(auth.signedIn, false);
+    assert.equal(prefs.isEncrypted(), false, 'signIn thất bại chen ngang signOut tuyệt đối không được để rò rỉ vaultKey');
+    assert.equal(prefs.get('mode', v => v === 'photo' || v === 'live', 'live'), 'live');
+    assert.ok(store.map.get('nen.mode')?.startsWith('v1:'), 'lượt ghi mã hoá trước khi signOut vẫn phải được lưu an toàn xuống đĩa');
+
+    // Kiểm tra thêm nhánh verify ném ngoại lệ: vẫn không rò rỉ khoá.
+    verifyMode = 'throw';
+    const throwRes = await auth.signIn(DEMO_USER, DEMO_PASS);
+    assert.equal(throwRes.ok, false);
+    assert.equal(prefs.isEncrypted(), false);
+
+    // 2. Đăng nhập lại hợp lệ đọc được 'photo' vừa xả; sau đó ghi nhanh 2 giá trị (11 rồi 22) kết thúc đảo thứ tự,
+    //    đăng xuất rồi đăng nhập lại ngay lập tức: giá trị mới nhất (22) phải được bảo toàn, không rơi về 10 hay 11.
+    verifyMode = 'normal';
+    holdEncrypt = false;
+    assert.equal((await auth.signIn(DEMO_USER, DEMO_PASS)).ok, true);
+    assert.equal(prefs.get('mode', v => v === 'photo' || v === 'live', 'live'), 'photo');
+
+    holdEncrypt = true;
+    prefs.set('ahead', 11);
+    prefs.set('ahead', 22);
+    assert.equal(encryptGates.length, 2);
+    const gate11 = encryptGates.shift();
+    const gate22 = encryptGates.shift();
+
+    const out2 = auth.signOut('manual', false);
+    const in2 = auth.signIn(DEMO_USER, DEMO_PASS);
+    await new Promise(ok => setImmediate(ok));
+    // Cho lượt 22 xong trước lượt 11 trong khi signIn đang đợi unlock() xả lượt ghi phiên trước.
+    gate22?.();
+    await new Promise(ok => setImmediate(ok));
+    gate11?.();
+    const [, in2Res] = await Promise.all([out2, in2]);
+    assert.equal(in2Res.ok, true);
+    assert.equal(auth.signedIn, true);
+    assert.equal(prefs.isEncrypted(), true);
+    assert.equal(prefs.get('ahead', v => typeof v === 'number', 0), 22, 'signIn hợp lệ ngay sau signOut phải giữ trọn lượt ghi cuối (22) và không để lượt cũ (11) ghi đè');
+
+    // 3. signIn đang chờ prefs.unlock() xả lượt ghi phiên trước thì bị signOut('tab') huỷ giữa chừng:
+    //    signIn bị huỷ, RAM vẫn khoá, và lượt ghi trước khi khoá thường vẫn được bảo toàn trên đĩa.
+    prefs.set('ahead', 33);
+    assert.equal(encryptGates.length, 1);
+    const gate33 = encryptGates.shift();
+    const out3 = auth.signOut('manual', false);
+    const in3 = auth.signIn(DEMO_USER, DEMO_PASS);
+    await new Promise(ok => setImmediate(ok));
+    const tabLock = auth.signOut('tab', false);
+    gate33?.();
+    const [, in3Res] = await Promise.all([out3, in3, tabLock]);
+    assert.equal(in3Res.ok, false, 'signIn bị signOut("tab") chen lúc đang chờ unlock xả ghi phải bị huỷ');
+    assert.equal(auth.signedIn, false);
+    assert.equal(prefs.isEncrypted(), false, 'sau khi signIn bị huỷ lúc chờ unlock, prefs tuyệt đối không được mở khoá trễ');
+
+    // Đăng nhập lại xác nhận 33 vẫn nguyên vẹn trên đĩa.
+    holdEncrypt = false;
+    assert.equal((await auth.signIn(DEMO_USER, DEMO_PASS)).ok, true);
+    assert.equal(prefs.get('ahead', v => typeof v === 'number', 0), 33);
+
+    // 4. wipeAll() xảy ra khi lượt ghi mã hoá đang bay phải huỷ bỏ lượt ghi đó để không ghi ngược rác sau khi xoá đĩa.
+    holdEncrypt = true;
+    prefs.set('ahead', 44);
+    assert.equal(encryptGates.length, 1);
+    const gate44 = encryptGates.shift();
+    const out4 = auth.signOut('manual', false);
+    await auth.wipeAll();
+    gate44?.();
+    await out4;
+    await prefs.flush();
+    assert.equal(prefs.isEncrypted(), false);
+    assert.equal(store.map.has('nen.ahead'), false, 'lượt ghi mã hoá trước khi wipe tuyệt đối không được ghi ngược lại vào localStorage sau wipeAll');
+    assert.equal(store.map.has('nen.mode'), false);
+  } finally {
+    holdEncrypt = false;
+    while (encryptGates.length > 0) encryptGates.shift()?.();
+    releaseVerify?.();
+    encryptMock.mock.restore();
+    prefs.lock();
+    globalThis.localStorage = prevStorage;
+    globalThis.caches = prevCaches;
+  }
+});

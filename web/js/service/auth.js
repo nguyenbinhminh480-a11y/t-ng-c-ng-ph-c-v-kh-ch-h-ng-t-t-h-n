@@ -107,25 +107,30 @@ export class AuthService {
       this.#memLock = { fails: 0, lockedUntil: 0 };
       clearLockState();
       await prefs.unlock(res.key);
-      if (seq !== this.#session) { prefs.lock(); return CANCEL_RES; }
+      if (seq !== this.#session) { void prefs.seal(); return CANCEL_RES; }
       this.#signedIn = true; this.#username = user; this.#lastActive = this.#now();
       this.#startIdleWatch();
       return { ok: true };
     } catch (e) {
+      if (!this.#signedIn && seq === this.#session) void prefs.seal();
       return { ok: false, message: e instanceof Error && e.message ? e.message : 'Không thể xác thực lúc này. Hãy thử lại.' };
     } finally { this.#busy = false; }
   }
 
   /** @param {AuthLockReason} [reason] @param {boolean} [broadcast] */
   async signOut(reason = 'manual', broadcast = true) {
-    const seq = ++this.#session, was = this.#signedIn;
+    ++this.#session;
+    const was = this.#signedIn;
     this.#stopIdleWatch();
     this.#signedIn = false; this.#username = ''; this.#lastActive = 0;
     clearJournal();
+    /** @type {Promise<void> | null} */
+    let drained = null;
+    if (reason === 'wipe') prefs.lock();
+    else drained = prefs.seal();
     if (broadcast && this.#sync) say(TAB_TOPIC, reason);
     if (was || reason === 'wipe') this.#onLock(reason);
-    if (reason !== 'wipe') await prefs.flush();
-    if (seq === this.#session) prefs.lock();
+    if (drained) await drained;
   }
 
   async wipeAll() {
