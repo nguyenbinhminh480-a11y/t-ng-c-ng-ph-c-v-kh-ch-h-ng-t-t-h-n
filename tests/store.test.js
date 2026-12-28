@@ -1298,19 +1298,22 @@ test('OPFS: hai tab cùng tải một khối không xoá nhầm tệp đang ghi 
   const writeGate = new Promise(ok => { releaseWrite = ok; });
 
   const prevFetch = globalThis.fetch;
-  const prevLocks = globalThis.navigator.locks;
+  const prevLocksDesc = Object.getOwnPropertyDescriptor(globalThis.navigator, 'locks');
   const queues = new Map();
-  globalThis.navigator.locks = {
-    async request(lockName, _opts, fn) {
-      const cb = typeof _opts === 'function' ? _opts : fn;
-      const tail = queues.get(lockName) ?? Promise.resolve();
-      let release = () => {};
-      const next = new Promise(ok => { release = ok; });
-      queues.set(lockName, tail.then(() => next));
-      await tail;
-      try { return await cb({}); } finally { release(); }
+  Object.defineProperty(globalThis.navigator, 'locks', {
+    configurable: true,
+    value: {
+      async request(lockName, _opts, fn) {
+        const cb = typeof _opts === 'function' ? _opts : fn;
+        const tail = queues.get(lockName) ?? Promise.resolve();
+        let release = () => {};
+        const next = new Promise(ok => { release = ok; });
+        queues.set(lockName, tail.then(() => next));
+        await tail;
+        try { return await cb({}); } finally { release(); }
+      },
     },
-  };
+  });
   globalThis.fetch = async req => {
     if (String(req) === url) {
       fetchCount++;
@@ -1381,8 +1384,8 @@ test('OPFS: hai tab cùng tải một khối không xoá nhầm tệp đang ghi 
     assert.equal(fetchCount, 1, 'chỉ được tải mạng đúng một lần cho cả hai tab');
   } finally {
     delete globalThis.navigator.storage.getDirectory;
-    if (prevLocks === undefined) delete globalThis.navigator.locks;
-    else globalThis.navigator.locks = prevLocks;
+    if (prevLocksDesc) Object.defineProperty(globalThis.navigator, 'locks', prevLocksDesc);
+    else delete globalThis.navigator.locks;
     globalThis.fetch = prevFetch;
     shelf.clear();
   }
