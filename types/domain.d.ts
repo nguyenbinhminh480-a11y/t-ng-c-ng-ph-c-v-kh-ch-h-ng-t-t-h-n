@@ -640,6 +640,52 @@ interface ReadChartResult {
   warnings?: string[] | undefined;
 }
 
+/** Một cây đã đọc được, theo hàng và cột của vùng đang đọc. */
+interface LocalCandle {
+  x: number;
+  high: number;
+  top: number;
+  bottom: number;
+  low: number;
+  up: boolean;
+}
+
+/** Khe giữa các cây. gaps[i]: cột nằm giữa cây thứ from + i và cây sau nó; last: số thứ tự của cây cuối, cây đầu là 0; cells: cây đọc được ở từng số thứ tự. */
+interface GapGrid {
+  from: number;
+  last: number;
+  gaps: number[];
+  cells: Map<number, LocalCandle>;
+}
+
+/** Màu của một mảng tô trong mờ. n: bao nhiêu điểm ở các khe mang màu ấy; wide: bao nhiêu hàng kín màu ấy từ khe này sang khe kế; cols: ở những khe nào. */
+interface Shade {
+  c: RgbTuple;
+  n: number;
+  wide: number;
+  cols: Set<number>;
+}
+
+/** Mảng nằm trên nến (over) thì nến lộ ra rho phần, nằm dưới thì nến giữ nguyên màu. */
+interface ShadeLayer {
+  over: boolean;
+  rho: number;
+}
+
+/** Một khối các vệt cùng màu xếp chồng lên nhau. from, to: mép trái, mép phải từng hàng; full: những hàng kín màu; head, foot: bao nhiêu hàng kín liền nhau ở trên cùng, ở dưới cùng. */
+interface CoverBox {
+  tone: RgbTuple;
+  x0: number;
+  x1: number;
+  y0: number;
+  y1: number;
+  head: number;
+  foot: number;
+  from: number[];
+  to: number[];
+  full: Set<number>;
+}
+
 interface AroundInput {
   store: StoreLike;
   tf: string;

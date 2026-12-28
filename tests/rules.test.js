@@ -150,7 +150,7 @@ test('bảng dữ liệu và dung lượng tải trong README khớp với kho n
 
 test('README nói đúng những con số đã đo', () => {
   const readme = text('README.md'), kept = JSON.parse(text('tests/bench/anh/de.json')); let all = 0;
-  for (const [mark, name, first] of [['đọc ảnh', 'Thường gặp', /^\d/], ['đọc ảnh kiểu lạ', 'Kiểu vẽ lạ', /^la/], ['đọc ảnh ít nến', 'Phóng to', /^it/]]) {
+  for (const [mark, name, first] of [['đọc ảnh', 'Thường gặp', /^\d/], ['đọc ảnh kiểu lạ', 'Kiểu vẽ lạ', /^la/], ['đọc ảnh ít nến', 'Phóng to', /^it/], ['đọc ảnh có hình kẻ', 'Có hình kẻ', /^ve/]]) {
     const { 'số ảnh': n, 'tìm lại đúng ở hạng 1': found, 'đọc đúng từ 95% số nến': good } = MOC[mark]; all += n;
     assert.match(readme, new RegExp(`^\\| ${name}[^|]*\\| ${found}/${n} \\| ${good}/${n} \\|`, 'm'), `README phải ghi đúng mốc "${mark}"`);
     assert.equal(kept.filter(d => first.test(d.key)).length, n, `số ảnh trong mốc "${mark}" phải đúng với số ảnh đang cất`);

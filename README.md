@@ -116,22 +116,23 @@ Vì vậy trang chỉ cho xem từng đoạn đã diễn ra thế nào, không �
 
 ### Bộ đọc ảnh chính xác đến đâu
 
-Đo trên 432 ảnh chart vẽ từ nến thật bằng đúng thư viện của TradingView và thư viện kiểu Binance. "Tìm lại đúng" là đưa những nến đọc được đi tìm trong khối dữ liệu chứa đoạn đó (tối đa 262.144 nến) thì đoạn gốc đứng hạng 1.
+Đo trên 536 ảnh chart vẽ từ nến thật bằng đúng thư viện của TradingView và thư viện kiểu Binance. "Tìm lại đúng" là đưa những nến đọc được đi tìm trong khối dữ liệu chứa đoạn đó (tối đa 262.144 nến) thì đoạn gốc đứng hạng 1.
 
 | Loại ảnh | Tìm lại đúng | Đúng từ 95% số nến | Tìm lại đúng, trên ảnh chưa từng xem lúc chỉnh |
 |---|---|---|---|
 | Thường gặp: nền sáng, nền tối, đường trung bình, khối lượng, ảnh nén mờ | 240/240 | 232/240 | 160/160 |
-| Kiểu vẽ lạ: nến đen trắng, nến kiểu MT4, viền khác màu ruột, nền chuyển sắc, nến chỉ rộng vài điểm, cả màn hình điện thoại, dải Bollinger, chữ chìm | 96/96 | 93/96 | 192/192 |
+| Kiểu vẽ lạ: nến đen trắng, nến kiểu MT4, viền khác màu ruột, nền chuyển sắc, nến chỉ rộng vài điểm, cả màn hình điện thoại, dải Bollinger, chữ chìm | 96/96 | 93/96 | 191/192 |
 | Phóng to, cả ảnh chỉ 5 đến 15 nến | 96/96 | 89/96 | 190/192 |
+| Có hình kẻ: vạch hỗ trợ, vùng tô, kênh giá, Fibonacci, vị thế, nhãn Mua và Bán, mây, nét bút, vạch đứng, khối lượng theo giá | 104/104 | 84/104 | 206/208 |
 
-Nến lệch thường chỉ sai vài điểm ảnh ở đầu râu. Cột cuối đáng tin hơn hai cột đầu, vì 432 ảnh kia đã được xem đi xem lại khi chỉnh bộ đọc.
+Nến lệch thường chỉ sai vài điểm ảnh ở đầu râu. Ô đặc hay nhãn che mất nến thì trang không biết giá ở dưới, và ghi rõ cây đó là đoán. Cột cuối đáng tin hơn hai cột đầu, vì 536 ảnh kia đã được xem đi xem lại khi chỉnh bộ đọc.
 
 Khoanh vùng cũng được đo, vì không có nến mà vẫn ra nến thì tệ hơn báo lỗi:
 
 | Thử gì | Đạt |
 |---|---|
-| Khoanh sát 3 đến 40 nến trên mỗi ảnh: mọi nến nguyên vẹn trong vùng đều đúng cả bốn giá | 370/432 |
-| Khoanh nhầm vào trục giá hay dòng chữ phía trên nến: báo lỗi, không bịa nến | 431/432 |
+| Khoanh sát 3 đến 40 nến trên mỗi ảnh: mọi nến nguyên vẹn trong vùng đều đúng cả bốn giá | 454/536 |
+| Khoanh nhầm vào trục giá hay dòng chữ phía trên nến: báo lỗi, không bịa nến | 533/536 |
 | Đưa ảnh không phải chart nến (sổ lệnh, bảng giá, lịch lãi lỗ, bản đồ nhiệt, tin nhắn…): báo lỗi, không bịa nến | 31/31 |
 
 Chưa đo trên ảnh chụp màn hình thật của người dùng; kết quả ở đó có thể kém hơn.
@@ -144,7 +145,7 @@ npm run browser                                   # cài một lần: trình duy
 npm test                                          # khoảng 40 giây, chạy sau mỗi lần sửa
 npm run check                                     # khoảng 3 phút: thêm soát mã, thao tác thật trong trình duyệt, đo bộ đọc ảnh
 node tests/e2e.cjs [thư mục ảnh] [lọc tên]        # chỉ vài kịch bản trình duyệt, lưu cả ảnh chụp màn hình
-node tests/bench/run.mjs moc                      # đo bộ đọc ảnh trên 432 ảnh cất sẵn, khoảng nửa phút
+node tests/bench/run.mjs moc                      # đo bộ đọc ảnh trên 536 ảnh cất sẵn, khoảng 1 phút
 node tests/bench/speed.cjs                        # đo thời gian một lượt tìm, khoảng nửa phút
 node tests/bench/context.mjs                      # đo số tín hiệu bối cảnh khớp với mẫu, khoảng 20 giây
 node tests/bench/forecast.mjs 6000                # đo lại khả năng báo trước giá, khoảng 5 phút

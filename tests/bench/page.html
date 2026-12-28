@@ -32,9 +32,34 @@ function shell(c,t){
   const w=(c.w-110-28)/2,button=(x,s,bg)=>put(x,c.h-74,s,`width:${w}px;height:44px;line-height:44px;text-align:center;border-radius:8px;background:${bg};color:#fff;font:600 16px/44px Chart`);
   button(110,'Buy',t.up); button(110+w+12,'Sell',t.down); ['More','Hub'].forEach((s,i)=>put(18+i*44,c.h-56,s,`font:400 11px Chart;${ink}`));
 }
+// Hình người dùng kẻ lên chart, hay chỉ báo phủ màu: xem drawn() trong recipe.mjs. X, Y đổi nến và giá ra điểm ảnh CSS của khung nến rộng w cao h, góc trên bên trái ở ox, oy.
+function sketch(c,{X,Y,w,h,ox=0,oy=0}){
+  const k=devicePixelRatio,cv=document.createElement('canvas'),g=cv.getContext('2d'),px=v=>Math.round(v*k),fat=v=>Math.max(1,Math.floor(v*k)),x=i=>i<=-1e4?0:i>=1e4?w:X(i),y=p=>p>=1e9?0:p<=-1e9?h:Y(p);
+  cv.width=px(c.w); cv.height=px(c.h); cv.style.cssText=`position:absolute;left:0;top:0;width:${c.w}px;height:${c.h}px;pointer-events:none;z-index:${c.under?0:9}`;
+  const rule=(d,b)=>g.setLineDash(d==='gạch'?[4*b,4*b]:d==='chấm'?[b,2*b]:[]),trace=pts=>{g.beginPath();pts.forEach(([i,p],q)=>g[q?'lineTo':'moveTo']((x(i)+ox)*k,(y(p)+oy)*k))};
+  const words=(s,X0,Y0,size,color,box,mid)=>{g.font=`500 ${size*k}px Chart`;g.textBaseline='middle';const wide=g.measureText(s).width,X1=X0*k-(mid?wide/2:0);if(box){g.fillStyle=box;g.beginPath();g.roundRect(X1-5*k,Y0*k-(size/2+4)*k,wide+10*k,(size+8)*k,2*k);g.fill()}g.fillStyle=color;g.fillText(s,X1,Y0*k)};
+  g.save(); g.beginPath(); g.rect(px(ox),px(oy),px(w),px(h)); g.clip();
+  for(const s of c.shapes){
+    if(s.type==='nét'){
+      const b=fat(s.w),half=b%2?.5:0; g.strokeStyle=s.color; g.lineWidth=b; rule(s.dash,b); g.beginPath();
+      if(s.dọc){const v=px(x(s.a[0])+ox)+half;g.moveTo(v,px(oy));g.lineTo(v,px(oy+h))} // vạch đứng và vạch ngang đặt đúng ô điểm ảnh như TradingView, vạch xiên thì khử răng cưa
+      else if(s.a[1]===s.b[1]){const v=px(y(s.a[1])+oy)+half;g.moveTo(px(x(s.a[0])+ox),v);g.lineTo(px(x(s.b[0])+ox),v)}
+      else{const at=([i,p])=>[(X(i)+ox)*k,(Y(p)+oy)*k];g.moveTo(...at(s.a));g.lineTo(...at(s.b))} g.stroke(); g.setLineDash([]);
+    }
+    if(s.type==='ô'){const L=px(x(s.a[0])+ox),R=px(x(s.b[0])+ox),T=px(Math.min(y(s.a[1]),y(s.b[1]))+oy),B=px(Math.max(y(s.a[1]),y(s.b[1]))+oy);g.fillStyle=s.fill;g.fillRect(L,T,R-L,B-T);if(s.color){const b=fat(s.w);g.strokeStyle=s.color;g.lineWidth=b;g.strokeRect(L+b/2,T+b/2,R-L-b,B-T-b)}}
+    if(s.type==='thanh'){const T=px(y(s.p[1])+oy),B=px(y(s.p[0])+oy)-1,R=px(ox+w);g.fillStyle=s.fill;g.fillRect(R-px(w*s.to),T,px(w*s.to)-px(w*s.from),Math.max(1,B-T))}
+    if(s.type==='mảng'){trace(s.pts);g.closePath();g.fillStyle=s.fill;g.fill()}
+    if(s.type==='đường'||s.type==='bút'){trace(s.pts);g.strokeStyle=s.color;g.lineWidth=s.w*k;g.lineJoin=g.lineCap='round';g.stroke();g.lineCap='butt'}
+    if(s.type==='núm'){g.beginPath();g.arc((X(s.at[0])+ox)*k,(Y(s.at[1])+oy)*k,4*k,0,7);g.fillStyle=c.t.bg;g.fill();g.strokeStyle='#2962ff';g.lineWidth=2*k;g.stroke()}
+    if(s.type==='chữ')words(s.s,x(s.at[0])+ox+(s.mid?0:4),y(s.at[1])+oy+s.dy,s.size??12,s.color,s.box,s.mid);
+    if(s.type==='mũi tên'){const X0=(X(s.at[0])+ox)*k,Y0=(Y(s.at[1])+oy+(s.up?6:-6))*k,d=(s.up?1:-1)*9*k;g.fillStyle=s.color;g.beginPath();g.moveTo(X0,Y0);g.lineTo(X0-6*k,Y0+d);g.lineTo(X0+6*k,Y0+d);g.fill()}
+  }
+  g.restore(); for(const s of c.shapes)if(s.type==='nhãn giá'&&Y(s.p)>=0&&Y(s.p)<=h){const m=Y(s.p)+oy;g.fillStyle=s.color;g.fillRect(px(ox+w),px(m-9),px(c.w-w-ox),px(18));words(s.p.toFixed(2),ox+w+6,m,11,'#ffffff')}
+  if(c.under)el.prepend(cv); else el.append(cv);
+}
 let dispose=()=>{};
 async function lwc(c,t,box,w,h,top){
-  const {bars}=c,ch=L.createChart(box,{width:w,height:h,layout:{background:t.bg2?{type:'gradient',topColor:t.bg,bottomColor:t.bg2}:{color:t.bg},textColor:t.text,fontFamily:FONT},grid:{vertLines:{color:t.grid,visible:!c.nogrid},horzLines:{color:t.grid,visible:!c.nogrid}},timeScale:{timeVisible:true},rightPriceScale:{mode:0},crosshair:{mode:c.cross===null?2:1}}); // cross là null: giấu hẳn vạch ngắm; không nói gì: vạch ngắm đi theo con trỏ chuột, đang nằm ở góc trên bên trái
+  const {bars}=c,ch=L.createChart(box,{width:w,height:h,layout:{background:t.bg2?{type:'gradient',topColor:t.bg,bottomColor:t.bg2}:{color:c.under?'#00000000':t.bg},textColor:t.text,fontFamily:FONT},grid:{vertLines:{color:t.grid,visible:!c.nogrid},horzLines:{color:t.grid,visible:!c.nogrid}},timeScale:{timeVisible:true},rightPriceScale:{mode:0},crosshair:{mode:c.cross===null?2:1}}); // cross là null: giấu hẳn vạch ngắm; không nói gì: vạch ngắm đi theo con trỏ chuột, đang nằm ở góc trên bên trái
   if(c.mark)L.createTextWatermark(ch.panes()[0],{horzAlign:'center',vertAlign:'center',lines:[{text:c.mark,color:'rgba(128,128,128,.18)',fontSize:44,fontFamily:FONT}]});
   const s=ch.addSeries(L.CandlestickSeries,{upColor:t.upBody??t.up,downColor:t.downBody??t.down,borderUpColor:t.upEdge??t.up,borderDownColor:t.downEdge??t.down,borderVisible:!!c.border,wickUpColor:t.upWick??t.up,wickDownColor:t.downWick??t.down,priceLineVisible:c.line,lastValueVisible:c.line});
   const line=(color,pts,lineWidth=1)=>ch.addSeries(L.LineSeries,{color,lineWidth,...quiet}).setData(pts);
@@ -47,17 +72,19 @@ async function lwc(c,t,box,w,h,top){
   await frame(); await frame();
   const y=p=>-(s.priceToCoordinate(p)+top);
   window.truth=bars.map(b=>({x:ch.timeScale().timeToCoordinate(b.time),o:y(b.open),h:y(b.high),l:y(b.low),c:y(b.close)}));
+  const T0=truth[0].x,gap=(truth.at(-1).x-T0)/(bars.length-1); if(c.shapes)sketch(c,{X:i=>T0+i*gap,Y:p=>s.priceToCoordinate(p),w:ch.timeScale().width(),h:h-ch.timeScale().height(),oy:top});
   dispose=()=>ch.remove();
 }
 async function kline(c,t,box,w,top){
   const {bars}=c,text={family:FONT},line={color:t.grid,show:!c.nogrid},ch=klinecharts.init(box,{styles:{grid:{horizontal:line,vertical:line},candle:{bar:{upColor:t.upBody??t.up,downColor:t.downBody??t.down,upBorderColor:t.upEdge??t.up,downBorderColor:t.downEdge??t.down,upWickColor:t.upWick??t.up,downWickColor:t.downWick??t.down},priceMark:{last:{upColor:t.up,downColor:t.down,show:c.line,text},high:{color:t.text,textFamily:FONT},low:{color:t.text,textFamily:FONT}},tooltip:{text}},indicator:{bars:[{upColor:t.up,downColor:t.down,noChangeColor:'#888'}],tooltip:{text},lastValueMark:{text}},xAxis:{tickText:{color:t.text,...text}},yAxis:{tickText:{color:t.text,...text}}}});
-  box.style.background=t.bg;
+  box.style.background=c.under?'none':t.bg;
   if(c.ma)ch.createIndicator('MA',false,{id:'candle_pane'}); if(c.boll)ch.createIndicator('BOLL',true,{id:'candle_pane'}); if(c.vol)ch.createIndicator('VOL');
   ch.setOffsetRightDistance(20); ch.setBarSpace((w-90)/bars.length);
   ch.applyNewData(bars.map(b=>({timestamp:b.time*1000,open:b.open,high:b.high,low:b.low,close:b.close,volume:b.volume})));
   await new Promise(r=>setTimeout(r,120));
   const q=(b,p)=>ch.convertToPixel({timestamp:b.time*1000,value:p},{paneId:'candle_pane'}),y=(b,p)=>-(q(b,p).y+top);
   window.truth=bars.map(b=>({x:q(b,b.open).x,o:y(b,b.open),h:y(b,b.high),l:y(b,b.low),c:y(b,b.close)}));
+  const T0=truth[0].x,gap=(truth.at(-1).x-T0)/(bars.length-1),pane=ch.getSize('candle_pane','main'); if(c.shapes)sketch(c,{X:i=>T0+i*gap,Y:p=>q(bars[0],p).y-pane.top,w:pane.width,h:pane.height,ox:pane.left,oy:top+pane.top});
   dispose=()=>klinecharts.dispose(box);
 }
 window.draw=async c=>{
