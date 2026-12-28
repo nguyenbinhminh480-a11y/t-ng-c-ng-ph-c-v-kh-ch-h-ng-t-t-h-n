@@ -97,41 +97,7 @@ try {
     const press = await run(() => { const [down, up] = ['down', 'up'].map(kind => Number(window.seen.findLast(s => s.startsWith(`${kind} `))?.split(' lúc ')[1])); return Math.round(up - down); }); log(`chạm ${sel}, tay ở trên màn ${press} mili giây. Trang nhận được: ${await heard()}`);
     if (!hit && press > LONG && left > 1) await tap(sel, left - 1);
   }, scrolled = () => run(() => Math.round(scrollY));
-  // TẠM, chỉ để dò: Safari thật làm gì khi tiến trình đồ hoạ của nó chết hay treo.
-  const explore = async () => {
-    const sh = (...a) => { try { return execFileSync(a[0], a.slice(1), { encoding: 'utf8' }).trim(); } catch (e) { return `mã ${e.status} ${e.stdout ?? ''}`; } };
-    const who = () => sh('pgrep', '-fl', 'WebKit.GPU').split('\n').map(x => x.slice(0, 40) + '…' + x.slice(-60)).join(' || ') + ' trạng thái ' + sh('sh', '-c', 'ps -axo pid,stat,comm | grep WebKit.GPU | grep -v grep | cut -c1-16 | tr "\\n" ","');
-    const step = async (what, f) => { const t = Date.now(); let v; try { v = await f(); } catch (e) { v = `HỎNG ${e.message}`; } log(`   ${what} [${Date.now() - t} ms]${v === undefined || v === null ? '' : `: ${v}`}`); };
-    const inks = () => run(() => [...document.querySelectorAll('canvas')].filter(c => c.width && c.getClientRects().length).slice(0, 5).map(c => { const name = c.id || 'hình kết quả'; try { const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 3; i < d.length; i += 4) n += d[i] > 0; return `${name} ${(100 * n / (d.length / 4)).toFixed(1)}%`; } catch (e) { return `${name} ${e.name}: ${e.message}`; } }).join(', '));
-    const state = () => run(() => [document.getElementById('read-count').textContent, document.getElementById('error').hidden ? 'không lỗi' : document.getElementById('error').textContent, document.getElementById('shot-wait').hidden ? 'đọc xong' : 'ĐANG ĐỌC', document.getElementById('find').disabled ? 'Tìm bị khoá' : 'Tìm bấm được'].join(' | '));
-    const done = async (ms = 60000) => { const t = Date.now(); let still = 0; await pause(150); for (;;) { const a = Date.now(), v = await run(() => document.getElementById('shot-wait').hidden).catch(e => `lỗi ${e.message}`); still = Math.max(still, Date.now() - a); if (v === true || Date.now() - t > ms) return `${await state()}; trang đứng im lâu nhất ${still} ms`; await pause(50); } };
-    const book = async () => { await run(site.told); await pause(500); return '\n' + (await run(() => window.told)).split('\n').slice(0, 8).join('\n'); };
-    const drop = () => run(() => { fetch('sample.webp').then(r => r.blob()).then(b => { const d = new DataTransfer(); d.items.add(new File([b], 'x.webp', { type: 'image/webp' })); document.getElementById('view-match').dispatchEvent(new DragEvent('drop', { dataTransfer: d, bubbles: true, cancelable: true })); }); });
-    const wrap = () => run(() => {
-      window.ops = []; const P = CanvasRenderingContext2D.prototype;
-      for (const name of ['getImageData', 'drawImage', 'fillRect', 'fill', 'stroke', 'fillText', 'measureText', 'clearRect']) { const f = P[name]; P[name] = function (...a) { const t = performance.now(); let bad = ''; try { return f.apply(this, a); } catch (e) { bad = ` NÉM ${e.name}: ${e.message}`; throw e; } finally { const ms = performance.now() - t; if (bad || ms > 200) window.ops.push(`${name} ${Math.round(ms)} ms${bad}`); } }; }
-      const make = window.createImageBitmap; window.createImageBitmap = (...a) => { const t = performance.now(); return make(...a).then(v => { window.ops.push(`createImageBitmap ${Math.round(performance.now() - t)} ms`); return v; }, e => { window.ops.push(`createImageBitmap ${Math.round(performance.now() - t)} ms NÉM ${e.name}: ${e.message}`); throw e; }); };
-      const get = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (...a) { const g = get.apply(this, a); if (!g) window.ops.push(`getContext trả về ${g}`); return g; };
-      const red = o => { const c = document.createElement('canvas'); c.width = c.height = 300; const g = c.getContext('2d', o); g.fillStyle = '#f00'; g.fillRect(0, 0, 300, 300); return g; };
-      window.kept = { thường: red(), 'đọc nhiều': red({ willReadFrequently: true }) };
-      for (const [k, c] of [...Object.entries(window.kept).map(([k, g]) => [k, g.canvas]), ...[...document.querySelectorAll('canvas')].slice(0, 5).map(c => [c.id || 'hình kết quả', c])]) for (const t of ['contextlost', 'contextrestored', 'webglcontextlost']) c.addEventListener(t, () => window.ops.push(`${k}: ${t}`));
-      createImageBitmap(window.kept.thường.canvas).then(b => { window.kept.bitmap = b; });
-    });
-    const kept = () => run(() => Object.entries(window.kept).map(([k, g]) => { try { if (k === 'bitmap') { const c = document.createElement('canvas'); c.width = c.height = 9; const q = c.getContext('2d'); q.drawImage(g, 0, 0); return `bitmap ${[...q.getImageData(5, 5, 1, 1).data]}`; } return `${k} ${[...g.getImageData(5, 5, 1, 1).data]} lost=${g.isContextLost?.()}`; } catch (e) { return `${k} ${e.name}: ${e.message}`; } }).join('; '));
-    const fresh = () => run(() => [undefined, { willReadFrequently: true }].map(o => { const t = performance.now(), name = o ? 'mới đọc nhiều' : 'mới thường', c = document.createElement('canvas'); c.width = c.height = 300; try { const g = c.getContext('2d', o); g.fillStyle = '#f00'; g.fillRect(0, 0, 300, 300); return `${name} ${[...g.getImageData(5, 5, 1, 1).data]} ${Math.round(performance.now() - t)} ms`; } catch (e) { return `${name} ${e.name}: ${e.message} ${Math.round(performance.now() - t)} ms`; } }).join('; '));
-    const ops = () => run(() => window.ops.splice(0).join(' | ') || 'không có gì chậm hay hỏng');
-    const look = async () => { await step('khung cũ của trang', inks); await step('khung giữ riêng', kept); await step('khung vừa tạo', fresh); await step('lệnh vẽ chậm hay hỏng', ops); };
-    log('== nền: chưa đụng gì'); await step('gắn đồng hồ', wrap); await step('mở ảnh', async () => { await drop(); return done(); }); const seek = async () => { await press('find'); const t = Date.now(); while (Date.now() - t < 30000 && await run(() => document.querySelectorAll('#hits canvas').length !== 20)) await pause(100); return state(); }; await step('tìm', seek); await pause(300); await look(); await step('tiến trình', who);
-    log('== giết tiến trình đồ hoạ'); await step('giết', () => sh('pkill', '-9', '-f', 'WebKit.GPU')); await pause(1500); await step('tiến trình', who); await look(); await step('tìm lại', seek); await pause(300); await look();
-    await step('đọc lại ảnh đang mở', async () => { await press('swap'); return done(); }); await step('đổi màu về như cũ', async () => { await press('swap'); return done(); }); await look();
-    await step('mở ảnh khác', async () => { await drop(); return done(); }); await look(); await step('sổ ghi', book);
-    log('== giết đúng lúc đang mở ảnh'); await step('mở rồi giết ngay', async () => { await drop(); sh('pkill', '-9', '-f', 'WebKit.GPU'); return done(); }); await step('lệnh vẽ', ops); await step('mở ảnh khác', async () => { await drop(); return done(); }); await look(); await step('sổ ghi', book);
-    log('== treo tiến trình đồ hoạ, không thả ra'); await step('treo', () => sh('pkill', '-STOP', '-f', 'WebKit.GPU')); await step('tiến trình', who);
-    await step('mở ảnh', async () => { await drop(); return done(70000); }); await step('lệnh vẽ', ops); await step('tiến trình', who); await step('mở ảnh lần nữa', async () => { await drop(); return done(70000); }); await look(); await step('sổ ghi', book);
-    log('== thả ra'); await step('thả', () => sh('pkill', '-CONT', '-f', 'WebKit.GPU')); await pause(1500); await step('tiến trình', who); await step('mở ảnh', async () => { await drop(); return done(); }); await look();
-    log('== mở lại trang'); await step('mở lại', async () => { await go('/url', { url: host.url }); await run(site.enter, site.WHO); const t = Date.now(); while (Date.now() - t < 40000 && await run(() => document.getElementById('find').disabled)) await pause(100); return state(); }); await step('sổ ghi', book);
-    if (KIND === 'mac') { log('== mở lại 40 lần liền'); const took = []; for (let k = 0; k < 40; k++) { const t = Date.now(); await go('/url', { url: host.url }); await run(site.enter, site.WHO); while (Date.now() - t < 30000 && await run(() => document.getElementById('find').disabled)) await pause(50); took.push(Date.now() - t); if (took.at(-1) > 6000) { await step(`lần ${k} mất ${took.at(-1)} ms`, state); await step('sổ ghi', book); } } log(`   mili giây: ${took.join(' ')}`); }
-  };
+  if (process.env.DO_HOA) { await (await import('./safari-do.mjs')).default({ call, go, run, insist, until, press, ready, watch, drag, tap, hits, log, pause, use: v => { id = v; }, now: () => id }); log('dò xong'); await call('DELETE', `/session/${id}`).catch(() => {}); driver?.kill(); site.close(); process.exit(0); } // TẠM, chỉ để dò
   await go('/url', { url: host.url }); log(await run(() => navigator.userAgent)); await watch(); await ready();
   await until('có nến trên chart', () => /\d/.test(document.getElementById('lv-num').textContent)); assert.equal(await run(() => document.getElementById('lv-now').hidden), true);
   await drag('#lv-chart', 120, 6); await until('vuốt ngang thì chart đi về quá khứ', () => !document.getElementById('lv-now').hidden, 10000); assert.equal(await scrolled(), 0, 'vuốt ngang mà trang cuộn');
@@ -144,11 +110,10 @@ try {
   await run(() => { window.old = true; }); host.close(); await go('/url', { url: host.url }); log('mở lại khi mất mạng'); await watch(); await ready();
   assert.deepEqual(await run(() => [window.old ?? 'trang mới', !!navigator.serviceWorker.controller]), ['trang mới', true], 'chưa thật sự mở lại, hoặc mở lại mà không qua service worker');
   assert.deepEqual(await photo(), first);
-  if (process.env.DO_HOA) { await explore(); log('dò xong'); }
   // Vuốt dọc trên hình kết quả thì trang phải cuộn. Lúc ngón tay đang cuộn trang thật, iPhone giả lập không nghe lệnh nào của trình điều khiển nữa, kể cả lệnh nhấc tay: hai bên chờ nhau mãi.
   // Chính trang cũng không gọi về máy chủ được. Vì vậy việc này đứng cuối cùng, và xét bằng cách chụp màn hình trước và sau khi vuốt xem nội dung đã trôi đi bao xa.
   // Tìm xong thì trang tự cuộn tới kết quả. Trang đã cuộn thì iPhone giả lập đặt ngón tay cao hơn chỗ cần đúng bằng quãng đã cuộn, có khi ra ngoài màn hình và trang không hay biết gì. Nên về đầu trang rồi mới vuốt.
-  if (KIND === 'iphone' && !process.env.DO_HOA) {
+  if (KIND === 'iphone') {
     await host.open(); await press('src-live'); await live(); await pause(1500); await run(() => scrollTo({ top: 0, behavior: 'instant' })); await pause(500); assert.equal(await scrolled(), 0);
     const [x, y] = await spot('#hits canvas'), before = shoot(udid), k = before.w / await run(() => innerWidth); let after = before, far = 0; await heard();
     // Cả cú vuốt mà chỉ một lần dời thì trang không trôi: iPhone dùng lần dời đầu để nhận ra đây là cú cuộn, từ lần sau mới cuộn theo tay.
