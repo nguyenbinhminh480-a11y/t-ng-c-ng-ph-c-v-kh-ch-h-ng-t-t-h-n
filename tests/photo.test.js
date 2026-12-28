@@ -1040,3 +1040,151 @@ test('Photo.read() khi mất ngữ cảnh 2D của ảnh/canvas hoặc thiếu �
   }
 });
 
+test('PhotoSample.clear() dọn sạch DOM màn ảnh khi khoá/xoá phiên: ẩn #editor/#aim, tắt #crop/#pick/#tune-btn, xoá văn bản/ô màu cũ và không kẹt bộ đệm #lasts', async () => {
+  const els = new Map();
+  const clearCalls = [];
+  const makeEl = id => {
+    const classes = new Set();
+    const attrs = new Map();
+    const el = {
+      id, hidden: false, disabled: false, checked: true, textContent: '', value: '1', max: '1',
+      style: {}, dataset: {}, clientWidth: 600, clientHeight: 300, width: 600, height: 300,
+      parentElement: { clientWidth: 600 },
+      children: [],
+      classes, attrs,
+      classList: {
+        toggle(c, on) {
+          if (on === undefined) { if (classes.has(c)) classes.delete(c); else classes.add(c); }
+          else if (on) classes.add(c);
+          else classes.delete(c);
+        },
+        add(c) { classes.add(c); },
+        remove(c) { classes.delete(c); },
+        contains(c) { return classes.has(c); },
+      },
+      getAttribute(k) { return attrs.get(k) ?? null; },
+      setAttribute(k, v) { attrs.set(k, String(v)); },
+      addEventListener() {}, removeEventListener() {}, scrollIntoView() {}, focus() {}, matches() { return false; },
+      contains() { return false; },
+      replaceChildren(...nodes) { this.children = nodes; },
+      querySelectorAll() { return []; },
+      append(...nodes) { this.children.push(...nodes); },
+      getBoundingClientRect() { return { left: 0, top: 0, right: 600, bottom: 300, width: 600, height: 300 }; },
+      getContext() {
+        return {
+          setTransform() {}, fillRect() {}, drawImage() {},
+          clearRect(...args) { clearCalls.push({ id, args }); },
+          beginPath() {}, rect() {}, fill() {}, strokeRect() {}, moveTo() {},
+          lineTo() {}, stroke() {}, setLineDash() {}, measureText() { return { width: 20 }; },
+          fillText() {},
+        };
+      },
+    };
+    return el;
+  };
+  const prev = {
+    document: globalThis.document,
+    ResizeObserver: globalThis.ResizeObserver,
+    createImageBitmap: globalThis.createImageBitmap,
+    devicePixelRatio: globalThis.devicePixelRatio,
+    addEventListener: globalThis.addEventListener,
+  };
+  globalThis.devicePixelRatio = 1;
+  globalThis.addEventListener = () => {};
+  globalThis.ResizeObserver = class { observe() {} disconnect() {} };
+  globalThis.createImageBitmap = async () => fakeBitmap(400, 200);
+  globalThis.document = {
+    addEventListener() {},
+    getElementById(id) { if (!els.has(id)) els.set(id, makeEl(id)); return els.get(id); },
+    createElement(tag) {
+      if (tag !== 'canvas') return makeEl(tag);
+      return {
+        width: 0, height: 0,
+        getContext() {
+          return {
+            imageSmoothingQuality: 'low', fillStyle: '', fillRect() {}, drawImage() {},
+            getImageData(_x, _y, w, h) { return { data: new Uint8ClampedArray(w * h * 4) }; },
+          };
+        },
+      };
+    },
+  };
+
+  try {
+    const pool = {
+      async run() {
+        return {
+          candles: Array.from({ length: 6 }, (_, i) => ({ x: 20 + i * 10, o: -20, h: -10, l: -30, c: -15, guess: i === 0 })),
+          pitch: 10, width: 6,
+          colors: { up: [0, 192, 135], down: [246, 70, 93] },
+          warnings: [],
+        };
+      },
+      stop() {},
+    };
+    const sample = new PhotoSample(pool, { onChange() {}, onSpan() {}, onWait() {} });
+
+    // 1) Mở ảnh, chọn nến để điền #editor/#ed-name/#say, rồi bật chế độ #pick bằng bàn phím (hiện dấu cộng #aim).
+    await sample.open({ name: 'session-1.png' });
+    sample.photo.editor.select(0);
+    assert.equal(els.get('editor').hidden, false);
+    assert.equal(els.get('ed-name').textContent, 'Nến 1/6 · đoán');
+    assert.ok(els.get('lasts').children.length > 0);
+
+    els.get('pick').onclick({ detail: 0 });
+    assert.equal(els.get('pick').getAttribute('aria-pressed'), 'true');
+    assert.equal(els.get('tune-btn').dataset.active, 'true');
+    assert.equal(els.get('hint').classes.has('active'), true);
+    assert.equal(els.get('aim').hidden, false);
+    assert.equal(els.get('shot').style.cursor, 'crosshair');
+
+    // Khoá/xoá phiên gọi sample.clear(): mọi trạng thái và văn bản màn ảnh phải sạch hoàn toàn.
+    clearCalls.length = 0;
+    sample.clear();
+    assert.equal(els.get('editor').hidden, true, 'clear() phải ẩn #editor');
+    assert.equal(els.get('ed-name').textContent, '', 'clear() phải xoá nhãn #ed-name');
+    assert.equal(els.get('say').textContent, '', 'clear() phải xoá hướng dẫn #say');
+    assert.equal(els.get('aim').hidden, true, 'clear() phải ẩn dấu cộng #aim');
+    assert.equal(els.get('crop').getAttribute('aria-pressed'), 'false');
+    assert.equal(els.get('pick').getAttribute('aria-pressed'), 'false');
+    assert.equal(els.get('tune-btn').dataset.active, 'false', 'clear() phải tắt trạng thái sáng của #tune-btn');
+    assert.equal(els.get('hint').classes.has('active'), false, 'clear() phải gỡ class active trên #hint');
+    assert.equal(els.get('shot').style.cursor, 'pointer');
+    assert.equal(els.get('shot').style.touchAction, 'manipulation');
+    assert.equal(els.get('shot').style.height, '', 'clear() phải đặt lại chiều cao nội tuyến của #shot');
+    assert.equal(els.get('read-count').textContent, '');
+    assert.equal(els.get('read-note').textContent, '');
+    assert.equal(els.get('span-text').textContent, '');
+    assert.equal(els.get('lasts').children.length, 0, 'clear() phải làm trống các chip #lasts');
+    assert.equal(els.get('from').max, '1');
+    assert.equal(els.get('from').value, '1');
+    assert.equal(els.get('to').max, '1');
+    assert.equal(els.get('to').value, '1');
+    for (const id of ['sw-up', 'sw-down', 'sw-up-pop', 'sw-down-pop']) {
+      assert.equal(els.get(id).style.background, '', `clear() phải xoá màu cũ của #${id}`);
+    }
+    assert.equal(sample.photo.span, null);
+    assert.equal(sample.photo.warnings, undefined);
+    assert.equal(sample.photo.pitch, 0);
+    assert.equal(sample.photo.width, 0);
+    assert.ok(clearCalls.some(c => c.id === 'shot'), 'clear() phải xoá khung vẽ #shot');
+    assert.ok(clearCalls.some(c => c.id === 'loupe'), 'clear() phải xoá khung vẽ #loupe');
+
+    // 2) Mở lại ảnh mới cùng đúng 6 nến: #lasts phải vẽ lại được (không bị kẹt bộ đệm chips()) và clear() lúc #editor đang mở phải ẩn #editor.
+    await sample.open({ name: 'session-2.png' });
+    assert.ok(els.get('lasts').children.length > 0, 'mở lại ảnh cùng số nến sau clear() phải dựng lại được các chip #lasts');
+    sample.photo.editor.select(2);
+    assert.equal(els.get('editor').hidden, false);
+    sample.clear();
+    assert.equal(els.get('editor').hidden, true, 'clear() lúc #editor đang mở bắt buộc phải ẩn #editor');
+    assert.equal(els.get('ed-name').textContent, '');
+    assert.equal(els.get('say').textContent, '');
+  } finally {
+    for (const [k, v] of Object.entries(prev)) {
+      if (v === undefined) delete globalThis[k];
+      else globalThis[k] = v;
+    }
+  }
+});
+
+
