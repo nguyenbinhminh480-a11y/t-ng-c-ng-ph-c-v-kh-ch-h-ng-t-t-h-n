@@ -5,9 +5,9 @@
 //   SO=HEAD SEED=16,17,18 node tests/bench/run.mjs 80             mã đang sửa so với bản đã commit, trên cùng những ảnh, từng ảnh một
 //   SEED=2 node tests/bench/run.mjs 80                            bộ 2, in từng ảnh chưa đúng
 //   SEED=2 node tests/bench/run.mjs 1 48                          chỉ ảnh 48 của bộ 2: in chi tiết, lưu ảnh vào test-results/ để xem tận mắt
-//   LA=1 SEED=5 node tests/bench/run.mjs 96                       thêm LA=1 vào lệnh nào ở trên hay ở dưới thì vẽ kiểu lạ: đen trắng, MT4, viền khác màu, cả màn hình điện thoại... IT=1: chỉ 5 đến 15 nến
+//   LA=1 SEED=5 node tests/bench/run.mjs 96                       thêm LA=1 vào lệnh nào ở trên hay ở dưới thì vẽ kiểu lạ: đen trắng, MT4, viền khác màu, cả màn hình điện thoại... IT=1: chỉ 5 đến 15 nến. VE=1: có vạch, vùng, Fibonacci, nhãn, mây... kẻ đè lên nến
 //   node tests/bench/run.mjs fixtures [5-37]                      vẽ lại ảnh mẫu trong tests/fixtures (hoặc chỉ một ảnh)
-//   SEED=1,2,3 node tests/bench/run.mjs cat                       vẽ lại và cất bộ ảnh mốc thường gặp; LA=1 SEED=1 thì bộ kiểu lạ, IT=1 SEED=1 thì bộ ít nến. Chỉ khi cố ý đổi đề bài: mỗi bản trình duyệt vẽ ra một đề khác.
+//   SEED=1,2,3 node tests/bench/run.mjs cat                       vẽ lại và cất bộ ảnh mốc thường gặp; LA=1 SEED=1 thì bộ kiểu lạ, IT=1 SEED=1 thì bộ ít nến, VE=1 SEED=1 thì bộ có hình kẻ. Chỉ khi cố ý đổi đề bài: mỗi bản trình duyệt vẽ ra một đề khác.
 //                                                                 WebP không mất nét của Chrome to gần gấp ba: nén lại bằng Pillow (lossless=True, quality=100, method=6) rồi hãy commit
 import http from 'node:http';
 import path from 'node:path';
@@ -17,10 +17,10 @@ import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { dice } from '../draw-chart.js';
 const { chromium } = createRequire(import.meta.url)('playwright');
 const S = import.meta.dirname, ROOT = path.resolve(S, '../..'), WEB = path.join(ROOT, 'web');
-const { BLOCKS, common, few, odd } = await import(`${S}/recipe.mjs`), { decode } = await import(`${WEB}/js/core/codec.js`), { scan } = await import(`${WEB}/js/core/match.js`), { prepare } = await import(`${WEB}/js/core/score.js`);
+const { BLOCKS, common, drawn, few, odd } = await import(`${S}/recipe.mjs`), { decode } = await import(`${WEB}/js/core/codec.js`), { scan } = await import(`${WEB}/js/core/match.js`), { prepare } = await import(`${WEB}/js/core/score.js`);
 
-const [mode, arg] = process.argv.slice(2), { SO, SEED = '1', LA, IT } = process.env, FIX = mode === 'fixtures', MOC = mode === 'moc', CAT = mode === 'cat', ONE = !FIX && arg !== undefined;
-const seeds = SEED.split(',').map(Number), count = ONE ? 1 : +mode || (LA || IT ? 96 : 80), KHO = `${S}/anh`, KHAC = `${S}/khac`;
+const [mode, arg] = process.argv.slice(2), { SO, SEED = '1', LA, IT, VE } = process.env, FIX = mode === 'fixtures', MOC = mode === 'moc', CAT = mode === 'cat', ONE = !FIX && arg !== undefined;
+const seeds = SEED.split(',').map(Number), count = ONE ? 1 : +mode || (VE ? 104 : LA || IT ? 96 : 80), KHO = `${S}/anh`, KHAC = `${S}/khac`;
 const FIXTURES = ['1-1', '1-13', '1-24', '1-31', '1-44', '1-53', '1-59', '1-77', '5-37'].filter(k => !arg || k === arg || k === `1-${arg}`);
 const others = MOC ? (await readdir(KHAC)).map(f => ({ key: f.replace('.webp', ''), file: f, other: true })) : [];
 const jobs = MOC ? [...JSON.parse(await readFile(`${KHO}/de.json`, 'utf8')), ...others].filter(d => !arg || d.key === arg) : FIX ? FIXTURES.map(k => k.split('-').map(Number)) : seeds.flatMap(s => ONE ? [[s, +arg]] : [...Array(count).keys()].map(id => [s, id]));
@@ -112,7 +112,7 @@ async function one(p, c) {
   if (CAT) { const file = `${c.key}.${c.q ? 'jpg' : 'webp'}`; await writeFile(`${KHO}/${file}`, pic()); de.push({ key: c.key, file, tag: c.tag, f: c.f, i: c.i, K, truth }); }
 }
 // Vẽ ở độ nét nào thì mở hẳn một trình duyệt ở độ nét ấy. Chỉ đặt deviceScaleFactor cho trang thì thư viện chart vẫn tưởng màn hình có độ nét 1, vẽ xong bị phóng to: ảnh nhoè, không giống ảnh chụp màn hình thật.
-for (const [dpr, list] of Map.groupBy(MOC ? jobs : jobs.map(j => (LA ? odd : IT ? few : common)(blocks, ...j)), c => c.dpr ?? 1)) {
+for (const [dpr, list] of Map.groupBy(MOC ? jobs : jobs.map(j => (LA ? odd : IT ? few : VE ? drawn : common)(blocks, ...j)), c => c.dpr ?? 1)) {
   const br = await chromium.launch({ args: [`--force-device-scale-factor=${dpr}`] }); chrome = br.version(); let at = 0;
   await Promise.all([1, 2, 3, 4].slice(0, list.length).map(async () => {
     const p = await (await br.newContext({ deviceScaleFactor: dpr, viewport: { width: 1700, height: 900 } })).newPage(); p.on('pageerror', e => console.log('lỗi trong trang:', e.message));
@@ -124,7 +124,7 @@ for (const [dpr, list] of Map.groupBy(MOC ? jobs : jobs.map(j => (LA ? odd : IT 
 }
 srv.close(); if (lost.length) console.log(`bỏ ${lost.length} ảnh vì đề không có lời giải: ${lost.join(' ')}`);
 
-const kind = ({ key }) => key.startsWith('la') ? 'đọc ảnh kiểu lạ' : key.startsWith('it') ? 'đọc ảnh ít nến' : 'đọc ảnh', good = r => r.hit >= .95 && Math.abs(r.extra) <= 1, found = r => r.rank === 0;
+const kind = ({ key }) => key.startsWith('la') ? 'đọc ảnh kiểu lạ' : key.startsWith('it') ? 'đọc ảnh ít nến' : key.startsWith('ve') ? 'đọc ảnh có hình kẻ' : 'đọc ảnh', good = r => r.hit >= .95 && Math.abs(r.extra) <= 1, found = r => r.rank === 0;
 const tally = a => ({ 'số ảnh': a.length, 'tìm lại đúng ở hạng 1': a.filter(found).length, 'đọc đúng từ 95% số nến': a.filter(good).length }), got = tally(res);
 const place = r => r.err ? 'không đọc được' : `${Math.round(r.hit * 100)}% nến đúng, hạng ${r.rank < 0 ? 'ngoài 5' : r.rank + 1}`;
 const byKey = (a, b) => a.key.localeCompare(b.key, 'vi', { numeric: true });
