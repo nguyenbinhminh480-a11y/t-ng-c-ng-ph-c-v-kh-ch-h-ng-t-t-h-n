@@ -217,8 +217,8 @@ test('nhịp hỏi: đều 2 giây, nghỉ khi ẩn tab, giãn ra khi mất mạ
 
   offline = true;
   const at = [];
-  for (let s = 0; s < 200; s++) { const n = focus.n; mock.timers.tick(1000); await rest(); if (focus.n > n) at.push(s + 1); }
-  assert.deepEqual(at, [2, 6, 14, 30, 62, 122, 182]); assert.equal(live.ok, false);
+  for (let s = 0; s < 60; s++) { const n = focus.n; mock.timers.tick(1000); await rest(); if (focus.n > n) at.push(s + 1); }
+  assert.deepEqual(at, [2, 6, 14, 24, 34, 44, 54]); assert.equal(live.ok, false);
   offline = false; page.on.online(); await rest();
   assert.equal(live.ok, true, 'có mạng lại thì hỏi ngay');
 
