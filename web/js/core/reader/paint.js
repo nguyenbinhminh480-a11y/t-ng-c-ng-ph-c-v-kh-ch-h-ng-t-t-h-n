@@ -44,6 +44,9 @@ export class Paint {
     /** @type {[null, InkSpec | null, InkSpec | null]} */ this.edge = [null, rim(edges?.[0]), rim(edges?.[1])];
     /** @type {[number, number, number]} */ this.loose = [0, LOOSE, LOOSE];
     /** @type {[boolean, boolean, boolean]} */ this.hollow = [false, false, false];
+    /** @type {[boolean, boolean, boolean]} */ this.crisp = [false, false, false]; // ảnh không bị nén: râu của màu này chỉ có đúng một màu, đậm hay nhạt
+    this.exact = false; // lưới đã khớp tới từng cột, nến không lệch cột nào
+    /** @type {Veil | null} */ this.veil = null;
     this.w0 = 0; this.w1 = 0; this.thick = 1; // cột của râu trong thân, và một nét râu thật ra dày mấy cột: vài nến lệch một cột thì w0..w1 rộng hơn nét
     this.line = new Uint8Array(this.rows);
     /** @type {Uint16Array} */ this.gap = new Uint16Array(0);
@@ -55,10 +58,12 @@ export class Paint {
     // JPEG làm râu mảnh xám đi, nên ảnh đã nén thì không dám coi màu xám là thứ khác.
     for (const k of /** @type {const} */ ([1, 2])) {
       const bk = this.body[k], wk = this.wick[k];
-      const r = [...others(vivid, pair), ...this.loose[k] < 0.17 ? gray : []].map(c => minus(c, bg)).filter(q => this.#apart(q, bk, 0.03) && this.#apart(q, wk, 0.06)).map(u => ({ u, l2: len2(u) }));
+      /** @param {readonly RgbTuple[]} list @param {boolean} dim @returns {RivalInk[]} */
+      const rivals = (list, dim) => list.map(c => minus(c, bg)).filter(u => this.#apart(u, bk, 0.03) && this.#apart(u, wk, 0.06)).map(u => ({ u, l2: len2(u), dim }));
+      const r = [...rivals(others(vivid, pair), false), ...rivals(this.loose[k] < 0.17 ? gray : [], true)];
       const ek = this.edge[k]; bk.rivals = wk.rivals = r; if (ek) ek.rivals = r.filter(({ u }) => this.#apart(u, ek, 0.03));
     }
-    this.#blanks();
+    this.#blanks(); this.#snap(); this.veil = this.#cross(h, 0.15) ?? this.#cross(h, 0.05); if (this.veil) this.#sheer(this.veil); // nét đậm trước, không thấy mới tìm nét mờ: chữ và vệt nén cũng mờ như thế
     const seen = new Map(real.map(c => [c.slot, c])), a = this.#volume(1, seen), b = this.#volume(2, seen);
     /** @param {number} x @param {readonly number[]} list */
     const near = (x, list) => list.some(y => Math.abs(x - y) < 0.08);
@@ -68,8 +73,8 @@ export class Paint {
     this.pale = both[0].length ? [[], both[0], both[1]] : [[], a.slice(0, 1), b.slice(0, 1)]; // hai màu luôn được pha loãng như nhau
   }
 
-  /** Nhìn sang ảnh khác, cùng gốc và cùng chiều cao: ảnh chưa cắt trục giá. Điều đã học về cách vẽ nến thì giữ nguyên. @param {ReaderView} v */
-  over({ w, d }) { this.w = w; this.d = d; this.px = whole(d); this.drop = null; this.#blanks(); }
+  /** Nhìn sang ảnh khác, cùng gốc và cùng chiều cao: ảnh chưa cắt trục giá. Điều đã học về cách vẽ nến thì giữ nguyên. Chỉ được hỏi những nến từ ô slot trở đi. @param {ReaderView} v @param {number} slot */
+  over({ w, d }, slot) { this.w = w; this.d = d; this.px = whole(d); this.drop = null; this.#blanks(Math.max(0, this.left(slot) - 8)); }
   /** cột đầu tiên của thân @param {number} slot */
   left(slot) { return Math.floor(this.x0 + slot * this.p + this.q); }
   /** Màu của điểm q (vị trí trong ảnh, chưa nhân 4) trừ đi nền; và bình phương độ khác nền. @param {number} q @returns {RgbTuple} */
@@ -87,6 +92,12 @@ export class Paint {
     if (r > rho2 * l2 || t > 1.4) return -1;
     if (r > l2 * 0.01) for (const { u: z, l2: zl } of rivals) { const s = (a * z[0] + b * z[1] + c * z[2]) / zl; if (s > 0.35 && f - s * s * zl < r * 0.3) return -1; }
     return t < 0 ? 0 : t > 1 ? 1 : t;
+  }
+
+  /** Điểm q có đúng sắc của nến loại k không: sắc của ruột hay của viền, đậm hay nhạt cũng được. @param {number} q @param {1 | 2} k @returns {boolean} */
+  own(q, k) {
+    const e = this.edge[k]; this.off = 0; this.ink(q, this.body[k]); if (this.off <= 0.02 || !e) return this.off <= 0.02;
+    this.off = 0; this.ink(q, e); return this.off <= 0.02;
   }
 
   /** Như blend(q, k), nhớ theo màu. @param {number} q @param {1 | 2} k @returns {number} */
@@ -180,7 +191,7 @@ export class Paint {
       let body = solid ? minus(core.middle, bg) : base;
       if (solid && !this.shared && bw >= 4 && side.n > 20 && outlines(side.middle, core.middle, bg)) { const u = minus(side.middle, bg); this.edge[k] = { u, l2: len2(u) }; }
       /** @type {RgbTuple} */
-      let wick = thin[0].length > 12 ? [median(thin[0]), median(thin[1]), median(thin[2])] : body;
+      let wick = thin[0].length > 4 ? [median(thin[0]), median(thin[1]), median(thin[2])] : body; // có đủ một bên râu là học được: ít nến mà lấy tạm màu ruột thì sai ở chart râu khác màu ruột
       if (len2(wick) < len2(body) * 0.1) wick = body;
       const bl = len2(body), wl = len2(wick);
       if (!this.edge[k] && bl > 0 && wl > 0 && dot(body, wick) / Math.sqrt(bl * wl) > 0.9 && wl > bl * 1.3) body = wick;
@@ -190,7 +201,8 @@ export class Paint {
         const t = dot(a, wick) / zl; return Math.sqrt(Math.max(0, len2(a) - t * t * zl) / zl);
       }).sort((a, b) => a - b) : [];
       this.body[k] = { u: body, l2: len2(body) }; this.wick[k] = { u: wick, l2: zl }; this.hollow[k] = hollow;
-      this.loose[k] = res.length > 12 ? Math.max(0.16, Math.min(LOOSE, /** @type {number} */ (res[Math.floor(res.length * 0.8)]) * 1.6)) : LOOSE;
+      const most8 = res.length > 12 ? /** @type {number} */ (res[Math.floor(res.length * 0.8)]) : 1; // tám phần mười điểm râu lệch màu không quá mức này
+      this.loose[k] = Math.max(0.16, Math.min(LOOSE, most8 * 1.6)); this.crisp[k] = most8 < 0.02;
     }
     if (across.length) this.thick = median(across);
     const most = Math.max(...prof); this.w0 = Math.floor((bw - 1) / 2); this.w1 = Math.ceil((bw - 1) / 2); // cột của râu: như nhau ở mọi nến
@@ -232,13 +244,81 @@ export class Paint {
     this.line = Uint8Array.from(hits, n => gaps > 4 && n > gaps * 0.25 ? 1 : 0);
   }
 
-  // gap: từ điểm này sang phải có bao nhiêu điểm liền nhau chỉ là nền. Phần lớn ô nhịp là nền, nên nhờ nó mà bỏ qua được cả hàng.
-  #blanks() {
+  /** gap: từ điểm này sang phải có bao nhiêu điểm liền nhau chỉ là nền. Phần lớn ô nhịp là nền, nên nhờ nó mà bỏ qua được cả hàng. @param {number} [from] cột đầu tiên cần biết */
+  #blanks(from = 0) {
     const { w, y0, rows, px } = this, least = 0.04 * Math.min(this.body[1].l2, this.wick[1].l2, this.body[2].l2, this.wick[2].l2), gap = this.gap = new Uint16Array(w * rows);
-    for (let i = 0, last = -1, blank = false; i < rows; i++) for (let x = w - 1, n = 0; x >= 0; x--) {
+    for (let i = 0, last = -1, blank = false; i < rows; i++) for (let x = w - 1, n = 0; x >= from; x--) {
       const q = (y0 + i) * w + x, c = /** @type {number} */ (px[q]); if (c !== last) { last = c; blank = this.far(q) < least; }
       gap[i * w + x] = n = blank ? n + 1 : 0;
     }
+  }
+
+  /** Nến chạm nhau thì mực của nến bên cạnh kéo lệch chỗ đứng của từng nến. Nhưng râu nào đứng riêng cũng cho biết đúng cột của nó, mà chart làm tròn mọi cột từ một nhịp đều:
+   * dời hai đầu lưới tới một điểm ảnh, tìm chỗ khớp nhiều râu nhất. Khớp gần hết thì từ đó cứ tin lưới. */
+  #snap() {
+    const { w, rows, gap, w0, w1, bw, first, last, p, x0, q } = this, n = last - first, votes = new Float64Array(w); if (p - bw >= 1 || n < 8) return;
+    for (let i = 0; i < rows; i++) for (let x = 1, from = -1; x < w; x++) { // râu đứng riêng: vệt mực rộng đúng một nét, bắt đầu ở cột from
+      if (gap[i * w + x]) { if (from >= 0 && x - from === w1 - w0 + 1) votes[from] = Math.min(8, /** @type {number} */ (votes[from]) + 1); from = -1; } else if (from < 0 && gap[i * w + x - 1]) from = x;
+    }
+    const all = votes.reduce((a, b) => a + b, 0), a0 = x0 + first * p, b0 = x0 + last * p; let top = 0, A = 0, B = 0, ties = 0; // nhiều chỗ khớp như nhau thì lấy trung bình
+    for (let a = -1; a <= 1; a += 0.025) for (let b = -1; b <= 1; b += 0.025) {
+      const step = (b0 + b - a0 - a) / n; let sum = 0;
+      for (let s = 0; s <= n; s++) sum += votes[Math.floor(a0 + a + s * step + q) + w0] ?? 0;
+      if (sum > top) { top = sum; A = B = ties = 0; }
+      if (sum === top) { A += a; B += b; ties++; }
+    }
+    if (!all || top < 0.9 * all) return;
+    this.p = (b0 + B / ties - a0 - A / ties) / n; this.x0 = a0 + A / ties - first * this.p; this.exact = true;
+  }
+
+  /** Vạch con trỏ dọc đi đúng giữa một nến: những nét đứt dài bằng nhau, cách đều nhau. @param {number} h ảnh cao mấy hàng @param {number} dark nét đậm ít nhất bằng chừng này phần màu nến @returns {Veil | null} */
+  #cross(h, dark) {
+    const { w, y0, rows, w0, p, x0 } = this, least = dark * Math.min(this.body[1].l2, this.wick[1].l2, this.body[2].l2, this.wick[2].l2), blur = this.crisp[1] ? 0 : 0.6;
+    /** @type {Veil | null} */ let veil = null;
+    for (let slot = Math.ceil(-x0 / p), most = 3; slot * p + x0 < w; slot++) {
+      const x = this.left(slot) + w0; if (x < 0) continue;
+      let from = -1, was = 0, long = 0, step = 0, n = 0, one = 0; // nét này bắt đầu ở hàng from; nét trước ở hàng was, dài long hàng, cách nét trước nữa step hàng; đã có n nét đều nhau kể từ hàng one
+      for (let y = 0; y <= h; y++) {
+        if (y < h && this.far(y * w + x) >= least) { if (from < 0) from = y; continue; }
+        if (from < 0) continue;
+        const size = y - from, far = from - was;
+        if (Math.abs(size - long) < 2 && Math.abs(far - step) < 2 && size > 1 && far > size + 1 && far < size * 4) n++; else { n = 0; one = was; }
+        if (n > most) {
+          most = n; const each = (from - one) / (n + 1), on = new Uint8Array(rows);
+          for (let i = 0; i < rows; i++) { const t = (i + y0 - one + 0.5 + blur) / each; on[i] = +((t - Math.floor(t)) * each < size + 2 * blur); }
+          veil = { slot, on, ink: new Float64Array(rows).fill(0.5) };
+        }
+        was = from; long = size; step = far; from = -1;
+      }
+    }
+    return veil;
+  }
+
+  /** Nét đứt che kín thì không biết dưới đó có râu không. Nhưng ở ảnh bị thu phóng, bị nén thì nét đè lên râu khác màu nét đè lên nền: học hai màu ấy ở những nét mà khe ngay trên
+   * và khe ngay dưới cùng là râu, hay cùng là nền. Hai nhóm tách hẳn nhau thì biết được từng hàng. @param {Veil} veil */
+  #sheer({ slot, on, ink }) {
+    const { w, d, y0, rows, w0, w1, gap, bg } = this, x = this.left(slot) + ((w0 + w1) >> 1), side = w1 - w0 + 2;
+    /** @param {number} i */
+    const at = i => (y0 + i) * w + x;
+    /** khe ở hàng i là râu (0), là nền (1) hay thứ khác (-1) @param {number} i */
+    const what = i => gap[i * w + x] ? 1 : Math.max(this.stem(at(i), 1), this.stem(at(i), 2)) > 0.7 && (gap[i * w + x - side] || gap[i * w + x + side]) ? 0 : -1;
+    /** @type {[number[], number[]]} */ const seen = [[], []]; // những điểm ở giữa nét đứt đè lên râu, đè lên nền
+    for (let a = 0, before = 0; a < rows; a++) { // nét đứt từ hàng a tới trước hàng b, khe trên bắt đầu ở hàng before, khe dưới hết ở hàng after
+      if (!on[a]) continue;
+      let b = a; while (on[b]) b++;
+      let after = b; while (after < rows && !on[after]) after++;
+      const kind = before && after < rows ? what((before + a - 1) >> 1) : -1;
+      if (kind !== -1 && kind === what((b + after - 1) >> 1)) for (let i = a + 2; i < b - 2; i++) seen[kind].push(at(i));
+      before = b; a = b;
+    }
+    const [over, bare] = seen; if (Math.min(over.length, bare.length) < 4) return;
+    /** @param {readonly number[]} list */
+    const tint = list => { const s = new Shades(); for (const q of list) s.add(d, q); return minus(s.middle, bg); };
+    const from = tint(bare), u = minus(tint(over), from), l2 = len2(u);
+    /** @param {number} q */
+    const share = q => dot(minus(this.diff(q), from), u) / l2;
+    if (l2 < 20 ** 2 || over.filter(q => share(q) < 0.7).length > over.length * 0.1 || bare.filter(q => share(q) > 0.3).length > bare.length * 0.1) return;
+    for (let i = 0; i < rows; i++) ink[i] = unit(share(at(i)));
   }
 
   /** Cột khối lượng nằm sau nến là màu nến pha loãng: mức mực hai bên râu tụ ở một giá trị giữa 0 và 1. Trả về mức đó, 0 nếu không có.
@@ -246,7 +326,7 @@ export class Paint {
    * @param {1 | 2} k @param {Map<number, GridCandle>} seen @returns {number[]} */
   #volume(k, seen) {
     const { w, y0, rows, bw, first, last, gap } = this, body = this.body[k], hist = new Float64Array(41); let sum = 0;
-    if (bw >= 4) for (let s = first; s <= last; s++) {
+    if (bw >= 3) for (let s = first; s <= last; s++) {
       const L = this.left(s), c = seen.get(s); if (L + 1 < 0 || L + bw - 2 >= w) continue;
       for (let i = 0, run = 0, was = 0; i < rows; i++) {
         const q = (y0 + i) * w + L, own = c && y0 + i >= c.top - 1 && y0 + i <= c.bottom, a = own || gap[i * w + L + 1] ? 0 : this.ink(q + 1, body); if (a <= 0.15 || a >= 0.85) { run = 0; continue; }

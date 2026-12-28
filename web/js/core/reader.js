@@ -136,6 +136,17 @@ function proven(cs, up, tall) {
   });
   return Math.max(0, (tag === -1 ? cs : cs.slice(0, tag)).findLastIndex((c, i) => i && c.sure && cs.slice(1, i + 1).filter(q => q.sure).length / i + joined(cs.slice(0, i + 1), up, tall) >= FURTHER));
 }
+/** Bao nhiêu cây đứng trước nhãn giá hiện tại, khi nhãn dính liền dãy nến. Nhãn không có râu, nằm cân đối quanh đúng giá đóng của cây cuối cùng, và sau nó chỉ còn chữ trong nhãn;
+ * nến thì mở ở giá đóng đó nên không bao giờ như vậy. Vạch giá đứt đoạn chạy tới nhãn cũng không phải nến. @param {readonly FittedCandle[]} cs @param {1 | 2} up @param {number} thick nét râu dày mấy cột */
+function untagged(cs, up, thick) {
+  /** cây cuối cùng trước cây thứ i mà không phải là vạch @param {number} i */
+  const before = i => Math.max(0, cs.slice(0, i).findLastIndex(c => c.low - c.high > 3));
+  const tag = cs.findIndex((c, i) => {
+    const body = c.bottom - c.top, p = cs[before(i)]; if (!i || !p || body < 10 * thick || c.low - c.high - body >= 3) return false;
+    return Math.abs((c.top + c.bottom) / 2 - edges(p, up)[1]) <= Math.max(1.5, body * 0.08) && cs.slice(i).every(t => t.high >= c.high - body / 2 && t.low <= c.low + body / 2);
+  });
+  return tag === -1 ? cs.length : before(tag) + 1;
+}
 
 /** colors (tuỳ chọn): [[r,g,b],[r,g,b]] do người dùng chỉ, màu tăng trước.
  * @param {ImagePixels} img @param {CropRect | null} [crop] @param {ColorPair | null} [colors] @returns {ReadChartResult} */
@@ -228,6 +239,7 @@ function read(v, colors, at, uncut) {
     const more = uncut ? further(uncut, found, best) : [], end = proven(more, picked.up, tall), last = cs.findLastIndex(c => c.x < at);
     if (end) to = Math.ceil(/** @type {FittedCandle} */ (more[end]).x + grid.p / 2) + 1;
     if (last >= 2) cs = cs.slice(0, last + 1 + proven(cs.slice(last), picked.up, tall));
+    cs = cs.slice(0, untagged(cs, picked.up, best.ev.paint.thick));
   }
   const candles = cs.map(c => { const [open, close] = edges(c, picked.up); return { x: c.x + v.x, o: -open - v.y, h: -c.high - v.y, l: -c.low - v.y, c: -close - v.y, guess: !c.sure, score: c.score }; });
   return { seen: { candles, pitch: grid.p, width: grid.bw, colors: { bg, up: /** @type {RgbTuple} */ (pair[picked.up - 1]), down: /** @type {RgbTuple} */ (pair[2 - picked.up]) }, warnings: bare ? [BARE] : [] }, to };

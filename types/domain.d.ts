@@ -601,7 +601,21 @@ interface ChannelEvidence {
 interface InkSpec {
   u: RgbTuple;
   l2: number;
-  rivals?: Array<{ u: RgbTuple; l2: number }>;
+  rivals?: RivalInk[];
+}
+
+/** Vạch con trỏ dọc: đi qua cây ở ô slot, on là những hàng bị nét đứt che, ink là mực của râu dưới hàng ấy, 0,5 là không biết. */
+interface Veil {
+  slot: number;
+  on: Uint8Array;
+  ink: Float64Array;
+}
+
+/** Màu của thứ khác có thể che lên nến. dim: màu xám, như chữ hay đường ngắm, thì luôn che kín. */
+interface RivalInk {
+  u: RgbTuple;
+  l2: number;
+  dim: boolean;
 }
 
 interface ReadChartCandle {

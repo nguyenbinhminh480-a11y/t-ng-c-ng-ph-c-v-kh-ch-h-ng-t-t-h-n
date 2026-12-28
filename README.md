@@ -120,9 +120,9 @@ Vì vậy trang chỉ cho xem từng đoạn đã diễn ra thế nào, không �
 
 | Loại ảnh | Tìm lại đúng | Đúng từ 95% số nến | Tìm lại đúng, trên ảnh chưa từng xem lúc chỉnh |
 |---|---|---|---|
-| Thường gặp: nền sáng, nền tối, đường trung bình, khối lượng, ảnh nén mờ | 240/240 | 229/240 | 159/159 |
-| Kiểu vẽ lạ: nến đen trắng, nến kiểu MT4, viền khác màu ruột, nền chuyển sắc, nến chỉ rộng vài điểm, cả màn hình điện thoại, dải Bollinger, chữ chìm | 96/96 | 90/96 | 189/192 |
-| Phóng to, cả ảnh chỉ 5 đến 15 nến | 96/96 | 87/96 | 189/192 |
+| Thường gặp: nền sáng, nền tối, đường trung bình, khối lượng, ảnh nén mờ | 240/240 | 232/240 | 160/160 |
+| Kiểu vẽ lạ: nến đen trắng, nến kiểu MT4, viền khác màu ruột, nền chuyển sắc, nến chỉ rộng vài điểm, cả màn hình điện thoại, dải Bollinger, chữ chìm | 96/96 | 93/96 | 192/192 |
+| Phóng to, cả ảnh chỉ 5 đến 15 nến | 96/96 | 89/96 | 190/192 |
 
 Nến lệch thường chỉ sai vài điểm ảnh ở đầu râu. Cột cuối đáng tin hơn hai cột đầu, vì 432 ảnh kia đã được xem đi xem lại khi chỉnh bộ đọc.
 
@@ -130,9 +130,9 @@ Khoanh vùng cũng được đo, vì không có nến mà vẫn ra nến thì t�
 
 | Thử gì | Đạt |
 |---|---|
-| Khoanh sát 3 đến 40 nến trên mỗi ảnh: mọi nến nguyên vẹn trong vùng đều đúng cả bốn giá | 362/432 |
-| Khoanh nhầm vào trục giá hay dòng chữ phía trên nến: báo lỗi, không bịa nến | 430/432 |
-| Đưa ảnh không phải chart nến (sổ lệnh, bảng giá, lịch lãi lỗ, bản đồ nhiệt, tin nhắn…): báo lỗi, không bịa nến | 30/31 |
+| Khoanh sát 3 đến 40 nến trên mỗi ảnh: mọi nến nguyên vẹn trong vùng đều đúng cả bốn giá | 370/432 |
+| Khoanh nhầm vào trục giá hay dòng chữ phía trên nến: báo lỗi, không bịa nến | 431/432 |
+| Đưa ảnh không phải chart nến (sổ lệnh, bảng giá, lịch lãi lỗ, bản đồ nhiệt, tin nhắn…): báo lỗi, không bịa nến | 31/31 |
 
 Chưa đo trên ảnh chụp màn hình thật của người dùng; kết quả ở đó có thể kém hơn.
 
@@ -141,8 +141,8 @@ Chưa đo trên ảnh chụp màn hình thật của người dùng; kết quả
 ```sh
 npm ci && pip install -r tools/requirements.txt   # cài một lần: bộ soát mã, numpy
 npm run browser                                   # cài một lần: trình duyệt để chạy thử trang
-npm test                                          # khoảng 10 giây, chạy sau mỗi lần sửa
-npm run check                                     # khoảng 1 phút: thêm soát mã, thao tác thật trong trình duyệt, đo bộ đọc ảnh
+npm test                                          # khoảng 40 giây, chạy sau mỗi lần sửa
+npm run check                                     # khoảng 3 phút: thêm soát mã, thao tác thật trong trình duyệt, đo bộ đọc ảnh
 node tests/e2e.cjs [thư mục ảnh] [lọc tên]        # chỉ vài kịch bản trình duyệt, lưu cả ảnh chụp màn hình
 node tests/bench/run.mjs moc                      # đo bộ đọc ảnh trên 432 ảnh cất sẵn, khoảng nửa phút
 node tests/bench/speed.cjs                        # đo thời gian một lượt tìm, khoảng nửa phút

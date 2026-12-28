@@ -133,6 +133,8 @@ export function colorPairs(pal, d, m) {
     const g = hues.find(h => hueGap((/** @type {PaletteEntry} */ (h[0])).c, p.c) < 22);
     if (g) g.push(p); else hues.push([p]);
   }
+  /** @param {readonly PaletteEntry[]} g @returns {PaletteEntry} */
+  const top = g => g.reduce((a, b) => b.n > a.n ? b : a);
   /** bản đậm nhất trong nhóm mà vẫn chiếm ít nhất share so với bản phổ biến nhất @param {readonly PaletteEntry[]} g @param {number} share @returns {PaletteEntry} */
   const strong = (g, share) => {
     const most = Math.max(...g.map(p => p.n));
@@ -150,14 +152,17 @@ export function colorPairs(pal, d, m) {
   for (const r of reps.slice(0, 2)) for (const g of gray.slice(0, 2)) pairs.push([r.c, g.c]);
   // Nến bé, hay nến rỗng chỉ có viền mảnh, thì ít điểm ảnh hơn hẳn cột khối lượng cùng màu: thử thêm bản đậm hơn.
   const faint = groups.slice(0, 3).map(g => strong(g, 0.015));
-  for (let i = 0; i < faint.length; i++) for (let j = i + 1; j < faint.length; j++)
-    if (faint[i] !== reps[i] || faint[j] !== reps[j]) pairs.push([(/** @type {PaletteEntry} */ (faint[i])).c, (/** @type {PaletteEntry} */ (faint[j])).c]);
-  for (const r of faint.slice(0, 2)) if (!reps.includes(r)) for (const g of gray.slice(0, 2)) pairs.push([r.c, g.c]);
+  // Bản đậm nhất có khi là màu khác hẳn mà sắc độ gần giống, như đường MA hồng cạnh nến đỏ: thử thêm bản đậm nhất trong những màu chỉ khác màu phổ biến nhất ở độ nhạt.
+  const plain = groups.slice(0, 3).map(g => {
+    const u = minus(top(g).c, bg), l = len2(u);
+    return strong(g.filter(({ c }) => { const v = minus(c, bg), lv = len2(v); return Math.min(l, lv) - dot(u, v) ** 2 / Math.max(l, lv) < 40 ** 2; }), 0.15);
+  });
+  for (const list of [faint, plain]) for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++)
+    if (list[i] !== reps[i] || list[j] !== reps[j]) pairs.push([(/** @type {PaletteEntry} */ (list[i])).c, (/** @type {PaletteEntry} */ (list[j])).c]);
+  for (const r of [...faint.slice(0, 2), ...plain.slice(0, 2)]) if (!reps.includes(r)) for (const g of gray.slice(0, 2)) pairs.push([r.c, g.c]);
   // Viền nến rỗng quá mảnh nên màu đo được luôn nhạt hơn màu thật, và cột khối lượng (cũng là màu nến pha loãng) trông thành nến.
   // Cột thì rộng nên đo màu được chính xác, và cột của hai màu pha loãng như nhau: màu nào có nến đặc sẽ cho biết
   // độ pha loãng, từ đó suy ra màu thật của viền bên kia. Cột thật to không kém nến đặc; nhỏ hơn thì chỉ là rìa nhoè.
-  /** @param {readonly PaletteEntry[]} g @returns {PaletteEntry} */
-  const top = g => g.reduce((a, b) => b.n > a.n ? b : a);
   const most = Math.max(0, ...inks.map(p => p.n)), grays = inks.filter(p => chroma(minus(p.c, bg)) < dist(p.c, bg) * 0.25);
   /** @param {RgbTuple} c @param {number} t @returns {RgbTuple} */
   const toward = (c, t) => [bg[0] + (c[0] - bg[0]) * t, bg[1] + (c[1] - bg[1]) * t, bg[2] + (c[2] - bg[2]) * t];

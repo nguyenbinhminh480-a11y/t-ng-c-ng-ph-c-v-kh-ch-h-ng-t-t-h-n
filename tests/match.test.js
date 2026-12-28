@@ -101,7 +101,8 @@ test('gom kết quả các khối: khối nào về trước cũng ra đúng dan
   }
 });
 
-// Cắt một dãy thành nhiều khối như kho nến, quét từng khối theo thứ tự bất kỳ rồi gom.
+// Cắt một dãy thành nhiều khối như kho nến, quét từng khối theo thứ tự bất kỳ rồi gom. Hai đường quét cùng một đề nên dùng chung lời giải vét cạn.
+const told = [];
 both('quét từng khối rồi gom thì ra đúng danh sách của cả dãy, dù các đoạn sát nhau nối dài qua nhiều khối', put => {
   const r = dice(21);
   let sent = 0, near = 0;
@@ -116,7 +117,7 @@ both('quét từng khối rồi gom thì ra đúng danh sách của cả dãy, d
       got.add([...hits, ...edges].map(h => ({ store: 'x', tf: '1h', i: first + h.i, score: h.score })));
       sent += edges.length; near += Math.min(size, count - n + 1 - first);
     }
-    assert.deepEqual(got.list().map(h => h.i), best(allScores(sample, whole), n, keep).map(h => h.i), `lượt ${round}: mẫu ${n} nến, khối ${size} nến, giữ ${keep}`);
+    assert.deepEqual(got.list().map(h => h.i), told[round] ??= best(allScores(sample, whole), n, keep).map(h => h.i), `lượt ${round}: mẫu ${n} nến, khối ${size} nến, giữ ${keep}`);
   }
   assert.ok(sent < near / 3, `gửi đi ${sent} trên ${near} đoạn: phải bỏ được những đoạn mà khối bên cạnh không làm thay đổi nổi`);
 });
@@ -186,11 +187,14 @@ both('dãy ngắn hơn, vừa bằng hoặc dài hơn mẫu một nến', put =>
   for (let n = 1; n < 20; n++) assert.deepEqual(scan(one, of(n), n, 40, -2).map(h => h.i).sort((x, y) => x - y), [...Array(n).keys()], `dãy ${n} nến, mẫu 1 nến`);
 });
 
+// Bài khác chạy cùng lúc thì đồng hồ treo tường cho cùng một mã ra 4 lần hay 8 lần đều được. Nên đếm thời gian CPU, và mỗi vòng đo đủ mọi cỡ mẫu: lõi bị ép chậm một quãng thì cỡ nào cũng chậm như nhau.
 test('mẫu dài không được chậm hơn mẫu ngắn nhiều lần, và nhân WebAssembly phải nhanh hơn hẳn', () => {
-  const b = walk(80000), held = wasm.hold(b), time = (n, on, floor = 0) => { const q = prepare(cut(b, 40000, n), contextMeta(cut(b, 40000, n), cut(b, 39986, 14), true)); return Math.min(...[1, 2, 3, 4, 5].map(() => { const t = performance.now(); scan(q, on, b.n, 40, floor); return performance.now() - t; })); };
-  for (const on of [b, held]) for (const n of [1, 5, 20, 300]) time(n, on); // làm nóng cả nhánh Fourier của mẫu dài
-  const all = [[1], [5], [20], [300], [2000, 0.9]].map(([n, floor]) => ({ n, slow: time(n, b, floor), fast: time(n, held, floor) })), // 2000 nến: từ khối thứ hai trở đi đã có ngưỡng của những khối trước
-    say = all.map(x => `${x.n} nến ${x.slow.toFixed(1)} ms, nhân ${x.fast.toFixed(1)} ms`).join('; ');
+  const b = walk(80000), held = wasm.hold(b), cpu = () => { const { user, system } = process.cpuUsage(); return (user + system) / 1000; };
+  const all = [[1, 0], [5, 0], [20, 0], [300, 0], [2000, 0.9]].map(([n, floor]) => ({ n, floor, q: prepare(cut(b, 40000, n), contextMeta(cut(b, 40000, n), cut(b, 39986, 14), true)), slow: Infinity, fast: Infinity })); // 2000 nến: từ khối thứ hai trở đi đã có ngưỡng của những khối trước
+  for (let round = -2; round < 7; round++) for (const x of all) for (const [way, on] of [['slow', b], ['fast', held]]) { // hai vòng đầu chỉ để làm nóng
+    const t = cpu(); scan(x.q, on, b.n, 40, x.floor); if (round >= 0) x[way] = Math.min(x[way], cpu() - t);
+  }
+  const say = all.map(x => `${x.n} nến ${x.slow.toFixed(1)} ms, nhân ${x.fast.toFixed(1)} ms`).join('; ');
   assert.ok(all[3].slow < 5 * all[2].slow, say);
   for (const x of all) assert.ok(2 * x.fast < x.slow, say);
 });
