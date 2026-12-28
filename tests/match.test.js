@@ -4,6 +4,7 @@ import { scan, merge, Best, outcome, rises, LEFT, RIGHT } from '../web/js/core/m
 import { contextMeta, prepare } from '../web/js/core/score.js';
 import { make } from '../web/js/core/kernel.js';
 import { sizeFor } from '../web/js/core/fft.js';
+import { cpu } from './cpu.js';
 import { allScores, best } from './oracle.js';
 
 function walk(n, seed = 7) {
@@ -191,7 +192,7 @@ both('dãy ngắn hơn, vừa bằng hoặc dài hơn mẫu một nến', put =>
 // thật thì đo bao nhiêu vòng cũng đỏ. Ngưỡng 0,4: trong một lượt tìm thật, 98% số khối từ khối thứ hai trở đi nhận ngưỡng cỡ đó trở lên. Quét từ ngưỡng 0 thì gần hai phần ba thời gian của nhân là tính điểm thật, việc hai đường làm y như nhau,
 // nên nhân khoẻ cũng chỉ nhanh gấp 2,25, có hôm GitHub đo ra 1,85. Ở 0,4 thì cỡ nào cũng từ 3 trở lên, mà nhân sàng lỏng hay tính lại điểm cho mọi đoạn vẫn lộ ra ở mẫu 2.000 nến (0,3 và 1,1).
 test('mẫu dài không được chậm hơn mẫu ngắn nhiều lần, và nhân WebAssembly phải nhanh hơn hẳn', () => {
-  const b = walk(80000), held = wasm.hold(b), cpu = () => { const { user, system } = process.cpuUsage(); return (user + system) / 1000; };
+  const b = walk(80000), held = wasm.hold(b);
   const all = [1, 5, 20, 300, 2000].map(n => ({ n, q: prepare(cut(b, 40000, n), contextMeta(cut(b, 40000, n), cut(b, 39986, 14), true)), slow: Infinity, fast: Infinity }));
   const fine = () => all[3].slow < 2 * all[2].slow && all.every(x => 2 * x.fast < x.slow);
   for (let round = -2; round < 7 || (round < 21 && !fine()); round++) for (const x of all) for (const [way, on] of [['slow', b], ['fast', held]]) { // hai vòng đầu chỉ để làm nóng
@@ -427,8 +428,8 @@ test('chặn trên bối cảnh luôn >= điểm thật và giữ tốc độ qu
     assert.ok(upper >= exact - 1e-12, `i=${i}: chặn trên ${upper} < điểm thật ${exact}`);
   }
   // Kết quả scan() kèm bối cảnh khớp tuyệt đối với brute-force oracle và giữ tốc độ sát đường không bối cảnh.
-  const tPlain = performance.now(), plain = scan(prepare(sample), b, b.n, 20, 0, [], 0, 0), msPlain = performance.now() - tPlain;
-  const tCtx = performance.now(), got = scan(q, bw, b.n, 20, 0, [], 0, 0), msCtx = performance.now() - tCtx;
+  const tPlain = cpu(), plain = scan(prepare(sample), b, b.n, 20, 0, [], 0, 0), msPlain = cpu() - tPlain;
+  const tCtx = cpu(), got = scan(q, bw, b.n, 20, 0, [], 0, 0), msCtx = cpu() - tCtx;
   assert.ok(plain.length > 0 && got.length > 0);
   const truth = best(Array.from({ length: b.n - q.n + 1 }, (_, i) => score(q, b.px, i, -Infinity, where)), q.n, 20, 0);
   assert.deepEqual(got.map(h => [h.i, h.score.toFixed(9)]), truth.map(h => [h.i, h.score.toFixed(9)]));

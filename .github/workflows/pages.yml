@@ -11,33 +11,41 @@ on:
 permissions: { contents: read }
 concurrency: { group: pages, cancel-in-progress: false }
 jobs:
-  live: # chủ repo đã bật Pages chưa
+  live: # chủ repo đã bật Pages chưa, và nếu là lượt chạy theo lịch thì trang đang đăng bản nào
     runs-on: ubuntu-latest
-    permissions: { contents: read, pages: read }
-    outputs: { yes: '${{ steps.p.outputs.yes }}' }
+    permissions: { contents: read, pages: read, actions: read }
+    outputs: { yes: '${{ steps.p.outputs.yes }}', ref: '${{ steps.p.outputs.ref }}' }
     steps:
       - id: p
         env: { GH_TOKEN: '${{ github.token }}' }
-        run: if gh api "repos/$GITHUB_REPOSITORY/pages" --silent; then echo yes=1; fi >> "$GITHUB_OUTPUT"
-  check: # nhánh chính luôn được kiểm, dù có đăng trang hay không
+        run: |
+          if gh api "repos/$GITHUB_REPOSITORY/pages" --silent; then echo yes=1 >> "$GITHUB_OUTPUT"; else exit 0; fi
+          [ "$GITHUB_EVENT_NAME" = schedule ] || exit 0
+          # Tới lịch thì chỉ nến là mới, còn mã giữ đúng bản đang đăng: nhánh chính có đang hỏng thì nến trên trang vẫn mới.
+          for run in $(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/pages.yml/runs?branch=main&per_page=100" -q '.workflow_runs[] | select(.event != "schedule") | .id'); do
+            sha=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs" -q '.jobs[] | select(.name == "deploy" and .conclusion == "success") | .head_sha')
+            if [ -n "$sha" ]; then echo "ref=$sha" >> "$GITHUB_OUTPUT"; break; fi
+          done
+  check: # nhánh chính luôn được kiểm, dù có đăng trang hay không. Bản đang đăng thì đã qua kiểm rồi
     needs: live
-    if: needs.live.outputs.yes || github.event_name != 'schedule'
+    if: github.event_name != 'schedule' || (needs.live.outputs.yes && !needs.live.outputs.ref)
     uses: ./.github/workflows/check.yml
   build: # chạy mã và tải gói từ ngoài, nên không có quyền ghi gì
     needs: [live, check]
-    if: needs.live.outputs.yes
+    if: ${{ !cancelled() && needs.live.outputs.yes && (needs.check.result == 'success' || needs.live.outputs.ref) }} # một việc bị bỏ qua thì mọi việc sau nó cũng bị bỏ qua, trừ khi tự hỏi trạng thái như ở đây
     runs-on: ubuntu-latest
     timeout-minutes: 20
     outputs: { version: '${{ steps.s.outputs.version }}' }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: { ref: '${{ needs.live.outputs.ref || github.sha }}' }
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with: { node-version: 24, cache: npm }
       - run: npm ci --ignore-scripts
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with: { python-version: '3.13' }
-      - name: Nối nến mới rồi so với sàn (hỏng thì đăng bản đang có, trang tự lấy nến mới khi mở)
-        continue-on-error: true
+      - name: Nối nến mới rồi so với sàn (hỏng thì trang tự lấy nến mới khi mở)
+        continue-on-error: ${{ github.event_name != 'schedule' }} # vừa đổi mã thì vẫn đăng, với kho đang có. Tới lịch thì chỉ có việc này, nên hỏng là phải đỏ để chủ trang nhận thư
         run: |
           pip install -r tools/requirements.txt
           python3 tools/build.py update && node --test tests/data.test.js && python3 tools/verify.py || { git checkout -- web/data; git clean -fdq web/data; exit 1; }
@@ -53,6 +61,7 @@ jobs:
         with: { path: dist }
   deploy: # chỉ bước này được đổi trang, và nó không chạy lệnh nào của repo
     needs: build
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions: { pages: write, id-token: write }
@@ -63,11 +72,13 @@ jobs:
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5
   after: # xem trang vừa đăng từ ngoài, như trình duyệt của người dùng
     name: kiểm trang đã đăng
-    needs: [build, deploy]
+    needs: [live, build, deploy]
+    if: ${{ !cancelled() && needs.deploy.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: { ref: '${{ needs.live.outputs.ref || github.sha }}' }
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with: { node-version: 24 }
       - name: Đúng bản vừa dựng, đủ mọi tệp, còn chính sách kết nối, kho nến đọc được

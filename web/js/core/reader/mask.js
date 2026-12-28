@@ -258,12 +258,30 @@ export function candleBand(m) {
   /** @type {MaskBand[]} */
   const bands = [];
   const gap = Math.max(2, Math.round(m.h * 0.006));
+  /** Mấy hàng [a, b) này không có màu nến chỉ vì bị một vạch ngang dày hay một ô nhãn che: có một hình bẹt, đều một màu, phủ trọn các hàng ấy, mà ngay trên và ngay dưới nó vẫn là nến.
+   * Cột khối lượng thì đứng chứ không bẹt. @param {number} a @param {number} b */
+  const veiled = (a, b) => {
+    const { w, lab, ink } = m, mid = (a + b) >> 1;
+    /** @param {number} x */
+    const full = x => { for (let y = a; y < b; y++) if (/** @type {number} */ (ink[y * w + x]) < 80) return false; return true; };
+    /** Hàng y, từ cột x tới cột e, phần lớn đậm đúng bằng tone. @param {number} x @param {number} e @param {number} y @param {number} tone */
+    const same = (x, e, y, tone) => { let n = 0; if (y >= 0 && y < m.h) for (let q = x; q < e; q++) if (Math.abs(/** @type {number} */ (ink[y * w + q]) - tone) <= 16) n++; return n > (e - x) / 2; };
+    /** Có nến ở hàng y và hai hàng kế theo chiều step, ngay trên hay dưới hình, hoặc lệch sang bên một chút. @param {number} x @param {number} e @param {number} y @param {number} step */
+    const candle = (x, e, y, step) => { const near = (e - x) >> 1; for (let q = Math.max(0, x - near); q < Math.min(w, e + near); q++) if (lab[y * w + q] && lab[(y + step) * w + q] && lab[(y + 2 * step) * w + q]) return true; return false; };
+    for (let next = 0; next < w;) {
+      const x = next; let e = x; while (e < w && full(e)) e++;
+      next = e + 1; if (e - x <= 3) continue;
+      const tone = median(Array.from(ink.subarray(mid * w + x, mid * w + e))); let top = mid, foot = mid; while (same(x, e, top - 1, tone)) top--; while (same(x, e, foot + 1, tone)) foot++;
+      if (top <= a + 1 && foot >= b - 2 && foot - top < e - x && candle(x, e, top - 2, -1) && candle(x, e, foot + 2, 1)) return true; // hàng sát mép hình thì nhoè, nên bỏ qua một hàng rồi mới nhìn
+    }
+    return false;
+  };
   /** @type {MaskBand | null} */
   let cur = null;
   for (let y = 0, empty = gap; y < m.h; y++) {
     const ry = /** @type {number} */ (rows[y]);
     if (!ry) { empty++; continue; }
-    if (empty >= gap || !cur) { cur = { y0: y, y1: y, n: 0, parts: 0, volume: false }; bands.push(cur); }
+    if (!cur || (empty >= gap && !veiled(y - empty, y))) { cur = { y0: y, y1: y, n: 0, parts: 0, volume: false }; bands.push(cur); }
     cur.y1 = y; cur.n += ry; empty = 0; own[y] = bands.length - 1;
   }
   /** @param {Uint32Array} tally @param {number} q */
