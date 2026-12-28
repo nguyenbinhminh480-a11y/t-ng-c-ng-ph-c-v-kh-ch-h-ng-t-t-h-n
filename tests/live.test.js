@@ -255,7 +255,7 @@ test('kho nến: nến đang chạy nằm cuối, không lẫn vào nến đã �
 
 test('tìm bằng mẫu trực tiếp: ra đúng đoạn lịch sử giống hệt, không ra chính mẫu', async () => {
   // Cho nến ETH 5 phút vừa rồi có hình y hệt một đoạn BTC 4 giờ năm 2021, chỉ khác mức giá.
-  const B = stores.BTC, at = B.indexOf('4h', Date.UTC(2021, 3, 14)), src = await B.range('4h', at, 40), last = site.slot('ETH', '5m', site.now());
+  const B = stores.BTC, at = B.slot('4h', Date.UTC(2021, 3, 14)), src = await B.range('4h', at, 40), last = site.slot('ETH', '5m', site.now());
   site.paint['ETH/5m'] = { from: last - 40, px: [...src.px].map(v => v / 4000) };
   const f = new Feed(stores.ETH, '5m'); await f.poll();
   const sample = f.rows.slice(-40).flatMap(r => r.px), before = f.rows.at(-40).t;

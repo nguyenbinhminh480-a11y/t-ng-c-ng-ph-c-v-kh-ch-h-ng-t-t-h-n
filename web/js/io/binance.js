@@ -9,6 +9,8 @@ const SLOW = 8000;
 const REST = 60000;
 const MAX_REST = 300_000;
 const SETTLE = 1000;
+// Nến vừa đóng còn được sàn sửa thêm: đo ngày 28/12/2026 thì giá đổi muộn nhất ở giây thứ 5,8 sau giờ đóng. Lấy sau mốc này thì là số chốt; tools/build.py cũng chờ từng ấy.
+export const FINAL_MS = 60_000;
 const FIELDS = 7;
 const DIGITS = 12;
 

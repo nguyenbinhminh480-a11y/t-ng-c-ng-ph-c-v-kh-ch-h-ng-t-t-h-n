@@ -36,7 +36,7 @@ Cột "Loại" theo STRIDE: **G**iả mạo, **S**ửa lén, **C**hối bỏ, **
 |---|---|---|---|
 | Nến vô lý, nến của giờ khác | S | Kiểm từng nến trong `web/js/io/binance.js`, sai một nến là bỏ cả lượt và nói ra | `sàn trả về nến vô lý: báo lỗi` |
 | Sàn treo hay bảo hỏi chậm lại | N | Bỏ sau 8 giây, giãn nhịp dần, bị 418/429 thì cả trang và các tab nghỉ hẳn một phút | `nhịp hỏi: đều 2 giây`, `sàn bảo hỏi chậm lại thì cả trang ngừng hỏi` |
-| Nhiều tab hỏi dồn, bị sàn chặn | N | Các tab chia nhau hỏi qua Web Locks và BroadcastChannel | `hai tab cùng cần một dãy nến` |
+| Hỏi dồn quá nhiều, bị sàn chặn | N | Các tab chia nhau hỏi qua Web Locks và BroadcastChannel; lượt tìm chỉ hỏi dãy có thể có gì mới, số lời gọi một ngày có trần trong `tests/moc.json` | `hai tab cùng cần một dãy nến`, `288 lượt tìm trên 65 dãy hỏi sàn không quá mốc` |
 
 ## 3. Máy chủ tĩnh trả về
 

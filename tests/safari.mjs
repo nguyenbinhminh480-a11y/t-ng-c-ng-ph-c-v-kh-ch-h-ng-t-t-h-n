@@ -41,12 +41,20 @@ async function insist(what, f, ms) {
 
 const host = await new site.Host(await site.publish()).open();
 let id, held = false; // held: ngón tay còn trên màn, trình điều khiển không trả lời nữa
+const go = (path, body = {}, limit = undefined) => call('POST', `/session/${id}${path}`, body, limit), run = (f, ...args) => go('/execute/sync', { script: `return (${f}).apply(null, arguments)`, args });
 try {
   // Bật trình điều khiển trước, vì lúc iPhone giả lập vừa bật xong thì máy bận rất lâu.
   await insist('trình điều khiển đã sẵn sàng', () => call('GET', '/status'), 120000); const udid = KIND === 'iphone' ? phone() : null;
   ({ sessionId: id } = await insist('đã nối được với Safari', () => call('POST', '/session', { capabilities: { alwaysMatch: { browserName: 'Safari', ...(udid ? { platformName: 'iOS', 'safari:useSimulator': true, 'safari:deviceUDID': udid } : {}) } } }), 300000));
-  const go = (path, body = {}, limit = undefined) => call('POST', `/session/${id}${path}`, body, limit), run = (f, ...args) => go('/execute/sync', { script: `return (${f}).apply(null, arguments)`, args });
-  const until = async (what, f, ms = 90000) => { const t = Date.now(); for (;;) { const v = await run(f).catch(e => { if (Date.now() - t > ms) throw e; }); if (v) { log(`${what} (${((Date.now() - t) / 1000).toFixed(1)} giây)`); return v; } if (Date.now() - t > ms) throw new Error(`chờ mãi không thấy: ${what}. Trang đang ghi: ${await run(() => document.body.innerText.slice(0, 1500))}`); await pause(100); } };
+  // Hỏi trang 100 mili giây một lần. Một câu hỏi mà lâu mới có lời đáp là trang đứng im: mã của nó, hay lời gọi sang tiến trình khác của Safari, đang chiếm luồng chính.
+  const until = async (what, f, ms = 90000) => {
+    const t = Date.now(), sec = ms => (ms / 1000).toFixed(1); let still = 0;
+    for (;;) {
+      const asked = Date.now(), v = await run(f).catch(e => { if (Date.now() - t > ms) throw e; }); still = Math.max(still, Date.now() - asked);
+      if (v) { log(`${what} (${sec(Date.now() - t)} giây${still > 1000 ? `, có lúc trang đứng im ${sec(still)} giây` : ''})`); return v; }
+      if (Date.now() - t > ms) throw new Error(`chờ mãi không thấy: ${what}. Trang đang ghi: ${await run(() => document.body.innerText.slice(0, 1500))}`); await pause(100);
+    }
+  };
   const press = id => run(id => { document.getElementById(id).click(); }, id);
   // Khoá chỉ nằm trong bộ nhớ nên lần mở nào cũng phải đăng nhập. iPhone thấy một ô mật khẩu có chữ được gửi đi thì lần mở trang kế tiếp hiện bảng "Save Password?" ngay giữa màn hình,
   // và cú vuốt sau đó trúng cái bảng chứ không trúng trang. Bảng đó của iPhone, trình điều khiển không đóng được. Đổi ô thành ô chữ thường cũng không tránh được, vì Safari nhớ ô nào từng là ô mật khẩu.
@@ -109,11 +117,14 @@ try {
     const [x, y] = await spot('#hits canvas'), before = shoot(udid), k = before.w / await run(() => innerWidth); let after = before, far = 0; await heard();
     // Cả cú vuốt mà chỉ một lần dời thì trang không trôi: iPhone dùng lần dời đầu để nhận ra đây là cú cuộn, từ lần sau mới cuộn theo tay.
     held = true; const path = Array.from({ length: 9 }, (_, k) => [x + k, y - 20 * k]), done = await act(stroke(path, 40), 30000).then(() => 'xong', e => e.message); log(`vuốt dọc trên hình từ ${x},${y} đi 8,-160 qua tám bước: ${done}`);
-    for (const t = Date.now(); far < 80 && Date.now() - t < 20000;) { after = shoot(udid); const s = slide(before, after); far = s.by / k; log(`màn hình đã trôi ${far.toFixed(1)}, chỗ khớp nhất còn lệch ${s.off.toFixed(2)} mức sáng, đứng yên thì lệch ${s.still.toFixed(2)}`); }
+    for (const t = Date.now(); far < 80 && Date.now() - t < 20000;) { after = shoot(udid); const s = slide(before, after); far = s.off < s.still / 2 ? s.by / k : 0; log(`màn hình đã trôi ${(s.by / k).toFixed(1)}, chỗ khớp nhất còn lệch ${s.off.toFixed(2)} mức sáng, đứng yên thì lệch ${s.still.toFixed(2)}`); }
     log(`màn hình trước và sau khi vuốt:\n${small(before)}\n${small(after)}`);
     const told = () => `đã cuộn ${Math.round(scrollY)}, nhận được ${window.seen.join(' | ')}`;
     log(`trang tự ghi: ${await go('/execute/sync', { script: `return (${told})()`, args: [] }, 30000).then(v => { held = false; return v; }, e => e.message)}`);
     assert.ok(far >= 80, `vuốt dọc 160 trên hình kết quả mà trang trôi ${far.toFixed(1)}`);
   }
   log(`ĐẠT trên ${KIND}`);
-} catch (e) { console.log(`HỎNG trên ${KIND}: ${e.stack}${e.cause ? `\nvì: ${e.cause.stack ?? e.cause}` : ''}`); process.exitCode = 1; } finally { if (id && !held) await call('DELETE', `/session/${id}`).catch(() => {}); driver?.kill(); site.close(); }
+} catch (e) {
+  console.log(`HỎNG trên ${KIND}: ${e.stack}${e.cause ? `\nvì: ${e.cause.stack ?? e.cause}` : ''}`); process.exitCode = 1;
+  if (id && !held) await run(site.told).then(() => pause(1000)).then(() => run(() => window.told)).then(v => console.log(`sổ ghi của trang, mới nhất đứng đầu:\n${v}`), e => console.log(`không đọc được sổ ghi của trang: ${e.message}`));
+} finally { if (id && !held) await call('DELETE', `/session/${id}`).catch(() => {}); driver?.kill(); site.close(); }

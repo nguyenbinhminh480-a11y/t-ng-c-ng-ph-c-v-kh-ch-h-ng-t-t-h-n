@@ -26,6 +26,8 @@ ui/ (20 tệp)  ──►  service/ (9 tệp)  ──►  io/ (12 tệp)  ──
 5. **Không thêm thư viện, bước dựng lúc phát triển hay máy chủ** khi chưa có phép đo chứng minh cần thiết.
 6. **Mốc `tests/moc.json` chỉ được tốt lên:** không nới trần chất lượng ảnh hay ngân sách hiệu năng 4 trụ cột, không tắt bài kiểm.
 
+**Nến nối từ sàn đi qua một cửa.** Lượt tìm chỉ gọi `Store.catchUp()` (`web/js/service/store.js`), nơi duy nhất quyết định dãy nào khỏi hỏi sàn: đã so giờ với sàn, đủ nến đóng tới lúc này, và nến cuối là số chốt (`FINAL_MS` trong `web/js/io/binance.js`). Đủ số nến mà chưa phải số chốt thì vẫn phải hỏi. Trọng tài là `tests/asks.test.js`: cách hỏi ít phải ra đúng nến và đúng 20 đoạn như cách hỏi đủ, với trần 3.453 lời gọi một ngày trong `tests/moc.json`.
+
 ## 3. Chuỗi công cụ nghiêm ngặt 2026 & Cổng CI
 
 Mọi thay đổi đều đi qua một cửa duy nhất `tools/check.mjs`, khóa cứng trong `.github/workflows/check.yml` (chạy trên mọi PR, `workflow_dispatch`, và qua `.github/workflows/pages.yml` trên mọi `push` vào `main`).
