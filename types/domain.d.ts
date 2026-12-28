@@ -319,6 +319,7 @@ interface StoreTailState {
   job: Promise<void> | null;
   past: Promise<void> | null;
   kept: number;
+  asked: number;
   readonly closedCount?: number;
   readonly totalCount?: number;
 }
@@ -391,7 +392,6 @@ interface StoreLike {
   size(tf: string): number;
   timeOf(tf: string, i: number): number;
   slot(tf: string, ms: number): number;
-  indexOf(tf: string, ms: number): number;
   source(tf: string, i: number): string;
   url(tf: string, b: number): string;
   bytes(tf: string): number;
@@ -401,6 +401,7 @@ interface StoreLike {
   range(tf: string, i: number, n: number, signal?: AbortSignal): Promise<StoreRange>;
   sessions(ms: number, signal?: AbortSignal): Promise<EightSessions | null>;
   refresh(tf: string, wait?: number): Promise<void>;
+  catchUp(tf: string, wait: number, running: boolean): Promise<boolean>;
   read(tf: string, got: RawKlinesResponse): KlineRow[];
   recall(tf: string): Promise<void>;
   jobs(tf: string, tfs?: string[]): ScanJobSpec[];
@@ -710,7 +711,10 @@ interface SearchOptions {
 interface SearchResult {
   hits: SearchHit[];
   facts: ContextFacts | null;
+  /** số dãy hỏi sàn không được */
   stale: number;
+  /** số dãy khỏi hỏi sàn vì chưa thể có gì mới */
+  spared: number;
   total: number;
   spent: Record<string, number>;
   fast?: boolean | undefined;

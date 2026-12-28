@@ -392,7 +392,7 @@ test('core/engine: trích xuất vector đặc trưng bất biến tỷ lệ, ki
 
   const fakeStore = {
     asset: 'BTC', block: 100, overlap: 10, built: 1, shelf: null,
-    refresh: async () => {},
+    catchUp: async () => true,
     jobs: () => [],
     slot: () => 10, count: () => 10, size: () => 10, tf: {},
   };

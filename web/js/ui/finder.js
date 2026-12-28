@@ -121,6 +121,7 @@ export class Finder {
         spent: result.spent,
         fast: result.fast,
         stale: result.stale,
+        spared: result.spared,
       });
       if (asked && matchMedia('(max-width:960px)').matches) {
         const behavior = matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth';

@@ -57,6 +57,7 @@ export class TailBuffer {
   /** @type {Promise<void> | null} */ job = null;
   /** @type {Promise<void> | null} */ past = null;
   kept = 0;
+  asked = -Infinity; // giờ sàn của lần hỏi gần nhất, nếu câu trả lời có cả nến mở sau nến đóng cuối cùng
 
   get closedCount() { return this.idle.length; }
   get totalCount() { return this.idle.length + (this.form ? 1 : 0); }
@@ -79,6 +80,7 @@ export class TailBuffer {
   /** @param {number} index @param {OhlcTuple} ohlc @param {number} idleFlag */
   setClosed(index, ohlc, idleFlag) {
     const base = STRIDE * index;
+    if (index < this.kept && (this.idle[index] !== idleFlag || ohlc.some((v, k) => v !== this.px[base + k]))) this.kept = index; // sàn sửa nến đã cất: phải cất lại
     this.px[base + OPEN] = ohlc[OPEN];
     this.px[base + HIGH] = ohlc[HIGH];
     this.px[base + LOW] = ohlc[LOW];
