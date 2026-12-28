@@ -23,7 +23,7 @@ python3 -m http.server 8000 -d web     # mở trang
 | Đọc nến từ ảnh | `web/js/core/reader.js` ghép các bước trong `web/js/core/reader/` |
 | Nén nến (đọc và mô tả định dạng; nén); gộp khung nhỏ thành khung lớn | `web/js/core/codec.js`, `tools/codec.mjs`; `web/js/core/frame.js` |
 | Mạng, sàn, nơi lưu trên máy | `web/js/io/`, mỗi tệp một thứ |
-| Kho nến: nối nến mới, tự lành khi lệch bản | `web/js/service/store.js` |
+| Kho nến: nối nến mới, khi nào phải hỏi sàn (`catchUp`), tự lành khi lệch bản | `web/js/service/store.js` |
 | Một lượt tìm | `web/js/service/search.js` → `web/js/service/pool.js` → `web/js/worker.js` → `web/js/service/jobs.js` |
 | Nến đang chạy | `web/js/service/live.js` |
 | Giao diện: `web/js/main.js` nối các tầng, `web/js/ui/match-screen.js` nối các phần của màn hình | hai nguồn mẫu `web/js/ui/live-sample.js`, `web/js/ui/photo-sample.js`; phạm vi `web/js/ui/scope.js`; lượt tìm `web/js/ui/finder.js`; kết quả `web/js/ui/results.js`; dùng chung `web/js/ui/dom.js` |

@@ -95,7 +95,7 @@ async function both(lean, full, why, how) {
 const MOMENT = (h, m = 0, ms = 1300) => DAWN + h * HOUR + m * MIN + ms;
 const pair = async () => [await open(false), await open(true)];
 
-test('một ngày ở khung 5 phút, đúng ngày nhiều nến đóng nhất: 288 lượt tìm trên 65 dãy hỏi sàn không quá mốc, mà nến giữ được y như hỏi đủ', async () => {
+test('một ngày ở khung 5 phút, đúng ngày nhiều nến đóng nhất: 288 lượt tìm trên 65 dãy hỏi sàn không quá mốc, mà nến giữ được y như hỏi đủ', async t => {
   const [lean, full] = await pair(), most = JSON.parse(readFileSync(new URL('moc.json', import.meta.url)))['lượt tìm']['trần lời gọi sàn trong một ngày, khung 5 phút'];
   let few = 0, many = 0;
   for (let k = 0; k < 288; k++) {
@@ -104,7 +104,7 @@ test('một ngày ở khung 5 phút, đúng ngày nhiều nến đóng nhất: 2
     same(lean, full, `lượt ${k}`);
   }
   same(lean, full, 'cuối ngày', Infinity);
-  assert.equal(many, 288 * 65);
+  t.diagnostic(`${few} lời gọi, hỏi đủ thì ${many}`); assert.equal(many, 288 * 65);
   assert.ok(few <= most, `${few} lời gọi, trần là ${most}`);
 });
 
