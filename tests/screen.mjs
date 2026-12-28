@@ -38,13 +38,13 @@ export function shoot(udid) {
 const gist = ({ w, h, light }) => Array.from({ length: h }, (_, y) => Array.from({ length: CELLS }, (_, c) => {
   let sum = 0; const from = Math.floor(c * w / CELLS), to = Math.floor((c + 1) * w / CELLS); for (let x = from; x < to; x++) sum += light[y * w + x]; return sum / (to - from);
 }));
-/** Phần giữa màn hình đã trôi lên bao nhiêu điểm ảnh từ ảnh a sang ảnh b, số âm là trôi xuống. off: chỗ khớp nhất còn lệch bao nhiêu mức sáng, still: đứng yên thì lệch bao nhiêu. */
+/** Màn hình đã trôi lên bao nhiêu điểm ảnh từ ảnh a sang ảnh b, số âm là trôi xuống. off: chỗ khớp nhất còn lệch bao nhiêu mức sáng, still: đứng yên thì lệch bao nhiêu. Chỗ khớp nhất chỉ là chỗ thật khi off nhỏ hẳn so với still: hai ảnh chẳng liên quan gì thì vẫn có một chỗ khớp nhất. */
 export function slide(a, b) {
-  const A = gist(a), B = gist(b), from = Math.round(a.h * 0.3), to = Math.round(a.h * 0.85), rows = [];
+  const A = gist(a), B = gist(b), from = Math.round(a.h * 0.07), to = Math.round(a.h * 0.88), rows = []; // bỏ thanh giờ ở trên và thanh địa chỉ ở dưới
   for (let y = from; y < to; y += 2) if (Math.max(...A[y]) - Math.min(...A[y]) > 8) rows.push(y); // hàng có chữ hay nến; hàng trống thì trôi đi đâu cũng khớp
-  const miss = by => { let sum = 0, n = 0; for (const y of rows) if (B[y - by]) { n++; for (let c = 0; c < CELLS; c++) sum += Math.abs(A[y][c] - B[y - by][c]); } return n > rows.length / 2 ? sum / n / CELLS : Infinity; };
+  const miss = by => { let sum = 0, n = 0; for (const y of rows) if (y - by >= from && y - by < to) { n++; for (let c = 0; c < CELLS; c++) sum += Math.abs(A[y][c] - B[y - by][c]); } return n > rows.length / 8 ? sum / n / CELLS : Infinity; }; // cú vuốt nhanh trôi theo đà cả hơn nửa màn hình, nên phần còn thấy ở cả hai ảnh có thể chỉ là một mẩu
   let best = 0, off = miss(0); const still = off;
-  for (let by = Math.round(-a.h * 0.4); by <= a.h * 0.6; by++) { const t = miss(by); if (t < off) { off = t; best = by; } }
+  for (let by = from - to; by <= to - from; by++) { const t = miss(by); if (t < off) { off = t; best = by; } }
   return { by: best, off, still };
 }
 
