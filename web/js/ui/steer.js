@@ -1,6 +1,6 @@
 // Dời một khung nhìn (view.js) bằng mọi cách quen tay: vuốt hoặc kéo, nhấc tay thì trôi thêm theo đà; chụm hai ngón, hoặc giữ Ctrl rồi lăn chuột, để phóng;
 // lăn ngang; phím mũi tên, cộng, trừ; chạm dải thu nhỏ dưới đáy để nhảy; chạm hai lần để xem trọn. Vuốt dọc vẫn là cuộn trang: touch-action trong style.css giao hướng đó cho trình duyệt.
-import { slop, track, WAY } from './dom.js';
+import { holdPointer, slop, track, WAY } from './dom.js';
 
 const COAST = 325, REST = 60, TWICE = 320; // mili giây: đà tắt dần trong chừng này; đứng tay chừng này rồi mới nhấc thì không trôi; hai lần chạm liền nhau
 const FASTEST = 4; // điểm mỗi mili giây
@@ -56,7 +56,7 @@ export function steer(el, view, { foot, paint, ends = false, signal }) {
     const low = view.part < 1 && y0 > box.height - foot, middle = (view.left + view.vis / 2 - view.from) / (view.to - view.from) * box.width;
     const hold = Math.abs(x0 - middle) * 2 < view.part * box.width ? x0 - middle : 0; // cầm trúng ô sáng thì giữ nguyên chỗ cầm
     for (const f of fingers.values()) f.alone = false;
-    glide = null; fingers.set(e.pointerId, me); canvas.setPointerCapture(e.pointerId);
+    glide = null; fingers.set(e.pointerId, me); holdPointer(canvas, e.pointerId);
     track(el, e, m => {
       if (signal?.aborted) return;
       const x = m.clientX - box.left, y = m.clientY - box.top, t = performance.now(), other = [...fingers.values()].find(f => f !== me);

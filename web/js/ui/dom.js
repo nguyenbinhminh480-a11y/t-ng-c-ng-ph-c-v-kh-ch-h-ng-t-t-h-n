@@ -111,6 +111,10 @@ export function track(el, { pointerId, pointerType, clientX, clientY }, move, do
   on('pointerup', () => { off.abort(); done(far ? 'drag' : 'tap'); });
   on('pointercancel', () => { off.abort(); done('cancel'); });
 }
+/** Giữ con trỏ an toàn, bỏ qua khi con trỏ đã huỷ hoặc sự kiện tổng hợp. @param {Element} el @param {number} id */
+export const holdPointer = (el, id) => {
+  try { el.setPointerCapture?.(id); } catch { /* con trỏ đã huỷ hoặc không còn hoạt động */ }
+};
 /** @type {Record<string, readonly [number, number]>} */
 export const WAY = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 
