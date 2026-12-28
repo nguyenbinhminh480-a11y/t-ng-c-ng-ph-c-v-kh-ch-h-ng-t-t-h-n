@@ -7,6 +7,7 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node
 import os from 'node:os';
 import path from 'node:path';
 import { assertDistBudgets, buildWeb, BUILD_TARGET, formatBudgetSummaryMarkdown } from '../tools/build-web.mjs';
+import { auditKernelSource, FLAGS as KERNEL_FLAGS, SOURCE as KERNEL_SOURCE } from '../tools/kernel/build.mjs';
 import { CSP, stamp } from '../tools/stamp.mjs';
 import { PROJECTS } from '../tools/typecheck.mjs';
 import { ReadError } from '../web/js/core/reader.js';
@@ -107,6 +108,13 @@ test('cấu hình Oxlint và Ruff tách biệt env, bật đầy đủ danh mụ
   for (const rule of ['eqeqeq', 'no-eq-null', 'no-useless-assignment', 'no-loop-func', 'guard-for-in', 'prefer-const', 'typescript/ban-ts-comment', 'typescript/no-explicit-any', 'unicorn/no-abusive-eslint-disable', 'unicorn/custom-error-definition', 'unicorn/prefer-number-properties']) {
     assert.ok(oxlint.rules[rule], `.oxlintrc.json thiếu luật nghiêm ngặt ${rule}`);
   }
+  const coreIsolationOverride = oxlint.overrides.find(o => o.files.length === 1 && o.files[0] === 'web/js/core/**');
+  assert.equal(coreIsolationOverride?.env?.browser, false, '.oxlintrc.json phải tắt env browser cho tầng thuần web/js/core/**');
+  assert.deepEqual(
+    Object.keys(coreIsolationOverride?.globals ?? {}).sort(),
+    ['Blob', 'DecompressionStream', 'Response', 'WebAssembly', 'atob', 'btoa'],
+    '.oxlintrc.json chỉ được mở đúng 6 hàm thuần trong types/core.d.ts cho web/js/core/**',
+  );
   const webSecurityOverride = oxlint.overrides.find(o => o.files.includes('web/js/**') && o.files.includes('web/sw.js') && o.rules?.['no-restricted-properties']);
   assert.ok(webSecurityOverride, '.oxlintrc.json phải cấm XSS sink qua no-restricted-properties cho cả web/js/** và web/sw.js');
   assert.equal(webSecurityOverride.rules['import/no-nodejs-modules'], 'error', '.oxlintrc.json phải cấm import node:* trong mã trình duyệt');
@@ -129,7 +137,7 @@ test('cấu hình Oxlint và Ruff tách biệt env, bật đầy đủ danh mụ
   assert.equal(err.name, 'ReadError', 'ReadError phải đặt đúng thuộc tính name = "ReadError"');
 });
 
-test('không có đường tắt né kiểm tra (@ts-*, any, disable, noqa, nosec) trong web/, tools/, types/ và tests/', () => {
+test('không có đường tắt né kiểm tra đa ngôn ngữ (@ts-*, any, disable, noqa, nosec, pragma/NOLINT, Rust allow) trong mã nguồn', () => {
   const jsTargets = [
     ...walk(at('web/js')).filter(f => f.endsWith('.js')),
     at('web/sw.js'),
@@ -142,14 +150,21 @@ test('không có đường tắt né kiểm tra (@ts-*, any, disable, noqa, nose
     ...walk(at('tools')).filter(f => f.endsWith('.py')),
     ...walk(at('tests')).filter(f => f.endsWith('.py')),
   ];
+  const nativeTargets = ['tools', 'crates', 'native']
+    .filter(d => existsSync(at(d)))
+    .flatMap(d => walk(at(d)))
+    .filter(f => /\.(?:c|cc|cpp|cxx|h|hpp|rs)$/.test(f));
   assert.ok(jsTargets.length >= 66);
   assert.ok(testJsTargets.length >= 25);
   assert.ok(pyTargets.length >= 6);
+  assert.ok(nativeTargets.some(f => f.endsWith(`${path.sep}scan.c`)), 'phải bao phủ mã nguồn C nhân WASM tools/kernel/scan.c');
 
   const bypasses = [];
   const forbiddenJs = /@ts-(?:ignore|expect-error|nocheck)\b|eslint-disable|oxlint-disable|@(?:type|param|returns|typedef)\s*\{[^}]*\bany\b[^}]*\}|:\s*any\b|\bas\s+any\b|<any>|\bany\[\]/;
   const forbiddenTestJs = /(?:\/\/|\/\*)\s*(?:@ts-(?:ignore|expect-error|nocheck)\b|eslint-disable|oxlint-disable)/;
   const forbiddenPy = /#\s*(?:noqa|type:\s*ignore|nosec)\b/i;
+  const forbiddenC = /#\s*pragma\s+(?:clang|GCC)\s+diagnostic\s+ignored\b|\b(?:NOLINT(?:NEXTLINE|BEGIN|END)?|cppcheck-suppress)\b/;
+  const forbiddenRust = /#!?\[allow\([^)]*(?:warnings|clippy::|unsafe_code|dead_code|unused)/;
   for (const abs of jsTargets) {
     if (forbiddenJs.test(readFileSync(abs, 'utf8'))) bypasses.push(path.relative(ROOT, abs));
   }
@@ -159,7 +174,58 @@ test('không có đường tắt né kiểm tra (@ts-*, any, disable, noqa, nose
   for (const abs of pyTargets) {
     if (forbiddenPy.test(readFileSync(abs, 'utf8'))) bypasses.push(path.relative(ROOT, abs));
   }
+  for (const abs of nativeTargets) {
+    const src = readFileSync(abs, 'utf8');
+    if (abs.endsWith('.rs') ? forbiddenRust.test(src) : forbiddenC.test(src)) bypasses.push(path.relative(ROOT, abs));
+  }
   assert.deepEqual(bypasses, []);
+});
+
+test('nhân C WebAssembly SIMD (tools/kernel/scan.c) khóa chuẩn gnu17, cờ cảnh báo nghiêm ngặt, cổng SAST fail-closed và CI push/PR', () => {
+  for (const flag of [
+    '--target=wasm32',
+    '-std=gnu17',
+    '-O2',
+    '-msimd128',
+    '-nostdlib',
+    '-ffreestanding',
+    '-fno-math-errno',
+    '-Wall',
+    '-Wextra',
+    '-Werror',
+    '-Wundef',
+    '-Wstrict-prototypes',
+    '-Wimplicit-fallthrough',
+    '-Wformat=2',
+    '-Wwrite-strings',
+    '-Wl,--no-entry',
+    '-Wl,--strip-all',
+    '-Wl,-z,stack-size=16384',
+  ]) {
+    assert.ok(KERNEL_FLAGS.includes(flag), `tools/kernel/build.mjs thiếu cờ C nghiêm ngặt ${flag}`);
+  }
+  const scanSrc = readFileSync(KERNEL_SOURCE, 'utf8');
+  assert.doesNotThrow(() => auditKernelSource(scanSrc));
+  const auditOut = execFileSync(process.execPath, [at('tools/kernel/build.mjs'), '--audit'], { cwd: ROOT, encoding: 'utf8' });
+  assert.match(auditOut, /SAST C đạt:/);
+
+  for (const badBypass of [
+    '#pragma clang diagnostic ignored "-Wshadow"',
+    '#pragma GCC diagnostic ignored "-Wall"',
+    'int x = 1; // NOLINT',
+    '/* cppcheck-suppress uninitvar */',
+  ]) {
+    assert.throws(() => auditKernelSource(badBypass), /né kiểm tra C bị cấm/);
+  }
+  for (const badSink of ['void f(void) { malloc(16); }', 'void f(char *a) { strcpy(a, "x"); }', 'void f(void) { system("id"); }', 'void f(void) { __asm__("nop"); }']) {
+    assert.throws(() => auditKernelSource(badSink), /lời gọi C không an toàn/);
+  }
+  assert.doesNotThrow(() => auditKernelSource('// comment mentions malloc(16) and system("x")\nint ok(void) { return 0; }'));
+
+  const checkYml = readFileSync(at('.github/workflows/check.yml'), 'utf8');
+  assert.match(checkYml, /^ {2}push: \{ branches-ignore: \[main\] \}$/m, 'check.yml phải chạy trên mọi push nhánh phụ (nhánh main đã chạy qua pages.yml)');
+  assert.match(checkYml, /^ {2}pull_request:$/m, 'check.yml phải chạy trên mọi pull_request');
+  assert.match(checkYml, /nguon:[\s\S]*actions\/setup-node@[\da-f]{40} # v\d+[\s\S]*node-version: 24/, 'job nguon phải ghim Node 24 đồng nhất');
 });
 
 test('bản đóng gói esbuild tất định từng byte, UTF-8 gọn, tách gói tải lười, đủ source map tách rời và tương thích đóng dấu CSP/SW', async () => {
