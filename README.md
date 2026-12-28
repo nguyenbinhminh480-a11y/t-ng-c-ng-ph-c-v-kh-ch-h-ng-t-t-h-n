@@ -23,9 +23,9 @@ npm run dev                             # rồi mở http://localhost:3000
 ### Nến trực tiếp
 
 - Trình duyệt hỏi thẳng Binance 2 giây một lần, bằng nhịp sàn đẩy nến, không qua máy chủ nào khác. Mạng của bạn phải mở được `data-api.binance.vision`.
-- Chỉ chạy khi trang đang hiện trên màn hình. Chuyển sang tab khác thì trang nghỉ, quay lại thì lấy bù ngay những nến đã lỡ. Trang không gửi được thông báo khi đã đóng.
 - Mỗi lượt tìm chỉ hỏi sàn những khung có thể có gì mới: khung vừa đóng nến, và nến đóng chưa lâu mà sàn còn có thể sửa số. Tìm trên cả 5 đồng từ khung 5 phút trở lên, mỗi nến 5 phút một lượt, thì ngày nhiều nến đóng nhất hết 3.453 lời gọi thay vì 18.720, mà nến và 20 đoạn vẫn y như khi hỏi lại tất cả. Mẫu từ ảnh thì luôn hỏi lại tất cả, vì cây cuối trong ảnh có thể là nến đang chạy.
 - Sàn còn sửa giá trong vài giây sau khi nến đóng. Giá đổi thì đó đã là một mẫu khác, và trang tự tìm lại; khoảng 1 trong 20 nến gặp chuyện này.
+- Chỉ chạy khi trang đang hiện trên màn hình. Chuyển sang tab khác thì trang nghỉ, quay lại thì lấy bù ngay những nến đã lỡ. Trang không gửi được thông báo khi đã đóng.
 - Mất mạng thì trang tự thử lại. Nếu không gọi được Binance ngay từ đầu, mẫu lấy từ nến mới nhất trong kho và trang ghi rõ điều đó.
 - Mẫu chỉ gồm nến đã đóng, và không bao giờ được so với chính nó.
 - Mở nhiều tab cùng lúc thì chỉ một tab hỏi sàn, các tab kia nghe theo.
