@@ -97,7 +97,6 @@ try {
     const press = await run(() => { const [down, up] = ['down', 'up'].map(kind => Number(window.seen.findLast(s => s.startsWith(`${kind} `))?.split(' lúc ')[1])); return Math.round(up - down); }); log(`chạm ${sel}, tay ở trên màn ${press} mili giây. Trang nhận được: ${await heard()}`);
     if (!hit && press > LONG && left > 1) await tap(sel, left - 1);
   }, scrolled = () => run(() => Math.round(scrollY));
-  if (process.env.DO_HOA) { await (await import('./safari-do.mjs')).default({ call, go, run, insist, until, press, ready, watch, drag, tap, hits, log, pause, use: v => { id = v; }, now: () => id }); log('dò xong'); await call('DELETE', `/session/${id}`).catch(() => {}); driver?.kill(); site.close(); process.exit(0); } // TẠM, chỉ để dò
   await go('/url', { url: host.url }); log(await run(() => navigator.userAgent)); await watch(); await ready();
   await until('có nến trên chart', () => /\d/.test(document.getElementById('lv-num').textContent)); assert.equal(await run(() => document.getElementById('lv-now').hidden), true);
   await drag('#lv-chart', 120, 6); await until('vuốt ngang thì chart đi về quá khứ', () => !document.getElementById('lv-now').hidden, 10000); assert.equal(await scrolled(), 0, 'vuốt ngang mà trang cuộn');
