@@ -46,15 +46,15 @@ test('mốc thời gian và nến đầu tiên của kho', async () => {
 
 test('nến đã biết: ngày 17/08/2017 trở đi và tháng 09/2017 trên Binance', async () => {
   const s = await store();
-  const day = await s.range('1d', s.indexOf('1d', Date.UTC(2017, 7, 18)), 1);
+  const day = await s.range('1d', s.slot('1d', Date.UTC(2017, 7, 18)), 1);
   assert.equal(s.source('1d', day.i), 'Binance BTC/USDT');
   assert.equal(new Date(s.timeOf('1M', s.tf['1M'].binanceFrom)).toISOString(), '2017-09-01T00:00:00.000Z');
   assert.equal(s.source('1M', s.tf['1M'].binanceFrom - 1), 'Bitstamp BTC/USD');
-  for (const tf of Object.keys(s.tf)) for (const i of [0, 7, s.tf[tf].count - 1]) assert.equal(s.indexOf(tf, s.timeOf(tf, i)), i);
+  for (const tf of Object.keys(s.tf)) for (const i of [0, 7, s.tf[tf].count - 1]) assert.equal(s.slot(tf, s.timeOf(tf, i)), i);
 });
 
 test('nến đã biết của từng đồng: ngày niêm yết và đỉnh lịch sử trên Binance', async () => {
-  const all = await open(), at = async (a, tf, iso) => { const s = all[a], r = await s.range(tf, s.indexOf(tf, Date.parse(iso)), 1); return [...r.px].map(v => +(v / 10 ** s.digits).toFixed(4)); };
+  const all = await open(), at = async (a, tf, iso) => { const s = all[a], r = await s.range(tf, s.slot(tf, Date.parse(iso)), 1); return [...r.px].map(v => +(v / 10 ** s.digits).toFixed(4)); };
   for (const [a, first, px] of KNOWN.first) {
     assert.equal(new Date(all[a].timeOf('1m', 0)).toISOString(), first); assert.equal(all[a].source('1m', 0), `Binance ${a}/USDT`);
     assert.deepEqual(await at(a, '1d', first), px);
@@ -62,7 +62,7 @@ test('nến đã biết của từng đồng: ngày niêm yết và đỉnh lị
   for (const [a, day, high] of KNOWN.high) assert.equal((await at(a, '1d', day))[1], high);
   for (const [a, t, px] of KNOWN.minute) assert.deepEqual(await at(a, '1m', t), px); // sau khi sàn đổi bước giá
   // Lưới 3 ngày tính từ ngày niêm yết, nên SOL và LINK lệch pha với BTC.
-  for (const a of Object.keys(all)) for (const tf of Object.keys(all[a].tf)) for (const i of [0, 7, all[a].tf[tf].count - 1]) assert.equal(all[a].indexOf(tf, all[a].timeOf(tf, i)), i, `${a} ${tf}`);
+  for (const a of Object.keys(all)) for (const tf of Object.keys(all[a].tf)) for (const i of [0, 7, all[a].tf[tf].count - 1]) assert.equal(all[a].slot(tf, all[a].timeOf(tf, i)), i, `${a} ${tf}`);
   assert.equal(new Date(all.SOL.timeOf('3d', 0)).toISOString(), '2020-08-11T00:00:00.000Z');
 });
 
@@ -159,7 +159,7 @@ test('đọc nến thì việc mở tệp giao hết cho bên ngoài (trang giao
 test('mẫu cắt từ kho thật tìm lại đúng chỗ, hạng 1', async () => {
   const s = await store();
   for (const [tf, day] of [['4h', Date.UTC(2021, 3, 14)], ['1d', Date.UTC(2013, 10, 1)], ['1h', Date.UTC(2024, 2, 5)]]) {
-    const i = s.indexOf(tf, day), q = await s.range(tf, i, 30);
+    const i = s.slot(tf, day), q = await s.range(tf, i, 30);
     const job = s.jobs(tf).find(j => i >= j.first && i < j.first + (j.starts ?? Infinity));
     const blk = decode(await (await fetch(job.url)).arrayBuffer(), job.hash);
     const [hit] = scan(prepare(q.px), blk, job.starts ?? blk.n);
