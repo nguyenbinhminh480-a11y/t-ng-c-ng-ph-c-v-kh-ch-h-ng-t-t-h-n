@@ -52,8 +52,20 @@ function buildPlan(list, n, before, lead, shift, stand) {
   /** Mẫu trực tiếp chỉ so với nến đã đóng trước nó. Dãy đang thiếu nến thì dừng ở nến đóng cuối cùng nó có: nến đang chạy giữ từ lượt trước là số dở dang.
    * @param {SearchTarget} item */
   const stopAt = ({ store, tf }) => (before === undefined ? Infinity : Math.min(store.slot(tf, before), store.count(tf)) - n + 1);
-  const jobs = list.flatMap(({ store, tf }) => {
-    const tfs = list.filter(x => x.store === store).map(x => x.tf);
+  /** @type {Map<StoreLike, string[]>} */
+  const tfsByStore = new Map();
+  for (const { store, tf } of list) {
+    const arr = tfsByStore.get(store);
+    if (arr) arr.push(tf);
+    else tfsByStore.set(store, [tf]);
+  }
+  const feederJobs = [...tfsByStore].flatMap(([store, tfs]) => (
+    (typeof store.needs === 'function' ? store.needs(tfs) : [])
+      .filter(root => !tfs.includes(root))
+      .flatMap(root => store.jobs(root, tfs))
+  ));
+  const targetJobs = list.flatMap(({ store, tf }) => {
+    const tfs = tfsByStore.get(store) ?? [tf];
     const all = store.jobs(tf, tfs);
     const cutoff = stopAt({ store, tf });
     const { block, overlap } = store;
@@ -72,6 +84,7 @@ function buildPlan(list, n, before, lead, shift, stand) {
     }
     return all;
   });
+  const jobs = [...feederJobs, ...targetJobs];
 
   /** @type {JobGraph<ScanJobSpec, FoldRun>} */
   const graph = new JobGraph();
@@ -81,7 +94,7 @@ function buildPlan(list, n, before, lead, shift, stand) {
   const urls = [];
   let total = 0;
   for (const j of jobs) {
-    total += weight(j);
+    if (!j.feedOnly) total += weight(j);
     if (j.url) {
       roots.push(j);
       urls.push(j.url);
@@ -116,7 +129,8 @@ function findSeams(list, n, lead, shift, stopAt) {
     }
     const meta = store.tf[tf];
     if (!meta) return [];
-    return meta.blocks.slice(1).map((_, k) => {
+    const blockCount = Math.ceil(meta.count / block);
+    return Array.from({ length: Math.max(0, blockCount - 1) }, (_, k) => {
       const at = (k + 1) * block;
       return span(Math.min(at, at + overlap - n + 1), at + (lack ? lead : 0), at);
     });
@@ -217,17 +231,19 @@ async function once(stopped, list, pool, sample, onProgress, signal, { before, k
   /** @param {ScanJobSpec} j @returns {Promise<void>} */
   const runJob = async j => {
     const { store: _, under: _u, root: _r, tf: _t, ...task } = j;
-    const found = await ask({ ...task, aheads }, !j.url);
-    ({ fast } = found);
-    const key = pairKey(j.store, j.tf);
-    const sum = table.get(key) ?? aheads.map(() => /** @type {[number, number]} */ ([0, 0]));
-    table.set(key, sum.map(([a, b], k) => {
-      const r = found.rise[k];
-      return /** @type {[number, number]} */ ([a + (r ? r[0] : 0), b + (r ? r[1] : 0)]);
-    }));
-    gather(j.store, j.tf, j.first, found.hits);
+    const found = await ask({ ...task, aheads: j.feedOnly ? [] : aheads }, !j.url);
+    if (!j.feedOnly) {
+      ({ fast } = found);
+      const key = pairKey(j.store, j.tf);
+      const sum = table.get(key) ?? aheads.map(() => /** @type {[number, number]} */ ([0, 0]));
+      table.set(key, sum.map(([a, b], k) => {
+        const r = found.rise[k];
+        return /** @type {[number, number]} */ ([a + (r ? r[0] : 0), b + (r ? r[1] : 0)]);
+      }));
+      gather(j.store, j.tf, j.first, found.hits);
+    }
     if (j.url && shelf) void shelf.note(j.url, found.kept, urls);
-    if (!signal?.aborted) onProgress(done += weight(j), total);
+    if (!j.feedOnly && !signal?.aborted) onProgress(done += weight(j), total);
     j.parts = null;
     let side = 0;
     await Promise.all([

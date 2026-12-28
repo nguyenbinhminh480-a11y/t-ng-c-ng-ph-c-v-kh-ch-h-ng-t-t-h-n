@@ -42,13 +42,18 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with: { node-version: 24, cache: npm }
       - run: npm ci --ignore-scripts
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: .cache/assets
+          key: assets-candles-${{ hashFiles('tools/assets.json') }}
+      - run: node tools/assets.mjs candles
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with: { python-version: '3.13' }
       - name: Nối nến mới rồi so với sàn (hỏng thì trang tự lấy nến mới khi mở)
         continue-on-error: ${{ github.event_name != 'schedule' }} # vừa đổi mã thì vẫn đăng, với kho đang có. Tới lịch thì chỉ có việc này, nên hỏng là phải đỏ để chủ trang nhận thư
         run: |
           pip install -r tools/requirements.txt
-          python3 tools/build.py update && node --test tests/data.test.js && python3 tools/verify.py || { git checkout -- web/data; git clean -fdq web/data; exit 1; }
+          python3 tools/build.py update && node --test tests/data.test.js && python3 tools/verify.py || { git checkout -- web/data; git clean -fdxq web/data; node tools/assets.mjs candles --force; exit 1; }
       - id: s
         name: Đóng gói sản xuất và đóng dấu bản (esbuild + CSP + mã băm từng tệp)
         run: |

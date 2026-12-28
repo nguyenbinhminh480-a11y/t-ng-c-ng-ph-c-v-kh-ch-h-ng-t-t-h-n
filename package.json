@@ -9,6 +9,7 @@
     "lint": "node tools/check.mjs oxlint tsc",
     "test": "node tools/check.mjs js py pyopt",
     "check": "node tools/check.mjs",
+    "assets": "node tools/assets.mjs",
     "browser": "npm i --no-save --ignore-scripts playwright@1.63.0 && playwright install --with-deps chromium"
   },
   "engines": {

@@ -17,7 +17,7 @@ import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { dice } from '../draw-chart.js';
 const { chromium } = createRequire(import.meta.url)('playwright');
 const S = import.meta.dirname, ROOT = path.resolve(S, '../..'), WEB = path.join(ROOT, 'web');
-const { BLOCKS, common, drawn, few, odd } = await import(`${S}/recipe.mjs`), { decode } = await import(`${WEB}/js/core/codec.js`), { scan } = await import(`${WEB}/js/core/match.js`), { prepare } = await import(`${WEB}/js/core/score.js`);
+const { BLOCKS, common, drawn, few, odd } = await import(`${S}/recipe.mjs`), { readBlock } = await import(`${S}/kho.mjs`), { scan } = await import(`${WEB}/js/core/match.js`), { prepare } = await import(`${WEB}/js/core/score.js`);
 
 const [mode, arg] = process.argv.slice(2), { SO, SEED = '1', LA, IT, VE } = process.env, FIX = mode === 'fixtures', MOC = mode === 'moc', CAT = mode === 'cat', ONE = !FIX && arg !== undefined;
 const seeds = SEED.split(',').map(Number), count = ONE ? 1 : +mode || (VE ? 104 : LA || IT ? 96 : 80), KHO = `${S}/anh`, KHAC = `${S}/khac`;
@@ -36,7 +36,7 @@ const srv = http.createServer(async (q, r) => {
 await new Promise(r => srv.on('listening', r));
 
 const blocks = {}, P = ['o', 'h', 'l', 'c'];
-for (const f of BLOCKS) blocks[f] = decode(await readFile(`${WEB}/data/btc/${f}.bin`));
+for (const f of BLOCKS) blocks[f] = await readBlock(f, 'BTC');
 
 // Trên mỗi ảnh đã cất, hai vùng khoanh luôn ở một chỗ: một vùng ôm sát vài nến nguyên vẹn, mép vùng hay cắt ngang nến bên cạnh như khi khoanh bằng ngón tay; một vùng không có nến nào, là trục giá hoặc dải chữ phía trên nến.
 function parts({ key, tag }, T, K) {

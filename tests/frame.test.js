@@ -210,3 +210,45 @@ test('timeOf() khung tháng thỏa mãn nghịch đảo slot(timeOf(i)) === i �
   }
 });
 
+test('FORMAT 2: catalog() kiểm chặt derivedFrom và search() trên một khung dẫn xuất (feedOnly + ranh giới khối) khớp vét cạn oracle.js', async () => {
+  const { catalog } = await import('../web/js/core/catalog.js');
+  const { allScores, best } = await import('./oracle.js');
+  const rows = halt(wave(2400, 101), [220, 232], [1100, 1116]);
+  const big = coarser(rows, START, ['4h', '1d']);
+  const e = edition(rows, {
+    block: 300,
+    overlap: 40,
+    more: {
+      '4h': { ...big['4h'], derivedFrom: '1h' },
+      '1d': { ...big['1d'], derivedFrom: '1h' },
+    },
+  });
+  const ok = catalog(JSON.stringify(e.manifest), ['1h']);
+  assert.equal(ok.assets.BTC.tf['4h'].derivedFrom, '1h');
+  assert.deepEqual(ok.assets.BTC.tf['4h'].blocks, []);
+
+  const bad = edit => {
+    const m = structuredClone(e.manifest);
+    edit(m);
+    assert.throws(() => catalog(JSON.stringify(m), ['1h']), /Danh mục dữ liệu nến không hợp lệ/);
+  };
+  bad(m => { m.assets.BTC.tf['4h'].derivedFrom = '5m'; }); // khung gốc không tồn tại
+  bad(m => { m.assets.BTC.tf['1h'].derivedFrom = '1h'; m.assets.BTC.tf['1h'].blocks = []; }); // tự trỏ chính mình
+  bad(m => { m.assets.BTC.tf['4h'].blocks = [m.assets.BTC.tf['1h'].blocks[0]]; }); // có derivedFrom nhưng blocks không rỗng
+  bad(m => { m.assets.BTC.tf['1d'].derivedFrom = '4h'; }); // dẫn xuất bắc cầu qua khung không có tệp vật lý
+  bad(m => { m.assets.BTC.tf['4h'].end += 4 * HOUR; m.assets.BTC.tf['4h'].count += 1; }); // khung gốc ngắn hơn khung dẫn xuất (không nests)
+
+  // Tìm duy nhất khung dẫn xuất '4h' (gồm 2 khối logic vì count=600 > block=300) với mẫu dài n=55 > overlap=40 -> kích hoạt cả feedOnly lẫn findSeams().
+  const s = await visit(e);
+  const full4h = view(big['4h'].rows);
+  const n = 55;
+  const sample = flat(big['4h'].rows.slice(280, 280 + n));
+  const truth = best(allScores(sample, { n: big['4h'].rows.length, ...full4h }), n, 20);
+  const got = await search([{ store: s, tf: '4h' }], page, sample, () => {});
+  assert.equal(got.total, big['4h'].rows.length, 'feedOnly của 1h không được cộng dồn vào total');
+  assert.ok(got.hits.every(h => h.tf === '4h'), 'không được lọt kết quả khung 1h vào lượt tìm chỉ chọn 4h');
+  assert.deepEqual(got.hits.map(h => [h.i, h.score.toFixed(9)]), truth.map(h => [h.i, h.score.toFixed(9)]));
+  assert.ok(asked.every(f => f.startsWith('btc/1h-')), 'chỉ được tải tệp nền 1h');
+});
+
+

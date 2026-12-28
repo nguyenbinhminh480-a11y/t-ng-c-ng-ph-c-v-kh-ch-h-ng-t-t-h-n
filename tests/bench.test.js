@@ -2,12 +2,12 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
-import { decode } from '../web/js/core/codec.js';
+import { readBlock } from './bench/kho.mjs';
 import { BLOCKS, common, drawn, few, odd } from './bench/recipe.mjs';
 
 test('bộ đo: công thức vẽ lại đúng 536 ảnh đã cất, con trỏ nằm trên một cây có thật', async () => {
   const saved = JSON.parse(await readFile(new URL('bench/anh/de.json', import.meta.url), 'utf8')), blocks = {};
-  for (const f of BLOCKS) blocks[f] = decode(await readFile(new URL(`../web/data/btc/${f}.bin`, import.meta.url)));
+  for (const f of BLOCKS) blocks[f] = await readBlock(f, 'BTC');
   const kinds = [['la', odd], ['it', few], ['ve', drawn], ['', common]];
   for (const was of saved) {
     const [name, make] = kinds.find(([k]) => was.key.startsWith(k)), [seed, id] = was.key.slice(name.length).split('-').map(Number), now = make(blocks, seed, id);

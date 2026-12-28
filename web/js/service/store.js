@@ -150,19 +150,29 @@ export class Store {
     if (!f) throw new RangeError(`Không có khối ${b} của khung ${tf}`);
     return new URL(`${f.file}?h=${f.hash}`, this.base).href;
   }
+  /** Khung vật lý gốc chứa tệp .bin cho khung tf. @param {string} tf */
+  #base(tf) { return this.#meta(tf).derivedFrom ?? tf; }
+  /** Số khối logic (kể cả khung dẫn xuất không có tệp .bin riêng). @param {string} tf */
+  #blockCount(tf) { return Math.ceil(this.#meta(tf).count / this.block); }
   /** @param {string} tf */
-  bytes(tf) { return this.#meta(tf).blocks.reduce((s, b) => s + b.bytes, 0); }
+  bytes(tf) { return this.#meta(this.#base(tf)).blocks.reduce((s, b) => s + b.bytes, 0); }
   /** @param {string} tf @param {readonly string[]} tfs */
   #finer(tf, tfs) {
     const target = this.#meta(tf);
     return Object.keys(this.tf).filter(f => tfs.includes(f) && nests(this.#meta(f), target));
   }
   /** @param {string[]} tfs */
-  needs(tfs) { return tfs.filter(tf => !this.#finer(tf, tfs).length); }
+  needs(tfs) {
+    const providers = [...new Set(tfs.map(tf => this.#base(tf)))];
+    return providers.filter(p => !this.#finer(p, providers).length);
+  }
   /** @param {string[]} tfs @param {boolean} [wide] */
   left(tfs, wide = false) {
     const all = this.needs(tfs);
-    if (wide && !all.includes(EIGHT) && this.tf[EIGHT] && this.#via(EIGHT, 0, this.tf[EIGHT].count) === EIGHT) all.push(EIGHT);
+    if (wide && this.tf[EIGHT]) {
+      const eightVia = this.#via(EIGHT, 0, this.tf[EIGHT].count);
+      if (!all.includes(eightVia)) all.push(eightVia);
+    }
     let sum = 0;
     for (const tf of all) {
       const blocks = this.#meta(tf).blocks;
@@ -256,12 +266,14 @@ export class Store {
 
   /** @param {string} tf @param {number} from @param {number} to */
   #via(tf, from, to) {
+    const base = this.#base(tf);
     /** @param {string} f */
     const ready = f => {
       const { list } = this.#under(f, tf, from, to);
-      return (f === tf || list.length < 3) && list.every(b => this.shelf?.near(this.url(f, b)));
+      return (f === base || list.length < 3) && list.every(b => this.shelf?.near(this.url(f, b)));
     };
-    return [...this.#finer(tf, Object.keys(this.tf)), tf].findLast(ready) ?? tf;
+    const physical = [...this.#finer(tf, Object.keys(this.tf)), tf].filter(f => this.#meta(f).blocks.length > 0);
+    return physical.findLast(ready) ?? base;
   }
 
   /** @param {string} tf @param {number} from @param {number} to */
@@ -411,31 +423,39 @@ export class Store {
   /** @param {string} tf @param {string[]} [tfs] @returns {ScanJobSpec[]} */
   jobs(tf, tfs = [tf]) {
     const meta = this.#meta(tf);
-    const last = meta.blocks.length - 1;
+    const blockCount = this.#blockCount(tf);
+    const last = blockCount - 1;
+    const roots = this.needs(tfs);
+    const active = Object.keys(this.tf).filter(f => roots.includes(f) || tfs.includes(f));
     /** @param {string} f */
-    const via = f => this.#finer(f, tfs).at(-1);
+    const via = f => (roots.includes(f) ? undefined : this.#finer(f, active).at(-1));
     /** @param {string} f @returns {string} */
     const rootOf = f => {
       const v = via(f);
       return v ? rootOf(v) : f;
     };
     const root = rootOf(tf);
-    const into = Object.keys(this.tf)
-      .filter(f => f !== tf && tfs.includes(f) && rootOf(f) === tf)
+    const into = active
+      .filter(f => f !== tf && rootOf(f) === tf)
       .map(f => {
         const g = this.#grid(f);
         return { tf: f, of: /** @type {string} */ (via(f)), start: g.start, step: g.step };
       });
+    const feedOnly = !tfs.includes(tf);
     const short = meta.count - last * this.block <= this.overlap;
-    const tail = this.#tail(tf).toCandleTail();
-    return meta.blocks.map((_, b) => {
+    const tail = feedOnly ? undefined : this.#tail(tf).toCandleTail();
+    return Array.from({ length: blockCount }, (_, b) => {
       const first = b * this.block;
-      const { url, hash, n } = this.#part(tf, b);
+      const n = Math.min(this.block + this.overlap, meta.count - first);
       const starts = b === last ? undefined : this.block;
       const open = (b > 0 ? LEFT : 0) | (b < last ? RIGHT : 0);
-      const tailArg = b === last || (short && b === last - 1) ? tail : undefined;
+      const tailArg = !feedOnly && (b === last || (short && b === last - 1)) ? tail : undefined;
       if (root === tf) {
-        return { store: this, tf, first, n, starts, open, tail: tailArg, url, hash, grid: this.#grid(tf), into };
+        const { url, hash } = this.#part(tf, b);
+        return {
+          store: this, tf, first, n, starts: feedOnly ? 0 : starts, open: feedOnly ? 0 : open,
+          tail: tailArg, url, hash, grid: this.#grid(tf), into, ...(feedOnly && { feedOnly: true }),
+        };
       }
       return {
         store: this, tf, first, n, starts, open, tail: tailArg,

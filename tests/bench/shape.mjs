@@ -6,21 +6,26 @@ import { Worker, isMainThread, workerData, parentPort } from 'node:worker_thread
 import { readFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { decode } from '../../web/js/core/codec.js';
+import { load } from './kho.mjs';
 import { make } from '../../web/js/core/kernel.js';
 import { Best, scan, LEFT, RIGHT } from '../../web/js/core/match.js';
 import { prepare } from '../../web/js/core/score.js';
 import { TINY, BIG, ENGULF, INSIDE, looks, against } from '../../web/js/core/shape.js';
 
 const DATA = path.resolve(import.meta.dirname, '../../web/data'), EACH = +(process.argv[2] ?? 100), SIZES = (process.argv[3] ?? '10,20,40,100').split(',').map(Number), TFS = ['5m', '15m', '1h', '4h', '1d'];
-const share = a => { const s = new a.constructor(new SharedArrayBuffer(a.byteLength)); s.set(a); return s; };
 
 if (isMainThread) {
-  const man = JSON.parse(await readFile(`${DATA}/manifest.json`)), t0 = Date.now(), all = [];
-  const parts = (await Promise.all(Object.entries(man.assets).flatMap(([asset, { tf }]) => Object.keys(tf).filter(k => k !== '1m' && k !== '3m').flatMap(k => tf[k].blocks.map(async (f, b, list) => {
-    const { n, px, idle } = decode(await readFile(`${DATA}/${f.file}`), f.hash), last = b === list.length - 1;
-    return { asset, tf: k, first: b * man.block, starts: last ? n : man.block, last, n, px: share(px), idle: share(idle) };
-  }))))).sort((a, b) => a.n - b.n);
+  const man = JSON.parse(await readFile(`${DATA}/manifest.json`, 'utf8')), t0 = Date.now(), all = [];
+  const series = await load(['1m', '3m']);
+  const parts = series.flatMap(s => {
+    const out = [];
+    for (let first = 0; first < s.n; first += man.block) {
+      const len = Math.min(man.block + man.overlap, s.n - first);
+      const last = first + man.block >= s.n;
+      out.push({ asset: s.asset, tf: s.tf, first, starts: last ? len : man.block, last, n: len, px: s.px.subarray(4 * first, 4 * (first + len)), idle: s.idle.subarray(first, first + len) });
+    }
+    return out;
+  }).sort((a, b) => a.n - b.n);
   const count = Object.fromEntries(parts.filter(p => p.last).map(p => [`${p.asset}/${p.tf}`, p.first + p.n])), T = os.availableParallelism();
   await Promise.all(Array.from({ length: T }, (_, k) => new Promise((ok, no) => new Worker(new URL(import.meta.url), { workerData: { parts, count, k, T, block: man.block }, argv: process.argv.slice(2) }).on('message', m => all.push(m)).on('error', no).on('exit', ok))));
   const sum = (a, f) => a.reduce((s, x) => s + f(x), 0), pc = (a, b) => (b ? `${(100 * a / b).toFixed(1).replace('.', ',')}%` : '–').padStart(8);

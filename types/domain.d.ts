@@ -49,6 +49,7 @@ interface ManifestTf extends FrameGrid {
   binanceFrom: number;
   close: number;
   seam?: OhlcTuple;
+  derivedFrom?: string;
   blocks: ManifestBlock[];
 }
 
@@ -350,6 +351,7 @@ interface ScanJobSpec {
   stand?: ContextStand | undefined;
   parts?: FoldRun[] | null | undefined;
   cuts?: Array<[number, number]> | undefined;
+  feedOnly?: boolean | undefined;
 }
 
 /** Chỗ nối hai khối: quét những đoạn bắt đầu trong [from, from + starts). at: nến đầu của khối sau, không có thì đọc khúc này từ kho. */
@@ -706,6 +708,7 @@ interface ScanTaskInput {
   grid?: FrameGrid | undefined;
   into?: FoldTarget[] | undefined;
   tail?: CandleTail | undefined;
+  feedOnly?: boolean | undefined;
   sample: PriceSeries;
   meta?: ContextMeta | null | undefined;
   facts?: ContextFacts | null | undefined;

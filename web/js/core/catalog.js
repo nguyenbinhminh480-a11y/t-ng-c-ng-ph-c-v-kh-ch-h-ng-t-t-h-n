@@ -1,8 +1,8 @@
 // Kiểm định danh mục kho nến (data/manifest.json) trước khi dùng.
 import { ErrorCode, MOST, codedError, sane } from './candles.js';
-import { timeOf } from './frame.js';
+import { nests, timeOf } from './frame.js';
 
-const FORMAT = 1;
+const FORMAT = 2;
 /** @param {unknown} v @param {number} [from] @param {number} [to] @returns {v is number} */
 const whole = (v, from = 0, to = Number.MAX_SAFE_INTEGER) => typeof v === 'number' && Number.isSafeInteger(v) && v >= from && v <= to;
 /** @param {unknown} v @returns {v is Record<string, unknown>} */
@@ -41,7 +41,7 @@ export function catalog(text, tfs = []) {
     for (const [tf, t] of Object.entries(tfMap)) {
       const at = `${name} ${tf}`, endErr = `${at}, chỗ đổi sàn hoặc mốc kết thúc`;
       need(TF.test(tf) && obj(t), at);
-      const { count, idle, start, step, binanceFrom: bf, close, end, seam: raw, blocks: blks } = t;
+      const { count, idle, start, step, binanceFrom: bf, close, end, seam: raw, derivedFrom: rawFrom, blocks: blks } = t;
       need(
         whole(count, 1) && whole(idle, 0, count) && whole(start) && whole(step) && step % 60000 === 0
         && (tf === '1M' ? step === 0 : step > 0) && whole(bf, 0, count) && whole(close, 1, MOST),
@@ -55,17 +55,33 @@ export function catalog(text, tfs = []) {
         seam = [o, h, l, c];
       }
       need(whole(end, start + 1) && timeOf({ start, step }, count) === end, endErr);
-      need(Array.isArray(blks) && blks.length === Math.ceil(count / block), `${at}, số khối`);
+      /** @type {string | undefined} */ let derivedFrom;
       /** @type {ManifestBlock[]} */ const list = [];
-      for (const b of blks) {
-        need(obj(b), `${at}, tên tệp`);
-        const { file, hash, bytes } = b;
-        need(typeof file === 'string' && FILE.test(file) && typeof hash === 'string' && HASH.test(hash) && whole(bytes, 1), `${at}, tên tệp`);
-        need(!seen.has(file), `${at}, trùng tên tệp ${file}`);
-        seen.add(file);
-        list.push({ file, hash, bytes });
+      if (rawFrom !== undefined) {
+        need(typeof rawFrom === 'string' && TF.test(rawFrom) && rawFrom !== tf, `${at}, khung nền`);
+        need(Array.isArray(blks) && blks.length === 0, `${at}, khung dẫn xuất phải có blocks rỗng`);
+        derivedFrom = rawFrom;
+      } else {
+        need(Array.isArray(blks) && blks.length === Math.ceil(count / block), `${at}, số khối`);
+        for (const b of blks) {
+          need(obj(b), `${at}, tên tệp`);
+          const { file, hash, bytes } = b;
+          need(typeof file === 'string' && FILE.test(file) && typeof hash === 'string' && HASH.test(hash) && whole(bytes, 1), `${at}, tên tệp`);
+          need(!seen.has(file), `${at}, trùng tên tệp ${file}`);
+          seen.add(file);
+          list.push({ file, hash, bytes });
+        }
       }
-      tfOut[tf] = { start, step, count, idle, end, binanceFrom: bf, close, blocks: list, ...(seam && { seam }) };
+      tfOut[tf] = {
+        start, step, count, idle, end, binanceFrom: bf, close, blocks: list,
+        ...(derivedFrom !== undefined && { derivedFrom }),
+        ...(seam && { seam }),
+      };
+    }
+    for (const [tf, m] of Object.entries(tfOut)) {
+      if (m.derivedFrom === undefined) continue;
+      const base = tfOut[m.derivedFrom];
+      need(base && base.derivedFrom === undefined && base.blocks.length > 0 && nests(base, m), `${name} ${tf}, khung nền ${m.derivedFrom}`);
     }
     out[name] = { digits: a['digits'], tf: tfOut };
   }

@@ -35,7 +35,14 @@ GRID = {
     "1M": (0, 0),
 }
 SWITCH = 1502942400000  # 17/08/2017 04:00 UTC: nến Binance đầu tiên; BTC trước mốc này lấy từ Bitstamp
-FORMAT = 1  # cách ghi tệp nến. Đổi web/js/core/codec.js thì tăng cả ở đây lẫn trong web/js/core/catalog.js, để trang còn giữ mã cũ biết mà tự đổi bản
+FORMAT = 2  # cách ghi tệp nến (FORMAT 2: chỉ lưu .bin cho 3 khung nền 1m/5m/1h, 12 khung còn lại gộp trên máy người xem qua derivedFrom)
+STORED_TFS = frozenset({"1m", "5m", "1h"})
+DERIVED_FROM = {
+    "3m": "1m",
+    "15m": "5m", "30m": "5m",
+    "2h": "1h", "4h": "1h", "6h": "1h", "8h": "1h", "12h": "1h",
+    "1d": "1h", "3d": "1h", "1w": "1h", "1M": "1h",
+}
 BLOCK, OVERLAP = 262_144, 600  # mỗi tệp chứa thêm 600 nến kế tiếp để so khớp không bị cắt ở mép
 MOST = 2**30 - 1  # trần giá nguyên 30 bit không dấu của định dạng tệp
 MAX_ZIP_BYTES = 50 * 1024 * 1024  # trần kích thước CSV sau khi giải nén từ một tệp ZIP Binance
@@ -337,9 +344,9 @@ def bitstamp_minutes():
         return d["t"], d["px"], d["idle"]
 
 
-def resample(tf, t, px, idle):
-    """Gộp nến 1 phút thành khung tf; chỉ phút có giao dịch quyết định giá, ô trống giữ giá đóng trước đó."""
-    s = slot(tf, t)
+def resample(tf, t, px, idle, at=None):
+    """Gộp nến khung nhỏ thành khung tf; chỉ nến có giao dịch quyết định giá, ô trống giữ giá đóng trước đó."""
+    s = slot(tf, t, at)
     first = np.flatnonzero(np.r_[True, s[1:] != s[:-1]])
     live = np.flatnonzero(~idle)
     out = np.empty((len(first), 4), np.int64)
@@ -405,15 +412,26 @@ def series(asset, tf, until=None):
     return slot_time(tf, bs[0]), ohlc, idle, int(old.sum()), filled
 
 
-def write(asset, tf, start, ohlc, idle, switch, keep_blocks=0, old_blocks=(), seam=_UNSET, stage=None):
+def write(asset, tf, start, ohlc, idle, switch, keep_blocks=0, old_blocks=(), seam=_UNSET, stage=None, store_blocks=None):
     target = stage if stage is not None else OUT
-    blocks = list(old_blocks[:keep_blocks])
-    for b in range(keep_blocks, -(-len(ohlc) // BLOCK)):
-        part = slice(b * BLOCK, b * BLOCK + BLOCK + OVERLAP)
-        data = codec.encode(ohlc[part], idle[part])
-        name = f"{asset.lower()}/{tf.replace('1M', '1mo')}-{b:02d}.bin"
-        save(target / name, data)
-        blocks.append({"file": name, "bytes": len(data), "hash": codec.stamp(data)})
+    if store_blocks is None:
+        store_blocks = tf in STORED_TFS
+    if store_blocks:
+        blocks = list(old_blocks[:keep_blocks])
+        for b in range(keep_blocks, -(-len(ohlc) // BLOCK)):
+            part = slice(b * BLOCK, b * BLOCK + BLOCK + OVERLAP)
+            data = codec.encode(ohlc[part], idle[part])
+            name = f"{asset.lower()}/{tf.replace('1M', '1mo')}-{b:02d}.bin"
+            save(target / name, data)
+            blocks.append({"file": name, "bytes": len(data), "hash": codec.stamp(data)})
+        derived_entry = {}
+    else:
+        if tf not in DERIVED_FROM:
+            raise ValueError(f"{asset} {tf}: khung không có khung nền dẫn xuất")
+        if len(ohlc) == 0 or (ohlc < 1).any() or (ohlc > MOST).any():
+            raise ValueError(f"{asset} {tf}: giá OHLC ngoài khoảng hợp lệ [1, {MOST}]")
+        blocks = []
+        derived_entry = {"derivedFrom": DERIVED_FROM[tf]}
     first = slot(tf, start, start)
     # Nến chứa lúc đổi sàn lấy trọn từ Bitstamp, còn khung nhỏ hơn thì nửa Bitstamp nửa Binance. Ghi ra đây để trang thay vào sau khi gộp.
     if seam is _UNSET:
@@ -424,7 +442,8 @@ def write(asset, tf, start, ohlc, idle, switch, keep_blocks=0, old_blocks=(), se
         seam_entry = {"seam": _check_seam(list(seam), f"{asset} {tf}")}
     return {
         "start": start, "step": GRID[tf][0], "count": len(ohlc), "binanceFrom": switch,
-        "end": slot_time(tf, first + len(ohlc), start), "close": int(ohlc[-1, 3]), "idle": int(idle.sum()), **seam_entry, "blocks": blocks,
+        "end": slot_time(tf, first + len(ohlc), start), "close": int(ohlc[-1, 3]), "idle": int(idle.sum()),
+        **seam_entry, **derived_entry, "blocks": blocks,
     }
 
 
@@ -462,8 +481,6 @@ def update(asset, tf, meta, until=None, manifest=None, stage=None):
             got = manifest.get(key)
             if isinstance(got, bool) or got != want:
                 raise ValueError(f"manifest có {key}={got!r}, không khớp {want}")
-    last = max(0, len(meta["blocks"]) - 2)  # khối áp chót chứa phần chồng của khối cuối
-    ohlc, idle = read(meta["blocks"][last:])
     at = meta["start"]
     first = slot(tf, at, at)
     switch = meta["binanceFrom"]
@@ -476,6 +493,33 @@ def update(asset, tf, meta, until=None, manifest=None, stage=None):
         kept_seam = _check_seam(kept_seam, f"{asset} {tf}")
     elif has_seam:
         raise ValueError(f"{asset} {tf}: có metadata seam không mong đợi")
+    derived_from = meta.get("derivedFrom")
+    if derived_from is not None:
+        if derived_from != DERIVED_FROM.get(tf) or meta.get("blocks"):
+            raise ValueError(f"{asset} {tf}: metadata derivedFrom không hợp lệ ({derived_from!r})")
+        t, px, quiet = api_klines(asset, tf, meta["end"], until=until)
+        if len(t):
+            prev = slot(tf, meta["end"], at) - 1
+            anchor = np.full((1, 4), meta["close"], np.int64)
+            o2, i2, _ = densify(np.r_[prev, slot(tf, t, at)], np.concatenate([anchor, px]), np.r_[False, quiet])
+            new_count = meta["count"] + len(o2) - 1
+            new_close = int(o2[-1, 3])
+            new_idle = meta["idle"] + int(i2[1:].sum())
+        else:
+            new_count = meta["count"]
+            new_close = meta["close"]
+            new_idle = meta["idle"]
+        seam_entry = {"seam": kept_seam} if kept_seam is not None else {}
+        new = {
+            "start": at, "step": GRID[tf][0], "count": new_count, "binanceFrom": switch,
+            "end": slot_time(tf, first + new_count, at), "close": new_close, "idle": new_idle,
+            **seam_entry, "derivedFrom": derived_from, "blocks": [],
+        }
+        return asset, tf, new, f"{asset} {tf}: +{len(t)} nến (gộp từ {derived_from})"
+    if not meta.get("blocks"):
+        raise ValueError(f"{asset} {tf}: danh sách blocks rỗng trên khung lưu vật lý")
+    last = max(0, len(meta["blocks"]) - 2)  # khối áp chót chứa phần chồng của khối cuối
+    ohlc, idle = read(meta["blocks"][last:])
     t, px, quiet = api_klines(asset, tf, meta["end"], until=until)
     if len(t):
         prev = slot(tf, meta["end"], at) - 1
@@ -485,7 +529,7 @@ def update(asset, tf, meta, until=None, manifest=None, stage=None):
     full = np.zeros((pad + len(ohlc), 4), np.int64)
     full[pad:] = ohlc
     flags = np.r_[np.zeros(pad, bool), idle]
-    new = write(asset, tf, at, full, flags, switch, last, meta["blocks"], seam=kept_seam, stage=stage)
+    new = write(asset, tf, at, full, flags, switch, last, meta["blocks"], seam=kept_seam, stage=stage, store_blocks=True)
     new["idle"] = meta["idle"] + (int(i2[1:].sum()) if len(t) else 0)
     return asset, tf, new, f"{asset} {tf}: +{len(t)} nến"
 

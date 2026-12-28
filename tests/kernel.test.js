@@ -24,7 +24,7 @@ test('mã máy trong repo được dịch từ đúng scan.c hiện tại', asyn
 
 test('giải mã tệp thật, nối nến mới: nhân và JavaScript ra cùng một kết quả', async () => {
   const { assets } = JSON.parse(await readFile(path.join(ROOT, 'web/data/manifest.json')));
-  for (const [a, tf, k] of [['BTC', '1m', 0], ['BTC', '1M', 0], ['ETH', '1h', 0], ['SOL', '1m', 9], ['LINK', '5m', 1]]) { // có khối toàn nến im, có khối lưu theo bước giá lớn
+  for (const [a, tf, k] of [['BTC', '1m', 0], ['BTC', '1h', 0], ['ETH', '1h', 0], ['SOL', '1m', 9], ['LINK', '5m', 1]]) { // có khối toàn nến im, có khối lưu theo bước giá lớn
     const f = assets[a].tf[tf].blocks[k], file = check(await readFile(path.join(ROOT, 'web/data', f.file)), f.hash), what = `${a} ${tf} khối ${k}`;
     const slow = unpack(file), fast = wasm.unpack(file);
     same(fast, slow, what);
@@ -80,7 +80,7 @@ test('khối lớn hơn chỗ dành sẵn: gộp một lần rồi thì khối �
 });
 
 test('đọc hết tệp mà trạng thái nén không về đúng chỗ thì cả hai đường cùng báo lỗi, không trả nến bịa', async () => {
-  const file = check(await readFile(path.join(ROOT, 'web/data/btc/1d-00.bin'))).slice();
+  const file = check(await readFile(path.join(ROOT, 'web/data/btc/1h-00.bin'))).slice();
   for (const at of [4, file.length - 40]) { const x = file.slice(); x[at] ^= 0x1010; assert.throws(() => unpack(x), `ô ${at}`); assert.throws(() => wasm.unpack(x), `ô ${at}`); }
 });
 

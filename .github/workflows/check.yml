@@ -21,6 +21,14 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with: { node-version: 24, cache: npm }
       - run: npm ci --ignore-scripts
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: .cache/assets
+          key: assets-${{ matrix.steps == 'web' && 'candles' || 'all' }}-${{ hashFiles('tools/assets.json') }}
+      - if: matrix.steps == 'web'
+        run: node tools/assets.mjs candles
+      - if: matrix.steps != 'web'
+        run: node tools/assets.mjs
       - if: contains(matrix.steps, 'py')
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with: { python-version: '3.13' }

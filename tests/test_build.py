@@ -370,7 +370,7 @@ class UnitsAndUpdate(unittest.TestCase):
         at = int(build.slot(tf, build.SWITCH - 1))
         start = build.slot_time(tf, at - switch + 1)
         ohlc, idle = random_candles(2100, seed=7)
-        old = build.write("BTC", tf, start, ohlc[:2050], idle[:2050], switch)
+        old = build.write("BTC", tf, start, ohlc[:2050], idle[:2050], switch, store_blocks=True)
         self.assertEqual(len(old["blocks"]), 3)
         want_seam = ohlc[switch - 1].tolist()
         self.assertEqual(old["seam"], want_seam)
@@ -381,6 +381,27 @@ class UnitsAndUpdate(unittest.TestCase):
         self.assertEqual(got["count"], 2100)
         self.assertEqual(got["idle"], int(idle.sum()))
         self.assertEqual(got["close"], int(ohlc[-1, 3]))
+
+    def test_format2_derived_write_and_update_preserves_seam(self):
+        tf = "6h"
+        switch = 10
+        at = int(build.slot(tf, build.SWITCH - 1))
+        start = build.slot_time(tf, at - switch + 1)
+        ohlc, idle = random_candles(60, seed=19)
+        old = build.write("BTC", tf, start, ohlc[:40], idle[:40], switch)
+        self.assertEqual(old["derivedFrom"], "1h")
+        self.assertEqual(old["blocks"], [])
+        self.assertEqual(old["seam"], ohlc[switch - 1].tolist())
+        self.assertFalse((self.root / "btc" / "6h-00.bin").exists())
+        t_new = np.array([build.slot_time(tf, build.slot(tf, start, start) + k, start) for k in range(40, 60)])
+        with mock.patch.object(build, "api_klines", return_value=(t_new, ohlc[40:], idle[40:])):
+            _, _, got, _ = build.update("BTC", tf, old)
+        self.assertEqual(got["derivedFrom"], "1h")
+        self.assertEqual(got["blocks"], [])
+        self.assertEqual(got["seam"], ohlc[switch - 1].tolist())
+        self.assertEqual(got["count"], 60)
+        self.assertEqual(got["close"], int(ohlc[-1, 3]))
+        self.assertEqual(got["idle"], int(idle.sum()))
 
     def test_update_rejects_manifest_mismatch_and_invalid_seam(self):
         ohlc, idle = random_candles(120, seed=3)
@@ -676,14 +697,34 @@ class VerifyChecks(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "không phẳng"):
             verify._check_ohlc_and_idle("ETH", "1h", np.array([[10, 12, 9, 11], [11, 13, 10, 12]]), np.array([False, True]))
 
-        # Kiểm seam trên BTC 6h
+        # Kiểm seam trên BTC 6h (vật lý và dẫn xuất từ 1h)
         at = int(build.slot("6h", build.SWITCH - 1))
-        btc_meta = build.write("BTC", "6h", build.slot_time("6h", at - 9), ohlc[:40], idle[:40], 10)
+        btc_meta = build.write("BTC", "6h", build.slot_time("6h", at - 9), ohlc[:40], idle[:40], 10, store_blocks=True)
         verify.load("BTC", "6h", btc_meta)
         with self.assertRaisesRegex(ValueError, "thiếu metadata seam"):
             verify.load("BTC", "6h", {k: v for k, v in btc_meta.items() if k != "seam"})
         with self.assertRaisesRegex(ValueError, "seam lệch"):
             verify.load("BTC", "6h", {**btc_meta, "seam": ohlc[8].tolist()})
+
+        # Khung dẫn xuất FORMAT 2 (blocks=[], derivedFrom='1h'): verify.load() gộp từ 1h, áp seam và bắt sai lệch
+        start_1h = build.slot_time("6h", at - 9)
+        h1_ohlc, h1_idle = random_candles(240, seed=29)
+        h1_meta = build.write("BTC", "1h", start_1h, h1_ohlc, h1_idle, 0)
+        t_1h = start_1h + np.arange(len(h1_ohlc), dtype=np.int64) * build.GRID["1h"][0]
+        _, h6_ohlc, h6_idle = build.resample("6h", t_1h, h1_ohlc, h1_idle)
+        h6_ohlc[9] = [5_000_000, 5_100_000, 4_900_000, 5_050_000]  # mô phỏng nến chuyển sàn seam
+        h6_idle[9] = False
+        h6_meta = build.write("BTC", "6h", start_1h, h6_ohlc, h6_idle, 10)
+        self.assertEqual(h6_meta["blocks"], [])
+        self.assertEqual(h6_meta["derivedFrom"], "1h")
+        base_tuple = ("1h", h1_meta, h1_ohlc, h1_idle)
+        got_6o, got_6i = verify.load("BTC", "6h", h6_meta, base=base_tuple)
+        np.testing.assert_array_equal(got_6o, h6_ohlc)
+        np.testing.assert_array_equal(got_6i, h6_idle)
+        with self.assertRaisesRegex(ValueError, "cần dữ liệu khung nền"):
+            verify.load("BTC", "6h", h6_meta)
+        with self.assertRaisesRegex(ValueError, "giá đóng cuối không khớp"):
+            verify.load("BTC", "6h", {**h6_meta, "close": h6_meta["close"] + 1}, base=base_tuple)
 
     def test_daily_tail_window_since_and_headroom_warnings(self):
         self.assertGreaterEqual(verify.DEFAULT_TAIL, 1440)

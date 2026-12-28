@@ -418,14 +418,14 @@ test('máy chủ tĩnh mặc định phục vụ trọn tải lần đầu + to�
   const { port } = server.address();
 
   try {
-    // Một phiên thực tế: tải giao diện + toàn bộ mã JS + 222 khối .bin của 15 khung + tải lại trang ngay sau đó.
+    // Một phiên thực tế + tải lại toàn kho khối nền (125 khối .bin FORMAT 2 × 2 + JS + vỏ trang > 300 yêu cầu).
     const fonts = [
       '/vendor/fonts/inter-latin.woff2',
       '/vendor/fonts/inter-vietnamese.woff2',
       '/vendor/fonts/inter-tight-digits.woff2',
     ];
     const reloadShell = ['/', '/style.css', '/js/guard.js', '/js/main.js', '/data/manifest.json'];
-    const burst = ['/', '/style.css', '/manifest.webmanifest', '/data/manifest.json', '/sample.webp', ...fonts, ...jsPaths, ...binPaths, ...reloadShell, ...reloadShell];
+    const burst = ['/', '/style.css', '/manifest.webmanifest', '/data/manifest.json', '/sample.webp', ...fonts, ...jsPaths, ...binPaths, ...binPaths, ...reloadShell, ...reloadShell];
     assert.ok(burst.length > 300, `tải thực tế phải vượt mốc cũ 300 yêu cầu (đo được ${burst.length})`);
     for (const p of burst) {
       const res = await request(port, p);

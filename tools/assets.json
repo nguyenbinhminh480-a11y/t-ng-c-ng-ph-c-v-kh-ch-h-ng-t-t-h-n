@@ -1,0 +1,22 @@
+{
+  "repo": "nguyenbinhminh480-a11y/t-ng-c-ng-ph-c-v-kh-ch-h-ng-t-t-h-n",
+  "tag": "assets-v2",
+  "packs": {
+    "candles": {
+      "file": "candles-base-v2.tar",
+      "sha256": "2046e9599d20def2ca75c1361cf11a2b36ff2ee07863ace8cfc50fec1d176512",
+      "bytes": 79728640,
+      "dest": "web/data",
+      "marker": "btc/5m-00.bin",
+      "files": 125
+    },
+    "bench": {
+      "file": "bench-images-v1.tar.zst",
+      "sha256": "3c23af7024f2ced64eec66b2fcc4d6750af2acc5e47985145be8a3ce2f71ed22",
+      "bytes": 24340858,
+      "dest": "tests/bench",
+      "marker": "anh/de.json",
+      "files": 568
+    }
+  }
+}

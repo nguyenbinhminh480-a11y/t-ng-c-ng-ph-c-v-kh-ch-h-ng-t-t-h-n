@@ -17,6 +17,7 @@ Phần nến vẽ tiếp sau mỗi đoạn là chuyện đã xảy ra, không ph
 ### Chạy thử
 
 ```sh
+npm run assets                          # tải một lần kho nến nền (79,6 MB) từ GitHub Releases
 npm run dev                             # rồi mở http://localhost:3000
 ```
 
@@ -35,16 +36,16 @@ npm run dev                             # rồi mở http://localhost:3000
 
 | Đồng | Từ (giờ UTC) | Nguồn | Số nến | Dung lượng |
 |---|---|---|---|---|
-| BTC | 18/08/2011 12:37 | Bitstamp BTC/USD đến 17/08/2017 03:59 UTC, sau đó Binance BTC/USDT | 13,48 triệu | 45,1 MB |
-| ETH | 17/08/2017 04:00 | Binance ETH/USDT | 8,21 triệu | 24,8 MB |
-| BNB | 06/11/2017 03:54 | Binance BNB/USDT | 8,02 triệu | 20,7 MB |
-| SOL | 11/08/2020 06:00 | Binance SOL/USDT | 5,59 triệu | 11,5 MB |
-| LINK | 16/01/2019 10:00 | Binance LINK/USDT | 6,97 triệu | 13,7 MB |
-| **Cả 5** | | | **42,27 triệu** | **116 MB** |
+| BTC | 18/08/2011 12:37 | Bitstamp BTC/USD đến 17/08/2017 03:59 UTC, sau đó Binance BTC/USDT | 13,48 triệu | 30,9 MB |
+| ETH | 17/08/2017 04:00 | Binance ETH/USDT | 8,21 triệu | 17,2 MB |
+| BNB | 06/11/2017 03:54 | Binance BNB/USDT | 8,02 triệu | 14,3 MB |
+| SOL | 11/08/2020 06:00 | Binance SOL/USDT | 5,59 triệu | 7,9 MB |
+| LINK | 16/01/2019 10:00 | Binance LINK/USDT | 6,97 triệu | 9,3 MB |
+| **Cả 5** | | | **42,27 triệu** | **80 MB** |
 
-Khung: 1, 3, 5, 15, 30 phút; 1, 2, 4, 6, 8, 12 giờ; 1 và 3 ngày; tuần; tháng. Nến Binance trong kho là nến gốc của từng khung, lấy thẳng từ sàn. Nến Bitstamp là nến 1 phút, gộp lên các khung lớn.
+Khung: 1, 3, 5, 15, 30 phút; 1, 2, 4, 6, 8, 12 giờ; 1 và 3 ngày; tuần; tháng. Kho (`FORMAT = 2`) chỉ lưu tệp nén cho 3 khung nền (`1m`, `5m`, `1h`); 12 khung còn lại được gộp không mất mát ngay trên máy người xem bằng nhân WebAssembly SIMD, khớp từng bit với nến gốc (trừ 7 nến chuyển sàn BTC được ghi riêng trong `seam`).
 
-Trang chỉ tải những khối cần dùng và giữ lại cho lần sau. Tìm nhiều khung một lúc thì chỉ phải tải khung nhỏ nhất: khung lớn được gộp ngay trên máy người xem, đúng bằng nến gốc tới từng số. Nhờ vậy tìm trên cả 5 đồng từ khung 1 giờ cần 1,7 MB, từ 15 phút 6,0 MB, từ 5 phút 15,9 MB, cả 15 khung 62,1 MB. Mẫu trực tiếp cần thêm 0,3 MB nến 8 giờ, tải một lần, để biết đỉnh đáy phiên trước và hôm trước. Khi mở, trang tự gọi Binance để nối nến mới; nếu không gọi được, dòng trạng thái ghi rõ dữ liệu dừng ở đâu.
+Trang chỉ tải những khối cần dùng và giữ lại trên máy (ưu tiên OPFS trong Web Worker, tự lùi về Cache Storage khi trình duyệt không hỗ trợ). Tìm nhiều khung một lúc thì chỉ phải tải khung nhỏ nhất: khung lớn được gộp ngay trên máy người xem, đúng bằng nến gốc tới từng số. Nhờ vậy tìm trên cả 5 đồng từ khung 1 giờ cần 1,7 MB, từ 15 phút 15,9 MB, từ 5 phút 15,9 MB, cả 15 khung 62,1 MB. Mẫu trực tiếp cần thêm 1,7 MB nến 8 giờ (dùng chung khối nền 1 giờ), tải một lần, để biết đỉnh đáy phiên trước và hôm trước. Khi mở, trang tự gọi Binance để nối nến mới; nếu không gọi được, dòng trạng thái ghi rõ dữ liệu dừng ở đâu.
 
 Những điều cần biết về độ chính xác:
 
@@ -144,6 +145,7 @@ Chưa đo trên ảnh chụp màn hình thật của người dùng; kết quả
 
 ```sh
 npm ci && pip install -r tools/requirements.txt   # cài một lần: bộ soát mã, numpy
+npm run assets                                    # tải một lần kho nến nền và 567 ảnh kiểm định (kiểm SHA-256)
 npm run browser                                   # cài một lần: trình duyệt để chạy thử trang
 npm test                                          # khoảng 40 giây, chạy sau mỗi lần sửa
 npm run check                                     # khoảng 3 phút: thêm soát mã, thao tác thật trong trình duyệt, đo bộ đọc ảnh

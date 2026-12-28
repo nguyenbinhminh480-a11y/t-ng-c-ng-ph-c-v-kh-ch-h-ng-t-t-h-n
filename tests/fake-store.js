@@ -6,19 +6,21 @@ export const pack = rows => Buffer.from(encode({ n: rows.length, px: rows.flatMa
 
 export const START = Date.UTC(2024, 0, 1), HOUR = 36e5, DAY = 24 * HOUR;
 // Một dãy nến của kho. -> { meta: mục trong danh mục, files: { 'btc/1h-00.bin': Buffer } }
-export function series(name, rows, { block, overlap, start = START, step = HOUR, end = start + rows.length * step }) {
+export function series(name, rows, { block, overlap, start = START, step = HOUR, end = start + rows.length * step, derivedFrom }) {
   const files = {}, blocks = [];
-  for (let at = 0; at < rows.length; at += block) {
-    const data = pack(rows.slice(at, at + block + overlap)), file = `btc/${name.replace('1M', '1mo')}-${String(blocks.length).padStart(2, '0')}.bin`;
-    files[file] = data;
-    blocks.push({ file, bytes: data.length, hash: data.toString('hex', 0, 8) });
+  if (!derivedFrom) {
+    for (let at = 0; at < rows.length; at += block) {
+      const data = pack(rows.slice(at, at + block + overlap)), file = `btc/${name.replace('1M', '1mo')}-${String(blocks.length).padStart(2, '0')}.bin`;
+      files[file] = data;
+      blocks.push({ file, bytes: data.length, hash: data.toString('hex', 0, 8) });
+    }
   }
-  return { meta: { start, step, count: rows.length, binanceFrom: 0, end, close: rows.at(-1)[3], idle: rows.filter(r => r[4]).length, blocks }, files };
+  return { meta: { start, step, count: rows.length, binanceFrom: 0, end, close: rows.at(-1)[3], idle: rows.filter(r => r[4]).length, ...(derivedFrom ? { derivedFrom } : {}), blocks }, files };
 }
 // Một bản của kho, chỉ có BTC. more: các khung khác ngoài khung 1 giờ, { '4h': { rows, start, step, end }, ... }. -> { manifest, files }
 export function edition(rows, { block = 500, overlap = 40, more = {}, ...rest } = {}) {
   const all = Object.entries({ '1h': { rows, ...rest }, ...more }).map(([tf, { rows, ...at }]) => [tf, series(tf, rows, { block, overlap, ...at })]);
-  return { manifest: { format: 1, block, overlap, built: rows.length, assets: { BTC: { digits: 2, tf: Object.fromEntries(all.map(([tf, s]) => [tf, s.meta])) } } }, files: Object.assign({}, ...all.map(([, s]) => s.files)) };
+  return { manifest: { format: 2, block, overlap, built: rows.length, assets: { BTC: { digits: 2, tf: Object.fromEntries(all.map(([tf, s]) => [tf, s.meta])) } } }, files: Object.assign({}, ...all.map(([, s]) => s.files)) };
 }
 
 export function candles(n, price, seed = 3) {

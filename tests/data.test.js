@@ -79,10 +79,21 @@ test('cả kho: khung lớn gộp từ nến 1 phút y hệt tệp của chính 
     const tfs = Object.keys(s.tf), folds = []; let seen = 0;
     assert.deepEqual(s.needs(tfs), ['1m'], s.asset);
     for (const { store: _, ...j } of s.jobs('1m', tfs)) folds.push((await run({ op: 'scan', args: [{ ...j, sample, starts: 0, keep: 1, floor: 0, aheads: [] }] })).folds); // starts 0: chỉ gộp, không quét
-    for (const tf of tfs.slice(1)) for (const [b, { under, first, n, seam }] of s.jobs(tf, tfs).entries()) {
-      const got = weave(under.map(k => folds[k][tf]), first, n, seam), want = decode(await readFile(new URL(s.url(tf, b).split('?')[0])));
-      let i = 0; while (i < 4 * n && got.px[i] === want.px[i] && got.idle[i >> 2] === want.idle[i >> 2]) i++;
-      assert.ok(want.n === n && i === 4 * n, `${s.asset} ${tf}: nến ${new Date(s.timeOf(tf, first + (i >> 2))).toISOString()} gộp lại ra ${got.px.slice(i & ~3, (i & ~3) + 4)}, trong tệp là ${want.px.slice(i & ~3, (i & ~3) + 4)}`); seen += n;
+    for (const tf of tfs.slice(1)) {
+      const stored = s.tf[tf].blocks.length > 0;
+      for (const [b, { under, first, n, seam }] of s.jobs(tf, tfs).entries()) {
+        const got = weave(under.map(k => folds[k][tf]), first, n, seam);
+        if (!stored && s.tf[tf].derivedFrom === '1m') {
+          const head = await s.range(tf, first, Math.min(200, n));
+          assert.deepEqual([...head.px], [...got.px.subarray(0, head.px.length)], `${s.asset} ${tf} đầu khối ${b}`);
+          assert.deepEqual([...head.idle], [...got.idle.subarray(0, head.idle.length)], `${s.asset} ${tf} idle khối ${b}`);
+          seen += n;
+          continue;
+        }
+        const want = stored ? decode(await readFile(new URL(s.url(tf, b).split('?')[0]))) : await s.range(tf, first, n);
+        let i = 0; while (i < 4 * n && got.px[i] === want.px[i] && got.idle[i >> 2] === want.idle[i >> 2]) i++;
+        assert.ok(want.n === n && i === 4 * n, `${s.asset} ${tf}: nến ${new Date(s.timeOf(tf, first + (i >> 2))).toISOString()} gộp lại ra ${got.px.slice(i & ~3, (i & ~3) + 4)}, đối chiếu là ${want.px.slice(i & ~3, (i & ~3) + 4)}`); seen += n;
+      }
     }
     assert.ok(seen > 1e6);
   }
@@ -112,7 +123,7 @@ test('trình duyệt cấm lưu trữ: tìm xong thì xem các đoạn cũng ch�
   const s = await store('SOL'), list = ['15m', '1h', '4h', '1d'].map(tf => ({ store: s, tf })), { px } = await s.range('15m', 9000, 40); binance = async () => { throw new TypeError('offline'); };
   const { hits } = await search(list, { run: async (op, args) => run({ op, args: args() }), stop() {} }, px, () => {}); asked = [];
   for (const h of [...hits, { tf: '4h', i: 5000 }, { tf: '1d', i: 700 }]) await s.range(h.tf, h.i, 80);
-  assert.ok(asked.every(f => f.startsWith('sol/15m-')), asked.join(' '));
+  assert.ok(asked.every(f => f.startsWith('sol/5m-')), asked.join(' '));
 });
 
 test('tìm xong là có sẵn nến của từng đoạn, đúng như trong kho, nên vẽ ra hay rút ngắn phần xem tiếp thì không phải mở lại tệp nào', async () => {
@@ -140,7 +151,8 @@ test('nến kèm theo đoạn giống không gồm nến đang chạy: nến ấ
   t.form = { t: s.timeOf('1w', at), px: [2000, 3000, 1000, 2500], idle: 0 }; const { hits } = await search(list, here, px, () => {}, undefined, { ahead: 3 }), me = rows => rows.find(h => h.i === at - 5);
   assert.deepEqual([...me(hits).near], [...px]); t.px.push(2000, 4000, 1000, 1100); t.idle.push(0); t.form = null; assert.deepEqual([...me(await aftermath(hits, 5, 3)).after], [2000, 4000, 1000, 1100]);
   // Không cần xem tiếp, hay cần xem dài quá, thì không gửi kèm: khối nào cũng trả về tới 40 đoạn.
-  for (const [ahead, sent] of [[undefined, false], [595, true], [596, false]]) assert.equal((await run({ op: 'scan', args: [{ ...s.jobs('1w')[0], sample: px, meta: null, keep: 40, aheads: [], ahead }] })).hits.some(h => h.near), sent, `xem tiếp ${ahead}`);
+  const baseJob = s.jobs('1h', ['1w'])[0], folded = (await run({ op: 'scan', args: [{ ...baseJob, sample: px, meta: null, keep: 1, aheads: [] }] })).folds['1w'];
+  for (const [ahead, sent] of [[undefined, false], [595, true], [596, false]]) assert.equal((await run({ op: 'scan', args: [{ ...s.jobs('1w', ['1w'])[0], parts: [folded], sample: px, meta: null, keep: 40, aheads: [], ahead }] })).hits.some(h => h.near), sent, `xem tiếp ${ahead}`);
 });
 
 test('bấm Dừng thì lượt tìm chỉ bỏ việc quét của nó, không động tới việc đọc nến mà chỗ khác đang chờ', async () => {
@@ -152,18 +164,16 @@ test('bấm Dừng thì lượt tìm chỉ bỏ việc quét của nó, không �
 test('đọc nến thì việc mở tệp giao hết cho bên ngoài (trang giao cho worker), mỗi tệp chỉ mở một lần dù nhiều đoạn cùng cần, và ra đúng từng nến', async () => {
   const jobs = [], cut = async (part, spans) => { jobs.push(part.url.split('/data/')[1].split('?')[0]); return run({ op: 'cut', args: [part, spans] }); }, plain = (await open()).BTC, { BTC: s } = await Store.open(pathToFileURL(dir), undefined, cut);
   const wants = [['15m', 100, 50], ['15m', 262100, 100], ['15m', 5000, 1], ['4h', 9000, 128], ['1w', 100, 40]], got = await Promise.all(wants.map(w => s.range(...w)));
-  assert.deepEqual([...jobs].sort(), [...new Set(jobs)].sort(), 'có tệp phải mở hai lần'); assert.equal(jobs.length, 4); // 15m: hai khối vì có đoạn vắt qua chỗ nối; 4h; 1w
+  assert.deepEqual([...jobs].sort(), [...new Set(jobs)].sort(), 'có tệp phải mở hai lần'); assert.equal(jobs.length, 4); // 5m: ba khối (0 và 2-3 vì đoạn 15m vắt qua chỗ nối); 1h dùng chung cho 4h và 1w
   for (const [k, w] of wants.entries()) assert.deepEqual(got[k], await plain.range(...w), w.join(' '));
 });
 
 test('mẫu cắt từ kho thật tìm lại đúng chỗ, hạng 1', async () => {
-  const s = await store();
+  const s = await store(), here = { run: async (op, args) => run({ op, args: args() }), stop() {} }; binance = async () => { throw new TypeError('offline'); };
   for (const [tf, day] of [['4h', Date.UTC(2021, 3, 14)], ['1d', Date.UTC(2013, 10, 1)], ['1h', Date.UTC(2024, 2, 5)]]) {
     const i = s.slot(tf, day), q = await s.range(tf, i, 30);
-    const job = s.jobs(tf).find(j => i >= j.first && i < j.first + (j.starts ?? Infinity));
-    const blk = decode(await (await fetch(job.url)).arrayBuffer(), job.hash);
-    const [hit] = scan(prepare(q.px), blk, job.starts ?? blk.n);
-    assert.equal(hit.i + job.first, i);
+    const { hits: [hit] } = await search([{ store: s, tf }], here, q.px, () => {});
+    assert.equal(hit.i, i);
     assert.ok(hit.score > 0.999999);
   }
 });
@@ -171,7 +181,7 @@ test('mẫu cắt từ kho thật tìm lại đúng chỗ, hạng 1', async () =
 test('chỉ chọn một đồng, một khung: đúng 20 đoạn giống nhất, không sót hạng nào', async () => {
   const all = await open();
   for (const [a, tf] of [['BNB', '1M'], ['ETH', '1w'], ['LINK', '3d'], ['SOL', '1d']]) {
-    const s = all[a], blk = await s.load(tf, 0);
+    const s = all[a], blk = await s.range(tf, 0, s.count(tf));
     for (const n of [10, 30]) {
       const sample = [...(await s.range(tf, Math.floor((blk.n - n) * 0.95), n)).px];
       assert.deepEqual(scan(prepare(sample), blk, blk.n).slice(0, 20).map(h => h.i), best(allScores(sample, blk), n, 20).map(h => h.i), `${a} ${tf} ${n} nến`);
@@ -201,16 +211,16 @@ test('tìm trực tiếp có mốc before không bật nhầm quét biên phải
   const all = await open(), s = all.BTC, { px } = await s.range('1h', s.count('1h') - 40, 40), before = s.timeOf('1h', s.count('1h') - 40);
   binance = async () => { throw new TypeError('offline'); };
   const seen = [];
-  const spy = { run: async (op, args) => { const a = args(); if (op === 'scan') seen.push({ first: a[0].first, starts: a[0].starts, open: a[0].open, raw: !!a[0].raw }); return run({ op, args: a }); }, stop() {} };
+  const spy = { run: async (op, args) => { const a = args(); if (op === 'scan') seen.push({ first: a[0].first, starts: a[0].starts, open: a[0].open, raw: !!a[0].raw, feedOnly: !!a[0].feedOnly }); return run({ op, args: a }); }, stop() {} };
   // Khung 1 khối (1h): dù có before làm starts thành số hữu hạn, open vẫn phải là 0 (không bật RIGHT).
   const single = await search([{ store: s, tf: '1h' }], spy, px, () => {}, undefined, { before });
-  assert.deepEqual(seen, [{ first: 0, starts: s.slot('1h', before) - 39, open: 0, raw: false }]);
+  assert.deepEqual(seen, [{ first: 0, starts: s.slot('1h', before) - 39, open: 0, raw: false, feedOnly: false }]);
   assert.equal(single.hits.length, 20);
   // Khung nhiều khối (15m): khối đầu bật RIGHT khi before vượt sang khối sau, khối cuối luôn chỉ có LEFT (không RIGHT).
   seen.length = 0;
   const last15 = s.count('15m'), before15 = s.timeOf('15m', last15 - 40);
   const multi = await search([{ store: s, tf: '15m' }], spy, (await s.range('15m', last15 - 40, 40)).px, () => {}, undefined, { before: before15 });
-  const blockJobs = seen.filter(x => !x.raw).sort((a, b) => a.first - b.first);
+  const blockJobs = seen.filter(x => !x.raw && !x.feedOnly).sort((a, b) => a.first - b.first);
   assert.ok(blockJobs.length >= 2, '15m của BTC phải có nhiều hơn 1 khối');
   assert.equal(blockJobs[0].open, 2, 'khối đầu khi before còn đi tiếp phải chỉ mở biên phải (RIGHT=2)');
   assert.equal(blockJobs.at(-1).open, 1, 'khối cuối dù có before chỉ được mở biên trái (LEFT=1), không mở biên phải');
@@ -219,5 +229,5 @@ test('tìm trực tiếp có mốc before không bật nhầm quét biên phải
   seen.length = 0;
   const earlyBefore = s.timeOf('15m', s.block - 10);
   await search([{ store: s, tf: '15m' }], spy, (await s.range('15m', 100, 40)).px, () => {}, undefined, { before: earlyBefore });
-  assert.equal(seen.find(x => !x.raw && x.first === 0)?.open, 0, 'before dừng trong khối 0 thì khối 0 không có hàng xóm bên phải');
+  assert.equal(seen.find(x => !x.raw && !x.feedOnly && x.first === 0)?.open, 0, 'before dừng trong khối 0 thì khối 0 không có hàng xóm bên phải');
 });

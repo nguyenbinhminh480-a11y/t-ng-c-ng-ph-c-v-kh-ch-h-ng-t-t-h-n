@@ -20,15 +20,19 @@ import codec
 from build import (
     API,
     BLOCK,
+    DERIVED_FROM,
     GRID,
     MOST,
     OUT,
     OVERLAP,
+    STORED_TFS,
     SWITCH,
     _check_seam,
     _parse_float_finite,
     _parse_int_exact,
+    densify,
     load_manifest,
+    resample,
     slot,
     slot_time,
     units,
@@ -63,42 +67,80 @@ def _check_ohlc_and_idle(asset, tf, ohlc, idle):
             raise ValueError(f"{asset} {tf}: nến không giao dịch #{bad} không phẳng ở giá đóng trước")
 
 
-def load(asset, tf, meta):
-    blocks = meta.get("blocks")
-    if not blocks:
-        raise ValueError(f"{asset} {tf}: danh sách blocks rỗng")
-    parts = []
-    for b in blocks:
-        fname = b["file"]
-        if (
-            not isinstance(fname, str)
-            or not fname
-            or fname.startswith(("/", "\\"))
-            or "\\" in fname
-            or ":" in fname
-            or "\x00" in fname
-            or ".." in pathlib.PurePosixPath(fname).parts
-            or ".." in pathlib.PureWindowsPath(fname).parts
-        ):
-            raise ValueError(f"{asset} {tf}: tên tệp khối không an toàn: {fname!r}")
-        raw = (OUT / fname).read_bytes()
-        if len(raw) != b["bytes"]:
-            raise ValueError(f"{asset} {tf} {fname}: sai kích thước ({len(raw)} != {b['bytes']})")
-        got_hash = codec.stamp(raw)
-        if got_hash != b["hash"]:
-            raise ValueError(f"{asset} {tf} {fname}: sai mã băm ({got_hash} != {b['hash']})")
-        parts.append(codec.decode(raw))
-    for (a, ai), (b, bi) in itertools.pairwise(parts):
-        k = min(len(a) - BLOCK, len(b))
-        want_k = min(OVERLAP, len(b))
-        if k <= 0 or k != want_k:
-            raise ValueError(f"{asset} {tf}: độ dài phần chồng giữa hai khối không hợp lệ ({k} != {want_k})")
-        if not (a[BLOCK : BLOCK + k] == b[:k]).all():
-            raise ValueError(f"{asset} {tf}: phần chồng giá giữa hai khối lệch")
-        if not (ai[BLOCK : BLOCK + k] == bi[:k]).all():
-            raise ValueError(f"{asset} {tf}: phần chồng cờ idle giữa hai khối lệch")
-    ohlc = np.concatenate([p[0][:BLOCK] for p in parts])
-    idle = np.concatenate([p[1][:BLOCK] for p in parts]).astype(bool, copy=False)
+def _fold_derived(asset, tf, meta, base):
+    """Tái tạo dãy OHLC và cờ idle của khung dẫn xuất từ khung nền vật lý, áp dụng nến seam nếu có."""
+    base_tf, base_meta, base_ohlc, base_idle = base
+    derived_from = meta.get("derivedFrom")
+    if derived_from != base_tf or base_tf not in STORED_TFS or DERIVED_FROM.get(tf) != base_tf:
+        raise ValueError(f"{asset} {tf}: khung nền dẫn xuất không hợp lệ ({derived_from!r} vs {base_tf!r})")
+    if meta.get("blocks"):
+        raise ValueError(f"{asset} {tf}: khung dẫn xuất không được chứa khối .bin")
+    base_step = GRID[base_tf][0]
+    base_t = base_meta["start"] + np.arange(len(base_ohlc), dtype=np.int64) * base_step
+    mask = base_t < meta["end"]
+    if not mask.any():
+        raise ValueError(f"{asset} {tf}: khung nền {base_tf} không phủ mốc kết thúc của {tf}")
+    at = meta["start"]
+    s, out, quiet = resample(tf, base_t[mask], base_ohlc[mask], base_idle[mask], at=at)
+    ohlc, idle, filled = densify(s, out, quiet)
+    if filled != 0:
+        raise ValueError(f"{asset} {tf}: khung nền {base_tf} bị hổng {filled} ô khi gộp sang {tf}")
+    first = int(slot(tf, at, at))
+    switch = meta["binanceFrom"]
+    expect_seam = bool(switch and slot_time(tf, first + switch, at) != SWITCH)
+    if expect_seam:
+        if "seam" not in meta:
+            raise ValueError(f"{asset} {tf}: thiếu metadata seam tại #{switch}")
+        seam = _check_seam(meta["seam"], f"{asset} {tf}")
+        ohlc = ohlc.copy()
+        idle = idle.copy()
+        ohlc[switch - 1] = seam
+        idle[switch - 1] = False
+    return ohlc, idle
+
+
+def load(asset, tf, meta, base=None):
+    derived_from = meta.get("derivedFrom")
+    if derived_from is not None:
+        if base is None:
+            raise ValueError(f"{asset} {tf}: cần dữ liệu khung nền {derived_from} để tái tạo")
+        ohlc, idle = _fold_derived(asset, tf, meta, base)
+    else:
+        blocks = meta.get("blocks")
+        if not blocks:
+            raise ValueError(f"{asset} {tf}: danh sách blocks rỗng")
+        parts = []
+        for b in blocks:
+            fname = b["file"]
+            if (
+                not isinstance(fname, str)
+                or not fname
+                or fname.startswith(("/", "\\"))
+                or "\\" in fname
+                or ":" in fname
+                or "\x00" in fname
+                or ".." in pathlib.PurePosixPath(fname).parts
+                or ".." in pathlib.PureWindowsPath(fname).parts
+            ):
+                raise ValueError(f"{asset} {tf}: tên tệp khối không an toàn: {fname!r}")
+            raw = (OUT / fname).read_bytes()
+            if len(raw) != b["bytes"]:
+                raise ValueError(f"{asset} {tf} {fname}: sai kích thước ({len(raw)} != {b['bytes']})")
+            got_hash = codec.stamp(raw)
+            if got_hash != b["hash"]:
+                raise ValueError(f"{asset} {tf} {fname}: sai mã băm ({got_hash} != {b['hash']})")
+            parts.append(codec.decode(raw))
+        for (a, ai), (b, bi) in itertools.pairwise(parts):
+            k = min(len(a) - BLOCK, len(b))
+            want_k = min(OVERLAP, len(b))
+            if k <= 0 or k != want_k:
+                raise ValueError(f"{asset} {tf}: độ dài phần chồng giữa hai khối không hợp lệ ({k} != {want_k})")
+            if not (a[BLOCK : BLOCK + k] == b[:k]).all():
+                raise ValueError(f"{asset} {tf}: phần chồng giá giữa hai khối lệch")
+            if not (ai[BLOCK : BLOCK + k] == bi[:k]).all():
+                raise ValueError(f"{asset} {tf}: phần chồng cờ idle giữa hai khối lệch")
+        ohlc = np.concatenate([p[0][:BLOCK] for p in parts])
+        idle = np.concatenate([p[1][:BLOCK] for p in parts]).astype(bool, copy=False)
     at = meta["start"]
     count = meta["count"]
     switch = meta["binanceFrom"]
@@ -262,7 +304,15 @@ def main():
     man = {(a, tf): m for a, v in raw_man["assets"].items() if a in names for tf, m in v["tf"].items()}
     total, days = {}, collections.Counter()
     with cf.ThreadPoolExecutor(16) as ex:
-        data = dict(zip(man, ex.map(lambda k: load(*k, man[k]), man), strict=True))
+        base_keys = [k for k, m in man.items() if "derivedFrom" not in m]
+        derived_keys = [k for k, m in man.items() if "derivedFrom" in m]
+        data = dict(zip(base_keys, ex.map(lambda k: load(*k, man[k]), base_keys), strict=True))
+        for a, tf in derived_keys:
+            m = man[a, tf]
+            base_tf = m["derivedFrom"]
+            if (a, base_tf) not in data:
+                raise ValueError(f"{a} {tf}: thiếu khung nền {base_tf} trong danh mục")
+            data[a, tf] = load(a, tf, m, base=(base_tf, man[a, base_tf], *data[a, base_tf]))
         for msg in headroom_warnings(data):
             print(msg, flush=True)
         jobs = []

@@ -429,3 +429,91 @@ test('ngân sách hiệu năng 4 trụ cột bản đóng gói chặn đúng khi
     assert.ok(md.includes(piece), `bảng tóm tắt CI thiếu mục ${piece}`);
   }
 });
+
+test('tools/assets.mjs: kiểm định tools/assets.json, giải nén tar an toàn (chặn path traversal, symlink, hỏng checksum) và kiểm mã SHA-256 fail-closed', async () => {
+  const { writeFileSync, mkdirSync } = await import('node:fs');
+  const { ensureAssets, extractTarSafe, readAssetManifest, releaseAssetUrl } = await import('../tools/assets.mjs');
+
+  const manifest = await readAssetManifest();
+  assert.ok(manifest.packs.candles && manifest.packs.bench, 'tools/assets.json phải khai báo đủ gói candles và bench');
+  assert.match(releaseAssetUrl(manifest.repo, manifest.tag, manifest.packs.candles.file), /^https:\/\/github\.com\/[^/]+\/[^/]+\/releases\/download\/[^/]+\/candles-base-v2\.tar$/);
+
+  /** Dựng một khối ustar 512B + dữ liệu cho kiểm thử giải nén. */
+  const makeTar = entries => {
+    const chunks = [];
+    for (const { name, body = Buffer.alloc(0), type = '0', badSum = false } of entries) {
+      const hdr = Buffer.alloc(512, 0);
+      hdr.write(name, 0, 100, 'utf8');
+      hdr.write('0000644\0', 100, 8, 'ascii');
+      hdr.write('0000000\0', 108, 8, 'ascii');
+      hdr.write('0000000\0', 116, 8, 'ascii');
+      hdr.write(`${body.byteLength.toString(8).padStart(11, '0')}\0`, 124, 12, 'ascii');
+      hdr.write('00000000000\0', 136, 12, 'ascii');
+      hdr.fill(32, 148, 156);
+      hdr[156] = type.charCodeAt(0);
+      hdr.write('ustar\0', 257, 6, 'ascii');
+      hdr.write('00', 263, 2, 'ascii');
+      let sum = 0;
+      for (let i = 0; i < 512; i++) sum += hdr[i];
+      if (badSum) sum += 1;
+      hdr.write(`${sum.toString(8).padStart(6, '0')}\0 `, 148, 8, 'ascii');
+      chunks.push(hdr);
+      if (body.byteLength > 0) {
+        const pad = (512 - (body.byteLength % 512)) % 512;
+        chunks.push(body, Buffer.alloc(pad, 0));
+      }
+    }
+    chunks.push(Buffer.alloc(1024, 0));
+    return Buffer.concat(chunks);
+  };
+
+  const tmpBase = mkdtempSync(path.join(os.tmpdir(), 'soi-nen-assets-'));
+  try {
+    // 1. Giải nén tar hợp lệ và chặn path traversal / symlink / sai checksum.
+    const okTar = makeTar([{ name: 'sub/ok.bin', body: Buffer.from('hello-minhno1') }]);
+    const outOk = path.join(tmpBase, 'ok');
+    assert.equal(await extractTarSafe(okTar, outOk), 1);
+    assert.equal(readFileSync(path.join(outOk, 'sub/ok.bin'), 'utf8'), 'hello-minhno1');
+
+    for (const [label, badTar, pat] of [
+      ['path traversal', makeTar([{ name: '../escape.bin', body: Buffer.from('x') }]), /vượt ranh giới/],
+      ['đường dẫn tuyệt đối', makeTar([{ name: '/etc/evil', body: Buffer.from('x') }]), /không an toàn/],
+      ['symlink', makeTar([{ name: 'link', type: '2' }]), /Từ chối mục tar/],
+      ['hỏng checksum', makeTar([{ name: 'a.bin', body: Buffer.from('x'), badSum: true }]), /hỏng checksum/],
+    ]) {
+      await assert.rejects(extractTarSafe(badTar, path.join(tmpBase, 'bad')), pat, label);
+    }
+
+    // 2. ensureAssets() kiểm SHA-256, dùng lại dấu stamp ở lần 2 và chặn gói bị sửa 1 byte.
+    const rootDir = path.join(tmpBase, 'repo');
+    const localDir = path.join(tmpBase, 'local');
+    mkdirSync(path.join(rootDir, 'tools'), { recursive: true });
+    mkdirSync(localDir, { recursive: true });
+    const packTar = makeTar([{ name: 'btc/5m-00.bin', body: Buffer.from('payload-v2') }]);
+    const sha = createHash('sha256').update(packTar).digest('hex');
+    writeFileSync(path.join(localDir, 'sample.tar'), packTar);
+    writeFileSync(path.join(rootDir, 'tools/assets.json'), JSON.stringify({
+      repo: 'owner/repo',
+      tag: 'assets-v2',
+      packs: {
+        sample: { file: 'sample.tar', sha256: sha, bytes: packTar.byteLength, dest: 'web/data', marker: 'btc/5m-00.bin', files: 1 },
+      },
+    }));
+
+    const first = await ensureAssets(['sample'], { rootDir, localDir });
+    assert.deepEqual(first, [{ name: 'sample', files: 1, cached: false }]);
+    assert.equal(readFileSync(path.join(rootDir, 'web/data/btc/5m-00.bin'), 'utf8'), 'payload-v2');
+    const second = await ensureAssets(['sample'], { rootDir, localDir });
+    assert.deepEqual(second, [{ name: 'sample', files: 1, cached: true }]);
+
+    // Sửa 1 byte trong gói cục bộ + xoá cache -> ensureAssets phải chặn bằng lỗi SHA-256.
+    const tampered = Buffer.from(packTar);
+    tampered[tampered.byteLength - 1] ^= 1;
+    writeFileSync(path.join(localDir, 'sample.tar'), tampered);
+    rmSync(path.join(rootDir, '.cache'), { recursive: true, force: true });
+    await assert.rejects(ensureAssets(['sample'], { rootDir, localDir, force: true }), /sai mã băm SHA-256/);
+  } finally {
+    rmSync(tmpBase, { recursive: true, force: true });
+  }
+});
+

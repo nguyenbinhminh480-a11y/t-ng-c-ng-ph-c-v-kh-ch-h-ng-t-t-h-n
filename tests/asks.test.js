@@ -39,7 +39,7 @@ function edition(upto) {
       assets[a].tf[tf] = s.meta;
     }
   }
-  return { manifest: { format: 1, block: 4096, overlap: 200, built: upto, assets }, files };
+  return { manifest: { format: 2, block: 4096, overlap: 200, built: upto, assets }, files };
 }
 
 let site = edition(DAWN - DAY), asks = 0, down = () => false; // down(việc gì, địa chỉ): lời gọi này có rớt không

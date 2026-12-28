@@ -1,5 +1,9 @@
 .cache/
+.ruff_cache/
 node_modules/
 __pycache__/
 test-results/
 dist/
+web/data/*/*.bin
+tests/bench/anh/
+tests/bench/khac/

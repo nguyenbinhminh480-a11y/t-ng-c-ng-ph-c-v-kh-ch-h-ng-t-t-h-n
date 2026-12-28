@@ -8,9 +8,26 @@ const NOWHERE = { server: 'http://127.0.0.1:9', bypass: '127.0.0.1' };
 const offline = p => p.route(API, r => r.abort());
 // n nến của kho, từ nến chứa thời điểm iso. -> { at, px }
 async function cut(asset, tf, iso, n) {
-  const { decode } = await import('../web/js/core/codec.js'), m = MAN[asset].tf[tf], at = Math.floor((Date.parse(iso) - m.start) / m.step), b = m.blocks[Math.floor(at / 262144)], o = at % 262144;
-  const { px } = decode(fs.readFileSync(path.join(WEB, 'data', b.file)), b.hash);
-  return { at, px: [...px.subarray(4 * o, 4 * (o + n))].map(v => v / 10 ** MAN[asset].digits) };
+  const { decode } = await import('../web/js/core/codec.js');
+  const { fold, slot, timeOf, weave } = await import('../web/js/core/frame.js');
+  const a = MAN[asset], m = a.tf[tf], at = slot(m, Date.parse(iso));
+  if (m.blocks.length > 0) {
+    const b = m.blocks[Math.floor(at / 262144)], o = at % 262144;
+    const { px } = decode(fs.readFileSync(path.join(WEB, 'data', b.file)), b.hash);
+    return { at, px: [...px.subarray(4 * o, 4 * (o + n))].map(v => v / 10 ** a.digits) };
+  }
+  const base = a.tf[m.derivedFrom];
+  const startFine = Math.max(0, slot(base, timeOf(m, at)));
+  const endFine = Math.min(base.count, slot(base, timeOf(m, at + n) - 1) + 1);
+  const b0 = Math.floor(startFine / 262144), b1 = Math.floor((endFine - 1) / 262144);
+  const parts = [];
+  for (let k = b0; k <= b1; k++) {
+    const blk = base.blocks[k], dec = decode(fs.readFileSync(path.join(WEB, 'data', blk.file)), blk.hash);
+    const baseFirst = k * 262144, take = Math.min(dec.n, Math.max(0, endFine - baseFirst)), aOff = Math.max(0, startFine - baseFirst);
+    parts.push(fold({ first: baseFirst + aOff, px: dec.px.subarray(4 * aOff, 4 * take), idle: dec.idle.subarray(aOff, take) }, base, m));
+  }
+  const { px } = weave(parts, at, n, m.seam ? { at: m.binanceFrom - 1, px: m.seam } : null);
+  return { at, px: [...px].map(v => v / 10 ** a.digits) };
 }
 // Sàn giả: giờ sàn dừng ở 100 giây trước khi nến 5 phút (và 15 phút) đóng, còn đồng hồ máy người xem chạy nhanh 7 phút.
 async function market() {
@@ -330,7 +347,14 @@ const tests = {
   },
   async 'máy tính: đổi số nến xem tiếp đúng lúc kết quả mới đang tải thì vẫn ra kết quả mới'(br) {
     // Trang đọc lại nến của 20 đoạn từ bộ nhớ trên máy: cho việc đó chậm lại để kịp đổi số giữa chừng. Worker có bộ nhớ riêng nên không bị chậm.
-    const p = await open(br, 'doixem', { viewport: { width: 1360, height: 860 } }, null, p => p.addInitScript(() => { const { match } = Cache.prototype; Cache.prototype.match = async function (...x) { await new Promise(ok => setTimeout(ok, window.lag ?? 0)); return match.apply(this, x); }; }));
+    const p = await open(br, 'doixem', { viewport: { width: 1360, height: 860 } }, null, p => p.addInitScript(() => {
+      const { match } = Cache.prototype;
+      Cache.prototype.match = async function (...x) { await new Promise(ok => setTimeout(ok, window.lag ?? 0)); return match.apply(this, x); };
+      if (typeof FileSystemFileHandle !== 'undefined' && FileSystemFileHandle.prototype.getFile) {
+        const { getFile } = FileSystemFileHandle.prototype;
+        FileSystemFileHandle.prototype.getFile = async function (...x) { await new Promise(ok => setTimeout(ok, window.lag ?? 0)); return getFile.apply(this, x); };
+      }
+    }));
     await openScan(p); await openPop(p, '#scope-btn', '#scope-pop'); const where = () => p.$$eval('#hits .where b', l => l.map(b => b.textContent));
     const only = async tf => { await p.click('#tf-sets button:nth-child(1)'); for (const t of await p.$$eval('#tf-chips [aria-pressed=true]', l => l.map(b => b.dataset.tf))) if (t !== tf) await p.click(`#tf-chips [data-tf="${t}"]`); await p.click('#find'); };
     await only('1d'); await p.waitForSelector('#hits li'); assert.ok((await where()).every(t => /1 ngày/.test(t)));
@@ -407,8 +431,10 @@ const tests = {
         t.count -= Math.min(100, t.count - 1 - t.binanceFrom);
         t.end = timeOf(t, t.count);
         t.idle = Math.min(t.idle, t.count);
-        t.blocks.length = Math.ceil(t.count / old.block);
-        t.blocks.at(-1).hash = '0'.repeat(16);
+        if (t.blocks.length) {
+          t.blocks.length = Math.ceil(t.count / old.block);
+          t.blocks.at(-1).hash = '0'.repeat(16);
+        }
       }
     }
     let times = 0;
@@ -583,7 +609,9 @@ const tests = {
     await ready(p); await openPop(p, '#scope-btn', '#scope-pop'); await p.tap('#tf-sets button:nth-child(1)'); await p.tap('#find'); await p.waitForFunction(() => document.querySelectorAll('#hits li').length === 20); await p.waitForSelector('#find', { state: 'visible' });
     const passes = async () => { const was = p.bins.length; await site.forward(p, 5 * M); await p.waitForTimeout(2500); await p.waitForSelector('#find', { state: 'visible' }); return p.bins.length - was; }, size = async () => Number.parseFloat((await p.textContent('#find')).replaceAll(/[^\d,]/g, '').replace(',', '.')) || 0;
     await openPop(p, '#scope-btn', '#scope-pop'); await p.tap('#tf-sets button:nth-child(4)'); assert.ok(await size() > 20); assert.equal(await passes(), 0, 'nút còn ghi mấy chục MB mà trang đã tự tải'); assert.ok(await p.isHidden('#lv-auto-badge'));
-    await p.tap('#tf-sets button:nth-child(1)'); await p.tap('#tf-chips [data-tf="30m"]'); const few = await size(); assert.ok(few > 0 && few < 5, `${few} MB`);
+    await p.tap('#tf-sets button:nth-child(1)'); await p.tap('#tf-chips [data-tf="30m"]');
+    for (const a of ['BTC', 'ETH', 'BNB', 'LINK']) await p.tap(`#as-chips [data-asset="${a}"]`);
+    const few = await size(); assert.ok(few > 0 && few < 5, `${few} MB`);
     await p.evaluate(() => { window.thrift = true; }); assert.equal(await passes(), 0, 'đang tiết kiệm dữ liệu'); await p.evaluate(() => { window.thrift = false; }); assert.ok(await passes() > 0); assert.equal(await size(), 0); assert.ok(await p.isVisible('#lv-auto-badge')); await p.done();
   },
   async 'hai khổ màn hình: đi bằng phím Tab thì chỗ đang đứng không bao giờ bị che, kể cả khi đang hiện thông báo có bản mới'(br) {
@@ -666,7 +694,7 @@ const tests = {
     site.dir = dead; await p.reload(); await p.click('#fresh .main'); await says(p, '#error', /Hãy tải lại trang/); p.errors.length = 0;
     site.dir = a; await p.click('#error button'); await ready(p); const one = await held(p); // nút trong trang phải bỏ xong bản hỏng rồi mới tải lại
     const next = await publish(dir => {
-      edit('js/core/catalog.js', 'const FORMAT = 1;', 'const FORMAT = 2;')(dir); const f = `${dir}/data/manifest.json`, man = JSON.parse(fs.readFileSync(f)); fs.rmSync(f); fs.writeFileSync(f, JSON.stringify({ ...man, format: 2, built: man.built + 1 }));
+      edit('js/core/catalog.js', 'const FORMAT = 2;', 'const FORMAT = 3;')(dir); const f = `${dir}/data/manifest.json`, man = JSON.parse(fs.readFileSync(f)); fs.rmSync(f); fs.writeFileSync(f, JSON.stringify({ ...man, format: 3, built: man.built + 1 }));
     });
     await p.reload(); await ready(p); assert.equal(await version(p), one);
     site.dir = next; await p.reload(); await p.waitForFunction(v => document.documentElement.dataset.version !== v, one); await ready(p); assert.ok(await p.isHidden('#error')); site.close(); await p.done();
@@ -681,15 +709,24 @@ const tests = {
   async 'máy tính: hai tab cùng tìm thì mỗi tệp nến chỉ tải một lần, tab kia tải hay xoá gì tab này cũng biết'(br) {
     const p = await open(br, 'haitabtim', {}), q = await p.context().newPage(), bins = [], tabs = [p, q], idle = t => t.waitForSelector('#find', { state: 'visible', timeout: 20000 });
     await offline(q); await q.goto(p.url()); await says(q, '#lv-price', /USDT/); await openScan(q); // tab q ở màn ảnh, không có nhịp hỏi sàn nào vẽ lại giúp nó
-    for (const t of tabs) { t.on('request', r => { if (/\.bin\?/.test(r.url())) bins.push(r.url()); }); await openPop(t, '#scope-btn', '#scope-pop'); await t.click('#tf-sets button:nth-child(2)'); }
+    for (const t of tabs) { t.on('request', r => { if (/\.bin\?/.test(r.url())) bins.push(r.url()); }); await openPop(t, '#scope-btn', '#scope-pop'); await t.click('#tf-sets button:nth-child(1)'); }
     await Promise.all(tabs.map(t => t.click('#find'))); await Promise.all(tabs.map(async t => { await t.waitForSelector('#hits li'); await idle(t); }));
-    assert.equal(new Set(bins).size, Object.values(MAN).reduce((s, a) => s + a.tf['15m'].blocks.length + a.tf['8h'].blocks.length, 0), 'nến 15 phút, và nến 8 giờ cho tín hiệu của mẫu trực tiếp'); assert.equal(bins.length, new Set(bins).size, 'không tệp nào bị tải hai lần');
+    assert.equal(new Set(bins).size, Object.values(MAN).reduce((s, a) => s + a.tf['1h'].blocks.length, 0), 'nến 1 giờ dùng chung cho mọi khung lớn và phiên 8 giờ'); assert.equal(bins.length, new Set(bins).size, 'không tệp nào bị tải hai lần');
     await openPop(q, '#scope-btn', '#scope-pop'); await q.click('#tf-sets button:nth-child(3)'); await says(q, '#find', /MB/);
     await openPop(p, '#scope-btn', '#scope-pop'); await p.click('#tf-sets button:nth-child(3)'); await p.click('#find'); await p.waitForFunction(() => document.getElementById('find').hidden); await idle(p);
     await says(q, '#tf-text', /có sẵn/); assert.equal(await text(q, '#find'), 'Tìm'); await p.done();
   },
   async 'máy tính: máy hết chỗ thì nói rõ là lần nào cũng phải tải, tìm vẫn đúng'(br) {
-    const full = () => { Cache.prototype.put = () => Promise.reject(new DOMException('đầy', 'QuotaExceededError')); };
+    const full = () => {
+      Cache.prototype.put = () => Promise.reject(new DOMException('đầy', 'QuotaExceededError'));
+      if (typeof FileSystemDirectoryHandle !== 'undefined' && FileSystemDirectoryHandle.prototype.getFileHandle) {
+        const { getFileHandle } = FileSystemDirectoryHandle.prototype;
+        FileSystemDirectoryHandle.prototype.getFileHandle = function (name, opts) {
+          if (opts?.create) return Promise.reject(new DOMException('đầy', 'QuotaExceededError'));
+          return getFileHandle.call(this, name, opts);
+        };
+      }
+    };
     const p = await open(br, 'hetcho', {}, null, async p => { // worker có Cache riêng nên phải chặn cả ở đó
       await p.addInitScript(full); await p.route('**/js/worker.js', async r => { const res = await r.fetch(); await r.fulfill({ response: res, body: `(${full})();\n${await res.text()}` }); });
     });

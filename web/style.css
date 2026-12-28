@@ -143,20 +143,25 @@ button[aria-pressed=true]{background:var(--main);color:var(--on-main);border-col
 #loupe{display:block;width:100%;height:170px;background:var(--bg);border:1px solid var(--line);border-radius:8px;touch-action:none}
 #editor .row.small{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
 #ed-name{font-size:12px;font-weight:600;padding:0 2px;font-variant-numeric:tabular-nums}
-#loupe:not(:focus-visible) ~ .keys{display:none}
+#loupe:not(:focus-visible) ~ .keys{visibility:hidden}
 
 /* Thanh hành động và nút Tìm */
 .act{display:grid;gap:8px;padding-top:8px;border-top:1px solid var(--line)}
 .act-bar{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:8px}
 .sec-btn{width:40px;min-width:40px;min-height:40px;padding:0;justify-content:center;background:var(--surface);border-color:var(--line-hi);color:var(--soft)}
 .act-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px;min-width:0;min-height:40px}
+.act-row:has(#progress:not([hidden])){grid-template-columns:minmax(0,1fr) minmax(184px,1fr)}
 #scope{min-width:0}
 .scope-trigger{width:100%;min-height:40px;padding:0 10px;gap:6px}
 .auto-tag{flex:none;padding:2px 6px;border-radius:999px;background:var(--veil);border:1px solid var(--line-hi);color:var(--up);font-size:11px;font-weight:600;line-height:1.2}
-#go{display:flex;align-items:center;justify-content:flex-end;min-height:40px}
-#progress{display:grid;gap:3px;min-width:168px}
-#bar{width:100%;height:4px;accent-color:var(--main)}
+#go{min-width:0;display:flex;align-items:center;justify-content:flex-end;min-height:40px}
+#progress{width:100%;display:grid;gap:3px;min-height:40px;align-content:center}
+#bar{width:100%;height:6px;appearance:none;border:0;border-radius:3px;overflow:hidden;background:var(--veil)}
+#bar::-webkit-progress-bar{background:var(--veil)}
+#bar::-webkit-progress-value{background:var(--main)}
+#bar::-moz-progress-bar{background:var(--main)}
 #progress p{margin:0;display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:12px;color:var(--soft);font-variant-numeric:tabular-nums;white-space:nowrap}
+#bar-text{overflow:hidden;text-overflow:ellipsis}
 #stop{min-height:26px;padding:0 6px;font-size:12px}
 
 /* Bảng nổi (Popover) */
@@ -238,7 +243,7 @@ button[aria-pressed=true]{background:var(--main);color:var(--on-main);border-col
   .num-wrap input{font-size:16px}
   .photo-meta:has(#readout:not([hidden])) #hint:not(.active){display:none}
 }
-@media(pointer:coarse){input:not([type=file],[type=range],[type=checkbox]),select{font-size:16px}button,.big,label.button{min-height:44px}.icon-btn,.scan-btn,.sec-btn{width:44px;min-width:44px}#unsure,#stop,#fresh .main,#fresh .quiet{min-height:34px}#swipe span:first-child{display:inline}#swipe span:last-child{display:none}}
+@media(pointer:coarse){input:not([type=file],[type=range],[type=checkbox]),select{font-size:16px}button,.big,label.button,.act-row,#go,#progress{min-height:44px}.icon-btn,.scan-btn,.sec-btn{width:44px;min-width:44px}#unsure,#stop,#fresh .main,#fresh .quiet{min-height:34px}#swipe span:first-child{display:inline}#swipe span:last-child{display:none}}
 @media(hover:hover){button:hover:not(:disabled):not([aria-pressed=true]),label.button:hover{background:var(--veil);border-color:var(--soft)}button.main:hover:not(:disabled):not([aria-pressed=true]){opacity:.88}button.quiet:hover:not(:disabled):not([aria-pressed=true]){color:var(--ink);background:var(--veil);border-color:transparent}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition-duration:0.01ms !important;animation-duration:0.01ms !important;scroll-behavior:auto !important}}
-@media(forced-colors:active){button[aria-pressed=true]{background:Highlight;color:HighlightText;border-color:Highlight;forced-color-adjust:none}button.main{background:ButtonFace;color:ButtonText;border-color:ButtonText}.lv-dot,#hits canvas,#lv-chart,.swatches i{forced-color-adjust:none}}
+@media(forced-colors:active){button[aria-pressed=true]{background:Highlight;color:HighlightText;border-color:Highlight;forced-color-adjust:none}button.main{background:ButtonFace;color:ButtonText;border-color:ButtonText}.lv-dot,#hits canvas,#lv-chart,.swatches i,#bar{forced-color-adjust:none}}

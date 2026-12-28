@@ -41,7 +41,7 @@ function buildFolds(block, first, grid, into) {
 /** @param {ScanTaskInput} spec @returns {Promise<ScanBlockResult>} */
 async function scanBlock(spec) {
   const {
-    url, hash, first = 0, n = 0, parts, raw, seam, grid, into = [], tail,
+    url, hash, first = 0, n = 0, parts, raw, seam, grid, into = [], tail, feedOnly = false,
     sample, meta, facts, stand, begin = 0, starts, scanStarts, open = LEFT | RIGHT, cuts = [], keep, floor, aheads, ahead, engineId,
   } = spec;
 
@@ -55,7 +55,6 @@ async function scanBlock(spec) {
   lap();
 
   // Không await để giữ bộ nhớ WASM dùng chung toàn vẹn.
-  const query = ready(engine, sample, meta ?? null, facts ?? null);
   /** @type {CandleBlock} */
   let block;
   if (raw) block = raw;
@@ -67,6 +66,20 @@ async function scanBlock(spec) {
   const folds = buildFolds(block, first, grid, into);
   lap();
 
+  if (feedOnly) {
+    lap();
+    return {
+      kept: fetchedBlock?.kept,
+      folds,
+      cuts: [],
+      hits: [],
+      rise: [],
+      fast: Boolean(fast),
+      spent: marks.slice(1).map((t, idx) => t - /** @type {number} */ (marks[idx])),
+    };
+  }
+
+  const query = ready(engine, sample, meta ?? null, facts ?? null);
   const useWasm = Boolean(engine.capabilities.wasm && fast?.fits(query.n));
   const withTail = useWasm && fast
     ? fast.hold(block, tail ?? null)
