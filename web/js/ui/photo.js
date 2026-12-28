@@ -91,9 +91,18 @@ export class Photo {
     this.#mode(null);
     $('aim').hidden = true;
     this.canvas.style.height = '';
-    if (this.canvas.width && this.canvas.height) this.canvas.getContext?.('2d')?.clearRect(0, 0, this.canvas.width, this.canvas.height);
   }
-  clear() { this.#advance(); this.reset(); this.#wait(false); }
+
+  // Khoá phiên hay xoá dữ liệu máy: điểm ảnh cũng không được ở lại trên màn.
+  clear() {
+    this.#advance();
+    this.reset();
+    this.#wait(false);
+    for (const c of [this.canvas, this.editor.box]) {
+      if (c.width && c.height) c.getContext?.('2d')?.clearRect(0, 0, c.width, c.height);
+    }
+  }
+
   /** @returns {[number, number]} */
   #middle() {
     return this.image ? [Math.round(this.image.width / 2), Math.round(this.image.height / 2)] : [0, 0];
