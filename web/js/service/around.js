@@ -11,7 +11,7 @@ export async function survey({ store, tf, first, px }, list, before = Infinity, 
   /** @type {Map<StoreLike, number>} */
   const until = new Map([[store, store.timeOf(tf, first + n - 1)]]);
   for (const x of list) {
-    const cap = Math.min(before - 1, x.store.timeOf(x.tf, x.store.size(x.tf) - 1));
+    const cap = Math.min(before - 1, x.store.timeOf(x.tf, x.store.count(x.tf)));
     until.set(x.store, Math.max(until.get(x.store) ?? -Infinity, cap));
   }
   /** @type {Map<StoreLike, EightSessions | null>} */

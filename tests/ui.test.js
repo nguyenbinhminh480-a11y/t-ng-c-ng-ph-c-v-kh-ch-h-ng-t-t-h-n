@@ -437,7 +437,7 @@ test('bật tắt Tự tìm lại khi có nến mới (#lv-auto): bật lên ph�
     let refreshed = 0;
     const makeStore = () => ({
       asset: 'BTC', block: 100, overlap: 10, built: 1, shelf: null,
-      refresh: async () => { refreshed++; return new Promise(ok => { resolveRefresh = ok; }); },
+      catchUp: async () => { refreshed++; return new Promise(ok => { resolveRefresh = () => ok(true); }); },
       jobs: () => [], slot: () => 10, count: () => 10, size: () => 10,
     });
     const src = { get key() { return key; }, take: () => ({ key, px: [100, 110, 90, 105], realPrice: true }) };
@@ -538,7 +538,7 @@ test('chốt giao diện M1: tiến độ hẹp không hiện NaN%, nút xoá n�
   try {
     // 1. Finder khung hẹp với all === 0 -> "Đã so 0%" thay vì "Đã so NaN%".
     const { Finder } = await import('../web/js/ui/finder.js');
-    const store = { asset: 'BTC', block: 100, overlap: 10, built: 1, shelf: null, refresh: async () => {}, jobs: () => [], slot: () => 0, count: () => 0, size: () => 0 };
+    const store = { asset: 'BTC', block: 100, overlap: 10, built: 1, shelf: null, catchUp: async () => true, jobs: () => [], slot: () => 0, count: () => 0, size: () => 0 };
     const finder = new Finder({
       pool: { stop() {}, run: async () => ({ hits: [], folds: {}, rise: [], spent: [0, 0, 0, 0], fast: false, kept: true }) },
       scope: { list: [{ store, tf: '5m' }], bytes: 0, shelf: undefined },
@@ -615,7 +615,7 @@ test('Finder.find() huỷ gọn khi forget() xảy ra giữa lúc chờ from.loa
       load: () => new Promise((ok, bad) => { releaseLoad = ok; rejectLoad = bad; }),
       take: () => { took++; return { key: 'BTC/5m/40/1000', px: [100, 110, 90, 105] }; },
     };
-    const store = { asset: 'BTC', block: 100, overlap: 10, built: 1, shelf: null, refresh: async () => { refreshed++; }, jobs: () => [], slot: () => 0, count: () => 10, size: () => 10 };
+    const store = { asset: 'BTC', block: 100, overlap: 10, built: 1, shelf: null, catchUp: async () => { refreshed++; return true; }, jobs: () => [], slot: () => 0, count: () => 10, size: () => 10 };
     const finder = new Finder({
       pool: { stop() {}, run: async () => ({ hits: [], folds: {}, rise: [], spent: [0, 0, 0, 0], fast: false, kept: true }) },
       scope: { list: [{ store, tf: '5m' }], bytes: 0, shelf: undefined },
@@ -625,7 +625,7 @@ test('Finder.find() huỷ gọn khi forget() xảy ra giữa lúc chờ from.loa
       ahead: () => 0, free: () => 5e6, onIdle() {},
     });
 
-    // Ca 1: forget() trước khi from.load() resolve -> không gọi take() hay refresh().
+    // Ca 1: forget() trước khi from.load() resolve -> không gọi take() hay hỏi sàn.
     const p1 = finder.find(true);
     finder.forget();
     releaseLoad(true);
@@ -670,7 +670,7 @@ test('Finder.find() không xoá nhầm lỗi đang hiện khi no-op và không r
     let hasSource = true;
     const store = {
       asset: 'BTC', block: 100, overlap: 10, built: 1, shelf: null,
-      refresh: async () => {},
+      catchUp: async () => true,
       jobs: () => [], slot: () => 0, count: () => 10, size: () => 10,
     };
     const src = { key: 'BTC/5m/40/1000', take: () => ({ key: 'BTC/5m/40/1000', px: [100, 110, 90, 105] }) };

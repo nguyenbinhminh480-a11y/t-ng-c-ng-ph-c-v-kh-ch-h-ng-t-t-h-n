@@ -463,10 +463,22 @@ test('take() kiểm tra mẫu rỗng trước khi đọc mốc thời gian befor
   const all = take(3, 40), some = take(50, 40);
   assert.equal(all.px.length, 12); assert.equal(all.before, 1000, 'mẫu ngắn hơn yêu cầu thì tính từ nến đầu tiên đang có');
   assert.equal(some.px.length, 160); assert.equal(some.before, 11000, 'chỉ so với những đoạn kết thúc trước nến đầu của mẫu');
-  assert.ok(some.meta.rel > 0 && some.realPrice && some.key === 'BTC/5m/40/50000');
+  assert.ok(some.meta.rel > 0 && some.realPrice && some.key === 'BTC/5m/40/50000/149,159,139,154');
   // Tín hiệu bối cảnh nhìn lại xa hơn mẫu, nên phải đưa kèm đủ nến đứng trước, và nói đúng nến đầu là nến nào của kho.
   assert.deepEqual({ ...some.around, px: some.around.px.length }, { store, tf: '5m', first: 8, px: 200 }, 'có ít nến thì đưa hết');
   const long = take(300, 1).around; assert.equal(long.px.length, 4 * (LEAD + 1)); assert.equal(long.first, 300 - LEAD + 7); assert.deepEqual(long.px.slice(-4), [399, 409, 389, 404], 'nến cuối phải là nến cuối của mẫu');
+});
+
+test('sàn sửa giá nến vừa đóng thì đã là mẫu khác: phải tìm lại và vẽ lại; nến đang chạy nhúc nhích thì mẫu vẫn vậy', async () => {
+  const { LiveSample } = await import('../web/js/ui/live-sample.js'), { document: was } = globalThis, chart = { clientWidth: 320, clientHeight: 160 };
+  const el = { textContent: '', getAttribute: () => null, setAttribute() {}, removeAttribute() {} }, form = c => ({ t: 3000, px: [118, 119, 110, c] }), rows = c => [{ t: 1000, px: [100, 110, 90, 105] }, { t: 2000, px: [105, 120, 100, c] }];
+  const feed = { rows: rows(118), form: form(118) }, live = Object.assign(Object.create(LiveSample.prototype), { feedOf: () => feed, stores: { BTC: { digits: 2 } }, asset: 'BTC', tf: '5m', len: 2, tick() {}, draw() { drawn++; } }); let drawn = 0;
+  globalThis.document = { getElementById: id => id === 'lv-chart' ? { ...el, ...chart } : el };
+  try {
+    const { key } = live; live.paint(); live.paint(); assert.equal(drawn, 1, 'không có gì mới thì không vẽ lại');
+    feed.form = form(117); live.paint(); assert.deepEqual([live.key, drawn], [key, 2]);
+    feed.rows = rows(117); live.paint(); assert.notEqual(live.key, key, 'giá đóng đã sửa mà trang vẫn tưởng là mẫu cũ thì không tìm lại'); assert.equal(drawn, 3);
+  } finally { globalThis.document = was; }
 });
 
 test('tín hiệu của mẫu và tín hiệu bị lệch được ghi bằng lời, theo khung của đúng đoạn đang nói tới', () => {

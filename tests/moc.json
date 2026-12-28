@@ -7,6 +7,7 @@
   "vùng không có nến": { "đo bao nhiêu": 536, "đạt": 533 },
   "ảnh không phải chart nến": { "đo bao nhiêu": 31, "đạt": 31 },
   "kho nến": { "trần dung lượng (bit mỗi nến)": 22.5 },
+  "lượt tìm": { "trần lời gọi sàn trong một ngày, khung 5 phút": 3453 },
   "trang": {
     "trần tải lần mở đầu, đã nén (KB)": 160,
     "trần pha mở cổng bản đóng gói, đã nén (KB)": 68,

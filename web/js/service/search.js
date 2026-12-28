@@ -13,7 +13,7 @@ const blockKey = (store, tf, first) => `${store.asset}/${tf}#${first}`;
 /** @param {ScanJobSpec} j */
 const weight = j => Math.min(j.store.block, j.store.count(j.tf) - j.first);
 /** @returns {SearchResult} */
-const empty = () => ({ hits: [], facts: null, stale: 0, total: 0, spent: {}, rise: () => undefined });
+const empty = () => ({ hits: [], facts: null, stale: 0, spared: 0, total: 0, spent: {}, rise: () => undefined });
 
 /** @type {SearchFn} */
 export const search = async (list, pool, sample, onProgress, signal, opts) => {
@@ -49,8 +49,9 @@ export const search = async (list, pool, sample, onProgress, signal, opts) => {
 
 /** @param {SearchTarget[]} list @param {number} n @param {number | undefined} before @param {number} lead @param {number} shift @param {StandFn | undefined} stand */
 function buildPlan(list, n, before, lead, shift, stand) {
-  /** @param {SearchTarget} item */
-  const stopAt = ({ store, tf }) => (before === undefined ? Infinity : store.slot(tf, before) - n + 1);
+  /** Mẫu trực tiếp chỉ so với nến đã đóng trước nó. Dãy đang thiếu nến thì dừng ở nến đóng cuối cùng nó có: nến đang chạy giữ từ lượt trước là số dở dang.
+   * @param {SearchTarget} item */
+  const stopAt = ({ store, tf }) => (before === undefined ? Infinity : Math.min(store.slot(tf, before), store.count(tf)) - n + 1);
   const jobs = list.flatMap(({ store, tf }) => {
     const tfs = list.filter(x => x.store === store).map(x => x.tf);
     const all = store.jobs(tf, tfs);
@@ -158,11 +159,10 @@ async function once(stopped, list, pool, sample, onProgress, signal, { before, k
   const lead = engine.leadBars(q, Boolean(around));
   const shift = lead && overlap >= lead + n - 1 ? lead : 0;
 
-  let stale = 0;
-  const refreshes = list.map(({ store, tf }) => store.refresh(tf, 9000).catch(() => {
-    stale++;
-  }));
-  await Promise.race([stopped, Promise.all(refreshes)]);
+  const running = before === undefined; // ảnh không rõ chụp lúc nào, cây cuối trong ảnh có thể là nến đang chạy
+  const caught = await Promise.race([stopped, Promise.allSettled(list.map(({ store, tf }) => store.catchUp(tf, 9000, running)))]);
+  const stale = caught.filter(x => x.status === 'rejected').length;
+  const spared = caught.filter(x => x.status === 'fulfilled' && !x.value).length;
   const surveyed = around ? await Promise.race([stopped, survey(around, list, before, signal ?? undefined)]) : null;
   const facts = surveyed?.facts ?? null;
   const stand = surveyed?.stand;
@@ -249,6 +249,7 @@ async function once(stopped, list, pool, sample, onProgress, signal, { before, k
     hits,
     facts,
     stale,
+    spared,
     total,
     spent,
     fast,

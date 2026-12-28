@@ -51,7 +51,8 @@ export class LiveSample {
   get n() { return Math.min(this.len, this.feed.rows.length); }
   get name() { return `${this.asset} ${TF_NAME[this.tf] ?? this.tf}`; }
   get last() { return this.feed.rows.at(-1); }
-  get key() { return this.last ? `${this.asset}/${this.tf}/${this.n}/${this.last.t}` : undefined; }
+  /** Kể cả giá của nến cuối: sàn còn sửa nến vừa đóng, sửa rồi thì đã là mẫu khác, phải tìm lại. */
+  get key() { return this.last ? `${this.asset}/${this.tf}/${this.n}/${this.last.t}/${this.last.px}` : undefined; }
   get empty() { return !this.feed.rows.length && !this.feed.form; }
   get ready() { return !!this.key || this.ok === false; }
   get summary() { return `${this.n || this.len} nến`; }
@@ -135,7 +136,7 @@ export class LiveSample {
   /** @param {boolean} [force] */
   paint(force = false) {
     if (this.dead) return;
-    const { feed, n, stores, asset, tf } = this, { rows, form } = feed;
+    const { feed, n, stores, asset } = this, { rows, form } = feed;
     const canvas = /** @type {HTMLCanvasElement} */ ($('lv-chart'));
     this.tick();
     if (rows.length && this.len > rows.length) this.#grow();
@@ -145,7 +146,7 @@ export class LiveSample {
     const cur = (form ?? rows.at(-1))?.px, shown = cur ? price(cur[CLOSE], store.digits) : '';
     put($('lv-num'), shown || (feed.storedErr ? 'Chưa có dữ liệu' : 'Đang tải…'));
     put($('lv-unit'), shown ? ' USDT' : '');
-    const sig = `${canvas.clientWidth}x${canvas.clientHeight}|${asset}|${tf}|${n}|${rows.at(-1)?.t ?? ''}|${form ? form.px.join(',') : ''}`;
+    const sig = `${canvas.clientWidth}x${canvas.clientHeight}|${this.key}|${form?.px}`;
     if (!force && sig === this.frameSig) return;
     this.frameSig = sig; this.draw();
     attr(canvas, 'aria-label', `Biểu đồ ${this.name}, ${n} nến gần nhất. Mũi tên trái, phải để xem nến cũ hơn, mới hơn; phím cộng, trừ để phóng; End để về nến mới nhất.`);

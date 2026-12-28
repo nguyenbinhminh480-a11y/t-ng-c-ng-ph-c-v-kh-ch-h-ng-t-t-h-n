@@ -8,7 +8,7 @@
 
 - `web/js/core/`: thuần hàm xác định, 0 DOM/mạng/lưu trữ/timer/`console`/`node:*`.
 - `web/js/io/`: mỗi tệp bọc một API trình duyệt/mạng, 0 DOM/`node:*`.
-- `web/js/service/`: điều phối nghiệp vụ/worker/kho/xác thực, 0 DOM/`fetch`/Storage/`node:*`.
+- `web/js/service/`: điều phối nghiệp vụ/worker/kho/xác thực, 0 DOM/`fetch`/Storage/`node:*`. Lượt tìm nối nến mới bằng `Store.catchUp()` (chỉ hỏi sàn khi còn có thể có gì mới), không gọi `refresh()` cho mọi dãy.
 - `web/js/ui/`: hiển thị qua `h()`/`put()` (`web/js/ui/dom.js`) và Canvas 2D, 0 XSS sink, 0 `fetch`/Storage/`node:*`.
 
 1. **Ảnh không rời máy người dùng** — chỉ gọi `'self'` và `https://data-api.binance.vision`.
@@ -20,10 +20,11 @@
 
 ## Kỷ luật công cụ 2026 (cấm đường tắt)
 
-- **0 đường tắt né kiểm tra** trong `web/`, `tools/`, `types/` và `tests/`: cấm `as any`, `@ts-ignore`, `@ts-expect-error`, `@ts-nocheck`, `eslint-disable`, `oxlint-disable`, `# noqa`, `# type: ignore`, `# nosec` và `catch {}` nuốt lỗi im lặng (canh tự động bởi `tests/toolchain.test.js`).
+- **0 đường tắt né kiểm tra đa ngôn ngữ** trong `web/`, `tools/`, `types/` và `tests/`: cấm `as any`, `@ts-ignore`, `@ts-expect-error`, `@ts-nocheck`, `eslint-disable`, `oxlint-disable`, `# noqa`, `# type: ignore`, `# nosec`, `#pragma ... diagnostic ignored`, `NOLINT`, `cppcheck-suppress`, Rust `#[allow(...)]` và `catch {}` nuốt lỗi im lặng (canh tự động bởi `tests/toolchain.test.js`).
 - **Kiểm kiểu TS 7 trên 4 môi trường:** `tsconfig.core.json`, `tsconfig.json`, `tsconfig.worker.json`, `tsconfig.tools.json` (`npm run typecheck`).
-- **Linter/SAST 0 cảnh báo:** `.oxlintrc.json` (cấm XSS sink, cấm `node:*` ở `web/`, cấm `exec`/`execSync` ở `tools/`) và `ruff.toml`.
-- **Đóng gói sản xuất tất định:** `tools/build-web.mjs` (esbuild + SAST đầu ra + trần 4 trụ cột `tests/moc.json`), kiểm chứng E2E thực tế trên cả `web/` và `dist/` qua `tests/e2e.cjs`.
+- **Linter/SAST 0 cảnh báo:** `.oxlintrc.json` (cô lập `env.browser: false` cho `web/js/core/`, cấm XSS sink, cấm `node:*` ở `web/`, cấm `exec`/`execSync` ở `tools/`), `ruff.toml`, và cổng SAST C/WASM `node tools/kernel/build.mjs --audit` (`-std=gnu17 -Wall -Wextra -Werror` + cấm hàm C không an toàn trên `tools/kernel/scan.c`).
+- **Đóng gói sản xuất tất định & Cổng CI:** `tools/build-web.mjs` (esbuild + SAST đầu ra + trần 4 trụ cột `tests/moc.json`), khóa gói duy nhất `package-lock.json` (0 `bun.lock`), CI `.github/workflows/check.yml` chạy trên mọi `push`/`pull_request` (và `pages.yml` trên `main`), kiểm chứng E2E thực tế trên cả `web/` và `dist/` qua `tests/e2e.cjs`.
+- **Cổng đa ngôn ngữ (C++/Rust):** chỉ mở mô-đun C++23 hoặc Rust/WASM khi đo hồ sơ chứng minh cần thiết và tích hợp CI sạch; chi tiết tiêu chuẩn nằm tại `ARCHITECTURE.md`.
 
 ## Quy ước môi trường Antigravity
 
