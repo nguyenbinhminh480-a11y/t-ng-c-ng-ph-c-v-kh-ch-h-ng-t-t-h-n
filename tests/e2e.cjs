@@ -441,11 +441,16 @@ const tests = {
     assert.match(await text(p, '#find'), /^Tìm \d+,\d MB$/); await p.click('#find'); await p.waitForSelector('#hits li');
     await p.waitForSelector('#find', { state: 'visible' }); assert.equal(await text(p, '#find'), 'Tìm'); // đã có sẵn trên máy
     assert.match(await hit(), top(0)); await perfect();
-    const firstHit = await hit(), bins = p.bins.length; await p.snap('truoc');
+    const firstHit = await hit(), bins = p.bins.length, calls = site.calls.length, was = site.now(); await p.snap('truoc');
+    const { px } = site.paint['ETH/5m'], [high, low, close] = px.slice(-3), end = px.length - 1; px[end] = high - close > close - low ? high : low; // nến đóng lại với giá chưa chốt
     await site.forward(p, 102000);
     await p.waitForFunction(t => document.querySelector('#hits li:first-child .where')?.textContent !== t, firstHit);
+    const rough = await p.textContent('#hits'); px[end] = close; // một lát sau sàn mới sửa, thì phải tìm lại theo giá đã sửa
+    await p.waitForFunction(t => document.getElementById('hits').textContent !== t, rough);
     assert.match(await hit(), top(1)); await perfect();
     assert.equal(p.bins.length, bins, 'tự tìm lại không được tải lại dữ liệu nến');
+    const asked = (a, z) => site.calls.slice(a, z).map(u => new URL(u).searchParams).filter(q => q.get('symbol') === 'BTCUSDT').map(q => q.get('interval')), grown = [...new Set(asked(0, calls))].filter(tf => site.slot('BTC', tf, site.now()) > site.slot('BTC', tf, was));
+    assert.deepEqual(asked(calls).sort(), [...grown, ...grown].sort(), 'cả hai lượt chỉ được hỏi lại sàn những khung vừa đóng nến');
     await openPop(p, '#scope-btn', '#scope-pop'); await p.uncheck('#lv-auto'); const still = await hit(); await site.forward(p, 5 * M); await p.waitForTimeout(1500);
     assert.equal(await hit(), still, 'đã tắt tự tìm thì giữ nguyên kết quả');
     await p.fill('#lv-len', '60'); await p.locator('#lv-len').blur(); assert.equal(await p.locator('#hits li').count(), 0); assert.match(await text(p, '#scope-summary'), /^60 nến/);

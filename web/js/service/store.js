@@ -1,6 +1,6 @@
 // Kho nến phía trình duyệt: tải khối cần dùng, quản lý đuôi TailBuffer và nối nến mới từ Binance.
 import { cut, recall, remember } from '../io/blocks.js';
-import { PAGE, klines, parseKlines } from '../io/binance.js';
+import { FINAL_MS, PAGE, klines, now, parseKlines, sync } from '../io/binance.js';
 import * as db from '../io/db.js';
 import { late, pull, until } from '../io/net.js';
 import { ErrorCode, MAX_GAP, OHLC, TailBuffer, isErrorCode } from '../core/candles.js';
@@ -142,8 +142,6 @@ export class Store {
   timeOf(tf, i) { return timeOf(this.#meta(tf), i); }
   /** @param {string} tf @param {number} ms */
   slot(tf, ms) { return slot(this.#meta(tf), ms); }
-  /** @param {string} tf @param {number} ms */
-  indexOf(tf, ms) { return Math.max(0, Math.min(this.size(tf) - 1, this.slot(tf, ms))); }
   /** @param {string} tf @param {number} i */
   source(tf, i) { return i >= this.#meta(tf).binanceFrom ? `Binance ${this.asset}/USDT` : 'Bitstamp BTC/USD'; }
   /** @param {string} tf @param {number} b */
@@ -300,6 +298,29 @@ export class Store {
     return wait ? late(job, wait) : job;
   }
 
+  /** Nối tới nến đóng mới nhất, chỉ hỏi sàn khi còn có thể có gì mới; running: cần cả nến đang chạy thì lần nào cũng phải hỏi.
+   * Không hỏi thì nến đang chạy giữ từ lượt trước đã cũ, bỏ đi.
+   * @param {string} tf @param {number} wait @param {boolean} running @returns {Promise<boolean>} có phải hỏi sàn không */
+  catchUp(tf, wait, running) {
+    const work = async () => {
+      await this.recall(tf); // trước cả việc so giờ: mất mạng thì vẫn còn nến cất trên máy mà so
+      await sync();
+      if (running || !this.#settled(tf)) {
+        await this.refresh(tf);
+        return true;
+      }
+      this.#tail(tf).form = null;
+      return false;
+    };
+    return late(work(), wait);
+  }
+
+  /** Đã có đủ nến đóng tới giờ sàn lúc này, và lần hỏi gần nhất đủ muộn để nến cuối là số chốt. @param {string} tf */
+  #settled(tf) {
+    const count = this.count(tf);
+    return this.slot(tf, now()) === count && this.#tail(tf).asked >= this.timeOf(tf, count) + FINAL_MS;
+  }
+
   /** @param {string} tf @param {RawKlinesResponse} got */
   read(tf, { raw, asked }) { return parseKlines(raw, this.digits, asked, t => this.timeOf(tf, this.slot(tf, t)) === t); }
 
@@ -344,11 +365,13 @@ export class Store {
     try {
       for (;;) {
         const from = Math.max(this.#meta(tf).count, this.count(tf) - 1);
-        const page = this.read(tf, await klines(this.asset, tf, `startTime=${this.timeOf(tf, from)}&limit=${PAGE}`));
+        const got = await klines(this.asset, tf, `startTime=${this.timeOf(tf, from)}&limit=${PAGE}`);
+        const page = this.read(tf, got);
         if (this.count(tf) < from) continue;
         const floor = Math.max(from, this.#meta(tf).count);
         gap = this.#checkGap(tf, page, floor, gap);
         this.#applyPage(tf, page, floor);
+        t.asked = t.form ? got.asked : -Infinity;
         if (t.form || page.length < PAGE || Math.max(this.#meta(tf).count, this.count(tf) - 1) <= from) break;
       }
     } catch (err) {

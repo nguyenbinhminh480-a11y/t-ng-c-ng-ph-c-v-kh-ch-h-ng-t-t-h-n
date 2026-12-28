@@ -8,7 +8,7 @@
 
 - `web/js/core/`: thuần hàm xác định, 0 DOM/mạng/lưu trữ/timer/`console`/`node:*`.
 - `web/js/io/`: mỗi tệp bọc một API trình duyệt/mạng, 0 DOM/`node:*`.
-- `web/js/service/`: điều phối nghiệp vụ/worker/kho/xác thực, 0 DOM/`fetch`/Storage/`node:*`.
+- `web/js/service/`: điều phối nghiệp vụ/worker/kho/xác thực, 0 DOM/`fetch`/Storage/`node:*`. Lượt tìm nối nến mới bằng `Store.catchUp()` (chỉ hỏi sàn khi còn có thể có gì mới), không gọi `refresh()` cho mọi dãy.
 - `web/js/ui/`: hiển thị qua `h()`/`put()` (`web/js/ui/dom.js`) và Canvas 2D, 0 XSS sink, 0 `fetch`/Storage/`node:*`.
 
 1. **Ảnh không rời máy người dùng** — chỉ gọi `'self'` và `https://data-api.binance.vision`.

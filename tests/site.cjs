@@ -68,4 +68,6 @@ const close = () => { for (const h of Host.all) h.close(); };
 process.on('exit', () => fs.rmSync(TMP, { recursive: true, force: true })); // cả khi hỏng giữa chừng
 /** Chạy ngay trong trang, đáp án nằm ở window.ran: lượt tìm gần nhất chạy bằng gì. Nhân WebAssembly mà hỏng thì trang lặng lẽ dùng JavaScript, vẫn ra đúng nhưng lâu gấp đôi: nhìn màn hình không biết được, sổ ghi của trang thì biết. */
 const ran = () => { window.ran = ''; import(new URL('js/service/journal.js', document.baseURI).href).then(({ notes }) => { window.ran = notes().find(x => x.text.startsWith('Tìm ')).more.fast ? 'WebAssembly' : 'JavaScript'; }, e => { window.ran = String(e); }); };
-module.exports = { WEB, WHO, Host, publish, publishDist, guest, enter, ran, close };
+/** Cũng chạy trong trang, đáp án nằm ở window.told: cả sổ ghi, dòng mới nhất đứng đầu. Màn hình chỉ có câu viết cho người dùng; hỏng vì gì, ở dòng mã nào thì nằm trong sổ. */
+const told = () => { window.told = ''; import(new URL('js/service/journal.js', document.baseURI).href).then(({ notes }) => { window.told = notes().map(x => x.text + (x.times > 1 ? ` (${x.times} lần)` : '')).join('\n') || 'sổ trống'; }, e => { window.told = String(e); }); };
+module.exports = { WEB, WHO, Host, publish, publishDist, guest, enter, ran, told, close };
