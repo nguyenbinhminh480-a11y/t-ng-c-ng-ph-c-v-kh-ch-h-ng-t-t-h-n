@@ -1,0 +1,40 @@
+#!/usr/bin/env node
+// Trình điều khiển giả của iPhone: nghe lệnh như safaridriver nhưng bên trong là Chromium, để thử chính kịch bản tests/safari.mjs trên máy nào cũng được, trước khi nhờ tới máy Mac của GitHub.
+//     PATH="$PWD/tests/fake:$PATH" node tests/safari.mjs iphone     25 giây
+// Đạt ở đây chỉ nói rằng kịch bản viết đúng. Safari thật cư xử ra sao thì vẫn phải hỏi máy Mac.
+import http from 'node:http';
+import { createRequire } from 'node:module';
+const { chromium } = createRequire(import.meta.url)('playwright');
+const pause = ms => new Promise(ok => { setTimeout(ok, ms); });
+let browser, page, line, finger = null, lifted = true; // finger: ngón tay đang ở đâu trên màn, null là không chạm
+const touch = (type, at) => line.send('Input.dispatchTouchEvent', { type, touchPoints: at ? [{ x: at[0], y: at[1] }] : [] });
+const lift = async () => { if (finger) await touch('touchEnd'); finger = null; };
+// Như iPhone thật: trong một lệnh thì nhịp nhấc tay không có tác dụng, tới lệnh kế tiếp ngón tay mới nhấc.
+async function act(actions) {
+  if (lifted) await lift();
+  let at = null;
+  for (const { type, x, y, duration } of actions) {
+    if (type === 'pointerMove') {
+      const from = finger, steps = Math.max(1, Math.round((duration || 0) / 16)); at = [x, y];
+      if (from) for (let k = 1; k <= steps; k++) { finger = [from[0] + (x - from[0]) * k / steps, from[1] + (y - from[1]) * k / steps]; await touch('touchMove', finger); await pause(8); }
+    }
+    if (type === 'pointerDown') { lifted = false; finger = at; await touch('touchStart', at); }
+    if (type === 'pointerUp') lifted = true;
+  }
+}
+const open = async () => {
+  browser = await chromium.launch(); const context = await browser.newContext({ viewport: { width: 402, height: 714 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true });
+  page = await context.newPage(); line = await context.newCDPSession(page); return { sessionId: 'giả' };
+};
+const ORDERS = [
+  ['GET', /^\/status$/, () => ({ ready: true })], ['POST', /^\/session$/, open], ['DELETE', /^\/session\/[^/]+$/, () => browser.close()],
+  ['POST', /\/url$/, ({ url }) => page.goto(url).then(() => null)], ['POST', /\/execute\/sync$/, ({ script, args }) => page.evaluate(([s, a]) => new Function(s).apply(null, a), [script, args])],
+  ['POST', /\/actions$/, ({ actions: [{ actions }] }) => act(actions)], ['DELETE', /\/actions$/, lift],
+];
+http.createServer(async (q, r) => {
+  let body = ''; for await (const part of q) body += part;
+  try {
+    if (q.url === '/man-hinh') return r.end(await page.screenshot());
+    const [,, order] = ORDERS.find(([method, path]) => method === q.method && path.test(q.url)); r.end(JSON.stringify({ value: await order(body && JSON.parse(body)) ?? null }));
+  } catch (e) { r.statusCode = 500; r.end(JSON.stringify({ value: { error: 'lỗi', message: e.message } })); }
+}).listen(Number(process.argv[process.argv.indexOf('-p') + 1]), '127.0.0.1');
