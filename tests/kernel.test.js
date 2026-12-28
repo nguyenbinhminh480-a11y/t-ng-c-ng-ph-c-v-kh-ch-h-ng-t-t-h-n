@@ -285,3 +285,75 @@ test('header() chặn bảng ký hiệu vượt cỡ từng nhóm (g=0 k=121/241
   }
 });
 
+test('tệp cụt R, thừa bits hay bom live lớn / R nhỏ dù checksum khớp: JS và WASM cùng báo "Tệp nến bị hỏng", không văng RuntimeError OOB hay lệch giá', async () => {
+  const { FLAG, HEAD, SLOTS, STEP, GRADES, LOW, decode, header, level, spread, checksum } = await import('../web/js/core/codec.js');
+  const bad = (fn, why) => assert.throws(fn, err => err instanceof Error && !(err instanceof WebAssembly.RuntimeError) && /Tệp nến bị hỏng/.test(err.message), why);
+
+  // 1. Cụt R (at > bits) và phồng bits (at < bits): trước khi sửa, cả JS và WASM đều giải mã trót lọt nhưng cho 127 giá trị OHLC lệch nhau.
+  const n0 = 32, px0 = new Int32Array(4 * n0);
+  for (let i = 0, p = 500_000; i < n0; i++) {
+    const o = p + (i % 3 === 0 ? 500 : -300), h = o + 2000 + i * 73, l = o - 1500 - i * 41, c = o + ((i & 1) ? 900 : -800);
+    px0.set([o, h, l, c], 4 * i); p = c;
+  }
+  const raw0 = encode({ n: n0, px: px0, idle: new Uint8Array(n0) });
+  const w0 = new Int32Array(raw0.buffer, raw0.byteOffset, raw0.byteLength / 4), h0 = header(w0), wTail = w0.subarray(HEAD + h0.R.length);
+  for (const [label, newBits] of [['cụt R (at > bits)', (h0.S[2] ?? 0) + 64], ['thừa bits (at < bits)', (w0[5] ?? 0) + 8]]) {
+    const newRLen = (newBits >> 5) + 2, craft = new Int32Array(HEAD + newRLen + wTail.length);
+    craft.set(w0.subarray(0, HEAD + Math.min(newRLen, h0.R.length)), 0); craft[5] = newBits; craft.set(wTail, HEAD + newRLen);
+    craft.set(checksum(craft));
+    const words = check(craft);
+    assert.ok(words, `${label}: checksum phải hợp lệ`);
+    bad(() => decode(craft), `${label}: JS decode()`);
+    bad(() => wasm.unpack(words), `${label}: WASM unpack()`);
+  }
+
+  // 2. Bom tệp nhỏ (~300 B) đặt live = 3.500.000 với ký hiệu nhiều bit lẻ (~102 bit/nến > 12 B/nến) và R cực nhỏ:
+  // trước khi sửa, wasm.unpack() văng WebAssembly.RuntimeError: memory access out of bounds.
+  const buildBomb = withZeroSym => {
+    const ops = [], bits = [];
+    const sym = (f, s) => ops.push([f[s], f.slice(0, s).reduce((a, b) => a + b, 0)]);
+    const putBits = (k, v) => bits.push([k, v]);
+    const putNum = v => { const k = v ? 32 - Math.clz32(v) : 0; putBits(5, k); putBits(k, v); };
+    const writeTable = highSym => {
+      const vals = Array(highSym + 1).fill(0);
+      if (withZeroSym) vals[0] = 1;
+      vals[highSym] = 40;
+      sym(FLAG, 1); putBits(8, vals.length);
+      for (let s = 0; s < vals.length; s++) {
+        const d = vals[s] - (s ? vals[s - 1] : 0);
+        sym(STEP, d < 0 ? -2 * d - 1 : 2 * d);
+      }
+      return spread(vals.map(v => GRADES[v]));
+    };
+    const sR = level(400_000_000), sB = 2 * level(200_000_000), sU = 2 * level(100_000_000), sG = 2 * level(350_000_000);
+    for (const s of [sR, sB, sU, sG]) { writeTable(s); for (let i = 1; i < 120; i++) sym(FLAG, 0); }
+    for (let i = 0; i < 120; i++) sym(FLAG, 0);
+    const live = 3_500_000;
+    putNum(1); putNum(0); putBits(3, 0); putNum(100_000_001);
+    putNum(1); putNum(live);
+    let x = LOW; const ws = [0, 0x03ff, 0x03ff];
+    for (let i = ops.length - 1; i >= 0; i--) {
+      const [f, off] = ops[i];
+      if (x >= f * 2 ** 21) { ws.push(x & 65535); x >>>= 16; }
+      x = Math.floor(x / f) * SLOTS + (x % f) + off;
+    }
+    let totalBits = 0; for (const [k] of bits) totalBits += k;
+    const rArr = new Uint32Array(((totalBits + 8) >> 5) + 2);
+    let bpos = 0;
+    for (const [k, v] of bits) { const q = bpos >> 5, s = bpos & 31; rArr[q] |= v << s; if (s + k > 32) rArr[q + 1] |= v >>> (32 - s); bpos += k; }
+    const size = 4 * HEAD + 4 * rArr.length + 2 * ws.length;
+    const raw = new Uint8Array(size + (size % 4)), head = new Int32Array(raw.buffer);
+    head.set([live, 100_000_001, x, totalBits + 8], 2); head.set(rArr, HEAD);
+    new Uint16Array(raw.buffer, 4 * (HEAD + rArr.length), ws.length).set(ws.reverse());
+    head.set(checksum(head));
+    return raw;
+  };
+  for (const [label, withZero] of [['bom OOB (minRBits > 0)', false], ['bom OOB (minRBits = 0)', true]]) {
+    const raw = buildBomb(withZero), words = check(raw);
+    assert.ok(words, `${label}: checksum và header phải hợp lệ`);
+    bad(() => decode(raw), `${label}: JS decode()`);
+    bad(() => wasm.unpack(words), `${label}: WASM unpack()`);
+  }
+});
+
+

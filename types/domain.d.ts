@@ -94,6 +94,7 @@ interface CodecStep {
 interface CodecHeader {
   n: number;
   first: number;
+  bits: number;
   R: Uint32Array;
   W: Uint16Array;
   T: Int32Array;
@@ -866,9 +867,9 @@ interface WasmExports {
   sieve(from: number, last: number, cut: number): number;
 }
 
-type CodecRangesFn = (T: I32, V: I32, L: U8, map: I32, W: U16, R: U32, S: I32, out: I32) => void;
-type CodecWithinFn = (T: I32, V: I32, L: U8, map: I32, W: U16, R: U32, S: I32, room: I32, out: I32, sign: number) => void;
-type CodecGapsFn = (T: I32, V: I32, L: U8, map: I32, W: U16, R: U32, S: I32, body: I32, up: I32, down: I32, from: number, to: number, open: number, unit: number, px: I32, E: [number, number]) => void;
+type CodecRangesFn = (T: I32, V: I32, L: U8, map: I32, W: U16, R: U32, S: I32, out: I32, bits: number) => void;
+type CodecWithinFn = (T: I32, V: I32, L: U8, map: I32, W: U16, R: U32, S: I32, room: I32, out: I32, sign: number, bits: number) => void;
+type CodecGapsFn = (T: I32, V: I32, L: U8, map: I32, W: U16, R: U32, S: I32, body: I32, up: I32, down: I32, from: number, to: number, open: number, unit: number, px: I32, E: [number, number], bits: number) => void;
 
 type PoolOp = 'scan' | 'cut' | 'read';
 

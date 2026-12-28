@@ -216,3 +216,52 @@ test('header() chặn k vượt trần ký hiệu của từng nhóm (g=0: k > 1
   }
 });
 
+test('tệp cụt R, thừa bits hay cụt W dù checksum khớp: decode() báo "Tệp nến bị hỏng", không đọc tràn trả nến sai', async () => {
+  const { check, header, HEAD } = await import('../web/js/core/codec.js');
+  const bad = (fn, why) => assert.throws(fn, err => err instanceof Error && /Tệp nến bị hỏng/.test(err.message), why);
+  const src = any(32, { price: 500_000, wild: 0.01 });
+  const raw = encode(src), wOrig = new Int32Array(raw.buffer, raw.byteOffset, raw.byteLength / 4), hOrig = header(wOrig);
+
+  // 1. Cụt R (bits bị thu nhỏ hơn tổng bit lẻ thật, W giữ nguyên) -> at > bits.
+  const cutBits = (hOrig.S[2] ?? 0) + 32, cutRLen = (cutBits >> 5) + 2;
+  const wTail = wOrig.subarray(HEAD + hOrig.R.length);
+  const truncR = new Int32Array(HEAD + cutRLen + wTail.length);
+  truncR.set(wOrig.subarray(0, HEAD + cutRLen), 0); truncR[5] = cutBits; truncR.set(wTail, HEAD + cutRLen);
+  truncR.set(checksum(truncR));
+  assert.ok(check(truncR), 'tệp cụt R phải qua check()');
+  bad(() => decode(truncR), 'cụt R (at > bits) phải bị chặn');
+
+  // 2. Phồng bits (khai báo thừa bit lẻ so với thực dùng) -> at < bits.
+  const extraBits = (wOrig[5] ?? 0) + 8, extraRLen = (extraBits >> 5) + 2;
+  const extraR = new Int32Array(HEAD + extraRLen + wTail.length);
+  extraR.set(wOrig.subarray(0, HEAD + hOrig.R.length), 0); extraR[5] = extraBits; extraR.set(wTail, HEAD + extraRLen);
+  extraR.set(checksum(extraR));
+  assert.ok(check(extraR), 'tệp thừa bits phải qua check()');
+  bad(() => decode(extraR), 'thừa bits (at < bits) phải bị chặn');
+
+  // 3. Khối toàn nến im (live = 0) nhưng khai báo thừa bits.
+  const idleRaw = encode({ n: 4, px: Array(16).fill(1000), idle: new Uint8Array(4).fill(1) });
+  const iw = new Int32Array(idleRaw.buffer, idleRaw.byteOffset, idleRaw.byteLength / 4), ih = header(iw);
+  const iExtraBits = (iw[5] ?? 0) + 4, iExtraRLen = (iExtraBits >> 5) + 2, iWTail = iw.subarray(HEAD + ih.R.length);
+  const idleExtra = new Int32Array(HEAD + iExtraRLen + iWTail.length);
+  idleExtra.set(iw.subarray(0, HEAD + ih.R.length), 0); idleExtra[5] = iExtraBits; idleExtra.set(iWTail, HEAD + iExtraRLen);
+  idleExtra.set(checksum(idleExtra));
+  assert.ok(check(idleExtra), 'tệp toàn idle thừa bits phải qua check()');
+  bad(() => decode(idleExtra), 'toàn idle thừa bits phải bị chặn');
+
+  // 4. Tệp bị cắt mất từ sentinel cuối của W -> p >= W.length.
+  let stripped = null;
+  for (let n = 8; n < 40 && !stripped; n++) {
+    const px = new Int32Array(4 * n);
+    for (let i = 0; i < n; i++) px.set([1000 + i * 7, 1020 + i * 9, 980 + i * 5, 1005 + i * 7], 4 * i);
+    const b = encode({ n, px, idle: new Uint8Array(n) }), w = new Int32Array(b.buffer, b.byteOffset, b.byteLength / 4);
+    if (w[w.length - 1] === 0) {
+      stripped = new Int32Array(w.subarray(0, w.length - 1));
+      stripped.set(checksum(stripped));
+    }
+  }
+  assert.ok(stripped && check(stripped), 'phải tạo được tệp cụt sentinel W qua check()');
+  bad(() => decode(stripped), 'cụt sentinel W (p >= W.length) phải bị chặn');
+});
+
+

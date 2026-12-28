@@ -1,6 +1,6 @@
 // Nhân WebAssembly SIMD: giải mã khối và sàng các đoạn (mã nguồn ở tools/kernel/scan.c).
 import { MOST as PRICE_TOP } from './candles.js';
-import { LEVELS, ONE, PAIR, SIGN, SLOTS, header, place, unpack } from './codec.js';
+import { LEVELS, LOW, ONE, PAIR, SIGN, SLOTS, header, place, unpack } from './codec.js';
 import { plan } from './fft.js';
 import { CODE } from './kernel-code.js';
 import { CTX_LEN } from './score.js';
@@ -31,6 +31,58 @@ const maxOf = (T, map, g0, g1, V, L, shift, sign) => {
     if (v > m) m = v;
   }
   return m;
+};
+/** Khoảng [min, max] số bit lẻ mỗi ký hiệu trong các bảng của nhóm [g0, g1); T xếp tăng dần theo s và L đơn điệu không giảm.
+ * @param {I32} T @param {I32} map @param {number} g0 @param {number} g1 @param {U8} L @returns {[number, number]} */
+const bitSpan = (T, map, g0, g1, L) => {
+  let lo = 32, hi = 0;
+  for (let i = g0 * LEVELS; i < g1 * LEVELS; i++) {
+    const off = map[i] ?? -1;
+    if (off < 0) continue;
+    const a = L[(T[off] ?? 0) & 255] ?? 0, b = L[(T[off + SLOTS - 1] ?? 0) & 255] ?? 0;
+    if (a < lo) lo = a;
+    if (b > hi) hi = b;
+  }
+  return [lo === 32 ? 0 : lo, hi];
+};
+/** Đếm tổng bit lẻ tiêu thụ từ mảng nến sống px theo từng quãng bước giá (không rẽ nhánh trên đường unit=1); trả -1 nếu nến vô lý.
+ * @param {I32} px @param {readonly CodecStep[]} steps @param {number} rStart */
+const countSpareBits = (px, steps, rStart) => {
+  const clz = Math.clz32;
+  let used = rStart;
+  for (let s = 0; s < steps.length; s++) {
+    const step = steps[s];
+    if (!step) return -1;
+    const { at, end, close, unit } = step, lim = Math.floor(PRICE_TOP / unit);
+    let prev = close | 0;
+    if (unit === 1) {
+      for (let i = at, j = 4 * at; i < end; i++, j += 4) {
+        const o = (px[j] ?? 0) | 0, h = (px[j + 1] ?? 0) | 0, l = (px[j + 2] ?? 0) | 0, c = (px[j + 3] ?? 0) | 0;
+        if (l < 1 || h > lim || h < o || h < c || l > o || l > c) return -1;
+        const rng = h - l | 0, t = c - o | 0, st = t >> 31, ab = (t ^ st) - st | 0, room = rng - ab | 0;
+        const u = h - (o + (t & ~st)) | 0, d = room - u | 0;
+        const m1 = ab - room >> 31, d1 = (ab & m1) | (room & ~m1);
+        const m2 = u - d >> 31, d2 = (u & m2) | (d & ~m2);
+        const dg = o - prev | 0, sg = dg >> 31, g = (dg ^ sg) - sg | 0;
+        used += 116 - clz(rng | 7) - clz(d1 | 7) - clz(d2 | 7) - clz(g | 7) + ((ab | -ab) >>> 31);
+        prev = c;
+      }
+    } else {
+      for (let i = at, j = 4 * at; i < end; i++, j += 4) {
+        const o = (px[j] ?? 0) / unit, h = (px[j + 1] ?? 0) / unit, l = (px[j + 2] ?? 0) / unit, c = (px[j + 3] ?? 0) / unit;
+        if (l < 1 || h > lim || h < o || h < c || l > o || l > c) return -1;
+        const oi = o | 0, hi = h | 0, li = l | 0, ci = c | 0;
+        const rng = hi - li | 0, t = ci - oi | 0, st = t >> 31, ab = (t ^ st) - st | 0, room = rng - ab | 0;
+        const u = hi - (oi + (t & ~st)) | 0, d = room - u | 0;
+        const m1 = ab - room >> 31, d1 = (ab & m1) | (room & ~m1);
+        const m2 = u - d >> 31, d2 = (u & m2) | (d & ~m2);
+        const dg = oi - prev | 0, sg = dg >> 31, g = (dg ^ sg) - sg | 0;
+        used += 116 - clz(rng | 7) - clz(d1 | 7) - clz(d2 | 7) - clz(g | 7) + ((ab | -ab) >>> 31);
+        prev = ci;
+      }
+    }
+  }
+  return used;
 };
 
 /** @param {WebAssembly.Exports} r @returns {r is WasmExports & WebAssembly.Exports} */
@@ -95,31 +147,53 @@ class Kernel {
 
   /** @param {I32} words */
   unpack(words) {
-    const f = header(words), { n, live, S, R, W, T, map } = f;
-    let maxG = 0, maxSpan = 0, checkSteps = false;
-    if (live > 0) {
-      const maxR = maxOf(T, map, 0, 1, ONE[0], ONE[1], 0, 0);
-      const maxD1 = maxOf(T, map, 1, 2, SIGN[0], SIGN[1], 1, 1);
-      const maxD2 = maxOf(T, map, 2, 3, PAIR[0], PAIR[1], 1, 0);
-      maxG = maxOf(T, map, 3, 5, PAIR[0], PAIR[1], 1, 0);
-      if (maxR > SAFE_SPAN || maxD1 > SAFE_SPAN || maxD2 > SAFE_SPAN) return this.hold(unpack(words));
-      maxSpan = Math.max(maxR, 2 * maxD1) + maxD2;
-      for (const { unit } of f.steps) {
-        const lim = Math.floor(PRICE_TOP / unit), lim32 = Math.floor(0x7fffffff / unit);
-        if (maxG > lim32 - lim) return this.hold(unpack(words));
-        if (maxG + maxSpan > lim32 - lim) checkSteps = true;
-      }
-    }
+    const f = header(words), { n, live, bits, S, R, W, T, map } = f;
+    const wStart = S[1] ?? 0, rStart = S[2] ?? 0;
+    if (wStart >= W.length) throw new Error('Tệp nến bị hỏng');
     const quiet = this.#px + 16 * (n + 4), run = this.#run;
-    const file = even(quiet + n + 16), tables = even(file + words.byteLength + 8), maps = tables + T.byteLength, room = even(maps + map.byteLength), body = room + 4 * live, up = body + 4 * live;
-    this.#room(up + 4 * live);
+    if (live === 0) {
+      if (rStart !== bits) throw new Error('Tệp nến bị hỏng');
+      this.#room(quiet + n + 16);
+      const { buffer } = run.memory;
+      place(f, S[0] ?? 0, new Int32Array(buffer, this.#px, 4 * n), new Uint8Array(buffer, quiet, n).fill(0));
+      return this.#open(n, quiet);
+    }
+    const maxR = maxOf(T, map, 0, 1, ONE[0], ONE[1], 0, 0);
+    const maxD1 = maxOf(T, map, 1, 2, SIGN[0], SIGN[1], 1, 1);
+    const maxD2 = maxOf(T, map, 2, 3, PAIR[0], PAIR[1], 1, 0);
+    const maxG = maxOf(T, map, 3, 5, PAIR[0], PAIR[1], 1, 0);
+    if (maxR > SAFE_SPAN || maxD1 > SAFE_SPAN || maxD2 > SAFE_SPAN) return this.hold(unpack(words));
+    const maxSpan = Math.max(maxR, 2 * maxD1) + maxD2;
+    let checkSteps = false;
+    for (const { unit } of f.steps) {
+      const lim = Math.floor(PRICE_TOP / unit), lim32 = Math.floor(0x7fffffff / unit);
+      if (maxG > lim32 - lim) return this.hold(unpack(words));
+      if (maxG + maxSpan > lim32 - lim) checkSteps = true;
+    }
+    const [min0, max0] = bitSpan(T, map, 0, 1, ONE[1]);
+    const [min1, max1] = bitSpan(T, map, 1, 2, SIGN[1]);
+    const [min2, max2] = bitSpan(T, map, 2, 3, PAIR[1]);
+    const [min3, max3] = bitSpan(T, map, 3, 5, PAIR[1]);
+    if (live * (min0 + min1 + min2 + min3) > bits - rStart) throw new Error('Tệp nến bị hỏng');
+    const rNeedBytes = Math.max(R.byteLength, Math.floor((rStart + live * (max0 + max1 + max2 + max3)) / 8) + 8);
+    const wRem = W.length - wStart, wNeed = Math.max(wRem, 4 * live + 1);
+    // Chặn tệp giả đặt live cực lớn với R nhỏ ép bộ nhớ WASM phình hàng chục MB chỉ để đệm.
+    if (rNeedBytes > 16 * 1024 * 1024 && rNeedBytes > 8 * R.byteLength) return this.hold(unpack(words));
+    const tables = even(quiet + n + 16), maps = tables + T.byteLength, room = even(maps + map.byteLength), body = room + 4 * live, up = body + 4 * live;
+    const wBuf = even(up + 4 * live), rBuf = even(wBuf + 2 * wNeed), rWords = Math.ceil(rNeedBytes / 4);
+    this.#room(rBuf + 4 * rWords);
     const { buffer } = run.memory;
-    /** @param {ArrayBufferView} view */
-    const inside = view => file + view.byteOffset - words.byteOffset;
-    /** @type {readonly [number, I32][]} */
-    const copies = [[file, words], [tables, T], [maps, map]];
-    for (const [to, from] of copies) new Int32Array(buffer, to, from.length).set(from);
-    run.begin(S[0] ?? 0, S[2] ?? 0, inside(W) + 2 * (S[1] ?? 0), inside(R), tables, maps);
+    new Int32Array(buffer, tables, T.length).set(T);
+    new Int32Array(buffer, maps, map.length).set(map);
+    const wView = new Uint16Array(buffer, wBuf, wNeed);
+    wView.set(W.subarray(wStart));
+    if (wNeed > wRem) wView.fill(0xffff, wRem);
+    const rView = new Uint32Array(buffer, rBuf, rWords);
+    rView.set(R);
+    const qBit = bits >> 5, remBit = bits & 31;
+    if (remBit) rView[qBit] = (rView[qBit] ?? 0) & (0xffffffff >>> (32 - remBit));
+    rView.fill(0, qBit + (remBit ? 1 : 0));
+    run.begin(S[0] ?? 0, rStart, wBuf, rBuf, tables, maps);
     run.ranges(live, room); run.within(live, room, body, 1); run.within(live, room, up, 0);
     if (checkSteps) {
       const bArr = new Int32Array(buffer, body, live), uArr = new Int32Array(buffer, up, live), dArr = new Int32Array(buffer, room, live);
@@ -135,7 +209,12 @@ class Kernel {
       }
     }
     for (const { at, end, close, unit } of f.steps) run.gaps(body, up, room, at, end, close, unit, this.#px);
-    place(f, run.state(), new Int32Array(buffer, this.#px, 4 * n), new Uint8Array(buffer, quiet, n).fill(0));
+    const endState = run.state();
+    if (endState !== LOW) throw new Error('Tệp nến bị hỏng');
+    const outPx = new Int32Array(buffer, this.#px, 4 * n);
+    // Đối chiếu tổng bit lẻ tiêu thụ từ kết quả giải mã với bits khai báo; lệch thì hạ về đường JS kiểm biên tuyệt đối.
+    if (countSpareBits(outPx, f.steps, rStart) !== bits) return this.hold(unpack(words));
+    place(f, endState, outPx, new Uint8Array(buffer, quiet, n).fill(0));
     return this.#open(n, quiet);
   }
   /** Gộp khối đang giữ, xem fold() trong frame.js: count nến ra, nến đầu gộp tới nến head, mỗi nến sau thêm many nến.
