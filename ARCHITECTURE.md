@@ -30,12 +30,20 @@ ui/ (20 tệp)  ──►  service/ (9 tệp)  ──►  io/ (12 tệp)  ──
 
 ## 3. Chuỗi công cụ nghiêm ngặt 2026 & Cổng CI
 
-Mọi thay đổi đều đi qua một cửa duy nhất `tools/check.mjs`, khóa cứng trong `.github/workflows/check.yml` (chạy trên mọi PR, `workflow_dispatch`, và qua `.github/workflows/pages.yml` trên mọi `push` vào `main`).
+Mọi thay đổi đều đi qua một cửa duy nhất `tools/check.mjs`, khóa cứng trong `.github/workflows/check.yml` (chạy trên mọi `pull_request`, mọi `push` nhánh phụ, `workflow_dispatch`, và qua `.github/workflows/pages.yml` trên mọi `push` vào `main`).
 
 | Lớp kiểm định | Cấu hình / Điểm vào | Tiêu chuẩn cưỡng chế | Lệnh |
 |---|---|---|---|
 | **TypeScript 7** | `tsconfig.base.json` + 4 cấu hình (`tsconfig.core.json`, `tsconfig.json`, `tsconfig.worker.json`, `tsconfig.tools.json`) | `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `noImplicitOverride`, `noFallthroughCasesInSwitch`, `noImplicitReturns`, `noPropertyAccessFromIndexSignature`, `verbatimModuleSyntax`, `erasableSyntaxOnly`, `maxNodeModuleJsDepth: 0`, `skipLibCheck: false`; 0 `as any`/`@ts-*` | `npm run typecheck` |
-| **Oxlint + SAST JS** | `.oxlintrc.json` | `--deny-warnings`, `--report-unused-disable-directives-severity=error`, `correctness`/`suspicious`/`perf`, cấm XSS sink trên `web/js` & `web/sw.js`, cấm `node:*` ở `web/`, cấm `exec`/`execSync` ở `tools/`; 0 `eslint-disable`/`oxlint-disable` | `npm run lint` |
+| **Oxlint + SAST JS** | `.oxlintrc.json` | `--deny-warnings`, `--report-unused-disable-directives-severity=error`, `correctness`/`suspicious`/`perf`, cô lập `env.browser: false` cho `web/js/core/` (chỉ mở 6 hàm thuần trong `types/core.d.ts`), cấm XSS sink trên `web/js` & `web/sw.js`, cấm `node:*` ở `web/`, cấm `exec`/`execSync` ở `tools/`; 0 `eslint-disable`/`oxlint-disable` | `npm run lint` |
 | **Ruff + SAST Python** | `ruff.toml` | `S` (Bandit), `B`, `BLE`, `DTZ`, `NPY`, `PERF`, `PTH`, `TRY`, `ASYNC`, `EXE`, `FA`, `INT`, `PLR*`; 0 `# noqa`/`# type: ignore`/`# nosec` | `node tools/check.mjs ruff` |
+| **C / WASM SIMD + SAST** | `tools/kernel/scan.c` + `tools/kernel/build.mjs` | `clang-18 --target=wasm32 -std=gnu17 -O2 -msimd128 -nostdlib -ffreestanding -Wall -Wextra -Werror -Wundef -Wstrict-prototypes -Wimplicit-fallthrough -Wformat=2 -Wwrite-strings -Wl,--strip-all`; cổng SAST `auditKernelSource` cấm `#pragma ... diagnostic ignored`/`NOLINT`/`cppcheck-suppress` và hàm C không an toàn; tái lập từng byte trong job `nguon` (Node 24 + Clang 18) | `node tools/kernel/build.mjs --audit` |
 | **Đóng gói sản xuất** | `tools/build-web.mjs` + `tools/stamp.mjs` | `esbuild` mục tiêu `es2024`/`chrome120`/`safari17.4`/`firefox128`, tree-shaking, code splitting, source map tách rời v3, đầu ra tất định từng byte, quét SAST JS/HTML/CSS/SW/manifest/worker, 0 cảnh báo, khóa trần 4 trụ cột `tests/moc.json` | `npm run build` |
-| **Kiểm thử & E2E** | `tests/*.test.js`, `tests/test_build.py`, `tests/e2e.cjs`, `tests/bench/run.mjs` | Unit/integration JS + Python thường (`py`) & Python `-O` (`pyopt`) + E2E trình duyệt trên cả `web/` và bản đóng gói `dist/` + bộ đọc ảnh `moc` + tái lập từng byte WASM/vendor (`nguon` trong `.github/workflows/check.yml`) | `npm test` · `npm run check` |
+| **Kiểm thử & E2E** | `tests/*.test.js`, `tests/test_build.py`, `tests/e2e.cjs`, `tests/bench/run.mjs` | Unit/integration JS + khóa gói `package-lock.json` + Python thường (`py`) & Python `-O` (`pyopt`) + E2E trình duyệt trên cả `web/` và bản đóng gói `dist/` + bộ đọc ảnh `moc` + tái lập từng byte WASM/vendor (`nguon` trong `.github/workflows/check.yml`) | `npm test` · `npm run check` |
+
+## 4. Cổng đa ngôn ngữ 2026 (C/C++ & Rust — Polyglot Gate)
+
+Hiện tại đường nóng duy nhất biên dịch ra mã máy là nhân WASM SIMD viết bằng C (`tools/kernel/scan.c`); chưa có mô-đun C++ hay Rust trong kho (luật 5). Chỉ được bổ sung hoặc chuyển dịch đường nóng sang **C++23** hoặc **Rust/WASM** khi đồng thời thỏa 3 điều kiện: (1) đo hồ sơ chứng minh giới hạn của tầng hiện tại, (2) chuỗi biên dịch tích hợp sạch vào `.github/workflows/check.yml` với 0 lỗi dựng và tái lập từng byte, và (3) lợi ích đo được vượt chi phí bảo trì. Khi đó bắt buộc áp chuẩn tối đa:
+
+- **C/C++:** `-std=c23`/`-std=c++23 -Wall -Wextra -Wpedantic -Werror -Wconversion -Wshadow -Wundef`, kiểm tĩnh `clang-tidy` (0 `NOLINT`), kiểm thử máy chủ với `-fsanitize=address,undefined`.
+- **Rust:** `#![deny(warnings, clippy::all, clippy::pedantic)]`, `#![forbid(unsafe_code)]` ngoài vùng SIMD đã kiểm toán kèm chú thích `// SAFETY:`, ghim `Cargo.lock` và rà chuỗi cung ứng bằng `cargo-deny`/`cargo-audit` (đã có chốt chặn `#[allow(...)]` sẵn trong `tests/toolchain.test.js`).

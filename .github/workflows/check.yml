@@ -2,8 +2,9 @@
 # Mã ngoài ghim bằng mã băm của đúng bản đã xem, vì tên bản có thể bị trỏ sang mã khác. Dependabot đổi giúp khi có bản mới.
 name: Kiểm tra
 on:
+  push: { branches-ignore: [main] }
   pull_request:
-  workflow_call: # pages.yml gọi trước khi đăng trang
+  workflow_call: # pages.yml gọi trước khi đăng trang trên mọi push vào main
   workflow_dispatch:
 permissions: { contents: read }
 concurrency: { group: 'kiem-${{ github.event.pull_request.number || github.run_id }}', cancel-in-progress: true }
@@ -35,6 +36,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with: { node-version: 24 }
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with: { python-version: '3.13' }
       - run: pip install fonttools==4.60.1 brotli==1.1.0
