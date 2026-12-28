@@ -829,4 +829,105 @@ test('Editor: hoàn tác (#ed-undo) và phím Enter phải xoá trạng thái nu
   });
 });
 
+test('edition.keep() tự hồi phục lịch kiểm tra bản mới khi đồng hồ hệ thống lùi ngược và holdPointer() không làm vỡ kéo thả khi setPointerCapture ném NotFoundError', async t => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const prevDoc = globalThis.document;
+  const prevNavDesc = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  const prevHist = globalThis.history;
+  const prevAdd = globalThis.addEventListener;
+  const prevBC = globalThis.BroadcastChannel;
+  const origDateNow = Date.now;
+
+  let updates = 0;
+  let fakeNow = 1_800_000_000_000;
+  Date.now = () => fakeNow;
+
+  const reg = {
+    installing: null, waiting: null, active: { state: 'activated' },
+    addEventListener() {},
+    update: async () => { updates++; },
+  };
+  globalThis.BroadcastChannel = class { postMessage() {} close() {} };
+  globalThis.document = {
+    hidden: false,
+    documentElement: { dataset: { version: 'test5678' } },
+    addEventListener() {},
+  };
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: {
+      serviceWorker: {
+        controller: null,
+        addEventListener() {},
+        register: async () => reg,
+        getRegistration: async () => reg,
+      },
+    },
+  });
+  globalThis.history = { state: null, replaceState() {} };
+  globalThis.addEventListener = () => {};
+
+  try {
+    const edition = await import(`../web/js/io/edition.js?rollback=${Date.now()}`);
+    await edition.keep(() => {});
+    assert.equal(updates, 0, 'lần mở đầu chưa có controller không hỏi update ngay lập tức');
+
+    // Đồng hồ hệ thống lùi 2 giờ: nhịp setInterval kẹp lại mốc last = now thay vì đóng băng 3 giờ.
+    fakeNow -= 7_200_000;
+    t.mock.timers.tick(60_000);
+    assert.equal(updates, 0);
+
+    // Qua đúng 1 giờ sau mốc đã kẹp -> phải gọi reg.update() bình thường.
+    fakeNow += 3_600_001;
+    t.mock.timers.tick(60_000);
+    assert.equal(updates, 1, 'sau khi đồng hồ lùi ngược, lịch hỏi bản mới vẫn phải chạy sau đúng 1 giờ');
+
+    // holdPointer() bỏ qua DOMException NotFoundError và cho phép steer() tiếp tục lắng nghe kéo thả.
+    const { holdPointer } = await import('../web/js/ui/dom.js');
+    const { steer } = await import('../web/js/ui/steer.js');
+    let thrown = 0;
+    const badCanvas = {
+      getBoundingClientRect: () => ({ left: 0, top: 0, width: 200, height: 100 }),
+      setPointerCapture() { thrown++; throw new DOMException('No active pointer', 'NotFoundError'); },
+      closest() { return badCanvas; },
+    };
+    assert.doesNotThrow(() => holdPointer(badCanvas, 7));
+    assert.equal(thrown, 1);
+
+    const listeners = new Map();
+    const host = {
+      addEventListener(k, fn) { (listeners.get(k) ?? listeners.set(k, []).get(k)).push(fn); },
+      removeEventListener() {},
+    };
+    let panned = 0;
+    const prevRAF = globalThis.requestAnimationFrame;
+    const prevPerf = globalThis.performance;
+    globalThis.requestAnimationFrame = () => 1;
+    Object.defineProperty(globalThis, 'performance', { configurable: true, value: { now: () => 500 } });
+    try {
+      steer(host, {
+        part: 1, left: 0, vis: 10, from: 0, to: 10, width: 200, turn: 1,
+        pan(dx) { panned += dx; return true; }, zoom() {}, jump() {}, toggle() {},
+      }, { foot: 20, paint() {} });
+      const fire = (type, ev) => { for (const fn of listeners.get(type) ?? []) fn(ev); };
+      assert.doesNotThrow(() => {
+        fire('pointerdown', { target: badCanvas, button: 0, isPrimary: true, pointerId: 9, pointerType: 'mouse', clientX: 50, clientY: 40 });
+        fire('pointermove', { pointerId: 9, clientX: 90, clientY: 40 });
+        fire('pointerup', { pointerId: 9, clientX: 90, clientY: 40 });
+      });
+      assert.ok(panned > 0, 'kéo biểu đồ vẫn phải hoạt động bình thường dù setPointerCapture ném NotFoundError');
+    } finally {
+      globalThis.requestAnimationFrame = prevRAF;
+      Object.defineProperty(globalThis, 'performance', { configurable: true, value: prevPerf });
+    }
+  } finally {
+    Date.now = origDateNow;
+    globalThis.document = prevDoc;
+    if (prevNavDesc) Object.defineProperty(globalThis, 'navigator', prevNavDesc); else delete globalThis.navigator;
+    globalThis.history = prevHist;
+    globalThis.addEventListener = prevAdd;
+    if (prevBC === undefined) delete globalThis.BroadcastChannel; else globalThis.BroadcastChannel = prevBC;
+  }
+});
+
 

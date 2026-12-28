@@ -2004,3 +2004,111 @@ test('signOut khoá đồng bộ khoá phiên trong RAM: signIn chen ngang thấ
     globalThis.caches = prevCaches;
   }
 });
+
+test('đồng hồ hệ thống lùi ngược không kéo dài hạn tự khoá phiên, không đóng băng AuthGate.touch và prefs đã khoá không ghi đè bản rõ', async t => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const prevStorage = globalThis.localStorage;
+  const prevDoc = globalThis.document;
+  const prevAdd = globalThis.addEventListener;
+  const prevPerf = globalThis.performance;
+  const store = makeStorage();
+  globalThis.localStorage = /** @type {Storage} */ (/** @type {unknown} */ (store));
+
+  const fakeKey = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+  let wallMs = 1_800_000_000_000;
+  let monoMs = 10_000;
+  /** @type {AuthLockReason[]} */
+  const locked = [];
+
+  try {
+    // 1. AuthService: đồng hồ hệ thống lùi 2 giờ nhưng đồng hồ đơn điệu tăng đủ idleMs -> vẫn phải tự khoá đúng hạn.
+    const auth = new AuthService({
+      listen: false,
+      idleMs: 60_000,
+      now: () => wallMs,
+      mono: () => monoMs,
+      onLock: reason => locked.push(reason),
+      verify: async (u, p) => (u === DEMO_USER && p === DEMO_PASS ? { ok: true, key: fakeKey } : { ok: false, key: null }),
+    });
+    assert.equal((await auth.signIn(DEMO_USER, DEMO_PASS)).ok, true);
+    prefs.set('ahead', 18);
+    await prefs.flush();
+    const sealedCipher = store.map.get('nen.ahead');
+    assert.ok(sealedCipher?.startsWith('v1:'), 'tùy chọn phải đã được mã hoá xuống đĩa');
+
+    wallMs -= 7_200_000; // lùi đồng hồ hệ thống 2 giờ
+    monoMs += 60_000;    // thời gian thực trôi qua đúng 60 giây
+    t.mock.timers.tick(15_000);
+    assert.equal(auth.signedIn, false, 'lùi đồng hồ hệ thống tuyệt đối không được kéo dài hạn tự khoá phiên');
+    assert.deepEqual(locked, ['idle']);
+
+    // 2. Sau khi phiên tự khoá (seal), lời gọi prefs.set() muộn tuyệt đối không được ghi đè bản rõ xuống localStorage
+    //    và prefs.get() không được rò rỉ bản rõ tồn dư trên đĩa.
+    prefs.set('ahead', 99);
+    store.map.set('nen.legacy', JSON.stringify('secret'));
+    assert.equal(store.map.get('nen.ahead'), sealedCipher, 'prefs.set sau khi khoá không được ghi đè bản mã bằng bản rõ');
+    assert.equal(prefs.get('legacy', v => typeof v === 'string', ''), '', 'prefs.get khi đang khoá không được đọc bản rõ từ localStorage');
+
+    // 3. Máy ngủ đông (monoMs đứng yên nhưng wallMs nhảy tới quá idleMs) -> vẫn phải tự khoá ngay.
+    assert.equal((await auth.signIn(DEMO_USER, DEMO_PASS)).ok, true);
+    wallMs += 120_000;
+    t.mock.timers.tick(15_000);
+    assert.equal(auth.signedIn, false, 'khi máy ngủ đông quá idleMs, đồng hồ tường vẫn phải kích hoạt tự khoá');
+    assert.deepEqual(locked, ['idle', 'idle']);
+
+    // 4. AuthGate.#bindActivity dùng performance.now(): lùi Date.now() không được đóng băng auth.touch().
+    const docHandlers = /** @type {Record<string, Array<() => void>>} */ ({});
+    const makeEl = () => ({
+      hidden: false, disabled: false, value: '', type: 'password', textContent: '', style: {},
+      attrs: /** @type {Record<string, string>} */ ({}),
+      setAttribute(k, v) { this.attrs[k] = String(v); },
+      getAttribute(k) { return this.attrs[k] ?? null; },
+      addEventListener() {}, removeEventListener() {}, replaceChildren() {}, focus() {},
+    });
+    const els = /** @type {Record<string, ReturnType<typeof makeEl>>} */ ({});
+    globalThis.document = /** @type {Document} */ (/** @type {unknown} */ ({
+      getElementById: (/** @type {string} */ id) => (els[id] ??= makeEl()),
+      addEventListener: (/** @type {string} */ ev, /** @type {() => void} */ fn) => {
+        (docHandlers[ev] ??= []).push(fn);
+      },
+      removeEventListener() {},
+    }));
+    globalThis.addEventListener = () => {};
+
+    let perfNow = 100;
+    Object.defineProperty(globalThis, 'performance', { configurable: true, value: { now: () => perfNow } });
+    const origDateNow = Date.now;
+    let fakeDateNow = 1_800_000_000_000;
+    Date.now = () => fakeDateNow;
+
+    let touches = 0;
+    try {
+      new AuthGate(/** @type {AuthServiceLike} */ ({
+        signedIn: true,
+        username: DEMO_USER,
+        idleMs: 1_800_000,
+        remainingLockMs: () => 0,
+        async signIn() { return { ok: true }; },
+        async signOut() {},
+        async wipeAll() {},
+        touch() { touches++; },
+      }));
+
+      for (const fn of docHandlers['pointerdown'] ?? []) fn();
+      assert.equal(touches, 1, 'tương tác đầu tiên ngay sau khi mở trang (performance.now < 5000ms) phải gọi touch()');
+
+      fakeDateNow -= 3_600_000; // lùi Date.now() 1 giờ
+      perfNow += 5_001;         // đồng hồ đơn điệu tăng qua ngưỡng 5 giây
+      for (const fn of docHandlers['keydown'] ?? []) fn();
+      assert.equal(touches, 2, 'lùi đồng hồ hệ thống không được đóng băng nhịp ghi nhận tương tác của AuthGate');
+    } finally {
+      Date.now = origDateNow;
+    }
+  } finally {
+    prefs.lock();
+    globalThis.localStorage = prevStorage;
+    globalThis.document = prevDoc;
+    globalThis.addEventListener = prevAdd;
+    Object.defineProperty(globalThis, 'performance', { configurable: true, value: prevPerf });
+  }
+});

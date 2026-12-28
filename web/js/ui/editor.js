@@ -1,5 +1,5 @@
 // Mô hình chỉnh sửa nến (CandleDocument) tách khỏi khung phóng to Canvas/DOM (Editor).
-import { $, put, track, WAY } from './dom.js';
+import { $, holdPointer, put, track, WAY } from './dom.js';
 import { fit } from './draw.js';
 import { FONT, MARKS, outline } from './photo-marks.js';
 
@@ -313,7 +313,7 @@ export class Editor {
     const lens = this.#lens();
     if (!lens) return;
     e.preventDefault();
-    this.box.setPointerCapture(e.pointerId);
+    holdPointer(this.box, e.pointerId);
     this.nudge = null;
     const snap = this.doc.save(this.sel);
     this.lens = lens;

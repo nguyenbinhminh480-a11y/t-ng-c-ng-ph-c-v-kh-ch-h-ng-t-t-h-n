@@ -26,6 +26,7 @@ export function formatWait(ms) {
 export class AuthService {
   /** @type {(reason: AuthLockReason) => void} */ #onLock;
   /** @type {() => number} */ #now;
+  /** @type {() => number} */ #mono;
   /** @type {typeof verifyAndUnlock} */ #verify;
   /** @type {ReturnType<typeof setInterval> | null} */ #timer = null;
   /** @type {AuthLockState} */ #memLock = { fails: 0, lockedUntil: 0 };
@@ -33,14 +34,18 @@ export class AuthService {
   #wiping = false;
   #session = 0;
   #lastActive = 0;
+  #lastActiveMono = 0;
   #signedIn = false;
   #sync = true;
   #username = '';
   idleMs = IDLE_LOCK_MS;
 
-  /** @param {{ onLock?: (reason: AuthLockReason) => void, idleMs?: number, now?: () => number, verify?: typeof verifyAndUnlock, listen?: boolean }} [opts] */
-  constructor({ onLock = () => {}, idleMs = IDLE_LOCK_MS, now = () => Date.now(), verify = verifyAndUnlock, listen = true } = {}) {
-    this.#onLock = onLock; this.idleMs = idleMs; this.#now = now; this.#verify = verify; this.#sync = listen;
+  /** @param {{ onLock?: (reason: AuthLockReason) => void, idleMs?: number, now?: () => number, mono?: () => number, verify?: typeof verifyAndUnlock, listen?: boolean }} [opts] */
+  constructor({ onLock = () => {}, idleMs = IDLE_LOCK_MS, now, mono, verify = verifyAndUnlock, listen = true } = {}) {
+    const wall = now ?? (() => Date.now());
+    this.#onLock = onLock; this.idleMs = idleMs; this.#now = wall;
+    this.#mono = mono ?? (now ? wall : () => performance.now());
+    this.#verify = verify; this.#sync = listen;
     this.#memLock = readLockState(this.#now());
     if (listen) {
       hear(TAB_TOPIC, body => {
@@ -77,7 +82,7 @@ export class AuthService {
     };
   }
 
-  touch() { if (this.#signedIn) this.#lastActive = this.#now(); }
+  touch() { if (this.#signedIn) { this.#lastActive = this.#now(); this.#lastActiveMono = this.#mono(); } }
 
   /** @param {string} rawUser @param {string} rawPass @returns {Promise<AuthSignInResult>} */
   async signIn(rawUser, rawPass) {
@@ -108,7 +113,7 @@ export class AuthService {
       clearLockState();
       await prefs.unlock(res.key);
       if (seq !== this.#session) { void prefs.seal(); return CANCEL_RES; }
-      this.#signedIn = true; this.#username = user; this.#lastActive = this.#now();
+      this.#signedIn = true; this.#username = user; this.#lastActive = this.#now(); this.#lastActiveMono = this.#mono();
       this.#startIdleWatch();
       return { ok: true };
     } catch (e) {
@@ -122,7 +127,7 @@ export class AuthService {
     ++this.#session;
     const was = this.#signedIn;
     this.#stopIdleWatch();
-    this.#signedIn = false; this.#username = ''; this.#lastActive = 0;
+    this.#signedIn = false; this.#username = ''; this.#lastActive = 0; this.#lastActiveMono = 0;
     clearJournal();
     /** @type {Promise<void> | null} */
     let drained = null;
@@ -150,7 +155,12 @@ export class AuthService {
   }
 
   #checkIdle() {
-    if (this.#signedIn && this.idleMs > 0 && this.#now() - this.#lastActive >= this.idleMs) {
+    if (!this.#signedIn || this.idleMs <= 0) return;
+    const at = this.#now(), monoAt = this.#mono();
+    // Đồng hồ hệ thống lùi ngược không được phép kéo dài hạn tự khoá phiên.
+    if (at < this.#lastActive) this.#lastActive = at;
+    if (monoAt < this.#lastActiveMono) this.#lastActiveMono = monoAt;
+    if (Math.max(at - this.#lastActive, monoAt - this.#lastActiveMono) >= this.idleMs) {
       void this.signOut('idle', false);
     }
   }

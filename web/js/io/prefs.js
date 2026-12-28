@@ -10,6 +10,7 @@ const PREFIX = 'nen.';
 /** @type {CryptoKey | null} */ let vaultKey = null;
 let sessionEpoch = 0;
 let writeEpoch = 0;
+let vaultRequired = false;
 
 function clearSession() {
   ++sessionEpoch;
@@ -39,6 +40,7 @@ function writeEncrypted(k, s, key, atSession, atWrite, atSeqs) {
 
 /** @param {CryptoKey} key */
 export async function unlock(key) {
+  vaultRequired = true;
   clearSession();
   const atSession = sessionEpoch;
   while (pending.size > 0) {
@@ -95,12 +97,14 @@ export async function flush() {
 
 /** Khoá ngay khoá phiên và bộ đệm giải mã trong RAM, vẫn cho phép xả nốt các lượt ghi mã hoá đã khởi chạy. */
 export async function seal() {
+  vaultRequired = true;
   clearSession();
   if (pending.size > 0) await Promise.all(pending);
 }
 
 /** Khoá ngay khoá phiên trong RAM và huỷ bỏ mọi lượt ghi mã hoá đang bay (dùng khi xoá dữ liệu máy). */
 export function lock() {
+  vaultRequired = true;
   ++writeEpoch;
   clearSession();
 }
@@ -109,6 +113,7 @@ export const isEncrypted = () => vaultKey !== null;
 
 /** @template T @param {string} k @param {(v: unknown) => boolean} ok @param {T} d @returns {T} */
 export const get = (k, ok, d) => {
+  if (!vaultKey && vaultRequired) return d;
   try {
     const raw = vaultKey ? (cache.get(k) ?? null) : localStorage.getItem(`${PREFIX}${k}`);
     if (raw === null) return d;
@@ -128,5 +133,11 @@ export const set = (k, v) => {
     writeEncrypted(k, s, vaultKey, sessionEpoch, writeEpoch, seqs);
     return;
   }
-  try { localStorage.setItem(`${PREFIX}${k}`, s); last.set(k, s); } catch { /* hết chỗ */ }
+  if (vaultRequired) return;
+  try {
+    const full = `${PREFIX}${k}`;
+    if (localStorage.getItem(full)?.startsWith(VAULT_PREFIX)) return;
+    localStorage.setItem(full, s);
+    last.set(k, s);
+  } catch { /* hết chỗ */ }
 };

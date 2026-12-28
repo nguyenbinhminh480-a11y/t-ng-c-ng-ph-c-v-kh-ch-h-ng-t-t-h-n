@@ -132,22 +132,20 @@ test('worker bị hệ điều hành giết ngầm (không onerror, không trả
   const px = Int32Array.from([...sample, ...sample]);
   const raw = { n: 10, px, idle: new Uint8Array(10) };
 
+  let releaseSibling = null;
   await withFakeWorkers(w => (_, msg) => {
-    // Worker 0 bị hệ điều hành giết vì hết bộ nhớ (im lặng hoàn toàn); worker 1 nhận việc ở mốc 35 ms, làm mất 60 ms và vẫn thưa mỗi lần được gọi; worker thay thế chạy việc thật.
+    // Worker 0 bị hệ điều hành giết vì hết bộ nhớ (im lặng hoàn toàn); worker 1 bận chạy việc 'sibling' và vẫn thưa mỗi lần được gọi; worker thay thế chạy việc thật.
     if (w.index === 0) return;
     if (msg.call) setImmediate(() => w.onmessage?.({ data: { call: true } }));
-    else if (msg.args === 'sibling') setTimeout(() => w.onmessage?.({ data: { id: msg.id, ok: 'sibling-ok' } }), 60);
+    else if (msg.args === 'sibling') releaseSibling = () => w.onmessage?.({ data: { id: msg.id, ok: 'sibling-ok' } });
     else run(msg).then(ok => w.onmessage?.({ data: { id: msg.id, ok } }));
   }, async made => {
     const p = pool(2, { every: 15 });
     const stuck = p.run('scan', [{ raw, sample, starts: 6, keep: 2, floor: 0, aheads: [1] }]);
-    await new Promise(r => setTimeout(r, 35));
     const healthy = p.run('scan', 'sibling');
-    const [res, siblingRes] = await raceTimeout(
-      Promise.all([stuck, healthy]),
-      1500,
-      'Pool bị treo vĩnh viễn khi worker chết ngầm',
-    );
+    const res = await raceTimeout(stuck, 1500, 'Pool bị treo vĩnh viễn khi worker chết ngầm');
+    releaseSibling?.();
+    const siblingRes = await raceTimeout(healthy, 1500, 'Worker khoẻ không hoàn tất việc sibling');
     assert.equal(made[0].terminated, true, 'worker treo phải bị terminate()');
     assert.equal(made[1].terminated, false, 'worker khoẻ còn lại không bị chấm dứt oan');
     assert.ok(Array.isArray(res.hits) && res.hits[0].score > 0.99, 'việc trên worker chết phải hoàn tất trên worker thay thế');

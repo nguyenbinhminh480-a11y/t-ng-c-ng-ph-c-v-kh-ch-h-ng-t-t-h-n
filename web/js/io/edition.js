@@ -100,8 +100,10 @@ export async function keep(onFresh) {
   reg.addEventListener('updatefound', () => void tell(reg.installing));
   let last = was ? 0 : Date.now();
   const look = () => {
-    if (!hidden() && Date.now() - last > EVERY) {
-      last = Date.now();
+    const now = Date.now();
+    if (now < last) last = now;
+    if (!hidden() && now - last > EVERY) {
+      last = now;
       reg.update().catch(() => {}); // mất mạng thì lần sau hỏi lại
     }
   };

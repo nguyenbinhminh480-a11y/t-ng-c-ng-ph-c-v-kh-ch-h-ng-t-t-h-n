@@ -29,7 +29,7 @@ export class AuthGate {
   #busy = false;
   #intentFired = false;
   #countdownShown = false;
-  #lastActivity = 0;
+  #lastActivity = -Infinity;
 
   /** @param {AuthServiceLike} auth @param {{ onUnlock?: () => void, onIntent?: () => void }} [opts] */
   constructor(auth, { onUnlock = () => {}, onIntent = () => {} } = {}) {
@@ -132,7 +132,7 @@ export class AuthGate {
   #bindActivity() {
     const bump = () => {
       if (!this.#auth.signedIn) return;
-      const now = Date.now();
+      const now = performance.now();
       if (now - this.#lastActivity < ACTIVITY_THROTTLE_MS) return;
       this.#lastActivity = now;
       this.#auth.touch();
@@ -168,6 +168,7 @@ export class AuthGate {
 
   /** @param {string} msg */
   #showLocked(msg) {
+    this.#lastActivity = -Infinity;
     const passIn = /** @type {HTMLInputElement} */ ($('auth-pass'));
     const toggleBtn = /** @type {HTMLButtonElement} */ ($('auth-toggle'));
     passIn.value = '';
@@ -185,6 +186,7 @@ export class AuthGate {
   }
 
   #showUnlocked() {
+    this.#lastActivity = -Infinity;
     this.#stopCountdown();
     this.#countdownShown = false;
     const userIn = /** @type {HTMLInputElement} */ ($('auth-user'));
