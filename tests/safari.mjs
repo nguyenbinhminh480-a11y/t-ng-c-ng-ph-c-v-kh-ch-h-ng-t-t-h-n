@@ -1,6 +1,7 @@
 // Trang chạy trên Safari thật của Apple, qua trình điều khiển có sẵn của nó (safaridriver, theo chuẩn WebDriver). Chỉ chạy được trên macOS, nên GitHub chạy hộ.
 //     node tests/safari.mjs mac        Safari trên máy Mac
 //     node tests/safari.mjs iphone     Safari trên iPhone giả lập
+//     PATH="$PWD/tests/fake:$PATH" node tests/safari.mjs iphone     thử chính kịch bản này trước khi nhờ máy Mac: bên trong là Chromium, máy nào cũng chạy được, 25 giây
 // Bộ kịch bản đầy đủ nằm ở tests/e2e.cjs. Ở đây chỉ hỏi những điều mà nhân WebKit chạy trên Linux không trả lời được: Safari thật có mở, đọc ảnh, tìm, vuốt được chart, và mở lại khi mất mạng không.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
@@ -97,7 +98,7 @@ try {
   const first = await photo(); assert.equal(new Set(first).size, 20, first.join('\n')); await run(site.ran); assert.equal(await until('biết lượt tìm vừa rồi chạy bằng gì', () => window.ran), 'WebAssembly');
   assert.ok(await run(() => document.documentElement.scrollWidth <= innerWidth), 'trang bị tràn ngang'); assert.equal(await run(() => document.getElementById('error').hidden ? '' : document.getElementById('error').textContent), '');
   await until('service worker đã giữ trọn trang', () => navigator.serviceWorker.controller || (navigator.serviceWorker.getRegistration().then(r => { window.held = r?.active; }), window.held?.state === 'activated'));
-  await run(() => { window.old = true; }); host.close(); await go('/url', { url: host.url }); log('mở lại khi mất mạng'); await ready();
+  await run(() => { window.old = true; }); host.close(); await go('/url', { url: host.url }); log('mở lại khi mất mạng'); await watch(); await ready();
   assert.deepEqual(await run(() => [window.old ?? 'trang mới', !!navigator.serviceWorker.controller]), ['trang mới', true], 'chưa thật sự mở lại, hoặc mở lại mà không qua service worker');
   assert.deepEqual(await photo(), first);
   // Vuốt dọc trên hình kết quả thì trang phải cuộn. Lúc ngón tay đang cuộn trang thật, iPhone giả lập không nghe lệnh nào của trình điều khiển nữa, kể cả lệnh nhấc tay: hai bên chờ nhau mãi.

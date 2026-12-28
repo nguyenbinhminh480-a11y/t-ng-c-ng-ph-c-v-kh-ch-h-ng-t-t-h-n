@@ -1,0 +1,6 @@
+#!/usr/bin/env node
+// Phần của xcrun mà tests/safari.mjs dùng tới: có một chiếc iPhone giả lập, đã bật xong, và chụp được màn hình của nó. Xem safaridriver ở bên cạnh.
+import { writeFileSync } from 'node:fs';
+const [,,, order, , , file] = process.argv;
+if (order === 'list') console.log(JSON.stringify({ devices: { 'com.apple.CoreSimulator.SimRuntime.iOS-0-0': [{ name: 'iPhone giả', udid: 'gia' }] } }));
+if (order === 'io') fetch('http://127.0.0.1:4723/man-hinh').then(r => r.arrayBuffer()).then(b => writeFileSync(file, Buffer.from(b)));
