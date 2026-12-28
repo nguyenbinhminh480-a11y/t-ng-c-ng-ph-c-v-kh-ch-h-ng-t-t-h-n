@@ -85,9 +85,13 @@ export class Photo {
 
   reset() {
     if (this.image) this.image.width = this.image.height = 0; // giải phóng bộ đệm GPU của ảnh cũ ngay (nhất là trên iOS Safari)
-    this.image = this.crop = this.colors = this.mode = this.draft = this.cursor = null;
-    this.candles = []; this.picks = []; this.fixed = false;
-    this.editor.reset(); this.#ask(0);
+    this.image = this.crop = this.colors = this.span = null;
+    this.candles = []; this.fixed = false; this.pitch = this.width = 0; this.warnings = undefined;
+    this.editor.reset();
+    this.#mode(null);
+    $('aim').hidden = true;
+    this.canvas.style.height = '';
+    if (this.canvas.width && this.canvas.height) this.canvas.getContext?.('2d')?.clearRect(0, 0, this.canvas.width, this.canvas.height);
   }
   clear() { this.#advance(); this.reset(); this.#wait(false); }
   /** @returns {[number, number]} */

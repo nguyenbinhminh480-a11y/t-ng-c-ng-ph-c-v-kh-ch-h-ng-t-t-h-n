@@ -211,6 +211,10 @@ export class Editor {
     this.lens = null;
     this.nudge = null;
     this.doc.reset();
+    $('editor').hidden = true;
+    put($('ed-name'), '');
+    put($('say'), '');
+    if (this.box.width && this.box.height) this.box.getContext?.('2d')?.clearRect(0, 0, this.box.width, this.box.height);
   }
 
   get candle() {

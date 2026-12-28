@@ -66,6 +66,18 @@ export class PhotoSample {
     this.#was = 0;
     this.#note = null;
     $('after-read').hidden = $('readout').hidden = $('unsure').hidden = $('whole').hidden = true;
+    put($('read-count'), '');
+    put($('read-note'), '');
+    put($('span-text'), '');
+    chips($('lasts'), 'last', [], () => false);
+    for (const id of /** @type {const} */ (['from', 'to'])) {
+      const input = /** @type {HTMLInputElement} */ ($(id));
+      input.max = '1';
+      input.value = '1';
+    }
+    for (const way of /** @type {const} */ (['up', 'down'])) {
+      $(`sw-${way}`).style.background = $(`sw-${way}-pop`).style.background = '';
+    }
   }
 
   /** Mẫu đem đi so. Toạ độ trong ảnh không phải giá thật, nên không tính biên độ phần trăm.
