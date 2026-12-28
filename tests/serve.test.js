@@ -1,16 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, rm, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { gunzipSync } from 'node:zlib';
 import { createRateLimiter, createStaticServer, parsePort } from '../tools/serve.mjs';
 import { CSP } from '../tools/stamp.mjs';
 
-function request(port, reqPath, method = 'GET', headers = {}) {
+function request(port, reqPath, method = 'GET') {
   return new Promise((resolve, reject) => {
-    const req = http.request({ host: '127.0.0.1', port, path: reqPath, method, headers }, res => {
+    const req = http.request({ host: '127.0.0.1', port, path: reqPath, method }, res => {
       const chunks = [];
       res.on('data', c => chunks.push(c));
       res.on('end', () => resolve({
@@ -181,81 +180,6 @@ test('máy chủ tĩnh đặt timeout, cache-control bất biến và tùy chọ
       new Promise(ok => hardened.close(ok)),
     ]);
     await rm(tmp, { recursive: true, force: true });
-  }
-});
-
-test('máy chủ xem thử gửi tệp chữ đã nén, tải lại thì chỉ báo tệp nào chưa đổi, tệp vừa sửa thì gửi ngay bản mới', async () => {
-  const dir = await mkdtemp(path.join(os.tmpdir(), 'serve-nen-'));
-  const file = path.join(dir, 'app.js');
-  const old = `export const x = '${'nến đang chạy '.repeat(200)}';\n`;
-  await writeFile(file, old);
-  await writeFile(path.join(dir, 'a.bin'), Buffer.alloc(4096, 7));
-  const server = createStaticServer(dir);
-  await new Promise(ok => server.listen(0, '127.0.0.1', ok));
-  const { port } = server.address();
-  const zip = { 'accept-encoding': 'gzip, deflate, br' };
-
-  try {
-    const first = await request(port, '/app.js', 'GET', zip);
-    assert.equal(first.status, 200);
-    assert.equal(first.headers['content-encoding'], 'gzip');
-    assert.equal(first.headers.vary, 'accept-encoding');
-    assert.equal(Number(first.headers['content-length']), first.body.length);
-    assert.equal(gunzipSync(first.body).toString('utf8'), old);
-    assert.ok(first.body.length < 0.2 * Buffer.byteLength(old), 'chữ lặp thì phải nhỏ đi hẳn');
-
-    const head = await request(port, '/app.js', 'HEAD', zip);
-    assert.equal(head.body.length, 0);
-    assert.equal(head.headers['content-length'], first.headers['content-length']);
-
-    for (const no of [{}, { 'accept-encoding': 'br' }, { 'accept-encoding': 'gzip;q=0' }]) {
-      const plain = await request(port, '/app.js', 'GET', no);
-      assert.equal(plain.headers['content-encoding'], undefined, 'trình duyệt không nhận bản nén thì gửi bản thường');
-      assert.equal(plain.body.toString('utf8'), old);
-    }
-    const bin = await request(port, '/a.bin', 'GET', zip);
-    assert.equal(bin.headers['content-encoding'], undefined, 'tệp nến đã nén sẵn, nén nữa chỉ tốn công');
-    assert.equal(bin.body.length, 4096);
-
-    for (const [name, { etag }] of [['/app.js', first.headers], ['/a.bin', bin.headers]]) {
-      assert.match(etag, /^W\/"[^"]+"$/);
-      for (const tag of [etag, `"khac", ${etag}`]) {
-        const again = await request(port, name, 'GET', { ...zip, 'if-none-match': tag });
-        assert.equal(again.status, 304, name);
-        assert.equal(again.body.length, 0);
-        assert.equal(again.headers.etag, etag);
-        assert.equal(again.headers['cache-control'], name === '/app.js' ? 'no-cache' : undefined);
-      }
-    }
-
-    const fresh = old.replace('nến', 'NẾN');
-    assert.equal(Buffer.byteLength(fresh), Buffer.byteLength(old), 'cùng số byte: chỉ giờ sửa là khác');
-    await writeFile(file, fresh);
-    const now = await request(port, '/app.js', 'GET', { ...zip, 'if-none-match': first.headers.etag });
-    assert.equal(now.status, 200);
-    assert.equal(gunzipSync(now.body).toString('utf8'), fresh, 'không được gửi bản nén cũ còn giữ trong bộ nhớ');
-  } finally {
-    await new Promise(ok => server.close(ok));
-    await rm(dir, { recursive: true, force: true });
-  }
-});
-
-test('mở trang qua máy chủ xem thử: phần chữ của trang nén còn dưới một nửa', async () => {
-  const server = createStaticServer();
-  await new Promise(ok => server.listen(0, '127.0.0.1', ok));
-  const { port } = server.address();
-  try {
-    let raw = 0, sent = 0;
-    for (const name of ['index.html', 'style.css', 'js/main.js', 'js/core/match.js', 'js/service/live.js', 'data/manifest.json']) {
-      const got = await request(port, `/${name}`, 'GET', { 'accept-encoding': 'gzip' });
-      const body = await readFile(path.resolve(import.meta.dirname, '../web', name));
-      assert.deepEqual(gunzipSync(got.body), body, name);
-      raw += body.length;
-      sent += got.body.length;
-    }
-    assert.ok(sent < raw / 2, `${sent} trên ${raw} byte`);
-  } finally {
-    await new Promise(ok => server.close(ok));
   }
 });
 

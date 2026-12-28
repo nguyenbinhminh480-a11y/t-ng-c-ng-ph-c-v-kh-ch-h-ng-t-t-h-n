@@ -4,7 +4,6 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { readFile, readdir } from 'node:fs/promises';
 import { readChart, ReadError } from '../web/js/core/reader.js';
-import { cpu } from './cpu.js';
 import { dice, sheet } from './draw-chart.js';
 import { ASH, GREEN, INK, RED, SILVER, WHITE, dir, flat, png } from './read-chart.js';
 
@@ -39,9 +38,9 @@ test('ảnh chụp cảnh, ảnh nhiều hạt thì từ chối nhanh bằng l�
     ['nhiễu bốn màu', /Không đọc được dãy nến/, () => four[pick(4)]], ['chấm thưa', /Không đọc được dãy nến/, () => rnd() < 0.01 ? four[pick(2)] : four[2]],
   ];
   for (const [name, why, color] of kinds) {
-    const img = flat(W, W, color), t = cpu();
+    const img = flat(W, W, color), t = performance.now();
     assert.throws(() => readChart(img), e => e instanceof ReadError && why.test(e.message), name);
-    const took = cpu() - t; assert.ok(took < 4000, `${name}: mất ${Math.round(took)} ms`);
+    assert.ok(performance.now() - t < 4000, `${name}: mất ${Math.round(performance.now() - t)} ms`);
   }
 });
 

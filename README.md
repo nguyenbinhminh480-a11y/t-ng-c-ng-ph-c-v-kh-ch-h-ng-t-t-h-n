@@ -26,10 +26,9 @@ npm run dev                             # rồi mở http://localhost:3000
 - Mỗi lượt tìm chỉ hỏi sàn những khung có thể có gì mới: khung vừa đóng nến, và nến đóng chưa lâu mà sàn còn có thể sửa số. Tìm trên cả 5 đồng từ khung 5 phút trở lên, mỗi nến 5 phút một lượt, thì ngày nhiều nến đóng nhất hết 3.453 lời gọi thay vì 18.720, mà nến và 20 đoạn vẫn y như khi hỏi lại tất cả. Mẫu từ ảnh thì luôn hỏi lại tất cả, vì cây cuối trong ảnh có thể là nến đang chạy.
 - Sàn còn sửa giá trong vài giây sau khi nến đóng. Giá đổi thì đó đã là một mẫu khác, và trang tự tìm lại; khoảng 1 trong 20 nến gặp chuyện này.
 - Chỉ chạy khi trang đang hiện trên màn hình. Chuyển sang tab khác thì trang nghỉ, quay lại thì lấy bù ngay những nến đã lỡ. Trang không gửi được thông báo khi đã đóng.
-- Mất mạng thì trang tự thử lại, thưa nhất là 10 giây một lần, nên có mạng lại thì chậm nhất 10 giây là có nến mới. Nếu không gọi được Binance ngay từ đầu, mẫu lấy từ nến mới nhất trong kho và trang ghi rõ điều đó.
+- Mất mạng thì trang tự thử lại. Nếu không gọi được Binance ngay từ đầu, mẫu lấy từ nến mới nhất trong kho và trang ghi rõ điều đó.
 - Mẫu chỉ gồm nến đã đóng, và không bao giờ được so với chính nó.
 - Mở nhiều tab cùng lúc thì chỉ một tab hỏi sàn, các tab kia nghe theo.
-- Để mở cả ngày cũng được. `tests/soak.test.js` cho trang chạy 10 ngày giả qua hơn 300 chuyện xảy ra ngẫu nhiên (mất mạng, sàn lỗi, sàn nghỉ, máy ngủ, giờ máy nhảy, câu trả lời vô lý hay cũ…) rồi đối chiếu từng nến với đáp án: không sai, không thiếu, không trùng nến nào.
 
 ### Dữ liệu
 
@@ -119,23 +118,22 @@ Vì vậy trang chỉ cho xem từng đoạn đã diễn ra thế nào, không �
 
 ### Bộ đọc ảnh chính xác đến đâu
 
-Đo trên 536 ảnh chart vẽ từ nến thật bằng đúng thư viện của TradingView và thư viện kiểu Binance. "Tìm lại đúng" là đưa những nến đọc được đi tìm trong khối dữ liệu chứa đoạn đó (tối đa 262.144 nến) thì đoạn gốc đứng hạng 1.
+Đo trên 432 ảnh chart vẽ từ nến thật bằng đúng thư viện của TradingView và thư viện kiểu Binance. "Tìm lại đúng" là đưa những nến đọc được đi tìm trong khối dữ liệu chứa đoạn đó (tối đa 262.144 nến) thì đoạn gốc đứng hạng 1.
 
 | Loại ảnh | Tìm lại đúng | Đúng từ 95% số nến | Tìm lại đúng, trên ảnh chưa từng xem lúc chỉnh |
 |---|---|---|---|
 | Thường gặp: nền sáng, nền tối, đường trung bình, khối lượng, ảnh nén mờ | 240/240 | 232/240 | 160/160 |
-| Kiểu vẽ lạ: nến đen trắng, nến kiểu MT4, viền khác màu ruột, nền chuyển sắc, nến chỉ rộng vài điểm, cả màn hình điện thoại, dải Bollinger, chữ chìm | 96/96 | 93/96 | 191/192 |
+| Kiểu vẽ lạ: nến đen trắng, nến kiểu MT4, viền khác màu ruột, nền chuyển sắc, nến chỉ rộng vài điểm, cả màn hình điện thoại, dải Bollinger, chữ chìm | 96/96 | 93/96 | 192/192 |
 | Phóng to, cả ảnh chỉ 5 đến 15 nến | 96/96 | 89/96 | 190/192 |
-| Có hình kẻ: vạch hỗ trợ, vùng tô, kênh giá, Fibonacci, vị thế, nhãn Mua và Bán, mây, nét bút, vạch đứng, khối lượng theo giá | 104/104 | 84/104 | 206/208 |
 
-Nến lệch thường chỉ sai vài điểm ảnh ở đầu râu. Ô đặc hay nhãn che mất nến thì trang không biết giá ở dưới, và ghi rõ cây đó là đoán. Cột cuối đáng tin hơn hai cột đầu, vì 536 ảnh kia đã được xem đi xem lại khi chỉnh bộ đọc.
+Nến lệch thường chỉ sai vài điểm ảnh ở đầu râu. Cột cuối đáng tin hơn hai cột đầu, vì 432 ảnh kia đã được xem đi xem lại khi chỉnh bộ đọc.
 
 Khoanh vùng cũng được đo, vì không có nến mà vẫn ra nến thì tệ hơn báo lỗi:
 
 | Thử gì | Đạt |
 |---|---|
-| Khoanh sát 3 đến 40 nến trên mỗi ảnh: mọi nến nguyên vẹn trong vùng đều đúng cả bốn giá | 454/536 |
-| Khoanh nhầm vào trục giá hay dòng chữ phía trên nến: báo lỗi, không bịa nến | 533/536 |
+| Khoanh sát 3 đến 40 nến trên mỗi ảnh: mọi nến nguyên vẹn trong vùng đều đúng cả bốn giá | 370/432 |
+| Khoanh nhầm vào trục giá hay dòng chữ phía trên nến: báo lỗi, không bịa nến | 431/432 |
 | Đưa ảnh không phải chart nến (sổ lệnh, bảng giá, lịch lãi lỗ, bản đồ nhiệt, tin nhắn…): báo lỗi, không bịa nến | 31/31 |
 
 Chưa đo trên ảnh chụp màn hình thật của người dùng; kết quả ở đó có thể kém hơn.
@@ -148,7 +146,7 @@ npm run browser                                   # cài một lần: trình duy
 npm test                                          # khoảng 40 giây, chạy sau mỗi lần sửa
 npm run check                                     # khoảng 3 phút: thêm soát mã, thao tác thật trong trình duyệt, đo bộ đọc ảnh
 node tests/e2e.cjs [thư mục ảnh] [lọc tên]        # chỉ vài kịch bản trình duyệt, lưu cả ảnh chụp màn hình
-node tests/bench/run.mjs moc                      # đo bộ đọc ảnh trên 536 ảnh cất sẵn, khoảng 1 phút
+node tests/bench/run.mjs moc                      # đo bộ đọc ảnh trên 432 ảnh cất sẵn, khoảng nửa phút
 node tests/bench/speed.cjs                        # đo thời gian một lượt tìm, khoảng nửa phút
 node tests/bench/context.mjs                      # đo số tín hiệu bối cảnh khớp với mẫu, khoảng 20 giây
 node tests/bench/forecast.mjs 6000                # đo lại khả năng báo trước giá, khoảng 5 phút
@@ -169,6 +167,6 @@ Muốn thêm một đồng có cặp USDT trên Binance:
 3. Thêm một dòng vào bảng ở mục Dữ liệu; `npm test` in sẵn các dòng đúng.
 4. Chạy `npm run check`. Trang tự nhận ra đồng mới.
 
-`.github/workflows/pages.yml` đóng gói `web/` sang `dist/` bằng `tools/build-web.mjs --stamp` rồi đăng lên GitHub Pages mỗi khi nhánh `main` đổi và mỗi ngày một lần. Trước khi đăng mã mới, nó chạy mọi bài kiểm, nối nến mới và so nến mới với sàn; nến mới có gì lệch thì đăng kho đang có. Lượt hằng ngày chỉ làm mới nến, trên đúng bản đang đăng, nên nhánh `main` có đang hỏng thì nến trên trang vẫn mới; nối nến mà hỏng thì trang giữ nguyên và lượt chạy báo đỏ, GitHub gửi thư cho bạn. Nó bỏ qua việc đăng cho đến khi bạn bật Pages (Settings → Pages → Source: GitHub Actions). GitHub tự tắt lịch chạy của repo công khai sau 60 ngày không có hoạt động; khi đó trang vẫn chạy và tự lấy nến mới lúc mở, chỉ chậm dần, cho đến khi bạn bật lại lịch trong tab Actions.
+`.github/workflows/pages.yml` đóng gói `web/` sang `dist/` bằng `tools/build-web.mjs --stamp` rồi đăng lên GitHub Pages mỗi khi nhánh `main` đổi và mỗi ngày một lần. Trước khi đăng, nó chạy mọi bài kiểm, nối nến mới và so nến mới với sàn; nến mới có gì lệch thì đăng kho đang có. Nó bỏ qua việc đăng cho đến khi bạn bật Pages (Settings → Pages → Source: GitHub Actions). GitHub tự tắt lịch chạy của repo công khai sau 60 ngày không có hoạt động; khi đó trang vẫn chạy và tự lấy nến mới lúc mở, chỉ chậm dần, cho đến khi bạn bật lại lịch trong tab Actions.
 
 Trang tự vẽ nến bằng Canvas, không dùng thư viện nào. [Lightweight Charts](https://github.com/tradingview/lightweight-charts) của TradingView (giấy phép Apache-2.0) và KLineChart chỉ dùng trong bài kiểm, để vẽ ra ảnh chart thử bộ đọc.

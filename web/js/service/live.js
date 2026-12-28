@@ -8,7 +8,7 @@ import { oops } from './journal.js';
 const { OPEN, HIGH, LOW, CLOSE, STRIDE } = OHLC;
 const BASE_KEEP = 320;
 const BEAT = 2000;
-const SLOWEST = 10_000; // đang hỏng thì giãn nhịp tới đây thôi: mạng về mà trình duyệt không báo thì người xem chỉ phải đợi bấy nhiêu
+const SLOWEST = 60_000;
 const NEAR_SLOTS = 900;
 export const STALE_GRACE_MS = 60_000;
 

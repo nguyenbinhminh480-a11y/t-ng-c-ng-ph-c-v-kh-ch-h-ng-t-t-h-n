@@ -3,7 +3,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { checksum, decode } from '../web/js/core/codec.js';
 import { encode } from '../tools/codec.mjs';
-import { cpu } from './cpu.js';
 
 let seed = 20261223;
 const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647, upTo = k => Math.floor(rnd() * (k + 1));
@@ -111,9 +110,9 @@ test('header/spread/place hỏng dù checksum khớp: báo "Tệp nến bị h�
   const tamperedN = new Int32Array(raw.buffer.slice(0));
   tamperedN[2] = 5;
   tamperedN.set(checksum(tamperedN));
-  const t0 = cpu();
+  const t0 = performance.now();
   bad(() => decode(tamperedN));
-  assert.ok(cpu() - t0 < 50, 'không được treo vòng lặp vô hạn');
+  assert.ok(performance.now() - t0 < 50, 'không được treo vòng lặp vô hạn');
 
   // 3. Khối toàn nến idle nhưng first nằm ngoài [1, MOST].
   const idleRaw = encode({ n: 2, px: Int32Array.from([100, 100, 100, 100, 100, 100, 100, 100]), idle: Uint8Array.from([1, 1]) });

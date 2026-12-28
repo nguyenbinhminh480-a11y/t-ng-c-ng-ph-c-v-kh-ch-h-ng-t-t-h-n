@@ -6,15 +6,11 @@ import { createReadStream, realpathSync } from 'node:fs';
 import { readFile, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
-import { promisify } from 'node:util';
-import { gzip } from 'node:zlib';
 import { buildTlsOptions, PQC_ONLY_GROUP, TLS_MIN_VERSION } from './tls.mjs';
 import { CSP } from './stamp.mjs';
 
 const DEFAULT_ROOT = path.resolve(import.meta.dirname, '../web');
 const NO_CACHE_EXT = new Set(['.html', '.json', '.webmanifest', '.js', '.css']);
-const TEXT_EXT = new Set([...NO_CACHE_EXT, '.mjs', '.map', '.svg']);
-const GZIP_RE = /(?:^|,)\s*gzip\s*(?:,|$|;(?!\s*q=0(?:\.0*)?\s*(?:,|$)))/i;
 const ROBOTS_TXT = 'User-agent: *\nDisallow: /\n';
 const AI_BOT_RE = /\b(?:GPTBot|ChatGPT-User|OAI-SearchBot|CCBot|ClaudeBot|Claude-Web|anthropic-ai|Bytespider|Amazonbot|Google-Extended|PerplexityBot|Meta-ExternalAgent|Meta-ExternalFetcher|Applebot-Extended|Diffbot|Omgilibot|Scrapy|sqlmap|nikto|nmap|masscan|zgrab|dirbuster|gobuster)\b/i;
 const PROBE_PATH_RE = /(?:^|\/)(?:\.env(?:\.|$)|\.git(?:\/|$)|\.htaccess|\.htpasswd|\.svn(?:\/|$)|\.DS_Store|wp-login\.php|wp-admin(?:\/|$)|xmlrpc\.php|phpinfo\.php|cgi-bin(?:\/|$)|actuator(?:\/|$))/i;
@@ -130,36 +126,11 @@ export function createRateLimiter({ max, windowMs, maxBuckets = MAX_RATE_BUCKETS
   };
 }
 
-/** Bản nén của các tệp chữ, giữ trong bộ nhớ cho tới khi tệp đổi: mỗi tệp một bản, nên không quá số tệp của trang.
- * @returns {(file: string, tag: string) => Promise<Buffer>} */
-function createPacker() {
-  const squeeze = promisify(gzip);
-  /** @type {Map<string, { tag: string, body: Promise<Buffer> }>} */
-  const packed = new Map();
-  return (file, tag) => {
-    const old = packed.get(file);
-    if (old?.tag === tag) return old.body;
-    const body = readFile(file).then(raw => squeeze(raw));
-    packed.set(file, { tag, body });
-    body.catch(() => {
-      if (packed.get(file)?.body === body) packed.delete(file);
-    });
-    return body;
-  };
-}
-
-/** Nhãn của một tệp: sửa tệp là nhãn đổi. @param {import('node:fs').Stats} info */
-const tagOf = info => `"${info.size.toString(36)}-${Math.round(info.mtimeMs * 1000).toString(36)}"`;
-
-/** Trình duyệt đang giữ đúng bản này rồi. @param {string | undefined} header @param {string} tag */
-const isKnown = (header, tag) => (header ?? '').split(',').some(x => x.trim().replace(/^W\//, '') === tag);
-
 /** @param {string} [rootDir] @param {{ tls?: Parameters<typeof buildTlsOptions>[0], csp?: boolean | string, rateLimit?: false | Parameters<typeof createRateLimiter>[0] }} [opts] */
 export function createStaticServer(rootDir = DEFAULT_ROOT, { tls, csp = Boolean(tls), rateLimit = DEFAULT_RATE_LIMIT } = {}) {
   const root = path.resolve(rootDir);
   const cspValue = typeof csp === 'string' ? csp : csp ? CSP : '';
   const checkRate = rateLimit ? createRateLimiter(rateLimit) : null;
-  const pack = createPacker();
   /** @type {Promise<string> | null} */
   let realRootPromise = null;
   const getRealRoot = () => (realRootPromise ??= realpath(root).catch(err => { realRootPromise = null; throw err; }));
@@ -254,31 +225,22 @@ export function createStaticServer(rootDir = DEFAULT_ROOT, { tls, csp = Boolean(
     }
 
     const ext = path.extname(filePath).toLowerCase();
-    const tag = tagOf(info);
     /** @type {Record<string, string | number>} */
-    const headers = { ...securityHeaders(req, cspValue), etag: `W/${tag}` };
+    const headers = {
+      ...securityHeaders(req, cspValue),
+      'content-type': MIME[ext] || 'application/octet-stream',
+      'content-length': info.size,
+    };
     if (NO_CACHE_EXT.has(ext)) {
       headers['cache-control'] = 'no-cache';
     } else if (ext === '.woff2' || (ext === '.bin' && new URLSearchParams(rawQuery).has('h'))) {
       headers['cache-control'] = 'public, max-age=31536000, immutable';
     }
 
-    if (TEXT_EXT.has(ext)) headers['vary'] = 'accept-encoding';
-    if (isKnown(req.headers['if-none-match'], tag)) {
-      res.writeHead(304, headers);
-      res.end();
-      return;
-    }
-
-    headers['content-type'] = MIME[ext] || 'application/octet-stream';
-    const small = TEXT_EXT.has(ext) && GZIP_RE.test(String(req.headers['accept-encoding'] ?? '')) ? await pack(filePath, tag) : null;
-    if (small) headers['content-encoding'] = 'gzip';
-    headers['content-length'] = small?.length ?? info.size;
-
     if (res.destroyed) return;
     res.writeHead(200, headers);
-    if (headOnly || small) {
-      res.end(headOnly ? undefined : small);
+    if (headOnly) {
+      res.end();
       return;
     }
 

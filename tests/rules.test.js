@@ -100,7 +100,7 @@ test('quy trình trên GitHub: mã ngoài ghim đúng bản, quyền ghi chỉ c
   for (const f of flows) {
     const doc = text(f);
     assert.match(doc, /^permissions: \{ contents: read \}$/m, `${f}: mặc định chỉ được đọc`);
-    assert.doesNotMatch(doc, /pull_request_target|workflow_run\b|secrets\.|\$\{\{[^}]*(?:head_ref|\.title|\.body|\.message)/, `${f}: người ngoài mở PR là chen được lệnh vào`);
+    assert.doesNotMatch(doc, /pull_request_target|workflow_run|secrets\.|\$\{\{[^}]*(?:head_ref|\.title|\.body|\.message)/, `${f}: người ngoài mở PR là chen được lệnh vào`);
     assert.deepEqual(doc.split('\n').filter(l => /^\s+(?:- )?run:.*\$\{\{ *(?:inputs|vars|github\.event)/.test(l)), [], `${f}: chữ do người gõ vào thì đi qua env, không ghép thẳng vào lệnh`);
     for (const [, u] of doc.matchAll(/\buses: (.+)/g)) assert.match(u, /^(?:\.\/\.github\/workflows\/\w+\.yml|actions\/[\w-]+@[0-9a-f]{40} # v\d+)$/, `${f}: tên bản có thể bị trỏ sang mã khác, mã băm thì không`);
     for (const [cmd] of doc.matchAll(/\b(?:npm (?:ci|i|install)|pip install)\b.*/g)) assert.match(cmd, /^npm ci --ignore-scripts$|^pip install -r tools\/requirements\.txt$|^pip install(?: [\w-]+==[\d.]+)+$/, f);
@@ -150,7 +150,7 @@ test('bảng dữ liệu và dung lượng tải trong README khớp với kho n
 
 test('README nói đúng những con số đã đo', () => {
   const readme = text('README.md'), kept = JSON.parse(text('tests/bench/anh/de.json')); let all = 0;
-  for (const [mark, name, first] of [['đọc ảnh', 'Thường gặp', /^\d/], ['đọc ảnh kiểu lạ', 'Kiểu vẽ lạ', /^la/], ['đọc ảnh ít nến', 'Phóng to', /^it/], ['đọc ảnh có hình kẻ', 'Có hình kẻ', /^ve/]]) {
+  for (const [mark, name, first] of [['đọc ảnh', 'Thường gặp', /^\d/], ['đọc ảnh kiểu lạ', 'Kiểu vẽ lạ', /^la/], ['đọc ảnh ít nến', 'Phóng to', /^it/]]) {
     const { 'số ảnh': n, 'tìm lại đúng ở hạng 1': found, 'đọc đúng từ 95% số nến': good } = MOC[mark]; all += n;
     assert.match(readme, new RegExp(`^\\| ${name}[^|]*\\| ${found}/${n} \\| ${good}/${n} \\|`, 'm'), `README phải ghi đúng mốc "${mark}"`);
     assert.equal(kept.filter(d => first.test(d.key)).length, n, `số ảnh trong mốc "${mark}" phải đúng với số ảnh đang cất`);

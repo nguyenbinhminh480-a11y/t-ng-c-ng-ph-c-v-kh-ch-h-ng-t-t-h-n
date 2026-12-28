@@ -720,24 +720,6 @@ const tests = {
     assert.deepEqual((await list()).map(([k]) => k).filter(k => /trước/.test(k)), []); assert.match((await hits())[0][2], /^tín hiệu \d+\/11$/); await noSideScroll(p); await p.snap('thieu');
     await openScan(p); assert.ok(await p.isHidden('#signs')); await p.tap('#find'); await p.waitForSelector('#hits li'); await idle(); assert.ok(await p.isHidden('#signs')); assert.doesNotMatch(await text(p, '#hits'), /tín hiệu|lệch/, 'ảnh không biết giờ và giá nên không có tín hiệu'); await p.done();
   },
-  async 'điện thoại: cả ngày làm đi làm lại mọi việc mà trang không phình ra: phần tử, trình nghe, bộ nhớ đứng yên'(br) {
-    if (ENGINE !== 'chromium') return; // chỉ Chromium đếm được
-    const { defaultBrowserType, ...phone } = devices['Pixel 7'], site = await market(), p = await open(br, 'phinh', phone, site), cdp = await p.context().newCDPSession(p); await cdp.send('Performance.enable');
-    const look = async () => { // dọn rác rồi mới đếm; lấy số nhỏ nhất của ba lần, vì vài thứ chỉ sống một nhịp
-      const all = []; for (let k = 0; k < 3; k++) { await p.waitForTimeout(120); await cdp.send('HeapProfiler.collectGarbage'); const { metrics } = await cdp.send('Performance.getMetrics'); all.push(['Nodes', 'JSEventListeners', 'JSHeapUsedSize'].map(n => metrics.find(m => m.name === n).value)); }
-      return all[0].map((_, i) => Math.min(...all.map(a => a[i])));
-    };
-    const small = async () => { await openPop(p, '#scope-btn', '#scope-pop'); await p.tap('#tf-sets button:nth-child(1)'); await p.keyboard.press('Escape'); };
-    const round = async wipe => {
-      await p.tap('#find'); await p.waitForFunction(() => document.querySelectorAll('#hits li').length === 20 && !document.getElementById('find').hidden); for (let k = 0; k < 2; k++) await site.forward(p, 5 * M); // nến đóng thì trang tự tìm lại
-      await openScan(p); await upload(p, '1.png'); await p.tap('#src-live'); await p.waitForSelector('#by-live', { state: 'visible' });
-      await openPop(p, '#sec-btn', '#sec-pop'); if (wipe) { await p.click('#sec-wipe'); await p.click('#sec-wipe-yes'); } else await p.click('#sec-lock');
-      await p.waitForSelector('#auth-form', { state: 'visible' }); await p.fill('#auth-user', WHO.user); await p.fill('#auth-pass', WHO.pass); await p.press('#auth-pass', 'Enter'); await says(p, '#lv-state', /^Trực tiếp$/); await ready(p); if (wipe) await small();
-    };
-    await small(); await round(true); await round(false);
-    const [a, b, c] = await look(), more = 4; for (let k = 0; k < more; k++) await round(k % 2 === 0); const [x, y, z] = await look(); console.log(`   sau ${more} vòng: phần tử ${a} → ${x}, trình nghe ${b} → ${y}, bộ nhớ ${(c / 1e6).toFixed(2)} → ${(z / 1e6).toFixed(2)} MB`);
-    assert.ok(y - b < 3, `mỗi vòng để sót trình nghe: ${b} → ${y}`); assert.ok(x - a < 5 * more, `mỗi vòng để sót phần tử: ${a} → ${x}`); assert.ok(z - c < 0.2e6 * more, `mỗi vòng để sót bộ nhớ: ${c} → ${z} byte`); await p.done(); // mỗi lần gõ mật khẩu, Chrome giữ một phần tử để hoàn tác
-  },
   async 'điện thoại: chọn nến trực tiếp, tìm, giao diện tối'(br) {
     const { defaultBrowserType, ...iphone } = devices['iPhone 13'], site = await market(), p = await open(br, 'dttructiep', { ...iphone, colorScheme: 'dark' }, site);
     await pickAsset(p, '#lv-asset-btn', '#lv-asset-pop', '#lv-assets', 'LINK'); await pickTf(p, '#lv-tf-btn', '#lv-tf-pop', '#lv-tf-grid', '15m');

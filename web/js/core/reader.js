@@ -2,16 +2,13 @@
 // San nền chuyển sắc (reader/flat.js) -> cắt bỏ trục giá (reader/mask.js) -> đoán các cặp màu nến (reader/color.js) -> tô nhãn điểm ảnh, bỏ vạch giá và cột khối lượng
 // (reader/mask.js) -> tìm nhịp đều và nhận sơ từng nến (reader/grid.js) -> giữ vài cách đọc hợp lý nhất -> học cách ảnh này vẽ nến (reader/paint.js)
 // -> đo lại từng nến theo bằng chứng của cả cột điểm ảnh rồi nối cả dãy (reader/evidence.js, reader/fit.js).
-// Có vùng tô, nhãn hay vạch đứng người dùng kẻ đè lên: biết nến nằm đâu rồi thì gỡ mảng tô (reader/tint.js), che nhãn và vạch (reader/cover.js), đọc lại từ đầu.
 // Tiền điện tử giao dịch 24/7 nên giá mở luôn sát giá đóng trước đó; nhờ vậy mà biết màu nào là tăng và nến nào đọc sai.
 import { checkColorPair, chroma, colorPairs, hue, median, palette } from './reader/color.js';
-import { blot } from './reader/cover.js';
 import { fit, further } from './reader/fit.js';
 import { flat } from './reader/flat.js';
 import { extract, grids } from './reader/grid.js';
 import { axis, candleBand, dropPriceLine, dropVolume, gather, label, spots } from './reader/mask.js';
 import { guess, rising } from './reader/stick.js';
-import { untint } from './reader/tint.js';
 
 export class ReadError extends Error {
   /** @param {string} message */
@@ -154,13 +151,7 @@ function untagged(cs, up, thick) {
 /** colors (tuỳ chọn): [[r,g,b],[r,g,b]] do người dùng chỉ, màu tăng trước.
  * @param {ImagePixels} img @param {CropRect | null} [crop] @param {ColorPair | null} [colors] @returns {ReadChartResult} */
 export function readChart(img, crop, colors) {
-  const all = flat(view(img, crop)), seen = search(all, colors), free = untint(all, seen), clean = blot(free ?? all, seen) ?? free; if (!clean) return seen;
-  // Trên chart có thứ người dùng kẻ thêm: gỡ mảng tô, che nhãn và vạch đứng đi rồi đọc lại. Đọc lại mà không ra, hay ít nến hơn hẳn, thì lấy bản đọc lần một.
-  try { const redo = search(clean, colors); return redo.candles.length < seen.candles.length * 0.8 ? seen : redo; } catch (e) { if (!(e instanceof ReadError)) throw e; return seen; }
-}
-/** Tìm chỗ trục giá bắt đầu rồi đọc phần bên trái nó. @param {ReaderView} all @param {ColorPair | null | undefined} colors @returns {ReadChartResult} */
-function search(all, colors) {
-  const ground = (/** @type {PaletteEntry} */ (palette(all)[0])).c;
+  const all = flat(view(img, crop)), ground = (/** @type {PaletteEntry} */ (palette(all)[0])).c;
   // Vùng khoanh hẹp thì một vạch lưới dọc, hay quãng nến che hết lưới, trông y như chỗ trục giá bắt đầu; ảnh chụp cả màn hình điện thoại thì nút Bán trông y như nhãn giá.
   // Nên đọc xong thì ngó sang phần bị cắt: dãy nến còn chạy tiếp ở đó thì đã cắt nhầm, tìm lại trục giá ở phía sau cây cuối cùng vừa thấy rồi đọc lại.
   let at = axis(all, ground), cuts = [...new Set([at, all.w])]; // những chỗ cắt sẽ lần lượt thử: ở trục giá, rồi không cắt gì
