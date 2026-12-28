@@ -188,16 +188,17 @@ both('dãy ngắn hơn, vừa bằng hoặc dài hơn mẫu một nến', put =>
   for (let n = 1; n < 20; n++) assert.deepEqual(scan(one, of(n), n, 40, -2).map(h => h.i).sort((x, y) => x - y), [...Array(n).keys()], `dãy ${n} nến, mẫu 1 nến`);
 });
 
-// Bài khác chạy cùng lúc thì đồng hồ treo tường cho cùng một mã ra 4 lần hay 8 lần đều được. Nên đếm thời gian CPU, và mỗi vòng đo đủ mọi cỡ mẫu: lõi bị ép chậm một quãng thì cỡ nào cũng chậm như nhau.
+// Bài khác chạy cùng lúc thì đồng hồ treo tường cho cùng một mã ra 4 lần hay 8 lần đều được, nên đếm thời gian CPU. Trên máy ảo của GitHub thời gian CPU vẫn xê dịch, nên chưa đạt thì đo thêm: số nhỏ nhất chỉ lùi dần về giá thật, còn mã chậm
+// thật thì đo bao nhiêu vòng cũng đỏ. Ngưỡng 0,4: trong một lượt tìm thật, 98% số khối từ khối thứ hai trở đi nhận ngưỡng cỡ đó trở lên. Quét từ ngưỡng 0 thì gần hai phần ba thời gian của nhân là tính điểm thật, việc hai đường làm y như nhau,
+// nên nhân khoẻ cũng chỉ nhanh gấp 2,25, có hôm GitHub đo ra 1,85. Ở 0,4 thì cỡ nào cũng từ 3 trở lên, mà nhân sàng lỏng hay tính lại điểm cho mọi đoạn vẫn lộ ra ở mẫu 2.000 nến (0,3 và 1,1).
 test('mẫu dài không được chậm hơn mẫu ngắn nhiều lần, và nhân WebAssembly phải nhanh hơn hẳn', () => {
   const b = walk(80000), held = wasm.hold(b);
-  const all = [[1, 0], [5, 0], [20, 0], [300, 0], [2000, 0.9]].map(([n, floor]) => ({ n, floor, q: prepare(cut(b, 40000, n), contextMeta(cut(b, 40000, n), cut(b, 39986, 14), true)), slow: Infinity, fast: Infinity })); // 2000 nến: từ khối thứ hai trở đi đã có ngưỡng của những khối trước
-  for (let round = -2; round < 7; round++) for (const x of all) for (const [way, on] of [['slow', b], ['fast', held]]) { // hai vòng đầu chỉ để làm nóng
-    const t = cpu(); scan(x.q, on, b.n, 40, x.floor); if (round >= 0) x[way] = Math.min(x[way], cpu() - t);
+  const all = [1, 5, 20, 300, 2000].map(n => ({ n, q: prepare(cut(b, 40000, n), contextMeta(cut(b, 40000, n), cut(b, 39986, 14), true)), slow: Infinity, fast: Infinity }));
+  const fine = () => all[3].slow < 2 * all[2].slow && all.every(x => 2 * x.fast < x.slow);
+  for (let round = -2; round < 7 || (round < 21 && !fine()); round++) for (const x of all) for (const [way, on] of [['slow', b], ['fast', held]]) { // hai vòng đầu chỉ để làm nóng
+    const t = cpu(); scan(x.q, on, b.n, 40, 0.4); if (round >= 0) x[way] = Math.min(x[way], cpu() - t);
   }
-  const say = all.map(x => `${x.n} nến ${x.slow.toFixed(1)} ms, nhân ${x.fast.toFixed(1)} ms`).join('; ');
-  assert.ok(all[3].slow < 5 * all[2].slow, say);
-  for (const x of all) assert.ok(2 * x.fast < x.slow, say);
+  assert.ok(fine(), all.map(x => `${x.n} nến ${x.slow.toFixed(1)} ms, nhân ${x.fast.toFixed(1)} ms`).join('; '));
 });
 
 test('score() không truyền NaN khi dữ liệu lỗi và không bao giờ vượt 1 sát trần MOST', async () => {

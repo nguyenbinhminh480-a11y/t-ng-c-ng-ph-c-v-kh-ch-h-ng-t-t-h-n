@@ -165,6 +165,18 @@
       "env": { "browser": true }
     },
     {
+      "files": ["web/js/core/**"],
+      "env": { "browser": false },
+      "globals": {
+        "atob": "readonly",
+        "btoa": "readonly",
+        "Blob": "readonly",
+        "DecompressionStream": "readonly",
+        "Response": "readonly",
+        "WebAssembly": "readonly"
+      }
+    },
+    {
       "files": ["web/js/**", "web/sw.js"],
       "rules": {
         "import/no-nodejs-modules": "error",

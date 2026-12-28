@@ -160,6 +160,7 @@ test('README nói đúng những con số đã đo', () => {
   }
   assert.equal(files('tests/bench/khac').length, MOC['ảnh không phải chart nến']['đo bao nhiêu']);
   assert.equal(kept.length, all); says(readme, `Đo trên ${all} ảnh`); says(readme, `trên ${all} ảnh cất sẵn`);
+  says(readme, `${vi(MOC['lượt tìm']['trần lời gọi sàn trong một ngày, khung 5 phút'], 0)} lời gọi`);
   const [measured] = text('web/index.html').match(/Thử ở [\d.]+ thời điểm[^.]*số lần/) ?? assert.fail('trang phải nói rõ đã đo khả năng dự báo');
   says(readme, measured);
 });

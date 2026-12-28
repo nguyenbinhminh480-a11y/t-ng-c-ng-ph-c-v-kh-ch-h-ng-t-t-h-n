@@ -13,6 +13,7 @@ Con số không nhúc nhích thì thay đổi đó vô ích, dù nghe hợp lý 
 | Thời gian một lượt tìm cả kho | `node tests/bench/speed.cjs` (nửa phút) | `README.md` | Khoảng 20%: đo bản cũ và bản mới sát nhau |
 | Tín hiệu bối cảnh khớp với mẫu, và hình phải nhường bao nhiêu | `node tests/bench/context.mjs` (20 giây) | `README.md` | Không: lần nào cũng đúng những mẫu đó |
 | Khả năng báo trước giá | `node tests/bench/forecast.mjs 6000` (5 phút) | 51% | Khoảng 1,5 điểm |
+| Số lời gọi sàn trong một ngày, một lượt tìm mỗi nến 5 phút | `node --test --test-name-pattern="hỏi sàn không quá mốc" tests/asks.test.js` (6 giây) | 3.453, trần trong `tests/moc.json` | Không: sàn giả, giờ giả |
 | Dung lượng trang | `npm test` | Trần trong `tests/moc.json` | Không |
 | Dung lượng kho nến | `npm test` | 21,9 bit mỗi nến, trần trong `tests/moc.json` | Không: cùng nến thì cùng số byte |
 

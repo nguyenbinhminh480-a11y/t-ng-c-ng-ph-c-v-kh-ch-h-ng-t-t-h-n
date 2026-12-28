@@ -1126,6 +1126,7 @@ test('PhotoSample.clear() dọn sạch DOM màn ảnh khi khoá/xoá phiên: ẩ
 
     // 1) Mở ảnh, chọn nến để điền #editor/#ed-name/#say, rồi bật chế độ #pick bằng bàn phím (hiện dấu cộng #aim).
     await sample.open({ name: 'session-1.png' });
+    assert.deepEqual(clearCalls, [], 'mở ảnh thì không được xoá trắng #shot hay #loupe: Safari trên máy Mac đứng 15 giây ở bước lấy điểm ảnh ngay sau đó');
     sample.photo.editor.select(0);
     assert.equal(els.get('editor').hidden, false);
     assert.equal(els.get('ed-name').textContent, 'Nến 1/6 · đoán');
