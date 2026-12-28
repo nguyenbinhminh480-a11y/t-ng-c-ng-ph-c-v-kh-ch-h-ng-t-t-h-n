@@ -4,6 +4,7 @@
 //     node tools/check.mjs web anh    chỉ vài bước
 // Hỏng thì hỏng hẳn: thiếu công cụ, không có bài nào chạy hay có bài bị bỏ qua đều tính là hỏng. Bước đạt in một dòng, bước hỏng chỉ in phần hỏng.
 import { spawn } from 'node:child_process';
+import { availableParallelism } from 'node:os';
 import path from 'node:path';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -16,9 +17,9 @@ const STEPS = {
   oxlint: { what: 'soát mã JavaScript', run: ['node', 'node_modules/oxlint/bin/oxlint', '--deny-warnings', '--report-unused-disable-directives-severity=error', '--format', 'default', 'web/js', 'web/sw.js', 'tests', 'tools'], proof: /Found 0 warnings and 0 errors[\s\S]*?on [1-9]\d* files/, need: NPM },
   tsc: { what: 'kiểm kiểu TypeScript nghiêm ngặt', run: ['node', 'tools/typecheck.mjs'], proof: /TypeScript nghiêm ngặt: đạt (\d+\/\d+) cấu hình/, need: NPM, heavy: true },
   bundle: { what: 'đóng gói bản sản xuất esbuild', run: ['node', 'tools/build-web.mjs'], proof: /Đóng gói sản xuất đạt: (\d+) tệp/, need: NPM, heavy: true },
-  js: { what: 'kiểm thử JavaScript', run: ['node', '--test', '--test-timeout=60000', '--test-reporter=spec', 'tests/*.test.js'], proof: /pass ([1-9]\d*)/, need: '' },
+  js: { what: 'kiểm thử JavaScript', run: ['node', '--test', '--test-timeout=60000', `--test-concurrency=${availableParallelism()}`, '--test-reporter=spec', 'tests/*.test.js'], proof: /pass ([1-9]\d*)/, need: '' },
   py: { what: 'kiểm thử Python', run: ['python3', '-m', 'unittest', 'tests/test_build.py'], proof: /Ran ([1-9]\d*) test/, need: PIP },
-  pyopt: { what: 'kiểm thử Python (-O)', run: ['python3', '-O', '-m', 'unittest', 'tests/test_build.py'], proof: /Ran ([1-9]\d*) test/, need: PIP, heavy: true },
+  pyopt: { what: 'kiểm thử Python (-O)', run: ['python3', '-O', '-m', 'unittest', 'tests/test_build.py'], proof: /Ran ([1-9]\d*) test/, need: PIP },
   web: { what: 'thao tác thật trong trình duyệt', run: ['node', 'tests/e2e.cjs'], proof: /([1-9]\d*) kịch bản đạt/, need: `${NPM} && ${PW}`, heavy: true },
   anh: { what: 'bộ đọc ảnh, tìm lại đúng đoạn gốc', run: ['node', 'tests/bench/run.mjs', 'moc'], proof: /tìm lại đúng đoạn gốc: ([1-9]\d*\/\d+ ảnh)/, need: `${NPM} && ${PW}`, heavy: true },
 };
