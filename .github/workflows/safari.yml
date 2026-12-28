@@ -18,10 +18,11 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with: { node-version: 24 }
       - run: sudo safaridriver --enable
-      - run: node tests/safari.mjs mac # tạm: dò xem vì sao Safari đứng 15 giây lúc đọc ảnh
+      - run: node tests/safari.mjs mac
+      - if: ${{ !cancelled() }}
+        run: node tests/safari.mjs mac # tạm: dò xem Safari kẹt đường vẽ thì cái gì còn chạy, và mở lại trang có bị không
         env: { DO_HOA: 1 }
         continue-on-error: true
-      - run: node tests/safari.mjs mac
       - if: ${{ !cancelled() }}
         run: node tests/safari.mjs iphone
       - name: Nhật ký của trình điều khiển, để biết vì sao hỏng
