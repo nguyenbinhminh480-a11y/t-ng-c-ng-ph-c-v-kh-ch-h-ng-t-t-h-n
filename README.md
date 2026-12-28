@@ -24,9 +24,10 @@ npm run dev                             # rồi mở http://localhost:3000
 
 - Trình duyệt hỏi thẳng Binance 2 giây một lần, bằng nhịp sàn đẩy nến, không qua máy chủ nào khác. Mạng của bạn phải mở được `data-api.binance.vision`.
 - Chỉ chạy khi trang đang hiện trên màn hình. Chuyển sang tab khác thì trang nghỉ, quay lại thì lấy bù ngay những nến đã lỡ. Trang không gửi được thông báo khi đã đóng.
-- Mất mạng thì trang tự thử lại. Nếu không gọi được Binance ngay từ đầu, mẫu lấy từ nến mới nhất trong kho và trang ghi rõ điều đó.
+- Mất mạng thì trang tự thử lại, thưa nhất là 10 giây một lần, nên có mạng lại thì chậm nhất 10 giây là có nến mới. Nếu không gọi được Binance ngay từ đầu, mẫu lấy từ nến mới nhất trong kho và trang ghi rõ điều đó.
 - Mẫu chỉ gồm nến đã đóng, và không bao giờ được so với chính nó.
 - Mở nhiều tab cùng lúc thì chỉ một tab hỏi sàn, các tab kia nghe theo.
+- Để mở cả ngày cũng được. `tests/soak.test.js` cho trang chạy 10 ngày giả qua hơn 300 chuyện xảy ra ngẫu nhiên (mất mạng, sàn lỗi, sàn nghỉ, máy ngủ, giờ máy nhảy, câu trả lời vô lý hay cũ…) rồi đối chiếu từng nến với đáp án: không sai, không thiếu, không trùng nến nào.
 
 ### Dữ liệu
 
