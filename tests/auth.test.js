@@ -24,10 +24,11 @@ import * as prefs from '../web/js/io/prefs.js';
 import { AuthService } from '../web/js/service/auth.js';
 import { note, notes } from '../web/js/service/journal.js';
 import { AuthGate } from '../web/js/ui/auth-gate.js';
+import { deriveAuthVerifier, generateAuthCredentials, validateAuthHexPair } from '../tools/make-auth.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
-const DEMO_USER = ['145462415', 'minh'].join('');
-const DEMO_PASS = ['Minh', '1454', '!'].join('');
+const DEMO_USER = 'dev-local';
+const DEMO_PASS = 'DevLocal#2026!';
 
 function makeStorage(initial = {}) {
   const map = new Map(Object.entries(initial));
@@ -42,7 +43,7 @@ function makeStorage(initial = {}) {
   };
 }
 
-test('xác thực tài khoản bắt buộc đúng 145462415minh và mật khẩu, không lưu chuỗi gốc trong mã trang', async () => {
+test('xác thực tài khoản bắt buộc đúng tài khoản và mật khẩu cấu hình, không lưu chuỗi gốc trong mã trang', async () => {
   const ok = await verifyAndUnlock(DEMO_USER, DEMO_PASS);
   assert.equal(ok.ok, true);
   assert.ok(ok.key);
@@ -51,9 +52,9 @@ test('xác thực tài khoản bắt buộc đúng 145462415minh và mật khẩ
   assert.equal(/** @type {AesKeyAlgorithm} */ (ok.key.algorithm).length, 256);
 
   for (const [u, p] of [
-    ['145462415minh', 'minh1454!'],
-    ['145462415minh', 'Minh1454'],
-    ['145462415Minh', DEMO_PASS],
+    [DEMO_USER, 'devlocal#2026!'],
+    [DEMO_USER, 'DevLocal#2026'],
+    ['Dev-Local', DEMO_PASS],
     ['admin', DEMO_PASS],
   ]) {
     const bad = await verifyAndUnlock(u, p, { iterations: 1000 });
@@ -75,7 +76,7 @@ test('xác thực tài khoản bắt buộc đúng 145462415minh và mật khẩ
 });
 
 test('hàm thuần core/auth kiểm biên đầu vào, so sánh hằng thời gian, gói mã hoá và khoá chống dò lũy thừa', () => {
-  assert.equal(normalizeUsername('  145462415minh  '), DEMO_USER);
+  assert.equal(normalizeUsername(`  ${DEMO_USER}  `), DEMO_USER);
   assert.equal(normalizeUsername(''), null);
   assert.equal(normalizeUsername('abc\ndef'), null);
   assert.equal(normalizeUsername('a'.repeat(129)), null);
@@ -779,7 +780,7 @@ test('chống xoá localStorage né khoá, bẫy honeypot và chặn sự kiện
   }
 });
 
-test('bootMatchScreen tự hồi phục kho nến khi mạng online trở lại và prefs.unlock tự dọn bản mã hỏng', async t => {
+test('bootMatchScreen tự hồi phục kho nến khi mạng online trở lại và prefs.unlock giữ bản mã hỏng kèm cảnh báo', async t => {
   t.mock.timers.enable({ apis: ['setInterval', 'setTimeout'] });
   const manifestRaw = readFileSync(path.join(ROOT, 'web/data/manifest.json'), 'utf8');
   const prevBc = globalThis.BroadcastChannel;
@@ -798,8 +799,12 @@ test('bootMatchScreen tự hồi phục kho nến khi mạng online trở lại 
   const fakeKey = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
 
   try {
-    await prefs.unlock(fakeKey);
-    assert.equal(store.map.has('nen.corrupt'), false, 'bản mã AES-256-GCM hỏng phải được tự dọn khỏi localStorage');
+    /** @type {string[]} */
+    const reported = [];
+    const { corrupt } = await prefs.unlock(fakeKey, { onCorrupt: k => reported.push(k) });
+    assert.deepEqual(corrupt, ['corrupt']);
+    assert.deepEqual(reported, ['corrupt']);
+    assert.equal(store.map.has('nen.corrupt'), true, 'bản mã AES-256-GCM hỏng phải được giữ nguyên, không xoá im lặng');
     prefs.lock();
 
     let online = false;
@@ -1512,7 +1517,7 @@ test('prefs.unlock đang giải mã không được ghi đè cache/last hay xoá
       'bản mã hỏng cũ không được gọi localStorage.removeItem xoá mất bản mã mới của nen.ahead',
     );
     assert.equal(prefs.get('keep', v => typeof v === 'string', ''), 'ok', 'khoá hợp lệ không bị sửa phải giải mã bình thường');
-    assert.equal(store.map.has('nen.dead'), false, 'khoá hỏng không bị ghi mới vẫn phải được dọn sạch');
+    assert.equal(store.map.has('nen.dead'), true, 'khoá hỏng không được xoá im lặng khỏi localStorage');
 
     // Khôi phục decrypt thật rồi khoá/mở lại để xác minh dữ liệu lưu trên đĩa còn nguyên vẹn.
     decryptMock.mock.restore();
@@ -2112,3 +2117,168 @@ test('đồng hồ hệ thống lùi ngược không kéo dài hạn tự khoá 
     Object.defineProperty(globalThis, 'performance', { configurable: true, value: prevPerf });
   }
 });
+
+test('Pha 1.2: prefs mặc định fail-closed, AuthService cảnh báo bản mã hỏng, AuthGate canh class/<style> và flushPrefs trước pagehide, trust.js ghi lỗi và make-auth.mjs khớp tuyệt đối', async () => {
+  const prevStorage = globalThis.localStorage;
+  const prevDoc = globalThis.document;
+  const prevAdd = globalThis.addEventListener;
+  const prevMut = globalThis.MutationObserver;
+  const prevTrusted = globalThis.trustedTypes;
+
+  try {
+    // 1. prefs mặc định fail-closed (vaultRequired = true) ngay khi nạp mới: không đọc/ghi bản rõ khi chưa unlock.
+    const store = makeStorage({ 'nen.mode': '"photo"', 'nen.corrupt': 'v1:AAAAAAAAAAAAAAAA.AAAAAAAAAAAAAAAAAAAAAA==' });
+    globalThis.localStorage = /** @type {Storage} */ (/** @type {unknown} */ (store));
+    const freshPrefs = await import('../web/js/io/prefs.js?failclosed=1');
+    assert.equal(freshPrefs.get('mode', v => typeof v === 'string', 'live'), 'live', 'trước khi unlock phải từ chối đọc bản rõ');
+    freshPrefs.set('mode', 'photo');
+    assert.equal(store.map.get('nen.mode'), '"photo"', 'trước khi unlock phải từ chối ghi bản rõ mới');
+
+    // 2. AuthService.signIn() gặp bản mã hỏng: giữ nguyên bản mã, ghi journal.js và trả warning minh bạch.
+    globalThis.document = /** @type {Document} */ (/** @type {unknown} */ ({ addEventListener() {} }));
+    globalThis.addEventListener = /** @type {typeof addEventListener} */ (() => {});
+    const svc = new AuthService({
+      verify: async () => ({
+        ok: true,
+        key: await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']),
+      }),
+    });
+    const signRes = await svc.signIn(DEMO_USER, DEMO_PASS);
+    assert.equal(signRes.ok, true);
+    assert.match(signRes.warning ?? '', /không giải mã được/i, 'phải phát cảnh báo minh bạch khi có tùy chọn không giải mã được');
+    assert.equal(store.map.has('nen.corrupt'), true, 'AuthService không được xoá im lặng bản mã hỏng');
+    assert.ok(notes().some(l => l.bad && l.text.includes('nen.corrupt')), 'bản mã hỏng phải được ghi nhận rõ trong journal.js');
+    await svc.signOut();
+
+    // 3. AuthGate.#bindDomGuard() giám sát cả thay đổi class và chèn thẻ <style>, đồng thời gọi flushPrefs trước pagehide/visibilitychange.
+    /** @type {Array<(records: unknown[]) => void>} */
+    const observers = [];
+    /** @type {Array<{ target: unknown, opts: Record<string, unknown> }>} */
+    const observed = [];
+    globalThis.MutationObserver = /** @type {typeof MutationObserver} */ (/** @type {unknown} */ (class {
+      constructor(cb) { observers.push(cb); }
+      observe(target, opts) { observed.push({ target, opts }); }
+      disconnect() {}
+    }));
+    /** @type {Record<string, Array<() => void>>} */
+    const docEv = {};
+    /** @type {Record<string, Array<() => void>>} */
+    const winEv = {};
+    const makeEl = (id, initClass = '') => {
+      const el = {
+        id,
+        hidden: id === 'view-match',
+        disabled: false,
+        value: '',
+        type: 'text',
+        textContent: '',
+        className: initClass,
+        style: { setProperty() {}, removeProperty() {} },
+        dataset: {},
+        attrs: /** @type {Record<string, string>} */ ({}),
+        setAttribute(k, v) { this.attrs[k] = String(v); },
+        getAttribute(k) { return this.attrs[k] ?? null; },
+        removeAttribute(k) { delete this.attrs[k]; },
+        addEventListener() {},
+        removeEventListener() {},
+        replaceChildren() {},
+        focus() {},
+      };
+      return el;
+    };
+    /** @type {Record<string, ReturnType<typeof makeEl>>} */
+    const els = {
+      'auth-gate': makeEl('auth-gate', 'auth-gate'),
+      'view-match': makeEl('view-match', ''),
+    };
+    let removedStyles = 0;
+    const injectedStyle = { tagName: 'STYLE', remove() { removedStyles++; } };
+    const head = { children: [injectedStyle] };
+    const docEl = { children: [], dataset: {} };
+    globalThis.document = /** @type {Document} */ (/** @type {unknown} */ ({
+      visibilityState: 'hidden',
+      head,
+      documentElement: docEl,
+      getElementById: (/** @type {string} */ id) => (els[id] ??= makeEl(id)),
+      querySelectorAll: () => [],
+      addEventListener(type, fn) { (docEv[type] ??= []).push(fn); },
+      removeEventListener() {},
+    }));
+    globalThis.addEventListener = /** @type {typeof addEventListener} */ ((type, fn) => {
+      (winEv[type] ??= []).push(/** @type {() => void} */ (fn));
+    });
+
+    let flushCalls = 0;
+    let signedIn = false;
+    new AuthGate(/** @type {AuthServiceLike} */ ({
+      get signedIn() { return signedIn; },
+      username: null,
+      idleMs: 1_800_000,
+      remainingLockMs: () => 0,
+      async signIn() { return { ok: true }; },
+      async signOut() { signedIn = false; },
+      async wipeAll() { signedIn = false; },
+      async flushPrefs() { flushCalls++; },
+      touch() {},
+    }));
+
+    assert.ok(observed.some(o => o.target === els['auth-gate'] && Array.isArray(o.opts.attributeFilter) && o.opts.attributeFilter.includes('class')), 'DOM guard phải theo dõi thuộc tính class trên #auth-gate');
+    assert.ok(observed.some(o => o.target === head && o.opts.childList === true), 'DOM guard phải theo dõi chèn thẻ <style> trong document.head');
+
+    // Giả lập kẻ lạ sửa class của #auth-gate để ẩn nó và chèn thẻ <style> vượt màn chắn.
+    els['auth-gate'].className = 'auth-gate sr-only';
+    for (const cb of observers) cb([{ type: 'childList', addedNodes: [injectedStyle] }]);
+    assert.equal(els['auth-gate'].className, 'auth-gate', 'DOM guard phải khôi phục lại class ban đầu của #auth-gate');
+    assert.equal(removedStyles, 1, 'DOM guard phải gỡ bỏ thẻ <style> bị chèn lúc đang khoá');
+
+    // Khi đang đăng nhập và tab chuyển ẩn / pagehide -> phải gọi flushPrefs().
+    signedIn = true;
+    for (const fn of docEv['visibilitychange'] ?? []) fn();
+    for (const fn of winEv['pagehide'] ?? []) fn();
+    assert.equal(flushCalls, 2, 'visibilitychange và pagehide đều phải gọi flushPrefs() để không mất tùy chọn');
+
+    // 4. io/trust.js không nuốt lỗi im lặng khi tạo Trusted Types policy thất bại.
+    globalThis.trustedTypes = /** @type {typeof trustedTypes} */ (/** @type {unknown} */ ({
+      createPolicy() { throw new TypeError('policy minhno1 đã tồn tại'); },
+    }));
+    const trustMod = await import('../web/js/io/trust.js?err-test=1');
+    const trustErr = trustMod.getPolicyError();
+    assert.ok(trustErr instanceof TypeError, 'getPolicyError() phải trả lỗi gốc thay vì nuốt im lặng');
+
+    // 5. tools/make-auth.mjs tạo cặp AUTH_SALT_HEX / AUTH_VERIFIER_HEX khớp tuyệt đối web/js/core/auth.js.
+    const generated = await generateAuthCredentials('chu-kho-2026', 'MatKhau$Rieng!2026', {
+      saltHex: '00112233445566778899aabbccddeeff',
+      iterations: 2000,
+    });
+    assert.deepEqual(validateAuthHexPair(generated.saltHex, generated.verifierHex), {
+      saltHex: generated.saltHex,
+      verifierHex: generated.verifierHex,
+    });
+    assert.equal(
+      await deriveAuthVerifier('chu-kho-2026', 'MatKhau$Rieng!2026', generated.saltHex, 2000),
+      generated.verifierHex,
+    );
+    const matched = await verifyAndUnlock('chu-kho-2026', 'MatKhau$Rieng!2026', {
+      saltHex: generated.saltHex,
+      verifierHex: generated.verifierHex,
+      iterations: 2000,
+    });
+    assert.equal(matched.ok, true, 'cặp sinh từ tools/make-auth.mjs phải mở khoá khớp tuyệt đối verifyAndUnlock');
+    const wrong = await verifyAndUnlock('chu-kho-2026', 'sai-mat-khau', {
+      saltHex: generated.saltHex,
+      verifierHex: generated.verifierHex,
+      iterations: 2000,
+    });
+    assert.equal(wrong.ok, false);
+    assert.throws(() => validateAuthHexPair('short', generated.verifierHex), RangeError);
+    assert.throws(() => validateAuthHexPair(generated.saltHex, 'zzzz'), RangeError);
+  } finally {
+    prefs.lock();
+    globalThis.localStorage = prevStorage;
+    globalThis.document = prevDoc;
+    globalThis.addEventListener = prevAdd;
+    globalThis.MutationObserver = prevMut;
+    globalThis.trustedTypes = prevTrusted;
+  }
+});
+

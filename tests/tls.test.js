@@ -140,7 +140,7 @@ test('kiểm định chuỗi CA (P-384 / RSA-3072+ đạt; P-256 / RSA-2048 / ch
       assert.match(res.body, /<title>minhno1<\/title>/);
       assert.equal(res.headers['strict-transport-security'], 'max-age=31536000; includeSubDomains');
       assert.equal(res.headers['referrer-policy'], 'no-referrer');
-      assert.equal(res.headers['x-frame-options'], undefined);
+      assert.equal(res.headers['x-frame-options'], 'DENY');
 
       const probe = await probeEndpoint('127.0.0.1', port, { rejectUnauthorized: false });
       assert.equal(probe.ok, true);

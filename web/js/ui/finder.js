@@ -3,7 +3,7 @@ import { $, put } from './dom.js';
 import { int } from './format.js';
 import { clear, fail } from './notice.js';
 import { closePopovers } from './popover.js';
-import { OHLC } from '../core/candles.js';
+import { OHLC, UserError } from '../core/candles.js';
 import { stopwatch } from '../service/journal.js';
 import { search } from '../service/search.js';
 
@@ -69,7 +69,7 @@ export class Finder {
     if (!from) return;
     clear();
     if (!list.length) {
-      fail(new Error('Hãy chọn ít nhất một đồng và một khung thời gian.'), TASK_NAME);
+      fail(new UserError('Hãy chọn ít nhất một đồng và một khung thời gian.'), TASK_NAME);
       return;
     }
     const round = this.#round;

@@ -1,5 +1,5 @@
 // Tải trọn một tệp của trang; mạng treo quá STALL sẽ huỷ và thử lại một lần.
-import { ErrorCode, codedError, isErrorCode } from '../core/candles.js';
+import { ErrorCode, UserError, codedError, isErrorCode } from '../core/candles.js';
 
 const STALL = 20000;
 const REST = 1000;
@@ -91,7 +91,7 @@ async function once(url, init) {
     return new Uint8Array(await new Blob(parts).arrayBuffer());
   } catch (e) {
     if (outer?.aborted) throw outer.reason;
-    throw isErrorCode(e, ErrorCode.STALE) ? e : new Error('Không tải được dữ liệu nến, có thể do mạng yếu. Hãy thử lại.', { cause: e });
+    throw isErrorCode(e, ErrorCode.STALE) ? e : new UserError('Không tải được dữ liệu nến, có thể do mạng yếu. Hãy thử lại.', { cause: e });
   } finally {
     clearTimeout(timer);
     outer?.removeEventListener('abort', quit);

@@ -517,3 +517,34 @@ test('tools/assets.mjs: kiểm định tools/assets.json, giải nén tar an to�
   }
 });
 
+test('buildWeb bơm AUTH_SALT_HEX và AUTH_VERIFIER_HEX từ env vào dist/ và chặn cấu hình env không hợp lệ (fail-closed)', async () => {
+  const tmpBase = mkdtempSync(path.join(os.tmpdir(), 'soi-nen-auth-build-'));
+  try {
+    const customSalt = '0123456789abcdef0123456789abcdef';
+    const customVerifier = 'fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210';
+    const outDir = path.join(tmpBase, 'prod');
+    await buildWeb({
+      outDir,
+      stampOutput: false,
+      includeData: false,
+      env: { AUTH_SALT_HEX: customSalt, AUTH_VERIFIER_HEX: customVerifier },
+    });
+    const jsFiles = walk(path.join(outDir, 'js')).filter(f => f.endsWith('.js'));
+    const allJs = jsFiles.map(f => readFileSync(f, 'utf8')).join('\n');
+    assert.ok(allJs.includes(customSalt), 'dist/ phải chứa AUTH_SALT_HEX được bơm từ env');
+    assert.ok(allJs.includes(customVerifier), 'dist/ phải chứa AUTH_VERIFIER_HEX được bơm từ env');
+
+    await assert.rejects(
+      buildWeb({ outDir: path.join(tmpBase, 'half'), stampOutput: false, includeData: false, env: { AUTH_SALT_HEX: customSalt } }),
+      /đồng thời cả AUTH_SALT_HEX và AUTH_VERIFIER_HEX/,
+    );
+    await assert.rejects(
+      buildWeb({ outDir: path.join(tmpBase, 'bad'), stampOutput: false, includeData: false, env: { AUTH_SALT_HEX: 'not-hex', AUTH_VERIFIER_HEX: customVerifier } }),
+      /AUTH_SALT_HEX/,
+    );
+  } finally {
+    rmSync(tmpBase, { recursive: true, force: true });
+  }
+});
+
+

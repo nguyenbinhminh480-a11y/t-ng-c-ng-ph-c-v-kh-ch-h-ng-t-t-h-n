@@ -10,7 +10,7 @@ import {
   clearLockState, cryptoAvailable, readLockState,
   verifyAndUnlock, wipeLocalData, writeLockState,
 } from '../io/vault.js';
-import { clear as clearJournal } from './journal.js';
+import { clear as clearJournal, note } from './journal.js';
 
 const IDLE_CHECK_MS = 15_000, TAB_TOPIC = 'khoa', FAIL_TOPIC = 'khoa-thu';
 const CANCEL_RES = Object.freeze({ ok: false, message: 'Phiên đăng nhập đã bị huỷ. Vui lòng thử lại.' });
@@ -111,15 +111,27 @@ export class AuthService {
       }
       this.#memLock = { fails: 0, lockedUntil: 0 };
       clearLockState();
-      await prefs.unlock(res.key);
+      const unlocked = await prefs.unlock(res.key, {
+        onCorrupt: (_k, full) => {
+          note(`Bản mã tùy chọn ${full} không giải mã được, đã giữ nguyên và dùng giá trị mặc định.`, { bad: true });
+        },
+      });
       if (seq !== this.#session) { void prefs.seal(); return CANCEL_RES; }
       this.#signedIn = true; this.#username = user; this.#lastActive = this.#now(); this.#lastActiveMono = this.#mono();
       this.#startIdleWatch();
-      return { ok: true };
+      const warning = unlocked.corrupt.length > 0
+        ? `Không giải mã được tùy chọn đã lưu (${unlocked.corrupt.join(', ')}), đang dùng mặc định.`
+        : undefined;
+      return warning ? { ok: true, warning } : { ok: true };
     } catch (e) {
       if (!this.#signedIn && seq === this.#session) void prefs.seal();
       return { ok: false, message: e instanceof Error && e.message ? e.message : 'Không thể xác thực lúc này. Hãy thử lại.' };
     } finally { this.#busy = false; }
+  }
+
+  /** Xả sớm mọi lượt ghi tùy chọn mã hoá đang chờ trước khi tab chuyển ẩn hoặc đóng. */
+  async flushPrefs() {
+    if (this.#signedIn) await prefs.flush();
   }
 
   /** @param {AuthLockReason} [reason] @param {boolean} [broadcast] */

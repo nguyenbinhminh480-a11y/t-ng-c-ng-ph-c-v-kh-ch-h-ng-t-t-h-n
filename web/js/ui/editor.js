@@ -155,6 +155,10 @@ export class Editor {
 
     this.box.addEventListener('pointerdown', e => this.#grab(e));
     this.box.addEventListener('keydown', e => this.#tune(e));
+    /** @param {Event} e */
+    const stopPinch = e => { if (e.cancelable) e.preventDefault(); };
+    for (const ev of ['gesturestart', 'gesturechange', 'gestureend']) this.box.addEventListener(ev, stopPinch, { passive: false });
+    this.box.addEventListener('touchmove', e => { if (e.touches.length > 1 && e.cancelable) e.preventDefault(); }, { passive: false });
     this.box.addEventListener('focus', () => redraw());
     this.box.addEventListener('blur', () => {
       this.nudge = null;

@@ -1,4 +1,5 @@
 // Màn hình chính: ghép nguồn mẫu (trực tiếp hoặc ảnh), phạm vi tìm, bộ điều phối lượt tìm và danh sách kết quả.
+import { UserError } from '../core/candles.js';
 import { Feeds, Live } from '../service/live.js';
 import { Pool } from '../service/pool.js';
 import { Store } from '../service/store.js';
@@ -67,7 +68,7 @@ export class MatchScreen {
     $('src-live').onclick = () => this.use('live');
     intake($('view-match'), {
       onImage: file => void this.show(file),
-      onWrong: () => fail(new Error('Hãy thả một tệp ảnh vào đây.'), PHOTO_LABEL),
+      onWrong: () => fail(new UserError('Hãy thả một tệp ảnh vào đây.'), PHOTO_LABEL),
     });
     document.addEventListener('keydown', e => { if (!this.locked && e.key === 'Escape' && !e.defaultPrevented && this.photo.quit()) e.preventDefault(); });
     setInterval(() => { if (!this.locked && this.mode === 'live' && !document.hidden) this.live?.tick(); }, 1000);
@@ -160,7 +161,7 @@ export class MatchScreen {
         onWait: () => this.#updateFindGate(),
       });
     } catch (cause) {
-      throw new Error('Chưa tải được phần đọc ảnh, có thể do mạng yếu. Hãy tải lại trang.', { cause });
+      throw new UserError('Chưa tải được phần đọc ảnh, có thể do mạng yếu. Hãy tải lại trang.', { cause });
     } finally { hide($('shot-wait'), true); }
   }
 

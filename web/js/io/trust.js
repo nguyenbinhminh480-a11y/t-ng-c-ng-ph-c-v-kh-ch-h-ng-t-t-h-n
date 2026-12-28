@@ -2,7 +2,7 @@
 // được duyệt ở đây, và từ chối mọi chỗ ghép chuỗi thành HTML. Xem docs/bao-mat.md.
 const HOME = new URL('./', globalThis.document?.baseURI ?? new URL('../../', import.meta.url));
 const OURS = new Set(['js/worker.js', 'sw.js']);
-const sealed = !!globalThis.document?.documentElement.dataset['version'];
+const sealed = !!globalThis.document?.documentElement?.dataset?.['version'];
 /** @type {Map<string, string>} */
 const wrapped = new Map();
 
@@ -28,9 +28,16 @@ function pass(name) {
 
 /** @type {TrustedTypePolicy | undefined} */
 let policy;
+/** @type {unknown} */
+let policyError = null;
 try {
   policy = globalThis.trustedTypes?.createPolicy('minhno1', { createScriptURL: pass });
-} catch { /* trang bọc bên ngoài không cho đặt chính sách */ }
+} catch (err) {
+  policyError = err;
+}
+
+/** Trả lỗi khởi tạo chính sách Trusted Types nếu có để điểm vào ghi nhận vào sổ nhật ký. */
+export const getPolicyError = () => policyError;
 
 /** @param {string} name @returns {string | TrustedScriptURL} */
 export const script = name => policy ? policy.createScriptURL(name) : pass(name);

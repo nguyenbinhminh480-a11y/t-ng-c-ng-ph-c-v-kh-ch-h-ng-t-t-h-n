@@ -5,7 +5,9 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { createHash } from 'node:crypto';
+import { ErrorCode, UserError, codedError } from '../web/js/core/candles.js';
 import { NAMES, aim } from '../web/js/core/context.js';
+import { ReadError } from '../web/js/core/reader.js';
 import { Store } from '../web/js/service/store.js';
 import { ours } from '../web/js/ui/notice.js';
 
@@ -57,10 +59,14 @@ test('trang chỉ biết một địa chỉ bên ngoài: Binance, và chỉ ra m
   for (const f of OURS) assert.doesNotMatch(plain(f), /\b(?:XMLHttpRequest|WebSocket|EventSource|sendBeacon|WebTransport|RTCPeerConnection|importScripts)\b/, f);
 });
 
-test('mọi câu báo lỗi trong mã đều viết cho người dùng đọc, nên trang hiện nguyên văn được', () => {
-  const texts = OURS.flatMap(f => [...plain(f).matchAll(/new \w*(?:Error|Exception)\((['"`])(.+?)\1/g)].map(m => [f, m[2]]));
-  assert.ok(texts.length > 25, `chỉ thấy ${texts.length} câu`);
-  assert.deepEqual(texts.filter(([, message]) => !ours({ message })), []);
+test('phân loại lỗi người dùng dùng UserError / userFacing tường minh thay vì regex dò tiếng Việt', () => {
+  assert.doesNotMatch(plain('web/js/ui/notice.js'), /\[ăâđêôơưạ-ỹ\]/i, 'notice.js không được dùng regex dò tiếng Việt');
+  assert.equal(ours(new UserError('Loi co á à ó ũ')), true);
+  assert.equal(ours(new ReadError('Vùng chọn quá nhỏ.')), true);
+  assert.equal(ours(codedError('Danh mục hỏng', ErrorCode.BROKEN)), true);
+  assert.equal(ours(Object.assign(new Error('Tệp nến bị hỏng'), { userFacing: true })), true);
+  assert.equal(ours(new Error('Lỗi nội bộ tiếng Việt không gắn cờ')), false);
+  assert.equal(ours(new TypeError('Cannot read properties of undefined')), false);
 });
 
 test('tệp nào trang, kiểu chữ hay bản khai báo cài đặt nhắc tới cũng có thật', () => {
@@ -100,7 +106,13 @@ test('quy trình trên GitHub: mã ngoài ghim đúng bản, quyền ghi chỉ c
   for (const f of flows) {
     const doc = text(f);
     assert.match(doc, /^permissions: \{ contents: read \}$/m, `${f}: mặc định chỉ được đọc`);
-    assert.doesNotMatch(doc, /pull_request_target|workflow_run\b|secrets\.|\$\{\{[^}]*(?:head_ref|\.title|\.body|\.message)/, `${f}: người ngoài mở PR là chen được lệnh vào`);
+    assert.doesNotMatch(doc, /pull_request_target|workflow_run\b|\$\{\{[^}]*(?:head_ref|\.title|\.body|\.message)/, `${f}: người ngoài mở PR là chen được lệnh vào`);
+    const secretRefs = [...doc.matchAll(/secrets\.([A-Z0-9_]+)/g)].map(m => m[1]);
+    if (f === '.github/workflows/pages.yml') {
+      assert.deepEqual(secretRefs.filter(s => s !== 'AUTH_SALT_HEX' && s !== 'AUTH_VERIFIER_HEX'), [], `${f}: chỉ được phép đọc AUTH_SALT_HEX và AUTH_VERIFIER_HEX`);
+    } else {
+      assert.deepEqual(secretRefs, [], `${f}: quy trình PR/kiểm thử tuyệt đối không được chạm secrets.*`);
+    }
     assert.deepEqual(doc.split('\n').filter(l => /^\s+(?:- )?run:.*\$\{\{ *(?:inputs|vars|github\.event)/.test(l)), [], `${f}: chữ do người gõ vào thì đi qua env, không ghép thẳng vào lệnh`);
     for (const [, u] of doc.matchAll(/\buses: (.+)/g)) assert.match(u, /^(?:\.\/\.github\/workflows\/\w+\.yml|actions\/[\w-]+@[0-9a-f]{40} # v\d+)$/, `${f}: tên bản có thể bị trỏ sang mã khác, mã băm thì không`);
     for (const [cmd] of doc.matchAll(/\b(?:npm (?:ci|i|install)|pip install)\b.*/g)) assert.match(cmd, /^npm ci --ignore-scripts$|^pip install -r tools\/requirements\.txt$|^pip install(?: [\w-]+==[\d.]+)+$/, f);
@@ -271,11 +283,26 @@ test('khóa gói (package-lock.json) khớp package.json, ghim mã băm toàn v�
   assert.deepEqual(ciSteps.filter(s => !declaredSteps.includes(s)), [], 'CI check.yml gọi bước kiểm không tồn tại trong tools/check.mjs');
 });
 
-test('hướng dẫn cho AI ngắn gọn (CLAUDE.md nạp vào mọi phiên) và công thức nào cũng nạp được', () => {
-  assert.ok(text('CLAUDE.md').length <= 6000, `CLAUDE.md dài ${text('CLAUDE.md').length} ký tự, trần là 6000: bớt điều mã đã tự nói ra`);
+test('hướng dẫn cho AI ngắn gọn (AGENTS.md < 150 dòng & < 5 KB, CLAUDE.md bọc mỏng) và danh sách trắng thư mục gốc không chứa tệp lạc', () => {
+  const agents = text('AGENTS.md');
+  assert.ok(agents.split('\n').length < 150, `AGENTS.md dài ${agents.split('\n').length} dòng, phải < 150 dòng`);
+  assert.ok(Buffer.byteLength(agents, 'utf8') < 5 * 1024, `AGENTS.md nặng ${Buffer.byteLength(agents, 'utf8')} byte, phải < 5 KB`);
+  assert.ok(text('CLAUDE.md').includes('@AGENTS.md'), 'CLAUDE.md phải dẫn @AGENTS.md');
+  assert.ok(text('CLAUDE.md').length <= 2000, `CLAUDE.md dài ${text('CLAUDE.md').length} ký tự, cần giữ là lớp bọc mỏng`);
   const skills = files('.claude/skills').filter(f => f.endsWith('/SKILL.md'));
   assert.ok(skills.length);
   for (const f of skills) { const [, name, about] = text(f).match(/^---\nname: ([a-z0-9-]+)\ndescription: (.+)\n---\n/) ?? assert.fail(`${f}: thiếu name hoặc description`); assert.equal(name, f.split('/').at(-2)); assert.ok(about.length <= 1024); }
+
+  // Danh sách trắng thư mục gốc: chặn public/, .ruff_cache/ và mọi tệp/thư mục lạc ngoài quy ước kho.
+  const ALLOWED_ROOT = new Set([
+    '.agents', '.cache', '.claude', '.env.example', '.git', '.github', '.gitignore', '.oxlintrc.json',
+    'AGENTS.md', 'ARCHITECTURE.md', 'CLAUDE.md', 'README.md', 'dist', 'docs', 'node_modules',
+    'package-lock.json', 'package.json', 'ruff.toml', 'test-results', 'tests', 'tools',
+    'tsconfig.base.json', 'tsconfig.core.json', 'tsconfig.json', 'tsconfig.tools.json', 'tsconfig.worker.json',
+    'types', 'web',
+  ]);
+  const rootEntries = readdirSync(ROOT).filter(name => !ALLOWED_ROOT.has(name));
+  assert.deepEqual(rootEntries, [], `thư mục gốc chứa tệp/thư mục ngoài danh sách trắng (cấm public/, .ruff_cache/, tệp lạc): ${rootEntries.join(', ')}`);
 });
 
 function says(doc, line) { assert.ok(doc.includes(line), `tài liệu phải có đúng câu này:\n${line}`); }

@@ -1,5 +1,5 @@
 // Nhân WebAssembly SIMD: giải mã khối và sàng các đoạn (mã nguồn ở tools/kernel/scan.c).
-import { MOST as PRICE_TOP } from './candles.js';
+import { MOST as PRICE_TOP, UserError } from './candles.js';
 import { LEVELS, LOW, ONE, PAIR, SIGN, SLOTS, header, place, unpack } from './codec.js';
 import { plan } from './fft.js';
 import { CODE } from './kernel-code.js';
@@ -149,10 +149,10 @@ class Kernel {
   unpack(words) {
     const f = header(words), { n, live, bits, S, R, W, T, map } = f;
     const wStart = S[1] ?? 0, rStart = S[2] ?? 0;
-    if (wStart >= W.length) throw new Error('Tệp nến bị hỏng');
+    if (wStart >= W.length) throw new UserError('Tệp nến bị hỏng');
     const quiet = this.#px + 16 * (n + 4), run = this.#run;
     if (live === 0) {
-      if (rStart !== bits) throw new Error('Tệp nến bị hỏng');
+      if (rStart !== bits) throw new UserError('Tệp nến bị hỏng');
       this.#room(quiet + n + 16);
       const { buffer } = run.memory;
       place(f, S[0] ?? 0, new Int32Array(buffer, this.#px, 4 * n), new Uint8Array(buffer, quiet, n).fill(0));
@@ -174,7 +174,7 @@ class Kernel {
     const [min1, max1] = bitSpan(T, map, 1, 2, SIGN[1]);
     const [min2, max2] = bitSpan(T, map, 2, 3, PAIR[1]);
     const [min3, max3] = bitSpan(T, map, 3, 5, PAIR[1]);
-    if (live * (min0 + min1 + min2 + min3) > bits - rStart) throw new Error('Tệp nến bị hỏng');
+    if (live * (min0 + min1 + min2 + min3) > bits - rStart) throw new UserError('Tệp nến bị hỏng');
     const rNeedBytes = Math.max(R.byteLength, Math.floor((rStart + live * (max0 + max1 + max2 + max3)) / 8) + 8);
     const wRem = W.length - wStart, wNeed = Math.max(wRem, 4 * live + 1);
     // Chặn tệp giả đặt live cực lớn với R nhỏ ép bộ nhớ WASM phình hàng chục MB chỉ để đệm.
@@ -210,7 +210,7 @@ class Kernel {
     }
     for (const { at, end, close, unit } of f.steps) run.gaps(body, up, room, at, end, close, unit, this.#px);
     const endState = run.state();
-    if (endState !== LOW) throw new Error('Tệp nến bị hỏng');
+    if (endState !== LOW) throw new UserError('Tệp nến bị hỏng');
     const outPx = new Int32Array(buffer, this.#px, 4 * n);
     // Đối chiếu tổng bit lẻ tiêu thụ từ kết quả giải mã với bits khai báo; lệch thì hạ về đường JS kiểm biên tuyệt đối.
     if (countSpareBits(outPx, f.steps, rStart) !== bits) return this.hold(unpack(words));

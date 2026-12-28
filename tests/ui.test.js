@@ -2,9 +2,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { ErrorCode, UserError, codedError } from '../web/js/core/candles.js';
 import { numberBox } from '../web/js/ui/dom.js';
 import { Editor } from '../web/js/ui/editor.js';
-import { clear, fail } from '../web/js/ui/notice.js';
+import { clear, fail, ours } from '../web/js/ui/notice.js';
 import { TFS } from '../web/js/ui/format.js';
 import { Scope } from '../web/js/ui/scope.js';
 import { notes } from '../web/js/service/journal.js';
@@ -30,15 +31,26 @@ test('ô nhập số: đổi ngay trong lúc gõ, gõ dở hay gõ sai thì số
   ahead.type('7'); ahead.box.value = '7x'; page.activeElement = ahead.box; ahead.show(); assert.equal(ahead.box.value, '7x'); page.activeElement = null; ahead.show(); assert.equal(ahead.box.value, '7');
 }));
 
-test('báo lỗi: câu của trang thì hiện nguyên văn, câu của trình duyệt thì thay bằng lời dễ hiểu; việc nào hết lỗi chỉ gỡ lời của việc đó', async t => {
+test('báo lỗi: UserError/userFacing hiện nguyên văn (kể cả chỉ có dấu Latin-1), lỗi thường đổi thành lời dễ hiểu; việc nào hết lỗi chỉ gỡ lời của việc đó', async t => {
   const box = { hidden: true, textContent: '' }, seen = [];
   t.mock.method(console, 'error', e => seen.push(e));
   await withPage({ error: box }, () => {
-    fail(new Error('Không tải được dữ liệu nến.'), 'nến trực tiếp'); assert.equal(box.hidden, false); assert.equal(box.textContent, 'Không tải được dữ liệu nến.'); assert.equal(seen.length, 0);
+    fail(new UserError('Không tải được dữ liệu nến.'), 'nến trực tiếp'); assert.equal(box.hidden, false); assert.equal(box.textContent, 'Không tải được dữ liệu nến.'); assert.equal(seen.length, 0);
     clear('đọc ảnh'); assert.equal(box.hidden, false, 'việc khác chạy được không có nghĩa là nến trực tiếp đã hết lỗi'); clear('nến trực tiếp'); assert.equal(box.hidden, true);
-    // Lỗi lập trình trong worker sang tới trang chỉ còn là một Error thường, câu chữ vẫn là tiếng Anh của trình duyệt.
-    for (const e of [new TypeError("Cannot read properties of undefined (reading 'px')"), new Error('memory access out of bounds'), undefined, 'chuỗi trần']) { fail(e, 'tìm'); assert.match(box.textContent, /^Trang gặp lỗi ngoài dự kiến/); clear(); assert.equal(box.hidden, true); }
-    assert.equal(seen.length, 4, 'người sửa mã vẫn phải thấy lỗi gốc'); assert.ok(notes().some(l => /Lỗi ở tìm: Error: memory access/.test(l.text)));
+    // Câu chỉ có nguyên âm Latin-1 (á, à, ó, ũ) từng bị regex cũ bỏ sót nay luôn hiện nguyên văn qua UserError/userFacing.
+    const latin1 = new UserError('Loi co á à ó ũ!');
+    assert.equal(ours(latin1), true);
+    fail(latin1, 'đọc ảnh'); assert.equal(box.textContent, 'Loi co á à ó ũ!'); clear('đọc ảnh');
+    // Lỗi từ worker tái tạo lại có userFacing: true hoặc codedError đều được nhận diện tường minh.
+    const fromWorker = Object.assign(new Error('Tệp nến bị hỏng'), { userFacing: true });
+    assert.equal(ours(fromWorker), true);
+    assert.equal(ours(codedError('Dữ liệu hỏng', ErrorCode.BROKEN)), true);
+    // Lỗi lập trình (kể cả mang chữ tiếng Việt nhưng không gắn UserError/userFacing) không được xem là lỗi người dùng.
+    for (const e of [new TypeError("Cannot read properties of undefined (reading 'px')"), new Error('memory access out of bounds'), new Error('Lỗi nội bộ chưa gắn cờ'), undefined, 'chuỗi trần']) {
+      assert.equal(ours(e), false);
+      fail(e, 'tìm'); assert.match(box.textContent, /^Trang gặp lỗi ngoài dự kiến/); clear(); assert.equal(box.hidden, true);
+    }
+    assert.equal(seen.length, 5, 'người sửa mã vẫn phải thấy lỗi gốc'); assert.ok(notes().some(l => /Lỗi ở tìm: Error: memory access/.test(l.text)));
     fail(new DOMException('Đã dừng', 'AbortError')); assert.equal(box.hidden, true, 'người dùng tự bấm dừng thì không phải lỗi');
   });
 });
@@ -691,7 +703,7 @@ test('Finder.find() không xoá nhầm lỗi đang hiện khi no-op và không r
 
     // Ca 1: Khi source() rỗng -> find() là no-op, không được gọi clear() xoá thông báo lỗi khác đang hiện.
     hasSource = false;
-    fail(new Error('Lỗi đang hiện từ nguồn khác.'), 'nến trực tiếp');
+    fail(new UserError('Lỗi đang hiện từ nguồn khác.'), 'nến trực tiếp');
     assert.equal(els.error.hidden, false);
     await finder.find(true);
     assert.equal(els.error.hidden, false, 'find() khi thiếu nguồn không được xoá thông báo lỗi đang hiện');
@@ -705,14 +717,14 @@ test('Finder.find() không xoá nhầm lỗi đang hiện khi no-op và không r
     await new Promise(ok => setImmediate(ok));
     assert.equal(finder.running, true);
 
-    fail(new Error('Cảnh báo ngoại lệ khác.'), 'đọc ảnh');
+    fail(new UserError('Cảnh báo ngoại lệ khác.'), 'đọc ảnh');
     assert.equal(els.error.hidden, false);
     await finder.find(true);
     assert.equal(els.error.hidden, false, 'find() gọi lại khi đang chạy không được xoá thông báo lỗi đang hiện');
     clear();
 
     finder.forget();
-    rejectShow?.(new Error('Không tải được dữ liệu nến.'));
+    rejectShow?.(new UserError('Không tải được dữ liệu nến.'));
     await run1;
     assert.equal(els.error.hidden, true, 'lỗi không phải AbortError từ lượt đã bị forget() không được hiện ra #error');
     assert.equal(finder.running, false);
@@ -720,7 +732,7 @@ test('Finder.find() không xoá nhầm lỗi đang hiện khi no-op và không r
     // Ca 3: Đối chứng — lỗi cùng vòng khi không forget() vẫn phải hiện đúng ra #error.
     const runActiveErr = finder.find(true);
     await new Promise(ok => setImmediate(ok));
-    rejectShow?.(new Error('Không tải được dữ liệu nến.'));
+    rejectShow?.(new UserError('Không tải được dữ liệu nến.'));
     await runActiveErr;
     assert.equal(els.error.hidden, false, 'lỗi của lượt hiện hành phải vẫn hiện ra #error');
     clear();

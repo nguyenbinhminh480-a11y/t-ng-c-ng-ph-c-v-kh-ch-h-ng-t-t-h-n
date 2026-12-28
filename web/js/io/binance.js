@@ -1,7 +1,7 @@
 // Nến từ API công khai của Binance: dùng chung cho kho nến và phần nến trực tiếp. Thứ gì sàn trả về cũng được kiểm trước khi dùng.
 import { Clock } from './clock.js';
 import { say } from './tabs.js';
-import { ErrorCode, codedError, sane } from '../core/candles.js';
+import { ErrorCode, UserError, codedError, sane } from '../core/candles.js';
 
 export const API = 'https://data-api.binance.vision/api/v3/';
 export const PAGE = 1000;
@@ -41,7 +41,7 @@ export function slowDown(ms = REST) {
 }
 
 /** @param {number} status @returns {CodedError} */
-const refuse = status => Object.assign(new Error(`Binance trả lời ${status}`), { status });
+const refuse = status => new UserError(`Binance trả lời ${status}`, { status });
 /** @param {string} path @returns {Promise<unknown>} */
 async function get(path) {
   if (resting()) throw refuse(429);
@@ -51,7 +51,7 @@ async function get(path) {
   try {
     return await res.json();
   } catch (cause) {
-    throw new Error('Phản hồi từ Binance không đọc được', { cause });
+    throw new UserError('Phản hồi từ Binance không đọc được', { cause });
   }
 }
 /** @param {string} what @returns {CodedError} */

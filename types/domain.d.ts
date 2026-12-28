@@ -411,8 +411,9 @@ interface StoreLike {
 }
 
 interface CodedError extends Error {
-  code?: string;
-  status?: number;
+  code?: string | undefined;
+  status?: number | undefined;
+  userFacing?: boolean | undefined;
 }
 
 interface JournalEntry {
@@ -946,6 +947,7 @@ type AuthLockReason = 'manual' | 'idle' | 'tab' | 'wipe';
 interface AuthSignInResult {
   ok: boolean;
   message?: string;
+  warning?: string;
   lockedMs?: number;
 }
 
@@ -957,6 +959,7 @@ interface AuthServiceLike {
   signIn(username: string, password: string): Promise<AuthSignInResult>;
   recordStrike?(): AuthSignInResult;
   signOut(reason?: AuthLockReason, broadcast?: boolean): Promise<void>;
+  flushPrefs?(): Promise<void>;
   wipeAll(): Promise<void>;
   touch(): void;
 }

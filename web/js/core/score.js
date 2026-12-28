@@ -49,7 +49,7 @@ const FLAT_ERR = 'Mẫu phẳng hoặc không hữu hạn, không có hình dạ
 /** @param {PriceSeries} px @param {ContextMeta | null} [meta] @param {ContextFacts | null} [facts] @returns {PreparedQuery} */
 export function prepare(px, meta = null, facts = null) {
   const m = px.length, n = m / STRIDE;
-  if (!Number.isInteger(n) || n < MIN_LEN) throw new RangeError(`Mẫu cần ít nhất ${MIN_LEN} nến`);
+  if (!Number.isInteger(n) || n < MIN_LEN) throw Object.assign(new RangeError(`Mẫu cần ít nhất ${MIN_LEN} nến`), { userFacing: true });
   const x0 = px[OPEN] ?? 0;
   let mean = 0, ss = 0;
   for (const v of px) mean += v - x0;
@@ -57,7 +57,7 @@ export function prepare(px, meta = null, facts = null) {
   const path = new Float64Array(m);
   for (let i = 0; i < m; i++) { const d = (px[i] ?? 0) - x0 - mean; path[i] = d; ss += d * d; }
   const h0 = px[HIGH] ?? 0, l0 = px[LOW] ?? 0;
-  if (!Number.isFinite(ss) || !(ss > 0) || (n === 1 && !(h0 > l0))) throw new RangeError(FLAT_ERR);
+  if (!Number.isFinite(ss) || !(ss > 0) || (n === 1 && !(h0 > l0))) throw Object.assign(new RangeError(FLAT_ERR), { userFacing: true });
   ss = Math.sqrt(ss);
   for (let i = 0; i < m; i++) path[i] = (path[i] ?? 0) / ss;
 
@@ -69,7 +69,7 @@ export function prepare(px, meta = null, facts = null) {
     shape[3 * k] = body; shape[3 * k + 1] = up; shape[3 * k + 2] = down;
     st += body * body + up * up + down * down;
   }
-  if (!Number.isFinite(st)) throw new RangeError(FLAT_ERR);
+  if (!Number.isFinite(st)) throw Object.assign(new RangeError(FLAT_ERR), { userFacing: true });
   const geo = n === 1 ? Array.from(shape, v => v / (h0 - l0)) : null;
   st = Math.sqrt(st) || 1;
   for (let k = 0; k < shape.length; k++) shape[k] = (shape[k] ?? 0) / st;

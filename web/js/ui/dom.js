@@ -117,18 +117,3 @@ export const holdPointer = (el, id) => {
 };
 /** @type {Record<string, readonly [number, number]>} */
 export const WAY = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
-
-let zoomLocked = false;
-/** Chặn cử chỉ phóng to khung hình di động (Safari gesture và chạm đa điểm trên trang). */
-export function lockMobileZoom() {
-  if (zoomLocked || typeof document === 'undefined') return;
-  zoomLocked = true;
-  /** @param {Event} e */
-  const stop = e => { if (e.cancelable) e.preventDefault(); };
-  for (const ev of ['gesturestart', 'gesturechange', 'gestureend']) {
-    document.addEventListener(ev, stop, { passive: false });
-  }
-  document.addEventListener('touchmove', e => {
-    if (e.touches.length > 1 && e.cancelable) e.preventDefault();
-  }, { passive: false });
-}

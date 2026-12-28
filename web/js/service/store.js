@@ -3,14 +3,17 @@ import { cut, recall, remember } from '../io/blocks.js';
 import { FINAL_MS, PAGE, klines, now, parseKlines, sync } from '../io/binance.js';
 import * as db from '../io/db.js';
 import { late, pull, until } from '../io/net.js';
-import { ErrorCode, MAX_GAP, OHLC, TailBuffer, isErrorCode } from '../core/candles.js';
+import { ErrorCode, MAX_GAP, OHLC, TailBuffer, UserError, isErrorCode } from '../core/candles.js';
 import { catalog } from '../core/catalog.js';
 import { nests, slot, timeOf, weave } from '../core/frame.js';
 import { LEFT, RIGHT } from '../core/match.js';
+import { note } from './journal.js';
 import { Shelf } from './shelf.js';
 
 const { STRIDE } = OHLC;
 const EIGHT = '8h';
+/** @param {string} msg */
+const warnCatalog = msg => note(msg, { bad: true });
 
 /** @param {string | URL} base @param {readonly string[]} tfs @param {boolean} [opening] */
 async function menu(base, tfs, opening = false) {
@@ -19,12 +22,12 @@ async function menu(base, tfs, opening = false) {
   try {
     const job = pull(href, { cache: 'no-cache' }, !old);
     const text = new TextDecoder().decode(await (old ? late(job, 6000) : job));
-    const man = catalog(text, tfs);
+    const man = catalog(text, tfs, warnCatalog);
     void remember(href, text);
     return man;
   } catch (e) {
     if (!old || isErrorCode(e, ErrorCode.OLD)) throw e;
-    return catalog(old, tfs);
+    return catalog(old, tfs, warnCatalog);
   }
 }
 
@@ -343,7 +346,7 @@ export class Store {
       const i = this.slot(tf, r.t);
       if (i < floor) continue;
       gap += Math.max(0, i - at);
-      if (gap > MAX_GAP) throw new Error('Khoảng trống dữ liệu từ Binance quá lớn');
+      if (gap > MAX_GAP) throw new UserError('Khoảng trống dữ liệu từ Binance quá lớn');
       if (!r.closed && i === at) break;
       at = i + 1;
     }

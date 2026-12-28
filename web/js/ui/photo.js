@@ -1,5 +1,6 @@
 // Vùng làm việc với ảnh chart: hiện ảnh, khoanh vùng, chỉ màu nến, đọc nến, chọn một nến để sửa (editor.js).
 // Việc gì cũng làm được bằng cả ba cách: kéo, chạm từng điểm, hoặc chỉ dùng bàn phím.
+import { UserError } from '../core/candles.js';
 import { $, holdPointer, track, WAY } from './dom.js';
 import { fit } from './draw.js';
 import { Editor } from './editor.js';
@@ -140,13 +141,13 @@ export class Photo {
         try { bmp = await createImageBitmap(blob); } catch { bmp = null; }
       }
       if (id !== this.job) return; // người dùng đã chọn ảnh khác
-      if (tooBig) throw new Error(`Ảnh này quá lớn, ${int(w)}×${int(h)} điểm. Hãy chụp màn hình phần chart rồi dùng ảnh đó.`);
-      if (!bmp || !bmp.width || !bmp.height) throw new Error('Không mở được tệp này. Hãy chọn ảnh PNG, JPEG hoặc WebP.');
+      if (tooBig) throw new UserError(`Ảnh này quá lớn, ${int(w)}×${int(h)} điểm. Hãy chụp màn hình phần chart rồi dùng ảnh đó.`);
+      if (!bmp || !bmp.width || !bmp.height) throw new UserError('Không mở được tệp này. Hãy chọn ảnh PNG, JPEG hoặc WebP.');
       const k = Math.min(1, MAX_SIDE / Math.max(bmp.width, bmp.height));
       c = document.createElement('canvas');
       c.width = Math.max(1, Math.round(bmp.width * k)); c.height = Math.max(1, Math.round(bmp.height * k));
       const g = c.getContext('2d', { willReadFrequently: true });
-      if (!g) throw new Error(MEM_ERR);
+      if (!g) throw new UserError(MEM_ERR);
       g.imageSmoothingQuality = 'high'; g.fillStyle = '#fff';
       g.fillRect(0, 0, c.width, c.height); g.drawImage(bmp, 0, 0, c.width, c.height);
     } catch (e) {
@@ -169,7 +170,7 @@ export class Photo {
       this.#mode(null); this.editor.select(-1); this.editor.undo = [];
       $('whole').hidden = !this.crop; this.draw();
       const { width, height } = this.image, ctx = this.image.getContext('2d');
-      if (!ctx) throw new Error(MEM_ERR);
+      if (!ctx) throw new UserError(MEM_ERR);
       const data = ctx.getImageData(0, 0, width, height);
       this.#inWorker = true;
       const r = await /** @type {Promise<ReadChartResult>} */ (

@@ -1,4 +1,5 @@
 // Mọi thứ vẽ trên canvas: màu, một dãy nến, đoạn giống, biểu đồ trực tiếp, và khung nến vẽ đè lên ảnh chart.
+import { UserError } from '../core/candles.js';
 import { price, ticks } from './format.js';
 import { View } from './view.js';
 
@@ -69,7 +70,7 @@ export function fit(canvas, height) {
   const pw = Math.round(w * k), ph = Math.round(h * k);
   if (canvas.width !== pw || canvas.height !== ph) { canvas.width = pw; canvas.height = ph; }
   const g = canvas.getContext('2d');
-  if (!g) throw new Error('Không thể khởi tạo khung vẽ biểu đồ');
+  if (!g) throw new UserError('Không thể khởi tạo khung vẽ biểu đồ');
   g.setTransform(k, 0, 0, k, 0, 0);
   return { g, w, h, k };
 }

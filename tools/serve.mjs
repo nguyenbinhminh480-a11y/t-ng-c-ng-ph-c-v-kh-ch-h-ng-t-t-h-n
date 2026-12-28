@@ -18,9 +18,11 @@ const GZIP_RE = /(?:^|,)\s*gzip\s*(?:,|$|;(?!\s*q=0(?:\.0*)?\s*(?:,|$)))/i;
 const ROBOTS_TXT = 'User-agent: *\nDisallow: /\n';
 const AI_BOT_RE = /\b(?:GPTBot|ChatGPT-User|OAI-SearchBot|CCBot|ClaudeBot|Claude-Web|anthropic-ai|Bytespider|Amazonbot|Google-Extended|PerplexityBot|Meta-ExternalAgent|Meta-ExternalFetcher|Applebot-Extended|Diffbot|Omgilibot|Scrapy|sqlmap|nikto|nmap|masscan|zgrab|dirbuster|gobuster)\b/i;
 const PROBE_PATH_RE = /(?:^|\/)(?:\.env(?:\.|$)|\.git(?:\/|$)|\.htaccess|\.htpasswd|\.svn(?:\/|$)|\.DS_Store|wp-login\.php|wp-admin(?:\/|$)|xmlrpc\.php|phpinfo\.php|cgi-bin(?:\/|$)|actuator(?:\/|$))/i;
-// Ngưỡng mặc định 2000 lượt/10s đủ cho tải trọn 222 khối .bin + 67 mô-đun JS + tải lại cùng IP proxy mà vẫn chặn bão yêu cầu.
-const DEFAULT_RATE_LIMIT = Object.freeze({ max: 2_000, windowMs: 10_000 });
+export const HTTP_CSP = `${CSP}; frame-ancestors 'none'`;
+// Ngưỡng mặc định 600 lượt/10s đủ cho tải trọn 125 khối .bin + 67 mô-đun JS + tải lại nhanh cùng IP proxy mà vẫn chặn bão yêu cầu.
+export const DEFAULT_RATE_LIMIT = Object.freeze({ max: 600, windowMs: 10_000 });
 const MAX_RATE_BUCKETS = 2048;
+export const MAX_PACKED_ENTRIES = 256;
 export const SERVER_TIMEOUTS = Object.freeze({ headersTimeout: 15_000, requestTimeout: 30_000, keepAliveTimeout: 5_000 });
 
 /** @type {Record<string, string>} */
@@ -53,6 +55,7 @@ function securityHeaders(req, cspValue) {
   /** @type {Record<string, string>} */
   const headers = {
     'x-content-type-options': 'nosniff',
+    'x-frame-options': 'DENY',
     'referrer-policy': 'no-referrer',
     'permissions-policy': 'camera=(), microphone=(), geolocation=()',
     'x-robots-tag': 'noindex, nofollow, noarchive, noai, noimageai',
@@ -130,15 +133,29 @@ export function createRateLimiter({ max, windowMs, maxBuckets = MAX_RATE_BUCKETS
   };
 }
 
-/** Bản nén của các tệp chữ, giữ trong bộ nhớ cho tới khi tệp đổi: mỗi tệp một bản, nên không quá số tệp của trang.
+/** Bản nén của các tệp chữ, giữ trong bộ nhớ có trần số mục cố định để tránh phình RAM.
+ * @param {number} [maxEntries]
  * @returns {(file: string, tag: string) => Promise<Buffer>} */
-function createPacker() {
+export function createPacker(maxEntries = MAX_PACKED_ENTRIES) {
+  if (!Number.isSafeInteger(maxEntries) || maxEntries < 1) {
+    throw new RangeError(`Trần bộ đệm nén maxEntries không hợp lệ: ${maxEntries}`);
+  }
   const squeeze = promisify(gzip);
   /** @type {Map<string, { tag: string, body: Promise<Buffer> }>} */
   const packed = new Map();
   return (file, tag) => {
     const old = packed.get(file);
-    if (old?.tag === tag) return old.body;
+    if (old?.tag === tag) {
+      packed.delete(file);
+      packed.set(file, old);
+      return old.body;
+    }
+    if (old) {
+      packed.delete(file);
+    } else if (packed.size >= maxEntries) {
+      const oldest = packed.keys().next().value;
+      if (oldest !== undefined) packed.delete(oldest);
+    }
     const body = readFile(file).then(raw => squeeze(raw));
     packed.set(file, { tag, body });
     body.catch(() => {
@@ -157,7 +174,7 @@ const isKnown = (header, tag) => (header ?? '').split(',').some(x => x.trim().re
 /** @param {string} [rootDir] @param {{ tls?: Parameters<typeof buildTlsOptions>[0], csp?: boolean | string, rateLimit?: false | Parameters<typeof createRateLimiter>[0] }} [opts] */
 export function createStaticServer(rootDir = DEFAULT_ROOT, { tls, csp = Boolean(tls), rateLimit = DEFAULT_RATE_LIMIT } = {}) {
   const root = path.resolve(rootDir);
-  const cspValue = typeof csp === 'string' ? csp : csp ? CSP : '';
+  const cspValue = typeof csp === 'string' ? csp : csp ? HTTP_CSP : '';
   const checkRate = rateLimit ? createRateLimiter(rateLimit) : null;
   const pack = createPacker();
   /** @type {Promise<string> | null} */

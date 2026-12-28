@@ -1,8 +1,9 @@
 // Quy tắc xác thực và gói mã hoá thuần hàm.
 export const AUTH_ITERATIONS = 600_000;
-export const AUTH_SALT_HEX = '8c4e1a9b3f72d065e1a4c8902b7d53f6';
+// Cặp giả lập cố định cho chạy cục bộ và kiểm thử; bản sản xuất được bơm từ biến môi trường qua tools/build-web.mjs.
+export const AUTH_SALT_HEX = '7a3f9c2e1b84d056a2c7e419f08b35d2';
 // Mã kiểm PBKDF2-HMAC-SHA256 + HKDF-SHA256; không chứa chuỗi đăng nhập dạng rõ.
-export const AUTH_VERIFIER_HEX = '2d9b898c0ea95e7bd877bfeb7086417fba4b44443a021295404b526fdc9367d3';
+export const AUTH_VERIFIER_HEX = '62266536b704c10341c3c2a7426802a2e06d67be6f670b3e92157ba980781f0b';
 export const MAX_INPUT_LEN = 128;
 export const MAX_FAILS = 5;
 export const IDLE_LOCK_MS = 30 * 60_000;

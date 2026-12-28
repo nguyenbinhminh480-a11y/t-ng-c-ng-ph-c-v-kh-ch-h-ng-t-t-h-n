@@ -4,6 +4,7 @@
 // -> đo lại từng nến theo bằng chứng của cả cột điểm ảnh rồi nối cả dãy (reader/evidence.js, reader/fit.js).
 // Có vùng tô, nhãn hay vạch đứng người dùng kẻ đè lên: biết nến nằm đâu rồi thì gỡ mảng tô (reader/tint.js), che nhãn và vạch (reader/cover.js), đọc lại từ đầu.
 // Tiền điện tử giao dịch 24/7 nên giá mở luôn sát giá đóng trước đó; nhờ vậy mà biết màu nào là tăng và nến nào đọc sai.
+import { UserError } from './candles.js';
 import { checkColorPair, chroma, colorPairs, hue, median, palette } from './reader/color.js';
 import { blot } from './reader/cover.js';
 import { fit, further } from './reader/fit.js';
@@ -13,7 +14,7 @@ import { axis, candleBand, dropPriceLine, dropVolume, gather, label, spots } fro
 import { guess, rising } from './reader/stick.js';
 import { untint } from './reader/tint.js';
 
-export class ReadError extends Error {
+export class ReadError extends UserError {
   /** @param {string} message */
   constructor(message) {
     super(message);

@@ -1,14 +1,11 @@
 // Báo lỗi cho người dùng ở ô #error, và ghi vào sổ của trang (service/journal.js).
+import { isUserFacing } from '../core/candles.js';
 import { $, put } from './dom.js';
 import { oops } from '../service/journal.js';
 
-/** Câu nào có chữ riêng của tiếng Việt là do chính trang này viết cho người dùng đọc. Còn lại là lời của trình duyệt: tiếng Anh, nói về mã,
- * không giúp gì cho họ. Xét câu chữ chứ không xét loại lỗi: lỗi lập trình trong worker sang tới đây thì chỉ còn là Error.
+/** Chỉ hiện nguyên văn những lỗi được đánh dấu tường minh cho người dùng (UserError hoặc userFacing: true truyền qua worker).
  * @param {unknown} e */
-export const ours = e => {
-  const msg = typeof e === 'object' && e !== null && 'message' in e ? /** @type {{ message?: unknown }} */ (e).message : undefined;
-  return typeof msg === 'string' && /[ăâđêôơưạ-ỹ]/i.test(msg);
-};
+export const ours = e => isUserFacing(e);
 /** @type {string | null} */
 let source = null; // lời đang hiện là của việc nào
 

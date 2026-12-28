@@ -3,6 +3,7 @@ import {
   AUTH_ITERATIONS, AUTH_SALT_HEX, AUTH_VERIFIER_HEX, IV_BYTES, LOCK_STORAGE_KEY,
   hexToBytes, packEnvelope, parseLockState, timingSafeEqual, unpackEnvelope,
 } from '../core/auth.js';
+import { UserError } from '../core/candles.js';
 import { close as closeDb } from './db.js';
 
 const PREF_PREFIX = 'nen.';
@@ -15,12 +16,12 @@ export const cryptoAvailable = () => Boolean(globalThis.crypto?.subtle && global
  * @returns {Promise<{ ok: true, key: CryptoKey } | { ok: false, key: null }>} */
 export async function verifyAndUnlock(username, password, opts = {}) {
   if (!cryptoAvailable()) {
-    throw new Error('Trình duyệt cần kết nối an toàn HTTPS hoặc localhost để xác thực và mã hoá dữ liệu.');
+    throw new UserError('Trình duyệt cần kết nối an toàn HTTPS hoặc localhost để xác thực và mã hoá dữ liệu.');
   }
   const iterations = opts.iterations ?? AUTH_ITERATIONS;
   const saltHex = opts.saltHex ?? AUTH_SALT_HEX;
   const expected = hexToBytes(opts.verifierHex ?? AUTH_VERIFIER_HEX);
-  if (!expected) throw new Error('Cấu hình xác thực tài khoản không hợp lệ.');
+  if (!expected) throw new UserError('Cấu hình xác thực tài khoản không hợp lệ.');
 
   const subtle = globalThis.crypto.subtle;
   const passBytes = enc.encode(password);

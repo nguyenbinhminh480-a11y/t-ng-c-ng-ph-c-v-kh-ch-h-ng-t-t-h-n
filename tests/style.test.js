@@ -99,44 +99,62 @@ test('bảng màu dự phòng của canvas trong draw.js khớp từng mã hex v
   }
 });
 
-test('di động: khoá chống phóng to khung hình, ô nhập >=16px ở mọi hướng cảm ứng và tối ưu mượt cuộn', async () => {
+test('di động: tuân thủ WCAG 1.4.4, chỉ khoá chụm cục bộ trên canvas/loupe, ô nhập >=16px và vùng chạm >=44px', async () => {
   const html = file('index.html');
   assert.match(html, /<meta name="viewport" content="[^"]*viewport-fit=cover[^"]*">/);
-  // Khoá bằng touch-action chứ không bằng user-scalable=no trong thẻ viewport: Safari trên iPhone bỏ qua thẻ đó, còn chuẩn tiếp cận thì coi nó là lỗi.
-  assert.match(CSS, /html,body\{[^}]*touch-action:pan-x pan-y/, 'chụm hai ngón hay chạm đúp ở đâu cũng không được phóng to khung hình');
+  assert.doesNotMatch(html, /user-scalable\s*=\s*no|maximum-scale\s*=\s*1\b/i, 'viewport không được cấm phóng to (WCAG 1.4.4)');
+  assert.doesNotMatch(CSS, /html,body\{[^}]*touch-action:pan-x pan-y/, 'không được khoá touch-action toàn cục trên html,body (WCAG 1.4.4)');
   assert.match(CSS, /@media\(pointer:coarse\)\{[^\n]*font-size:16px/, 'mọi thiết bị cảm ứng phải giữ ô nhập >= 16px để Safari không tự phóng to');
-  assert.match(CSS, /@media\(pointer:coarse\)\{[^\n]*min-height:44px/, 'nút chính trên cảm ứng phải đạt vùng chạm tối thiểu 44px');
+  assert.match(CSS, /@media\(pointer:coarse\)\{[^\n]*#unsure,#stop,#fresh \.main,#fresh \.quiet\{[^}]*min-height:44px/, 'các nút #unsure, #stop, #fresh .main, #fresh .quiet trên cảm ứng phải đạt min-height:44px');
+  assert.doesNotMatch(CSS, /@media\(pointer:coarse\)\{[^\n]*#unsure,#stop,#fresh \.main,#fresh \.quiet\{[^}]*min-height:34px/, 'không được hạ vùng chạm các nút cảm ứng xuống 34px');
+  assert.match(CSS, /\.num-wrap:focus-within\{[^}]*outline:2px solid var\(--focus\)/, '.num-wrap:focus-within phải hiện viền tiêu điểm rõ ở chế độ thường');
+  assert.match(CSS, /@media\(forced-colors:active\)\{[^\n]*\.num-wrap:focus-within\{[^}]*outline:2px solid Highlight/, '.num-wrap:focus-within phải giữ viền tiêu điểm tương phản ở forced-colors:active');
+  assert.match(html, /<canvas id="lv-chart"[^>]*tabindex="0"[^>]*role="application"[^>]*aria-label="[^"]+"[^>]*aria-describedby="lv-chart-desc"/, '#lv-chart phải có aria-label và aria-describedby tĩnh');
+  assert.match(html, /id="lv-chart-desc"[^>]*class="sr-only"/, 'phải có văn bản mô tả tĩnh #lv-chart-desc cho #lv-chart');
   assert.match(CSS, /touch-action:manipulation/, 'phải chặn trễ và phóng to chạm đúp bằng touch-action:manipulation');
   assert.match(CSS, /overscroll-behavior-y:contain/, 'phải giữ cuộn gọn không kéo giật toàn trang');
   assert.match(CSS, /#hits li\{[^}]*content-visibility:auto/, 'danh sách kết quả phải cô lập vẽ bằng content-visibility:auto');
 
-  const prevDoc = globalThis.document;
-  /** @type {Record<string, Array<(e: unknown) => void>>} */
-  const handlers = {};
-  globalThis.document = /** @type {Document} */ (/** @type {unknown} */ ({
-    addEventListener(type, fn) { (handlers[type] ??= []).push(fn); },
-  }));
-  try {
-    const { lockMobileZoom } = await import('../web/js/ui/dom.js?zoom-test=1');
-    lockMobileZoom();
-    lockMobileZoom(); // gọi lặp không gắn trùng bộ nghe
-    assert.equal(handlers.gesturestart?.length, 1);
-    assert.equal(handlers.touchmove?.length, 1);
+  const domMod = await import('../web/js/ui/dom.js');
+  assert.equal('lockMobileZoom' in domMod, false, 'dom.js không được còn hàm lockMobileZoom toàn cục');
+  const mainSrc = file('js/main.js');
+  assert.doesNotMatch(mainSrc, /lockMobileZoom/, 'main.js không được gọi lockMobileZoom toàn cục');
 
-    let gPrevented = false;
-    handlers.gesturestart[0]({ cancelable: true, preventDefault() { gPrevented = true; } });
-    assert.equal(gPrevented, true, 'gesturestart trên Safari phải bị chặn');
+  // Kiểm chứng khoá chụm cục bộ chỉ gắn trên phần tử <canvas> trong steer.js và #loupe trong editor.js.
+  const { steer } = await import('../web/js/ui/steer.js');
+  const prevWin = globalThis.window;
+  const handlers = {};
+  const fakeCanvas = {
+    clientWidth: 320,
+    closest(sel) { return sel === 'canvas' ? fakeCanvas : null; },
+    getBoundingClientRect: () => ({ left: 0, width: 320, height: 200 }),
+    addEventListener(type, fn) { (handlers[type] ??= []).push(fn); },
+    setPointerCapture() {},
+  };
+  globalThis.window = { addEventListener() {}, removeEventListener() {} };
+  const ac = new AbortController();
+  try {
+    const view = { from: 0, to: 100, left: 0, vis: 40, part: 0.4, turn: 0, width: 320, pan: () => true, zoom: () => {}, jump: () => {}, toggle: () => false };
+    steer(fakeCanvas, view, { foot: 24, paint: () => {}, signal: ac.signal });
+    assert.equal(handlers.gesturestart?.length, 1, 'steer phải gắn gesturestart cục bộ trên canvas');
+    assert.equal(handlers.touchmove?.length, 1, 'steer phải gắn touchmove cục bộ trên canvas');
+
+    let gPrev = false;
+    handlers.gesturestart[0]({ target: fakeCanvas, cancelable: true, preventDefault() { gPrev = true; } });
+    assert.equal(gPrev, true, 'gesturestart trên canvas phải bị chặn');
 
     let oneFinger = false;
-    handlers.touchmove[0]({ touches: [{}], cancelable: true, preventDefault() { oneFinger = true; } });
-    assert.equal(oneFinger, false, 'cuộn 1 ngón bình thường không được bị chặn');
+    handlers.touchmove[0]({ target: fakeCanvas, touches: [{}], cancelable: true, preventDefault() { oneFinger = true; } });
+    assert.equal(oneFinger, false, 'cuộn 1 ngón trên canvas không bị chặn bởi bộ lọc chụm');
 
     let twoFinger = false;
-    handlers.touchmove[0]({ touches: [{}, {}], cancelable: true, preventDefault() { twoFinger = true; } });
-    assert.equal(twoFinger, true, 'chụm 2 ngón phóng to màn hình phải bị chặn');
+    handlers.touchmove[0]({ target: fakeCanvas, touches: [{}, {}], cancelable: true, preventDefault() { twoFinger = true; } });
+    assert.equal(twoFinger, true, 'chụm 2 ngón trên canvas phải bị chặn cục bộ');
+    ac.abort();
   } finally {
-    globalThis.document = prevDoc;
+    globalThis.window = prevWin;
   }
+  assert.match(file('js/ui/editor.js'), /gesturestart/, 'editor.js phải khoá cử chỉ chụm cục bộ trên #loupe');
 });
 
 test('thông báo có bản mới (#fresh) nằm ngoài màn chính (#view-match) trong vùng landmark riêng để hiện cả ở màn đăng nhập', () => {

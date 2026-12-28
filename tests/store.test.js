@@ -664,12 +664,21 @@ test('danh mục hỏng hay thiếu: nói rõ bằng tiếng Việt, không mở
   how = body => new Response(body); files = {};
   const wrongs = { 'trang báo lỗi thay cho danh mục': '<html>404</html>', 'rỗng': '', 'chữ null': 'null', 'thiếu đồng': { ...t(), assets: {} }, 'đồng trống': { ...t(), assets: { BTC: {} } }, 'thiếu khung': edit((x, m) => { m.assets.BTC.tf = { '2h': x }; }),
     'thiếu một khối': edit(x => { x.blocks.pop(); }), 'số nến lẻ': edit(x => { x.count = 900.5; }), 'giá đóng bằng 0': edit(x => { x.close = 0; }), 'tệp trỏ ra ngoài': edit(x => { x.blocks[0].file = '//la.example/x.bin'; }), 'mã băm lạ': edit(x => { x.blocks[1].hash = 'zz'; }), 'tên đồng là một đoạn HTML': edit((_, m) => { m.assets['<img src=x onerror=alert(1)>'] = m.assets.BTC; }), 'tên đồng trùng tên có sẵn của JavaScript': edit((_, m) => { m.assets.constructor = m.assets.BTC; }), 'tên khung lạ': edit((x, m) => { m.assets.BTC.tf['1h<script>'] = x; }), 'thiếu cỡ khối': edit((_, m) => { delete m.block; }),
-    'thiếu format': edit((_, m) => { delete m.format; }), 'idle âm': edit(x => { x.idle = -1; }), 'idle lớn hơn count': edit(x => { x.idle = x.count + 1; }), 'end sai': edit(x => { x.end += 1; }), 'trùng tên tệp khối': edit(x => { x.blocks[1].file = x.blocks[0].file; }), 'step bằng 0 ở 1h': edit(x => { x.step = 0; }), 'step khác 0 ở 1M': edit((x, m) => { m.assets.BTC.tf['1M'] = { ...x }; }), 'seam ở đồng khác BTC': edit((x, m) => { m.assets.ETH = { digits: 2, tf: { '1h': { ...x, binanceFrom: 1, seam: [10, 12, 9, 11], blocks: x.blocks.map(b => ({ ...b, file: b.file.replace('btc/', 'eth/') })) } } }; }) };
+    'thiếu format': edit((_, m) => { delete m.format; }), 'idle âm': edit(x => { x.idle = -1; }), 'idle lớn hơn count': edit(x => { x.idle = x.count + 1; }), 'end sai': edit(x => { x.end += 1; }), 'trùng tên tệp khối': edit(x => { x.blocks[1].file = x.blocks[0].file; }), 'step bằng 0 ở 1h': edit(x => { x.step = 0; }), 'step khác 0 ở 1M': edit((x, m) => { m.assets.BTC.tf['1M'] = { ...x }; }), 'seam khi binanceFrom bằng 0': edit((x, m) => { m.assets.ETH = { digits: 2, tf: { '1h': { ...x, binanceFrom: 0, seam: [10, 12, 9, 11], blocks: x.blocks.map(b => ({ ...b, file: b.file.replace('btc/', 'eth/') })) } } }; }) };
   for (const [what, m] of Object.entries(wrongs)) {
     const text = typeof m === 'string' ? m : JSON.stringify(m);
     how = body => new Response(typeof body === 'string' ? text : body); menu = {};
     await assert.rejects(open(), /^Error: Danh mục dữ liệu nến không hợp lệ/, what);
   }
+  // seam không còn gán cứng cho BTC: đồng khác BTC có binanceFrom > 0 vẫn hợp lệ; trường JSON thừa ngoài lược đồ phát cảnh báo vào journal.js.
+  const withSeamAndExtra = edit((x, m) => {
+    m.extraRoot = 1;
+    m.assets.ETH = { digits: 2, extraAsset: true, tf: { '1h': { ...x, binanceFrom: 1, seam: [10, 12, 9, 11], blocks: x.blocks.map(b => ({ ...b, file: b.file.replace('btc/', 'eth/') })) } } };
+  });
+  how = body => new Response(typeof body === 'string' ? JSON.stringify(withSeamAndExtra) : body); menu = {};
+  const opened = await open();
+  assert.ok(opened.ETH, 'seam trên đồng khác BTC có binanceFrom > 0 phải được chấp nhận');
+  assert.ok(notes().some(l => l.bad && l.text.includes('extraRoot')), 'trường JSON thừa ngoài lược đồ phải ghi cảnh báo vào journal.js');
   how = body => new Response(body); menu = manifest; await open();
 });
 
@@ -933,25 +942,37 @@ test('tầng mạng và lưu trữ cục bộ: huỷ luồng đọc an toàn, t�
     Response.prototype.arrayBuffer = origArrBuf;
   }
 
-  // 3. prefs.set(): bỏ qua undefined và không đầu độc cache khi localStorage báo hết chỗ tạm thời.
+  // 3. prefs.set(): mặc định fail-closed khi chưa unlock; sau khi unlock bỏ qua undefined và không đầu độc cache khi localStorage báo hết chỗ tạm thời.
   const prevStorage = globalThis.localStorage;
   const saved = new Map();
   let failOnce = true;
   try {
     globalThis.localStorage = {
+      get length() { return saved.size; },
+      key: i => [...saved.keys()][i] ?? null,
       getItem: k => saved.get(k) ?? null,
+      removeItem: k => { saved.delete(k); },
       setItem: (k, v) => {
         if (failOnce) { failOnce = false; throw new DOMException('Quota exceeded', 'QuotaExceededError'); }
         saved.set(k, String(v));
       },
     };
+    prefs.lock();
+    prefs.set('test_locked', 99);
+    assert.equal(saved.size, 0, 'khi chưa mở khoá (fail-closed) không được ghi bản rõ xuống localStorage');
+    const key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+    await prefs.unlock(key);
     prefs.set('test_undef', undefined);
+    await prefs.flush();
     assert.equal(saved.size, 0, 'undefined không được ghi thành chuỗi "undefined"');
     prefs.set('test_retry', 42);
+    await prefs.flush();
     assert.equal(saved.has('nen.test_retry'), false, 'lần đầu lỗi quota chưa ghi được');
     prefs.set('test_retry', 42);
-    assert.equal(saved.get('nen.test_retry'), '42', 'lần sau cùng giá trị phải thử ghi lại và thành công');
+    await prefs.flush();
+    assert.ok(saved.get('nen.test_retry')?.startsWith('v1:'), 'lần sau cùng giá trị phải thử ghi mã hoá lại và thành công');
   } finally {
+    prefs.lock();
     globalThis.localStorage = prevStorage;
   }
 

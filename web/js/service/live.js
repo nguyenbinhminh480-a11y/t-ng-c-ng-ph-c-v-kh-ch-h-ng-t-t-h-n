@@ -2,7 +2,7 @@
 import { PAGE, klines, now, rest, resting, slowDown, slowed, sync } from '../io/binance.js';
 import { hidden, onWake } from '../io/page.js';
 import { alone, hear, say } from '../io/tabs.js';
-import { ErrorCode, MAX_GAP, OHLC, isErrorCode } from '../core/candles.js';
+import { ErrorCode, MAX_GAP, OHLC, UserError, isErrorCode } from '../core/candles.js';
 import { oops } from './journal.js';
 
 const { OPEN, HIGH, LOW, CLOSE, STRIDE } = OHLC;
@@ -27,7 +27,7 @@ function bridge(store, tf, rows, next, bridged) {
   const start = store.slot(tf, tail.t) + 1;
   const end = store.slot(tf, next.t);
   const gap = Math.max(0, end - start);
-  if (bridged + gap > MAX_GAP) throw new Error('Khoảng trống dữ liệu từ Binance quá lớn');
+  if (bridged + gap > MAX_GAP) throw new UserError('Khoảng trống dữ liệu từ Binance quá lớn');
   const c = tail.px[CLOSE];
   for (let i = start; i < end; i++) {
     rows.push({ t: store.timeOf(tf, i), closed: true, idle: 1, px: [c, c, c, c] });

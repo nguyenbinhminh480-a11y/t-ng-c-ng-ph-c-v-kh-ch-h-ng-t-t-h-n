@@ -1,10 +1,10 @@
 // Đọc tệp nến (phần nén ở tools/codec.mjs; đổi bên này thì phải đổi cả bên kia).
-import { MOST, sane } from './candles.js';
+import { MOST, UserError, sane } from './candles.js';
 const clz = Math.clz32;
 export const HEAD = 6, SLOTS = 1024, LOW = 32768, LEVELS = 120, CAP = 2 ** 22 - 1, GROUPS = 5;
 const MAX_CANDLES = 1 << 22; // chặn header giả đặt n hàng tỉ gây tràn RAM trước khi giải mã
 /** @returns {never} */
-const bad = () => { throw new Error('Tệp nến bị hỏng'); };
+const bad = () => { throw new UserError('Tệp nến bị hỏng'); };
 /** @param {number} v */
 export const level = v => { const k = 29 - clz(v | 4); return (k << 2) + (v >> k); };
 /** @param {number} t */
@@ -64,7 +64,7 @@ const loose = bits => (bits >> 5) + 2;
 export const count = words => words[2] ?? 0;
 
 /** @param {ArrayBuffer | ArrayBufferView} buf @param {string} [hash] */
-export function decode(buf, hash) { const words = check(buf, hash); if (!words) throw new Error('Tệp nến bị hỏng'); return unpack(words); }
+export function decode(buf, hash) { const words = check(buf, hash); if (!words) throw new UserError('Tệp nến bị hỏng'); return unpack(words); }
 
 /** @param {I32} words @returns {CodecHeader} */
 export function header(words) {
@@ -138,7 +138,7 @@ export function header(words) {
     if (!tables.length || !steps.length || steps[0]?.at !== 0 || (map[0] ?? -1) < 0) bad();
     for (let k = 0; k < steps.length; k++) {
       const s = steps[k];
-      if (!s) throw new Error('Tệp nến bị hỏng');
+      if (!s) throw new UserError('Tệp nến bị hỏng');
       const end = steps[k + 1]?.at ?? live;
       if (s.at >= end || end > live) bad();
       s.end = end;

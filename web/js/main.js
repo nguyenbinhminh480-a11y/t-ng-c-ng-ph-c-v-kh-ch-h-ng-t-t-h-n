@@ -1,14 +1,14 @@
-// Điểm vào: dựng cổng đăng nhập, khoá phóng to di động, tải trước nền và mở giao diện chính sau xác thực.
+// Điểm vào: dựng cổng đăng nhập, tải trước nền và mở giao diện chính sau xác thực.
 import * as edition from './io/edition.js';
 import { hidden, thrifty } from './io/page.js';
 import * as prefs from './io/prefs.js';
-import { script } from './io/trust.js';
+import { getPolicyError, script } from './io/trust.js';
 import { AuthService } from './service/auth.js';
 import { oops } from './service/journal.js';
 import { AuthGate } from './ui/auth-gate.js';
-import { lockMobileZoom } from './ui/dom.js';
 
-lockMobileZoom();
+const trustErr = getPolicyError();
+if (trustErr) oops(trustErr, 'chính sách Trusted Types');
 
 const worker = { url: script('js/worker.js'), here: async () => (await import('./service/jobs.js')).run };
 const dataUrl = new URL('../data/', import.meta.url);

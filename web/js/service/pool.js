@@ -44,14 +44,21 @@ export class Pool {
   /** @param {{ jobs: number, missed: number }} s @param {unknown} data */
   #onMessage(s, data) {
     s.missed = 0;
-    const msg = /** @type {{ id?: number, ok?: unknown, error?: string, name?: string, code?: string }} */ (data);
+    const msg = /** @type {{ id?: number, ok?: unknown, error?: string, name?: string, code?: string, userFacing?: boolean }} */ (data);
     const id = msg.id;
     const job = id !== undefined ? this.wait.get(id) : undefined;
     if (!job || id === undefined) return;
     this.wait.delete(id);
     s.jobs--;
-    if (msg.error) job.reject(Object.assign(new Error(msg.error), { name: msg.name ?? 'Error', code: msg.code }));
-    else job.resolve(msg.ok);
+    if (msg.error) {
+      /** @type {CodedError} */
+      const err = Object.assign(new Error(msg.error), {
+        name: msg.name ?? 'Error',
+        code: msg.code,
+        ...(msg.userFacing === true ? { userFacing: true } : {}),
+      });
+      job.reject(err);
+    } else job.resolve(msg.ok);
     this.#pump();
   }
 

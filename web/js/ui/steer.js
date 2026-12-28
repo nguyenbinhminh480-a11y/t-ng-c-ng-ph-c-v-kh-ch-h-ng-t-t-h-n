@@ -86,8 +86,14 @@ export function steer(el, view, { foot, paint, ends = false, signal }) {
       if (changed) soon();
     });
   }, opt);
-  // Vuốt ngang và chụm là của hình, phải nói cho trình duyệt biết. Không thì Chrome tưởng trang đang trôi theo đà, và lần chạm kế tiếp vào bất cứ nút nào cũng bị coi là chạm để dừng đà.
-  el.addEventListener('touchmove', e => { if (fingers.size > 1 || [...fingers.values()].some(f => f.moved)) e.preventDefault(); }, active);
+  // Vuốt ngang và chụm là của hình, chỉ khoá cục bộ trên canvas để không chặn phóng to toàn trang (WCAG 1.4.4).
+  el.addEventListener('touchmove', e => {
+    if (!under(e)) return;
+    if (((e.touches?.length ?? 0) > 1 || fingers.size > 1 || [...fingers.values()].some(f => f.moved)) && e.cancelable !== false) e.preventDefault();
+  }, active);
+  /** @param {Event} e */
+  const stopPinch = e => { if (under(e) && e.cancelable !== false) e.preventDefault(); };
+  for (const ev of ['gesturestart', 'gesturechange', 'gestureend']) el.addEventListener(ev, stopPinch, active);
 
   /** Chạm tại chỗ. -> có làm hình đổi không @param {Finger} at @param {number} now @param {boolean} low @param {number} width */
   function tap({ x, y }, now, low, width) {

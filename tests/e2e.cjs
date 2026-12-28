@@ -232,6 +232,25 @@ const tests = {
   async 'máy tính: chỉ dùng bàn phím vẫn sửa nến, khoanh vùng, chỉ màu và xem từng nến được'(br) {
     const p = await open(br, 'banphim', { viewport: { width: 1360, height: 860 } }), key = async (k, times = 1) => { while (times--) await p.keyboard.press(k); }, count = async () => +(await text(p, '#read-count')).match(/\d+/)[0];
     const ready = () => p.waitForFunction(() => document.getElementById('shot-wait').hidden), here = sel => p.evaluate(s => document.activeElement.matches(s), sel);
+    // Kiểm chứng .num-wrap:focus-within luôn hiển thị viền tiêu điểm rõ ở cả chế độ thường lẫn forced-colors:active.
+    await p.focus('#lv-len');
+    const normalOutline = await p.$eval('#lv-len', el => {
+      const s = getComputedStyle(el.closest('.num-wrap'));
+      return { style: s.outlineStyle, width: Number.parseFloat(s.outlineWidth) };
+    });
+    assert.equal(normalOutline.style, 'solid', '.num-wrap:focus-within phải hiện viền tiêu điểm solid ở chế độ thường');
+    assert.ok(normalOutline.width >= 2, `.num-wrap:focus-within phải rộng >= 2px, đo được ${normalOutline.width}`);
+    await p.emulateMedia({ forcedColors: 'active' });
+    try {
+      const forcedOutline = await p.$eval('#lv-len', el => {
+        const s = getComputedStyle(el.closest('.num-wrap'));
+        return { style: s.outlineStyle, width: Number.parseFloat(s.outlineWidth) };
+      });
+      assert.equal(forcedOutline.style, 'solid', '.num-wrap:focus-within phải giữ viền tiêu điểm solid ở forced-colors:active');
+      assert.ok(forcedOutline.width >= 2, `.num-wrap:focus-within ở forced-colors:active phải rộng >= 2px, đo được ${forcedOutline.width}`);
+    } finally {
+      await p.emulateMedia({ forcedColors: 'none' });
+    }
     await openScan(p);
     // Luôn thấy mình đang đứng ở đâu, và bấm xong vẫn đứng ở đó.
     await p.focus('#file'); await key('Tab'); await key('Shift+Tab'); assert.equal(await p.$eval('label[for=file]', b => getComputedStyle(b).outlineStyle), 'solid', 'viền phải ở nút Chọn ảnh');

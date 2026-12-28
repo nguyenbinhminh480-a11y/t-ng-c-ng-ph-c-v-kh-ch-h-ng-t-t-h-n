@@ -146,21 +146,47 @@ export class AuthGate {
     if (typeof MutationObserver !== 'function') return;
     const gate = $('auth-gate');
     const main = $('view-match');
-    const obs = new MutationObserver(() => {
+    const gateClass = gate.className ?? '';
+    const mainClass = main.className ?? '';
+    const obs = new MutationObserver(records => {
       if (this.#auth.signedIn) return;
       if (!main.hidden) hide(main, true);
       if (gate.hidden) hide(gate, false);
       if (main.style.display) main.style.display = '';
       if (gate.style.display === 'none') gate.style.display = '';
+      if (main.className !== mainClass) main.className = mainClass;
+      if (gate.className !== gateClass) gate.className = gateClass;
+      for (const rec of records ?? []) {
+        if (rec.type !== 'childList') continue;
+        for (const node of rec.addedNodes ?? []) {
+          const el = /** @type {{ tagName?: unknown, remove?: () => void } | null} */ (/** @type {unknown} */ (node));
+          if (typeof el?.tagName === 'string' && el.tagName.toUpperCase() === 'STYLE') {
+            el.remove?.();
+          }
+        }
+      }
     });
-    const opts = { attributes: true, attributeFilter: ['hidden', 'style'] };
-    try { obs.observe(gate, opts); obs.observe(main, opts); } catch { /* DOM kiểm thử tối giản */ }
+    const attrOpts = { attributes: true, attributeFilter: ['hidden', 'style', 'class'] };
+    const childOpts = { childList: true };
+    try {
+      obs.observe(gate, attrOpts);
+      obs.observe(main, attrOpts);
+      if (document.head) obs.observe(document.head, childOpts);
+      if (document.documentElement) obs.observe(document.documentElement, childOpts);
+    } catch { /* DOM kiểm thử tối giản */ }
   }
 
   #bindPageHide() {
+    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+      // Trên di động, xả sớm các lượt crypto.subtle.encrypt khi tab chuyển ẩn để tránh bị ngắt lúc pagehide.
+      document.addEventListener('visibilitychange', () => {
+        if ((document.hidden || document.visibilityState === 'hidden') && this.#auth.signedIn) void this.#auth.flushPrefs?.();
+      });
+    }
     if (typeof addEventListener !== 'function') return;
     addEventListener('pagehide', () => {
       if (!this.#auth.signedIn) return;
+      void this.#auth.flushPrefs?.();
       scrubCanvases();
       void this.#auth.signOut('manual', false);
     });
@@ -185,7 +211,8 @@ export class AuthGate {
     /** @type {HTMLInputElement} */ ($('auth-user')).focus();
   }
 
-  #showUnlocked() {
+  /** @param {string} [warning] */
+  #showUnlocked(warning) {
     this.#lastActivity = -Infinity;
     this.#stopCountdown();
     this.#countdownShown = false;
@@ -201,6 +228,10 @@ export class AuthGate {
     hide($('view-match'), false);
     put($('sec-user'), this.#auth.username);
     this.#onUnlock();
+    if (warning) {
+      const box = document.getElementById('error');
+      if (box) { put(box, warning); hide(box, false); }
+    }
     for (const resolve of this.#waiters.splice(0)) resolve();
   }
 
@@ -231,7 +262,7 @@ export class AuthGate {
     hide($('auth-msg'), true);
     try {
       const res = await this.#auth.signIn(userIn.value, passIn.value);
-      if (res.ok) { this.#showUnlocked(); return; }
+      if (res.ok) { this.#showUnlocked(res.warning); return; }
       passIn.value = '';
       attr(userIn, 'aria-invalid', true);
       attr(passIn, 'aria-invalid', true);

@@ -5,7 +5,7 @@ import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promis
 import os from 'node:os';
 import path from 'node:path';
 import { gunzipSync } from 'node:zlib';
-import { createRateLimiter, createStaticServer, parsePort } from '../tools/serve.mjs';
+import { DEFAULT_RATE_LIMIT, HTTP_CSP, MAX_PACKED_ENTRIES, createPacker, createRateLimiter, createStaticServer, parsePort } from '../tools/serve.mjs';
 import { CSP } from '../tools/stamp.mjs';
 
 function request(port, reqPath, method = 'GET', headers = {}) {
@@ -172,7 +172,12 @@ test('máy chủ tĩnh đặt timeout, cache-control bất biến và tùy chọ
 
     const withCsp = await request(hPort, '/');
     assert.equal(withCsp.status, 200);
-    assert.equal(withCsp.headers['content-security-policy'], CSP);
+    assert.equal(withCsp.headers['content-security-policy'], HTTP_CSP);
+    assert.match(HTTP_CSP, /frame-ancestors 'none'/, 'HTTP CSP của serve.mjs phải có frame-ancestors none');
+    assert.doesNotMatch(CSP, /frame-ancestors/, 'thẻ <meta> CSP trong stamp.mjs không được chứa frame-ancestors');
+    assert.equal(withCsp.headers['x-frame-options'], 'DENY');
+    assert.equal(html.headers['x-frame-options'], 'DENY');
+    assert.ok(DEFAULT_RATE_LIMIT.max < 2_000 && DEFAULT_RATE_LIMIT.max >= 500, `ngưỡng mặc định phải hạ xuống khỏi 2000 nhưng vẫn đủ tải trọn kho (${DEFAULT_RATE_LIMIT.max})`);
   } finally {
     plain.closeAllConnections?.();
     hardened.closeAllConnections?.();
@@ -322,14 +327,15 @@ test('máy chủ tĩnh chặn AI crawler trái phép, đường dẫn dò, trả
     const okHome = await send(port, '/', { 'user-agent': 'Mozilla/5.0' });
     assert.equal(okHome.status, 200);
     assert.equal(okHome.headers['x-robots-tag'], 'noindex, nofollow, noarchive, noai, noimageai');
-    assert.equal(okHome.headers['x-frame-options'], undefined);
+    assert.equal(okHome.headers['x-frame-options'], 'DENY');
+    assert.equal(okHome.headers['content-security-policy'], HTTP_CSP);
     assert.equal(okHome.headers['cross-origin-opener-policy'], 'same-origin');
     assert.equal(okHome.headers['cross-origin-resource-policy'], 'same-origin');
     assert.equal(okHome.headers['x-permitted-cross-domain-policies'], 'none');
 
     const devHome = await send(devPort, '/');
     assert.equal(devHome.status, 200);
-    assert.equal(devHome.headers['x-frame-options'], undefined, 'không ép X-Frame-Options để giữ đúng hợp đồng nhúng của dự án');
+    assert.equal(devHome.headers['x-frame-options'], 'DENY');
 
     const robots = await send(port, '/robots.txt');
     assert.equal(robots.status, 200);
@@ -525,6 +531,35 @@ test('createRateLimiter dọn mục hết hạn trước, làm mới tại chỗ
   assert.equal(fullBlocked('X2'), 9, 'X2 mới hơn phải còn bị chặn khi bảng bị tràn bởi toàn IP bị chặn');
   assert.equal(fullBlocked('X1'), 0, 'X1 cũ nhất đã bị loại để giữ trần bộ nhớ maxBuckets=2');
 });
+
+test('createPacker giới hạn trần số mục bộ nhớ đệm nén (LRU) và chặn maxEntries không hợp lệ', async () => {
+  assert.ok(Number.isSafeInteger(MAX_PACKED_ENTRIES) && MAX_PACKED_ENTRIES > 0);
+  assert.throws(() => createPacker(0), RangeError);
+  assert.throws(() => createPacker(-1), RangeError);
+  assert.throws(() => createPacker(1.5), RangeError);
+
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'soi-nen-pack-'));
+  try {
+    const f1 = path.join(dir, 'a.js'), f2 = path.join(dir, 'b.js'), f3 = path.join(dir, 'c.js');
+    await writeFile(f1, 'const a = 1;');
+    await writeFile(f2, 'const b = 2;');
+    await writeFile(f3, 'const c = 3;');
+    const pack = createPacker(2);
+    const b1 = await pack(f1, 't1');
+    const b2 = await pack(f2, 't2');
+    // Chạm lại f1 để f2 trở thành mục cũ nhất, sau đó chèn f3 sẽ đẩy f2 ra khỏi đệm.
+    assert.equal(await pack(f1, 't1'), b1);
+    await pack(f3, 't3');
+    // Sửa nội dung f2 trên đĩa với cùng tag giả lập: nếu f2 đã bị đẩy khỏi đệm thì pack(f2, 't2') phải đọc lại nội dung mới.
+    await writeFile(f2, 'const b = 999;');
+    const b2Fresh = await pack(f2, 't2');
+    assert.notEqual(b2Fresh, b2);
+    assert.equal(gunzipSync(b2Fresh).toString('utf8'), 'const b = 999;');
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 
 
 

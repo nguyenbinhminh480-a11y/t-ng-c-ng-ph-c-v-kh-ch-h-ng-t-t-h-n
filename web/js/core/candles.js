@@ -24,10 +24,33 @@ export function errorCode(err) {
 /** @param {unknown} err @param {string} code */
 export const isErrorCode = (err, code) => errorCode(err) === code;
 
+/** Lỗi có thông điệp viết sẵn cho người dùng đọc (thay thế cách đoán bằng regex tiếng Việt). */
+export class UserError extends Error {
+  /** @type {boolean} */
+  userFacing = true;
+  /** @type {string | undefined} */
+  code;
+  /** @type {number | undefined} */
+  status;
+
+  /** @param {string} message @param {{ code?: string | undefined, status?: number | undefined, cause?: unknown }} [opts] */
+  constructor(message, opts) {
+    super(message, opts && 'cause' in opts ? { cause: opts.cause } : undefined);
+    this.name = 'UserError';
+    if (opts?.code !== undefined) this.code = opts.code;
+    if (opts?.status !== undefined) this.status = opts.status;
+  }
+}
+
+/** @param {unknown} err @returns {err is Error & { userFacing: true }} */
+export function isUserFacing(err) {
+  return err instanceof Error && /** @type {CodedError} */ (err).userFacing === true && err.message.length > 0;
+}
+
 /** @param {string} message @param {string} code @param {unknown} [cause] @returns {CodedError} */
 export function codedError(message, code, cause) {
   const err = cause === undefined ? new Error(message) : new Error(message, { cause });
-  return Object.assign(err, { code });
+  return Object.assign(err, { code, userFacing: true });
 }
 
 /** Bốn giá hợp lệ thành một cây nến (viết xuôi để loại cả NaN).

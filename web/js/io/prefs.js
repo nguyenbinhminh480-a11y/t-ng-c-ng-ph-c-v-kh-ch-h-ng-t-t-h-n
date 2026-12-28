@@ -10,7 +10,7 @@ const PREFIX = 'nen.';
 /** @type {CryptoKey | null} */ let vaultKey = null;
 let sessionEpoch = 0;
 let writeEpoch = 0;
-let vaultRequired = false;
+let vaultRequired = true;
 
 function clearSession() {
   ++sessionEpoch;
@@ -38,20 +38,23 @@ function writeEncrypted(k, s, key, atSession, atWrite, atSeqs) {
   pending.add(tracked);
 }
 
-/** @param {CryptoKey} key */
-export async function unlock(key) {
+/** @param {CryptoKey} key @param {{ onCorrupt?: (key: string, storageKey: string) => void }} [opts]
+ * @returns {Promise<{ corrupt: string[] }>} */
+export async function unlock(key, opts = {}) {
   vaultRequired = true;
   clearSession();
   const atSession = sessionEpoch;
   while (pending.size > 0) {
     await Promise.all(pending);
-    if (atSession !== sessionEpoch) return;
+    if (atSession !== sessionEpoch) return { corrupt: [] };
   }
   const atWrite = writeEpoch;
   const mySeqs = seqs;
   vaultKey = key;
   /** @type {Array<[string, string]>} */
   const entries = [];
+  /** @type {string[]} */
+  const corrupt = [];
   try {
     for (let i = 0; i < localStorage.length; i++) {
       const full = localStorage.key(i);
@@ -71,7 +74,8 @@ export async function unlock(key) {
       const plain = await decryptText(key, full, raw);
       if (stale(k)) return;
       if (plain === null) {
-        try { localStorage.removeItem(full); } catch { /* bỏ qua */ }
+        corrupt.push(k);
+        opts.onCorrupt?.(k, full);
         return;
       }
       cache.set(k, plain);
@@ -86,9 +90,11 @@ export async function unlock(key) {
       writeEncrypted(k, normalized, key, atSession, atWrite, mySeqs);
     } catch {
       if (stale(k)) return;
-      try { localStorage.removeItem(full); } catch { /* bỏ qua */ }
+      corrupt.push(k);
+      opts.onCorrupt?.(k, full);
     }
   }));
+  return { corrupt };
 }
 
 export async function flush() {

@@ -1,4 +1,5 @@
 // Điểm vào của worker: nhận việc, trả kết quả. Việc gì, làm ra sao thì xem service/jobs.js.
+import { isUserFacing } from './core/candles.js';
 import { run, gifts } from './service/jobs.js';
 
 self.onmessage = async ({ data }) => {
@@ -10,6 +11,12 @@ self.onmessage = async ({ data }) => {
     self.postMessage({ id: req.id, ok }, xfer);
   } catch (e) {
     const err = typeof e === 'object' && e !== null ? /** @type {{ message?: unknown, name?: unknown, code?: unknown }} */ (e) : null;
-    self.postMessage({ id: req.id, error: (typeof err?.message === 'string' && err.message) || String(e), name: err?.name, code: err?.code });
+    self.postMessage({
+      id: req.id,
+      error: (typeof err?.message === 'string' && err.message) || String(e),
+      name: err?.name,
+      code: err?.code,
+      userFacing: isUserFacing(e),
+    });
   }
 };

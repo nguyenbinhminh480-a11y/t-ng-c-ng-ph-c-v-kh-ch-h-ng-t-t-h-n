@@ -24,7 +24,7 @@ Con số không nhúc nhích thì thay đổi đó vô ích, dù nghe hợp lý 
 5. **Xác nhận trên những ca chưa ai xem, so thẳng với bản gốc.** Ca quen tốt lên mà ca mới đứng yên là học tủ, coi như không ăn thua. Có ca đang đúng thành sai thì phải hiểu vì sao trước khi giữ.
    - Ảnh: `SO=HEAD SEED=59,60 node tests/bench/run.mjs 80` (1 phút) vẽ ảnh mới rồi cho cả hai bản mã đọc cùng những ảnh đó. Bộ 1 đến 58 đã xem rồi; dùng thêm bộ nào thì sửa số ở dòng này.
    - Ảnh kiểu lạ: `LA=1 SO=HEAD SEED=34,35 node tests/bench/run.mjs 96`, bộ 1 đến 33 đã xem rồi. Ảnh ít nến: `IT=1 SO=HEAD SEED=26,27 node tests/bench/run.mjs 96`, bộ 1 đến 25 đã xem rồi. Ảnh có hình kẻ: `VE=1 SO=HEAD SEED=11,12 node tests/bench/run.mjs 104`, bộ 1 đến 10 đã xem rồi.
-   - Tốc độ: `git worktree add --detach /tmp/goc HEAD && WEB=/tmp/goc/web node tests/bench/speed.cjs; git worktree remove /tmp/goc`
+   - Tốc độ: `git worktree add --detach ../minhno1-goc HEAD && WEB=../minhno1-goc/web node tests/bench/speed.cjs; git worktree remove ../minhno1-goc`
 6. **Bỏ thử từng phần của thay đổi.** Bỏ phần nào mà số không đổi thì xoá hẳn phần đó.
 7. **Tốt lên:** ghi mốc mới vào `tests/moc.json` và `README.md`, chạy `npm run check`, commit kèm số trước và sau.
    **Không tốt lên:** bỏ thay đổi, thêm một dòng kèm số đo vào mục "Đã thử, không ăn thua" của `docs/bai-hoc.md`.

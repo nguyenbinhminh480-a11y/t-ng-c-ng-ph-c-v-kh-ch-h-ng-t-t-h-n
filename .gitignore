@@ -1,5 +1,14 @@
 .cache/
 .ruff_cache/
+.playwright-cli/
+.venv/
+.env
+.env.local
+.DS_Store
+Thumbs.db
+*.tmp
+*.bak
+*.log
 node_modules/
 __pycache__/
 test-results/
@@ -7,3 +16,4 @@ dist/
 web/data/*/*.bin
 tests/bench/anh/
 tests/bench/khac/
+

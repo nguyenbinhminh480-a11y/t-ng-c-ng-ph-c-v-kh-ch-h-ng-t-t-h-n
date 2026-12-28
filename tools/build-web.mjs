@@ -9,10 +9,12 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { brotliCompressSync, constants as zlibConstants, gzipSync } from 'node:zlib';
 import * as esbuild from 'esbuild';
+import { validateAuthHexPair } from './make-auth.mjs';
 import { stamp } from './stamp.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const WEB_DIR = path.join(ROOT, 'web');
+const AUTH_CORE_FILE = path.join(WEB_DIR, 'js/core/auth.js');
 const DEFAULT_OUT = path.join(ROOT, 'dist');
 const SW_MARKER = "const FILES = {}, CSP = '';";
 
@@ -54,6 +56,43 @@ function assertPureBrowserMetafile(label, metafile, { allowCssUrlTokens = false 
       }
     }
   }
+}
+
+/** Đọc và kiểm định fail-closed cặp AUTH_SALT_HEX / AUTH_VERIFIER_HEX từ biến môi trường khi đóng gói sản xuất.
+ * Khi cả hai đều trống (chạy cục bộ/kiểm thử) thì trả null để giữ bộ giả lập trong web/js/core/auth.js.
+ * @param {Record<string, string | undefined>} [env] @returns {{ saltHex: string, verifierHex: string } | null} */
+export function resolveBuildAuth(env = process.env) {
+  const rawSalt = env['AUTH_SALT_HEX']?.trim() ?? '';
+  const rawVerifier = env['AUTH_VERIFIER_HEX']?.trim() ?? '';
+  if (!rawSalt && !rawVerifier) return null;
+  if (!rawSalt || !rawVerifier) {
+    throw new Error('Phải khai báo đồng thời cả AUTH_SALT_HEX và AUTH_VERIFIER_HEX (không chỉ một trong hai).');
+  }
+  return validateAuthHexPair(rawSalt, rawVerifier);
+}
+
+/** Tạo plugin esbuild thay đúng 2 hằng số xác thực trong web/js/core/auth.js khi đóng gói sản xuất.
+ * @param {{ saltHex: string, verifierHex: string }} pair @returns {esbuild.Plugin} */
+function createAuthInjectPlugin(pair) {
+  const target = path.resolve(AUTH_CORE_FILE);
+  return {
+    name: 'minhno1-auth-inject',
+    setup(build) {
+      build.onLoad({ filter: /[\\/]web[\\/]js[\\/]core[\\/]auth\.js$/ }, async args => {
+        if (path.resolve(args.path) !== target) return null;
+        const src = await readFile(args.path, 'utf8');
+        const saltRe = /export const AUTH_SALT_HEX = '[0-9a-f]+';/i;
+        const verRe = /export const AUTH_VERIFIER_HEX = '[0-9a-f]{64}';/i;
+        if (!saltRe.test(src) || !verRe.test(src)) {
+          throw new Error('web/js/core/auth.js không khớp mẫu hằng AUTH_SALT_HEX / AUTH_VERIFIER_HEX để bơm cấu hình sản xuất.');
+        }
+        const contents = src
+          .replace(saltRe, `export const AUTH_SALT_HEX = '${pair.saltHex}';`)
+          .replace(verRe, `export const AUTH_VERIFIER_HEX = '${pair.verifierHex}';`);
+        return { contents, loader: 'js', resolveDir: path.dirname(args.path) };
+      });
+    },
+  };
 }
 
 /** Đóng gói một mục JS bằng cấu hình sản xuất thống nhất (UTF-8, cắt debugger, tree-shaking, source map tách rời, 0 cảnh báo, 0 external/polyfill).
@@ -450,13 +489,14 @@ export function formatBudgetSummaryMarkdown(report) {
 }
 
 /** Đóng gói toàn bộ ứng dụng web vào thư mục đích.
- * @param {{ outDir?: string, stampOutput?: boolean, includeData?: boolean, summaryPath?: string | null }} [options]
+ * @param {{ outDir?: string, stampOutput?: boolean, includeData?: boolean, summaryPath?: string | null, env?: Record<string, string | undefined> }} [options]
  * @returns {Promise<BuildReport>} */
 export async function buildWeb(options = {}) {
   const outDir = path.resolve(options.outDir ?? DEFAULT_OUT);
   const stampOutput = options.stampOutput === true;
   const includeData = options.includeData !== false;
   const summaryPath = options.summaryPath ?? null;
+  const authOverride = resolveBuildAuth(options.env ?? process.env);
 
   await rm(outDir, { recursive: true, force: true });
   await mkdir(path.join(outDir, 'js'), { recursive: true });
@@ -480,6 +520,7 @@ export async function buildWeb(options = {}) {
       chunkNames: 'chunks/[name]-[hash]',
       format: 'esm',
       splitting: true,
+      ...(authOverride ? { plugins: [createAuthInjectPlugin(authOverride)] } : {}),
     }),
     // 2. Worker độc lập (ESM tự chứa hoàn toàn)
     buildJs('worker', {
