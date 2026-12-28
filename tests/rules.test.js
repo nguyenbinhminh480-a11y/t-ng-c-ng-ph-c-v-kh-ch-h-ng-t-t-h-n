@@ -100,7 +100,7 @@ test('quy trình trên GitHub: mã ngoài ghim đúng bản, quyền ghi chỉ c
   for (const f of flows) {
     const doc = text(f);
     assert.match(doc, /^permissions: \{ contents: read \}$/m, `${f}: mặc định chỉ được đọc`);
-    assert.doesNotMatch(doc, /pull_request_target|workflow_run|secrets\.|\$\{\{[^}]*(?:head_ref|\.title|\.body|\.message)/, `${f}: người ngoài mở PR là chen được lệnh vào`);
+    assert.doesNotMatch(doc, /pull_request_target|workflow_run\b|secrets\.|\$\{\{[^}]*(?:head_ref|\.title|\.body|\.message)/, `${f}: người ngoài mở PR là chen được lệnh vào`);
     assert.deepEqual(doc.split('\n').filter(l => /^\s+(?:- )?run:.*\$\{\{ *(?:inputs|vars|github\.event)/.test(l)), [], `${f}: chữ do người gõ vào thì đi qua env, không ghép thẳng vào lệnh`);
     for (const [, u] of doc.matchAll(/\buses: (.+)/g)) assert.match(u, /^(?:\.\/\.github\/workflows\/\w+\.yml|actions\/[\w-]+@[0-9a-f]{40} # v\d+)$/, `${f}: tên bản có thể bị trỏ sang mã khác, mã băm thì không`);
     for (const [cmd] of doc.matchAll(/\b(?:npm (?:ci|i|install)|pip install)\b.*/g)) assert.match(cmd, /^npm ci --ignore-scripts$|^pip install -r tools\/requirements\.txt$|^pip install(?: [\w-]+==[\d.]+)+$/, f);
