@@ -11,7 +11,8 @@ pub const CTX: usize = 14;
 pub const LEAD: usize = 16;
 pub const CAP: i32 = (1 << 22) - 1;
 pub const NEAR: f32 = 1e-4;
-pub const KIND_LEN: usize = 240;
+pub const LEVELS: usize = 120;
+pub const KIND_LEN: usize = 2 * LEVELS;
 pub const RUN_STRIDE: usize = 2 * TOP + 16;
 
 /// Mục bảng ký hiệu rANS: giá trị tối thiểu và số bit lẻ.
@@ -121,24 +122,97 @@ impl FftSize {
             Self::Large => 12.0 * 1e-6,
         }
     }
+
+    /// Ranh giới pha nạp nến thật (bội của 4, trong `0..=self.points()`) cho `load_chunk`.
+    ///
+    /// Mọi `k < active_quad_end` đều ứng với ít nhất một nến thật (`k < chunk_len`);
+    /// từ `active_quad_end..self.points()` chỉ đệm `0` và tuyệt đối không cộng con trỏ `px`:
+    ///
+    /// ```
+    /// use minhno1_kernel::types::FftSize;
+    /// assert_eq!(FftSize::Large.active_quad_end(0), 0);
+    /// assert_eq!(FftSize::Small.active_quad_end(5), 8);
+    /// assert_eq!(FftSize::Small.active_quad_end(2000), 1024);
+    /// ```
+    #[must_use]
+    pub const fn active_quad_end(self, chunk_len: usize) -> usize {
+        let limit = self.points();
+        let bounded = if chunk_len < limit { chunk_len } else { limit };
+        bounded.next_multiple_of(4)
+    }
 }
 
-/// Quy đổi đại lượng không âm sang bậc ngữ cảnh rANS (khớp `level()` trong `codec.js`).
+/// Quy đổi đại lượng không âm sang bậc ngữ cảnh rANS trong `[0, LEVELS)` (khớp `level()` trong `codec.js`).
+///
+/// Mọi đầu vào `u32` (kể cả giá trị `>= 0x8000_0000` khi chuyển từ số âm của tệp nến hỏng)
+/// đều bị chặn trần tại `LEVELS - 1` để không bao giờ đọc lấn nhóm bảng `map`:
+///
+/// ```
+/// use minhno1_kernel::types::{LEVELS, rank};
+/// assert_eq!(rank(0), 0);
+/// assert_eq!(rank(i32::MAX.cast_unsigned()), LEVELS - 1);
+/// assert_eq!(rank(u32::MAX), LEVELS - 1);
+/// ```
 #[must_use]
 pub const fn rank(value: u32) -> usize {
     let clamped = value | 4;
     let shift = 29_u32.saturating_sub(clamped.leading_zeros());
-    ((shift << 2) + (value >> shift)) as usize
+    let level = ((shift << 2) + (value >> shift)) as usize;
+    if level < LEVELS { level } else { LEVELS - 1 }
+}
+
+/// Ngưỡng sàn dương tối thiểu cho `dust()` (khớp `1e-30` trong `web/js/core/match.js`).
+pub const DUST_MIN: f32 = 1e-30;
+/// Mốc chính xác nguyên tuyệt đối `2^53` của `f64` trước khi cộng thêm sai số tổng dồn.
+pub const DUST_THRESHOLD: f64 = 9_007_199_254_740_992.0;
+
+/// Chuyển độ dài/chỉ số `i32` từ ranh giới FFI sang `usize` an toàn: giá trị âm trả về `0`
+/// (khớp hành vi vòng lặp `0` lượt của `scan.c`, tránh cuộn thành `~4e9` phần tử).
+///
+/// ```
+/// use minhno1_kernel::types::nonneg_usize;
+/// assert_eq!(nonneg_usize(-1), 0);
+/// assert_eq!(nonneg_usize(i32::MIN), 0);
+/// assert_eq!(nonneg_usize(0), 0);
+/// assert_eq!(nonneg_usize(128), 128);
+/// ```
+#[must_use]
+pub const fn nonneg_usize(value: i32) -> usize {
+    if value <= 0 {
+        0
+    } else {
+        value.cast_unsigned() as usize
+    }
+}
+
+/// Tính phần tỷ lệ `f64` của `dust()` khi `sum >= 2^53`; trả `None` nếu `sum < 2^53` hoặc `NaN`.
+///
+/// Nguồn chân lý duy nhất dùng chung giữa [`dust`] (host) và `simd::dust_wasm` (`wasm32`),
+/// bảo đảm `sample_len` âm không bao giờ tạo ngưỡng âm hay `0.0`.
+#[must_use]
+pub fn dust_scale(sum: f64, sample_len: i32) -> Option<f64> {
+    if sum >= DUST_THRESHOLD {
+        let clamped_len = sample_len.max(0);
+        Some(f64::from(clamped_len.saturating_add(3)) * 1.2e-10 * sum)
+    } else {
+        None
+    }
 }
 
 /// Chặn bụi sai số tổng dồn (khớp `dust()` trong `web/js/core/match.js`).
+///
+/// Luôn trả ngưỡng dương `>= DUST_MIN` kể cả khi `sample_len <= 0` hoặc `sum` là `NaN`:
+///
+/// ```
+/// use minhno1_kernel::types::{DUST_MIN, dust};
+/// assert_eq!(dust(f64::NAN, 20), DUST_MIN);
+/// assert!(dust(9_007_199_254_740_992.0, -3) >= DUST_MIN);
+/// ```
 #[must_use]
 pub fn dust(sum: f64, sample_len: i32) -> f32 {
-    if sum < 9_007_199_254_740_992.0 {
-        1e-30
-    } else {
-        let scale = f64::from(sample_len.saturating_add(3)) * 1.2e-10 * sum;
-        f64_to_f32_lossy(scale)
+    match dust_scale(sum, sample_len) {
+        Some(scale) => f64_to_f32_lossy(scale),
+        None => DUST_MIN,
     }
 }
 
@@ -244,13 +318,74 @@ mod tests {
     }
 
     #[test]
+    fn fft_size_active_quad_end_bounds_px_access() {
+        for fft in [FftSize::Small, FftSize::Large] {
+            let n = fft.points();
+            assert_eq!(fft.active_quad_end(0), 0);
+            assert_eq!(fft.active_quad_end(1), 4);
+            assert_eq!(fft.active_quad_end(2), 4);
+            assert_eq!(fft.active_quad_end(3), 4);
+            assert_eq!(fft.active_quad_end(4), 4);
+            assert_eq!(fft.active_quad_end(5), 8);
+            assert_eq!(fft.active_quad_end(n - 1), n);
+            assert_eq!(fft.active_quad_end(n), n);
+            assert_eq!(fft.active_quad_end(n + 1), n);
+            assert_eq!(fft.active_quad_end(usize::MAX), n);
+            for chunk_len in [0, 1, 2, 3, 4, 5, 7, 13, 255, 1023, 1024, 4095, 4096, 9999] {
+                let active_end = fft.active_quad_end(chunk_len);
+                assert_eq!(active_end % 4, 0);
+                assert!(active_end <= n);
+                if active_end > 0 {
+                    assert!(active_end - 4 < chunk_len.min(n));
+                }
+                assert!(active_end >= chunk_len.min(n));
+            }
+        }
+    }
+
+    #[test]
     fn rank_matches_codec_level_invariants() {
+        assert_eq!(LEVELS, 120);
+        assert_eq!(KIND_LEN, 2 * LEVELS);
         assert_eq!(rank(0), 0);
         assert_eq!(rank(4), 4);
         assert_eq!(rank(7), 7);
         assert_eq!(rank(8), 8);
         assert_eq!(rank(15), 11);
         assert_eq!(rank(16), 12);
+        assert_eq!(rank(0x4000_0000), 116);
+        assert_eq!(rank(0x7fff_ffff), LEVELS - 1);
+    }
+
+    #[test]
+    fn rank_stays_within_levels_for_full_u32_domain() {
+        let mut prev = 0;
+        for bit in 0..32_u32 {
+            let base = 1_u32 << bit;
+            for value in [base.saturating_sub(1), base, base.saturating_add(1)] {
+                let level = rank(value);
+                assert!(
+                    level < LEVELS,
+                    "rank(0x{value:08x}) = {level} vượt biên LEVELS={LEVELS}"
+                );
+                assert!(
+                    level >= prev || value < base,
+                    "rank phải đơn điệu không giảm tại 0x{value:08x}"
+                );
+            }
+            prev = rank(base);
+        }
+        for value in [
+            0x8000_0000_u32,
+            0xa000_0000_u32,
+            0xc000_0000_u32,
+            0xe000_0000_u32,
+            (-1_i32).cast_unsigned(),
+            i32::MIN.cast_unsigned(),
+            u32::MAX,
+        ] {
+            assert_eq!(rank(value), LEVELS - 1);
+        }
     }
 
     #[test]
@@ -299,5 +434,32 @@ mod tests {
             1e-30_f32.to_bits()
         );
         assert!(dust(9_007_199_254_740_992.0, 20) > 1.0);
+    }
+
+    #[test]
+    fn dust_never_returns_negative_zero_or_nan() {
+        for bad_len in [-3, -10, -1000, i32::MIN] {
+            let floor = dust(DUST_THRESHOLD, bad_len);
+            assert!(
+                floor.is_finite() && floor >= DUST_MIN,
+                "dust(2^53, {bad_len}) = {floor} phải dương >= 1e-30"
+            );
+            assert_eq!(floor.to_bits(), dust(DUST_THRESHOLD, 0).to_bits());
+        }
+        assert_eq!(dust(f64::NAN, 20).to_bits(), DUST_MIN.to_bits());
+        assert_eq!(dust_scale(f64::NAN, 20), None);
+        assert_eq!(dust_scale(DUST_THRESHOLD - 1.0, 20), None);
+        assert!(dust_scale(DUST_THRESHOLD, -5).is_some_and(|v| v > 1.0));
+    }
+
+    #[test]
+    fn nonneg_usize_clamps_negative_ffi_counts_to_zero() {
+        assert_eq!(nonneg_usize(i32::MIN), 0);
+        assert_eq!(nonneg_usize(-1024), 0);
+        assert_eq!(nonneg_usize(-1), 0);
+        assert_eq!(nonneg_usize(0), 0);
+        assert_eq!(nonneg_usize(1), 1);
+        assert_eq!(nonneg_usize(4096), 4096);
+        assert_eq!(nonneg_usize(i32::MAX), 2_147_483_647);
     }
 }

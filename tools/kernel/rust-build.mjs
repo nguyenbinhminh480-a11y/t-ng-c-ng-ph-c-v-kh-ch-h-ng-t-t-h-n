@@ -64,8 +64,16 @@ export function auditRustKernelSource(src, label = 'rust') {
     const line = lines[i] ?? '';
     const trimmed = line.trim();
     if (trimmed.startsWith('//') || !RUST_UNSAFE_BLOCK_RE.test(line)) continue;
-    const prevWindow = lines.slice(Math.max(0, i - 4), i + 1).join('\n');
-    if (!/\/\/\s*SAFETY:/.test(prevWindow)) {
+    let hasSafety = /\/\/\s*SAFETY:/.test(line);
+    for (let j = i - 1; !hasSafety && j >= Math.max(0, i - 4); j--) {
+      const prev = (lines[j] ?? '').trim();
+      if (/\/\/\s*SAFETY:/.test(prev)) {
+        hasSafety = true;
+        break;
+      }
+      if (prev.includes('}') || RUST_UNSAFE_BLOCK_RE.test(prev)) break;
+    }
+    if (!hasSafety) {
       throw new Error(`${label}:${i + 1} chứa khối unsafe nhưng thiếu chú thích // SAFETY: ngay trước đó.`);
     }
   }
@@ -133,11 +141,27 @@ export function assertNoRelaxedSimdWasm(bytes) {
   return { rawBytes: buf.length, simdMarkers };
 }
 
+/** Thu thập đệ quy mọi tệp `.rs` trong `dir` (trả về đường dẫn tương đối chuẩn POSIX đã sắp xếp).
+ * @param {string} dir @param {string} [prefix] @returns {string[]} */
+function collectRustFiles(dir, prefix = '') {
+  /** @type {string[]} */
+  const out = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
+    if (entry.isDirectory()) {
+      out.push(...collectRustFiles(path.join(dir, entry.name), rel));
+    } else if (entry.isFile() && entry.name.endsWith('.rs')) {
+      out.push(rel);
+    }
+  }
+  return out.sort();
+}
+
 /** Chạy kiểm định SAST đầy đủ lên toàn bộ tệp của crate `tools/kernel/rust/`.
  * @returns {{ files: number }} */
 export function auditRustCrate() {
   auditRustManifest(readFileSync(RUST_MANIFEST, 'utf8'));
-  const rsFiles = readdirSync(RUST_SRC_DIR).filter(f => f.endsWith('.rs')).sort();
+  const rsFiles = collectRustFiles(RUST_SRC_DIR);
   if (!rsFiles.includes('lib.rs') || !rsFiles.includes('types.rs')) {
     throw new Error('Crate Rust thiếu src/lib.rs hoặc src/types.rs.');
   }
@@ -180,7 +204,7 @@ function buildReleaseWasm(targetDir) {
 /** Kiểm định đầy đủ toolchain Rust Edition 2024: rustfmt, clippy (host + wasm32), cargo test/doc và tái lập từng byte WASM. */
 function checkRustBuild() {
   const audited = auditRustCrate();
-  const rsPaths = readdirSync(RUST_SRC_DIR).filter(f => f.endsWith('.rs')).map(f => path.join(RUST_SRC_DIR, f));
+  const rsPaths = collectRustFiles(RUST_SRC_DIR).map(f => path.join(RUST_SRC_DIR, f));
   const scratchRoot = resolveScratchRoot();
   mkdirSync(scratchRoot, { recursive: true });
   const dir = mkdtempSync(path.join(scratchRoot, 'rust-check-'));
