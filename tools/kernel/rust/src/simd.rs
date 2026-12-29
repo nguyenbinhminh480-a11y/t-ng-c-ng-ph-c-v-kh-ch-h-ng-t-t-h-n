@@ -5,7 +5,13 @@ use core::arch::wasm32::{
     i32x4_shuffle, v128,
 };
 
-use crate::types::{DUST_MIN, dust_scale, nonneg_usize};
+use crate::types::{DUST_MIN, dust_scale, fold_group_limit, nonneg_usize};
+
+/// Số nhóm gộp tối đa của `fold_impl` giữ trong ranh giới `total`, dùng chung nguồn chân lý `types`.
+#[inline]
+pub(crate) const fn fold_groups(total: i32, head: i32, many: i32, count: i32) -> usize {
+    fold_group_limit(total, head, many, count)
+}
 
 /// Đổi không rẽ nhánh `u32 -> usize` trên mục tiêu `wasm32` (con trỏ đúng 32 bit).
 #[inline]

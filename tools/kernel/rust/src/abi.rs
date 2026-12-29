@@ -4,7 +4,7 @@ use crate::fold_wasm::fold_impl;
 use crate::sieve_wasm::sieve_impl;
 use crate::simd::usize_to_u32;
 use crate::state::{BUF, META, heap_base_addr};
-use crate::types::{FftSize, SlotId};
+use crate::types::{FftSize, SlotId, sanitize_fine};
 
 #[unsafe(export_name = "heap")]
 pub extern "C" fn heap() -> u32 {
@@ -39,12 +39,13 @@ pub extern "C" fn slot(raw_id: i32) -> u32 {
 #[unsafe(export_name = "sample")]
 pub extern "C" fn sample(len: i32, quiet: i32, cost: f32, size: i32) {
     let fft = FftSize::from_raw(size).unwrap_or(FftSize::Small);
+    let sample_len = len.max(0);
     // SAFETY: Single-threaded WASM module; no concurrent mutation.
     unsafe {
         let meta = &mut *META.get();
-        meta.sample_len = len.max(0);
+        meta.sample_len = sample_len;
         meta.max_idle = quiet.max(0);
-        meta.fine = cost;
+        meta.fine = sanitize_fine(sample_len, cost);
         meta.fft = fft;
     }
 }

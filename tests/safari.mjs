@@ -5,10 +5,13 @@
 // Bộ kịch bản đầy đủ nằm ở tests/e2e.cjs. Ở đây chỉ hỏi những điều mà nhân WebKit chạy trên Linux không trả lời được: Safari thật có mở, đọc ảnh, tìm, vuốt được chart, và mở lại khi mất mạng không.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { shoot, slide, small } from './screen.mjs';
 import site from './site.cjs';
 
 const PORT = 4723, DRIVER = `http://127.0.0.1:${PORT}`, KIND = process.argv[2] ?? 'mac', t0 = Date.now();
+const SAMPLE_B64 = readFileSync(path.join(site.WEB, 'sample.webp')).toString('base64');
 const LONG = 500; // mili giây: iPhone coi lần nhấn dài hơn chừng này là nhấn giữ, không phải chạm
 const pause = ms => new Promise(ok => { setTimeout(ok, ms); }), log = (...a) => console.log(`${((Date.now() - t0) / 1000).toFixed(1).padStart(6)} giây `, ...a);
 // Mỗi lệnh đi trên một kết nối riêng. Lúc chụp màn hình thì cả chương trình này đứng im, có hôm 39 giây: trình điều khiển đóng kết nối rảnh mà ở đây không hay, lệnh kế tiếp gửi vào kết nối đã chết.
@@ -61,13 +64,32 @@ try {
   // Nên ô thật luôn để trống: mật khẩu chỉ nằm trong mã của trang, chỗ Safari không nhìn vào.
   const ready = async () => {
     if (KIND === 'iphone') await run(() => { let typed = ''; Object.defineProperty(document.getElementById('auth-pass'), 'value', { configurable: true, get: () => typed, set: v => { typed = v; } }); });
-    await run(site.enter, site.WHO); await until('đăng nhập xong, bấm Tìm được', () => !document.getElementById('find').disabled);
+    await run(site.enter, site.WHO);
+    await until('đăng nhập xong, màn hình chính sẵn sàng', () => {
+      const match = document.getElementById('view-match'), sum = document.getElementById('scope-summary');
+      if (!match || match.hidden || !sum?.textContent.trim()) return false;
+      return document.getElementById('by-photo').hidden
+        ? !document.getElementById('find').disabled
+        : Boolean(document.getElementById('scan-ai-input'));
+    });
   };
   const hits = () => run(() => [...document.querySelectorAll('#hits li')].map(li => [li.querySelector('.score'), ...li.querySelector('.where').children].map(b => b.textContent).join(' ')));
-  // Ảnh mẫu đi qua đúng đường của một ảnh thật: worker, bộ đọc, tìm trong cả kho. Đáp án biết trước: ảnh vẽ từ một đoạn BTC 4 giờ.
+  // Ảnh mẫu đi qua đúng đường của một ảnh thật: nạp vào #file, worker, bộ đọc, nút AI tìm trong cả kho. Đáp án biết trước: ảnh vẽ từ một đoạn BTC 4 giờ.
   const photo = async () => {
-    await press('src-photo'); await until('đọc xong ảnh mẫu', () => document.getElementById('read-count').textContent === '64 nến');
-    await press('find'); await until('tìm theo ảnh, ra 20 đoạn', () => document.querySelectorAll('#hits li').length === 20 && document.querySelector('#hits .where b').textContent === 'BTC 4 giờ' && document.querySelector('#hits .score').textContent === '99,9%');
+    if (await run(() => document.getElementById('by-photo').hidden)) await press('src-photo');
+    await until('mở xong AI Biểu đồ', () => !document.getElementById('by-photo').hidden && Boolean(document.getElementById('scan-ai-input')));
+    await run(b64 => {
+      const bin = atob(b64), bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      const dt = new DataTransfer();
+      dt.items.add(new File([bytes], 'sample.webp', { type: 'image/webp' }));
+      const input = document.getElementById('file');
+      input.files = dt.files;
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    }, SAMPLE_B64);
+    await until('đọc xong ảnh mẫu', () => document.getElementById('read-count').textContent === '64 nến' && Boolean(document.querySelector('button[data-ai-act="find"]')));
+    await run(() => { [...document.querySelectorAll('button[data-ai-act="find"]')].at(-1).click(); });
+    await until('tìm theo ảnh, ra 20 đoạn', () => document.querySelectorAll('#hits li').length === 20 && document.querySelector('#hits .where b').textContent === 'BTC 4 giờ' && document.querySelector('#hits .score').textContent === '99,9%');
     return hits();
   };
   // Trang nhận được những sự kiện nào trong một cú vuốt hay một cú chạm, ở phần tử nào. Safari bị điều khiển báo khác ngón tay thật (cả cú vuốt có khi chỉ một lần dời), mà ở đây không ai xem tận mắt được, nên ghi hết ra.
@@ -113,7 +135,7 @@ try {
   // Chính trang cũng không gọi về máy chủ được. Vì vậy việc này đứng cuối cùng, và xét bằng cách chụp màn hình trước và sau khi vuốt xem nội dung đã trôi đi bao xa.
   // Tìm xong thì trang tự cuộn tới kết quả. Trang đã cuộn thì iPhone giả lập đặt ngón tay cao hơn chỗ cần đúng bằng quãng đã cuộn, có khi ra ngoài màn hình và trang không hay biết gì. Nên về đầu trang rồi mới vuốt.
   if (KIND === 'iphone') {
-    await host.open(); await press('src-live'); await live(); await pause(1500); await run(() => scrollTo({ top: 0, behavior: 'instant' })); await pause(500); assert.equal(await scrolled(), 0);
+    await host.open(); await press('src-live'); await until('về biểu đồ trực tiếp', () => document.getElementById('by-photo').hidden && !document.getElementById('find').disabled); await live(); await pause(1500); await run(() => scrollTo({ top: 0, behavior: 'instant' })); await pause(500); assert.equal(await scrolled(), 0);
     const [x, y] = await spot('#hits canvas'), before = shoot(udid), k = before.w / await run(() => innerWidth); let after = before, far = 0; await heard();
     // Cả cú vuốt mà chỉ một lần dời thì trang không trôi: iPhone dùng lần dời đầu để nhận ra đây là cú cuộn, từ lần sau mới cuộn theo tay.
     held = true; const path = Array.from({ length: 9 }, (_, k) => [x + k, y - 20 * k]), done = await act(stroke(path, 40), 30000).then(() => 'xong', e => e.message); log(`vuốt dọc trên hình từ ${x},${y} đi 8,-160 qua tám bước: ${done}`);

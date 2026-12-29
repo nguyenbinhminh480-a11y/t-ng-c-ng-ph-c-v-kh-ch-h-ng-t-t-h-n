@@ -482,6 +482,82 @@ test('load_chunk() với khúc lẻ % 4 và nửa sau rỗng (chunk_len = 0) tr�
   }
 });
 
+test('biên FFI nhân Rust chuẩn hoá fine vô cực/NaN, khoá FftSize tại biên dịch và chặn vượt biên fold/sieve', async () => {
+  const rustSrc = name => readFile(path.join(ROOT, 'tools/kernel/rust/src', name), 'utf8');
+  const [typesSrc, abiSrc, fftSrc, sieveSrc, foldSrc] = await Promise.all([
+    rustSrc('types.rs'),
+    rustSrc('abi.rs'),
+    rustSrc('fft_wasm.rs'),
+    rustSrc('sieve_wasm.rs'),
+    rustSrc('fold_wasm.rs'),
+  ]);
+  assert.match(typesSrc, /pub const fn sanitize_fine\(/, 'types.rs phải có sanitize_fine() chuẩn hoá cost ở biên FFI');
+  assert.match(typesSrc, /pub const fn fold_group_limit\(/, 'types.rs phải có fold_group_limit() chặn số nhóm fold');
+  assert.match(abiSrc, /meta\.fine\s*=\s*sanitize_fine\(/, 'abi.rs::sample() phải chuẩn hoá meta.fine qua sanitize_fine()');
+  assert.match(fftSrc, /fn fft_forward\([^)]*fft:\s*FftSize\)/, 'fft_forward() phải khoá kiểu FftSize thay vì usize trần');
+  assert.match(fftSrc, /fn fft_inverse\([^)]*fft:\s*FftSize\)/, 'fft_inverse() phải khoá kiểu FftSize thay vì usize trần');
+  assert.match(sieveSrc, /i32_to_usize\(sample_n\)\.min\(MARKED\)/, 'weigh_shape() phải kẹp sample_u <= MARKED');
+  assert.match(foldSrc, /fold_groups\(/, 'fold_wasm.rs phải giới hạn vòng lặp qua fold_groups()');
+
+  // Khi chạy qua `node tools/kernel/rust-build.mjs --parity`, CODE đã được tiêm nhị phân Rust WASM -> bắn probe FFI trực tiếp.
+  if (process.execArgv.some(arg => arg.includes('rust-parity-'))) {
+    const { inflateSync } = await import('node:zlib');
+    const { CODE } = await import('../web/js/core/kernel-code.js');
+    const { instance } = await WebAssembly.instantiate(inflateSync(Buffer.from(CODE, 'base64')));
+    const exp = instance.exports;
+    const mem = exp.memory;
+    const heap = exp.heap();
+    const n = 40;
+    const needBytes = heap + 4096;
+    if (mem.buffer.byteLength < needBytes) mem.grow(Math.ceil((needBytes - mem.buffer.byteLength) / 65536));
+    const pxOff = heap;
+    const idleOff = pxOff + 4 * n * 4;
+    const outOff = ((idleOff + n + 15) & ~15);
+    const quietOff = outOff + 4 * 16 * 4;
+    const px = new Int32Array(mem.buffer, pxOff, 4 * n);
+    const idle = new Uint8Array(mem.buffer, idleOff, n);
+    for (let i = 0, p = 10_000; i < n; i++) {
+      const o = p, c = p + ((i % 2 === 0) ? 40 : -30);
+      px.set([o, Math.max(o, c) + 20, Math.min(o, c) - 20, c], 4 * i);
+      p = c;
+    }
+    idle.fill(0);
+    exp.block(pxOff, idleOff, n);
+
+    // 1. sample_len > fft_n không treo vòng lặp sieve
+    exp.sample(1025, 0, 0, 1024);
+    assert.equal(exp.sieve(0, 10, 0.5), 0, 'sieve với sample_len > fft_n phải dừng ngay trả 0');
+
+    // 2. last > total - sample_len + 1 được kẹp an toàn không văng OOB
+    exp.sample(20, 0, 0, 1024);
+    assert.doesNotThrow(() => exp.sieve(0, 500, 0.99), 'last vượt biên phải được kẹp theo total - sample_len + 1');
+
+    // 3. fine = Infinity / NaN không được gây NaN làm rớt ứng viên ở weigh_shape
+    const q = prepare(Array.from(px.subarray(0, 4 * 20)));
+    const held = wasm.hold({ n, px: px.slice(), idle: idle.slice() });
+    const countSift = fine => {
+      let hits = 0;
+      wasm.sift({ ...q, fine }, held, 0, n - 20 + 1, 20, 0.5, () => { hits++; return 0.5; });
+      return hits;
+    };
+    const baseHits = countSift(0.0);
+    assert.ok(baseHits > 0, 'mẫu tự khớp phải lọt sàng với fine = 0');
+    assert.equal(countSift(Number.POSITIVE_INFINITY), baseHits, 'fine = Infinity phải được chuẩn hoá thành 0, không sinh NaN loại ứng viên');
+    assert.equal(countSift(Number.NaN), baseHits, 'fine = NaN phải được chuẩn hoá thành 0');
+
+    // 4. fold với count vượt số nhóm thật (10 nến, head=4, many=4 -> tối đa 3 nhóm) không ghi lấn ô canh ở nhóm thứ 4
+    exp.block(pxOff, idleOff, 10);
+    const outView = new Int32Array(mem.buffer, outOff, 4 * 6);
+    const quietView = new Uint8Array(mem.buffer, quietOff, 6);
+    outView.fill(0x1234567);
+    quietView.fill(0x7f);
+    exp.fold(4, 4, 6, outOff, quietOff);
+    assert.equal(outView[4 * 3], 0x1234567, 'fold không được ghi lấn nhóm thứ 4 ngoài biên total');
+    assert.equal(quietView[3], 0x7f, 'fold không được ghi lấn cờ idle ngoài biên total');
+  }
+});
+
+
 
 
 
