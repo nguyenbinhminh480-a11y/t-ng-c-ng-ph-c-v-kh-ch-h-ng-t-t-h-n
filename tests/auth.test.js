@@ -154,7 +154,8 @@ test('mã hoá AES-256-GCM bảo vệ cài đặt người dùng: IV ngẫu nhi�
     await prefs.flush();
     const rawCipher = store.map.get('nen.ahead');
     assert.ok(rawCipher?.startsWith('v1:'), 'ghi cài đặt mới phải lưu dưới dạng bản mã AES-256-GCM');
-    assert.equal(rawCipher?.includes('25'), false);
+    assert.notEqual(rawCipher, '25');
+    assert.notEqual(rawCipher, '"25"');
 
     prefs.lock();
     assert.equal(prefs.isEncrypted(), false);

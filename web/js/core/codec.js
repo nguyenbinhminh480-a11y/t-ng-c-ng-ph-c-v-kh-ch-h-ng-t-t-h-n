@@ -208,7 +208,7 @@ export function place({ n, first, runs, live }, x, px, idle) {
   }
   if (to !== a || to < 0 || ((runs[0] ?? 0) > 0 && px[0] !== first)) bad();
   for (let i = 0, j = 0, prev = first; i < n; i++, j += 4) {
-    const o = px[j] ?? 0, h = px[j + 1] ?? 0, l = px[j + 2] ?? 0, c = px[j + 3] ?? 0;
+    const o = /** @type {number} */ (px[j]), h = /** @type {number} */ (px[j + 1]), l = /** @type {number} */ (px[j + 2]), c = /** @type {number} */ (px[j + 3]);
     if (!sane(o, h, l, c) || (idle[i] && (o !== prev || h !== prev || l !== prev || c !== prev))) bad();
     prev = c;
   }
@@ -230,11 +230,12 @@ const ranges = (T, V, L, map, W, R, S, out, bits) => {
 };
 /** @type {CodecWithinFn} */
 const within = (T, V, L, map, W, R, S, room, out, sign, bits) => {
-  let x = S[0] ?? 0, p = S[1] ?? 0, at = S[2] ?? 0;
+  if (room.length < out.length) bad();
+  let x = /** @type {number} */ (S[0]), p = /** @type {number} */ (S[1]), at = /** @type {number} */ (S[2]);
   for (let i = 0; i < out.length; i++) {
-    const v = room[i] ?? 0, k = 29 - clz(v | 4), e = T[(map[(k << 2) + (v >> k)] ?? 0) + (x & 1023)] ?? 0;
+    const v = /** @type {number} */ (room[i]), k = 29 - clz(v | 4), e = T[(map[(k << 2) + (v >> k)] ?? 0) + (x & 1023)] ?? 0;
     x = Math.imul(e >>> 20, x >>> 10) + (e >>> 8 & 4095) | 0; const z = x - 32768 >> 31; x = x << (z & 16) | (W[p] ?? 0) & z; p = p - z | 0;
-    const a = V[e & 255] ?? 0, l = L[e & 255] ?? 0, w = at >>> 5, b = ((R[w] ?? 0) >>> at | (R[w + 1] ?? 0) << 1 << ~at) & (1 << l) - 1; at += l;
+    const a = /** @type {number} */ (V[e & 255]), l = /** @type {number} */ (L[e & 255]), w = at >>> 5, b = ((R[w] ?? 0) >>> at | (R[w + 1] ?? 0) << 1 << ~at) & (1 << l) - 1; at += l;
     const d = (a >> 1) + (b >> sign) | 0, y = d + (v - (d << 1) & -(a & 1)) | 0, g = -(b & sign);
     out[i] = (y ^ g) - g; room[i] = v - y;
   }
@@ -243,14 +244,15 @@ const within = (T, V, L, map, W, R, S, room, out, sign, bits) => {
 };
 /** @type {CodecGapsFn} */
 const gaps = (T, V, L, map, W, R, S, body, up, down, from, to, open, unit, px, E, bits) => {
+  if (from < 0 || to < from || to > body.length || to > up.length || to > down.length || 4 * to > px.length) bad();
   const lim = Math.floor(MOST / unit);
-  let x = S[0] ?? 0, p = S[1] ?? 0, at = S[2] ?? 0, mean = E[0], edge = E[1], close = open;
+  let x = /** @type {number} */ (S[0]), p = /** @type {number} */ (S[1]), at = /** @type {number} */ (S[2]), mean = E[0], edge = E[1], close = open;
   for (let i = from, j = 4 * from; i < to; i++, j += 4) {
     if (mean < 0) bad();
     const k = 29 - clz(mean | 4), e = T[(map[(k << 2) + (mean >> k) + Math.imul(edge & 1, LEVELS)] ?? 0) + (x & 1023)] ?? 0;
     x = Math.imul(e >>> 20, x >>> 10) + (e >>> 8 & 4095) | 0; const z = x - 32768 >> 31; x = x << (z & 16) | (W[p] ?? 0) & z; p = p - z | 0;
-    const v = V[e & 255] ?? 0, l = L[e & 255] ?? 0, w = at >>> 5, a = v >> 1, g = a + (((R[w] ?? 0) >>> at | (R[w + 1] ?? 0) << 1 << ~at) & (1 << l) - 1) | 0; at += l;
-    const f = -(v & 1) ^ edge >> 31, o = close + ((g ^ f) - f), t = body[i] ?? 0, c = o + t, h = o + (t & ~(t >> 31)) + (up[i] ?? 0), b = o + (t & t >> 31) - (down[i] ?? 0);
+    const v = /** @type {number} */ (V[e & 255]), l = /** @type {number} */ (L[e & 255]), w = at >>> 5, a = v >> 1, g = a + (((R[w] ?? 0) >>> at | (R[w + 1] ?? 0) << 1 << ~at) & (1 << l) - 1) | 0; at += l;
+    const f = -(v & 1) ^ edge >> 31, o = close + ((g ^ f) - f), t = /** @type {number} */ (body[i]), c = o + t, h = o + (t & ~(t >> 31)) + /** @type {number} */ (up[i]), b = o + (t & t >> 31) - /** @type {number} */ (down[i]);
     if (b < 1 || h > lim || h < o || h < c || b > o || b > c) bad();
     px[j] = Math.imul(o, unit); px[j + 1] = Math.imul(h, unit); px[j + 2] = Math.imul(b, unit); px[j + 3] = Math.imul(c, unit);
     mean = mean + (((a < CAP ? a : CAP) << 4) - mean >> 3) | 0; edge = (h - c - 1 >> 31) - (c - b - 1 >> 31) | 0; close = c;

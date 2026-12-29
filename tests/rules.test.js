@@ -272,8 +272,8 @@ test('sổ bài học (INDEX + 7 chuyên đề) và tài liệu bảo mật: m�
     }
   }
   assert.ok(scarCount >= 35, `phải có đủ thẻ sẹo @scar đồng vị trí trên các tệp trọng yếu, hiện có ${scarCount}`);
-  // SCAR-AUTH-01: không dùng .includes() trên biến bản mã trong tests/auth.test.js.
-  assert.doesNotMatch(plain('tests/auth.test.js'), /\b(?:raw|cipher|ct|blob)\w*\.includes\(/, 'SCAR-AUTH-01: cấm kiểm tra mật mã bằng .includes() trên bản mã trong tests/auth.test.js');
+  // SCAR-AUTH-01: không dùng .includes() hoặc ?.includes() trên biến bản mã trong tests/auth.test.js.
+  assert.doesNotMatch(plain('tests/auth.test.js'), /\b(?:raw|cipher|ct|blob)\w*\??\.includes\(/, 'SCAR-AUTH-01: cấm kiểm tra mật mã bằng .includes() trên bản mã trong tests/auth.test.js');
   // CI dùng npm ci thì kho bắt buộc phải có package-lock.json khớp package.json.
   if (files('.github/workflows').some(f => /\bnpm ci\b/.test(text(f)))) assert.ok(existsSync(at('package-lock.json')), 'CI chạy npm ci nhưng thiếu package-lock.json');
 });

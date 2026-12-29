@@ -89,29 +89,31 @@ function spectrum(q, { size, forward }) {
   const known = spectra.get(q);
   if (known) return known;
   const { n, path, shape } = q;
+  assertSlice(shape, 0, 3 * n);
+  assertSlice(path, 0, STRIDE * n);
   /** @type {[ComplexPair, ComplexPair, ComplexPair, ComplexPair, ComplexPair]} */
   const cols = [pair(size), pair(size), pair(size), pair(size), pair(size)];
   for (let k = 0; k < n; k++) {
-    const body = shape[3 * k] ?? 0;
-    const up = shape[3 * k + 1] ?? 0;
-    const down = shape[3 * k + 2] ?? 0;
+    const body = /** @type {number} */ (shape[3 * k]);
+    const up = /** @type {number} */ (shape[3 * k + 1]);
+    const down = /** @type {number} */ (shape[3 * k + 2]);
     const vals = [down - body, up, -down, body + down, -up - down];
     for (let j = 0; j < 5; j++) {
       const col = /** @type {ComplexPair} */ (cols[j]);
-      col[0][k] = j < 4 ? (path[STRIDE * k + j] ?? 0) / size : 0;
-      col[1][k] = -(vals[j] ?? 0) / size;
+      col[0][k] = j < 4 ? /** @type {number} */ (path[STRIDE * k + j]) / size : 0;
+      col[1][k] = -/** @type {number} */ (vals[j]) / size;
     }
   }
   for (const [re, im] of cols) {
     forward(re, im);
-    for (let f = 0; f < size; f++) im[f] = -(im[f] ?? 0);
+    for (let f = 0; f < size; f++) im[f] = -/** @type {number} */ (im[f]);
   }
   /** @param {ComplexPair} a @param {ComplexPair} b @returns {[F64, F64, F64, F64]} */
   const mix = ([ar, ai], [br, bi]) => [
-    ar.map((v, f) => (v + (bi[f] ?? 0)) / 2),
-    ai.map((v, f) => (v - (br[f] ?? 0)) / 2),
-    ar.map((v, f) => (v - (bi[f] ?? 0)) / 2),
-    ai.map((v, f) => (v + (br[f] ?? 0)) / 2),
+    ar.map((v, f) => (v + /** @type {number} */ (bi[f])) / 2),
+    ai.map((v, f) => (v - /** @type {number} */ (br[f])) / 2),
+    ar.map((v, f) => (v - /** @type {number} */ (bi[f])) / 2),
+    ai.map((v, f) => (v + /** @type {number} */ (br[f])) / 2),
   ];
   /** @type {MixedSpectrum} */
   const all = [...mix(cols[0], cols[1]), ...mix(cols[2], cols[3]), ...cols[4]];
@@ -151,31 +153,34 @@ function fill({ px, idle }, from, len, { Or, Hi, Lr, Ci, Tr, Ti, SUM, SQ, EN, RA
 
 /** @param {MixedSpectrum} spec @param {ReturnType<typeof plan>} fft @param {ScratchRoom} R */
 function convolve([aur, aui, avr, avi, bur, bui, bvr, bvi, tr, ti], { size, mirror, forward, inverse }, { Or, Hi, Lr, Ci, Tr, Ti, Zr, Zi }) {
+  assertSlice(mirror, 0, size);
+  assertSlice(Or, 0, size);
+  assertSlice(aur, 0, size);
   forward(Or, Hi);
   forward(Lr, Ci);
   forward(Tr, Ti);
   for (let f = 0; f < size; f++) {
-    const g = mirror[f] ?? 0;
-    const ar = Or[f] ?? 0;
-    const ai = Hi[f] ?? 0;
-    const ur = Or[g] ?? 0;
-    const ui = -(Hi[g] ?? 0);
-    const br = Lr[f] ?? 0;
-    const bi = Ci[f] ?? 0;
-    const vr = Lr[g] ?? 0;
-    const vi = -(Ci[g] ?? 0);
-    const cr = Tr[f] ?? 0;
-    const ci = Ti[f] ?? 0;
-    const aurf = aur[f] ?? 0;
-    const auif = aui[f] ?? 0;
-    const avrf = avr[f] ?? 0;
-    const avif = avi[f] ?? 0;
-    const burf = bur[f] ?? 0;
-    const buif = bui[f] ?? 0;
-    const bvrf = bvr[f] ?? 0;
-    const bvif = bvi[f] ?? 0;
-    const trf = tr[f] ?? 0;
-    const tif = ti[f] ?? 0;
+    const g = /** @type {number} */ (mirror[f]);
+    const ar = /** @type {number} */ (Or[f]);
+    const ai = /** @type {number} */ (Hi[f]);
+    const ur = /** @type {number} */ (Or[g]);
+    const ui = -/** @type {number} */ (Hi[g]);
+    const br = /** @type {number} */ (Lr[f]);
+    const bi = /** @type {number} */ (Ci[f]);
+    const vr = /** @type {number} */ (Lr[g]);
+    const vi = -/** @type {number} */ (Ci[g]);
+    const cr = /** @type {number} */ (Tr[f]);
+    const ci = /** @type {number} */ (Ti[f]);
+    const aurf = /** @type {number} */ (aur[f]);
+    const auif = /** @type {number} */ (aui[f]);
+    const avrf = /** @type {number} */ (avr[f]);
+    const avif = /** @type {number} */ (avi[f]);
+    const burf = /** @type {number} */ (bur[f]);
+    const buif = /** @type {number} */ (bui[f]);
+    const bvrf = /** @type {number} */ (bvr[f]);
+    const bvif = /** @type {number} */ (bvi[f]);
+    const trf = /** @type {number} */ (tr[f]);
+    const tif = /** @type {number} */ (ti[f]);
     Zr[f] = ar * aurf - ai * auif + ur * avrf - ui * avif + br * burf - bi * buif + vr * bvrf - vi * bvif + cr * trf - ci * tif;
     Zi[f] = ar * auif + ai * aurf + ur * avif + ui * avrf + br * buif + bi * burf + vr * bvif + vi * bvrf + cr * tif + ci * trf;
   }
@@ -187,11 +192,11 @@ const dust = (n, sum, all = sum) => Math.max(4e-12 * all, sum < 2 ** 53 ? 0 : (n
 
 /** @param {BodyRules} body @param {number} n @param {number} w @param {number} enough @param {ScratchRoom} R */
 function countBodyOff({ at, low, high, bare }, n, w, enough, { RANGE, BODY }) {
-  const u = ((RANGE[w + n] ?? 0) - (RANGE[w] ?? 0)) / n;
+  const u = (/** @type {number} */ (RANGE[w + n]) - /** @type {number} */ (RANGE[w])) / n;
   let bad = 0;
   for (let k = 0; k < at.length; k++) {
-    const b = BODY[w + (at[k] ?? 0)] ?? 0;
-    if ((b <= (low[k] ?? 0) * u || b >= (high[k] ?? 0) * u || Math.abs(b) <= (bare[k] ?? 0) * u) && ++bad >= enough) break;
+    const b = /** @type {number} */ (BODY[w + /** @type {number} */ (at[k])]);
+    if ((b <= /** @type {number} */ (low[k]) * u || b >= /** @type {number} */ (high[k]) * u || Math.abs(b) <= /** @type {number} */ (bare[k]) * u) && ++bad >= enough) break;
   }
   return bad;
 }
@@ -211,26 +216,26 @@ function sift(q, block, first, last, quiet, cut, offer) {
     const size = Math.min(fft.size, total - from);
     const end = Math.min(step, last - from);
     fill(block, from, size, R);
-    if ((QUIET[size] ?? 0) > size - end + quiet) {
+    if (/** @type {number} */ (QUIET[size]) > size - end + quiet) {
       let w = 0;
-      while (w < end && (QUIET[w + n] ?? 0) - (QUIET[w] ?? 0) > quiet) w++;
+      while (w < end && /** @type {number} */ (QUIET[w + n]) - /** @type {number} */ (QUIET[w]) > quiet) w++;
       if (w === end) continue;
     }
     if (want) convolve(want, fft, R);
-    const sqSize = SQ[size] ?? 0;
+    const sqSize = /** @type {number} */ (SQ[size]);
     const flat = dust(n, sqSize);
-    const bare = dust(n, EN[size] ?? 0, sqSize);
+    const bare = dust(n, /** @type {number} */ (EN[size]), sqSize);
     for (let w = 0; w < end; w++) {
-      if ((QUIET[w + n] ?? 0) - (QUIET[w] ?? 0) > quiet) continue;
-      const sum = (SUM[w + n] ?? 0) - (SUM[w] ?? 0);
-      const sq = (SQ[w + n] ?? 0) - (SQ[w] ?? 0);
+      if (/** @type {number} */ (QUIET[w + n]) - /** @type {number} */ (QUIET[w]) > quiet) continue;
+      const sum = /** @type {number} */ (SUM[w + n]) - /** @type {number} */ (SUM[w]);
+      const sq = /** @type {number} */ (SQ[w + n]) - /** @type {number} */ (SQ[w]);
       const spread = sq - sum * sum / m;
-      const all = (EN[w + n] ?? 0) - (EN[w] ?? 0);
+      const all = /** @type {number} */ (EN[w + n]) - /** @type {number} */ (EN[w]);
       if (!(want && spread > flat && spread > 1e-9 * sq && all > bare)) {
         cut = offer(from + w, Infinity);
         continue;
       }
-      let most = 0.5 * (Zr[w] ?? 0) / Math.sqrt(spread) + 0.5 * (Zi[w] ?? 0) / Math.sqrt(all) + SLACK;
+      let most = 0.5 * /** @type {number} */ (Zr[w]) / Math.sqrt(spread) + 0.5 * /** @type {number} */ (Zi[w]) / Math.sqrt(all) + SLACK;
       if (most > cut && q.fine) most -= q.fine * countBodyOff(q.body, n, w, (most - cut) / q.fine, R);
       if (most > cut) cut = offer(from + w, most);
     }
@@ -409,10 +414,10 @@ export function outcome(close, after) {
   let hi = -Infinity;
   let lo = Infinity;
   for (let j = 0; j < after.length; j += STRIDE) {
-    hi = Math.max(hi, after[j + HIGH] ?? 0);
-    lo = Math.min(lo, after[j + LOW] ?? 0);
+    hi = Math.max(hi, /** @type {number} */ (after[j + HIGH]));
+    lo = Math.min(lo, /** @type {number} */ (after[j + LOW]));
   }
-  const endClose = after[after.length - 1] ?? 0;
+  const endClose = /** @type {number} */ (after[after.length - 1]);
   const change = (endClose / close - 1) * 100;
   const high = (hi / close - 1) * 100;
   const low = (lo / close - 1) * 100;

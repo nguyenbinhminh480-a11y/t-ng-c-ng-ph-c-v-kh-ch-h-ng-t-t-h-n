@@ -854,9 +854,11 @@ test('edition.keep() tự hồi phục lịch kiểm tra bản mới khi đồng
   let fakeNow = 1_800_000_000_000;
   Date.now = () => fakeNow;
 
+  let removedUpdateFound = 0;
   const reg = {
     installing: null, waiting: null, active: { state: 'activated' },
     addEventListener() {},
+    removeEventListener(ev) { if (ev === 'updatefound') removedUpdateFound++; },
     update: async () => { updates++; },
   };
   globalThis.BroadcastChannel = class { postMessage() {} close() {} };
@@ -864,6 +866,7 @@ test('edition.keep() tự hồi phục lịch kiểm tra bản mới khi đồng
     hidden: false,
     documentElement: { dataset: { version: 'test5678' } },
     addEventListener() {},
+    removeEventListener() {},
   };
   Object.defineProperty(globalThis, 'navigator', {
     configurable: true,
@@ -881,7 +884,8 @@ test('edition.keep() tự hồi phục lịch kiểm tra bản mới khi đồng
 
   try {
     const edition = await import(`../web/js/io/edition.js?rollback=${Date.now()}`);
-    await edition.keep(() => {});
+    const stopKeep = await edition.keep(() => {});
+    assert.equal(typeof stopKeep, 'function');
     assert.equal(updates, 0, 'lần mở đầu chưa có controller không hỏi update ngay lập tức');
 
     // Đồng hồ hệ thống lùi 2 giờ: nhịp setInterval kẹp lại mốc last = now thay vì đóng băng 3 giờ.
@@ -893,6 +897,14 @@ test('edition.keep() tự hồi phục lịch kiểm tra bản mới khi đồng
     fakeNow += 3_600_001;
     t.mock.timers.tick(60_000);
     assert.equal(updates, 1, 'sau khi đồng hồ lùi ngược, lịch hỏi bản mới vẫn phải chạy sau đúng 1 giờ');
+
+    // Gọi hàm huỷ phải xoá interval và gỡ bộ nghe updatefound, không còn gọi update() nữa.
+    stopKeep();
+    stopKeep();
+    assert.equal(removedUpdateFound, 1, 'hàm huỷ edition.keep() phải gỡ updatefound đúng một lần');
+    fakeNow += 3_600_001;
+    t.mock.timers.tick(60_000);
+    assert.equal(updates, 1, 'sau khi huỷ edition.keep() không được tiếp tục chạy interval');
 
     // holdPointer() bỏ qua DOMException NotFoundError và cho phép steer() tiếp tục lắng nghe kéo thả.
     const { holdPointer } = await import('../web/js/ui/dom.js');

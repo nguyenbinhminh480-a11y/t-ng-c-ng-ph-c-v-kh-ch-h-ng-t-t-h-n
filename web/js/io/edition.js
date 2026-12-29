@@ -83,21 +83,23 @@ export async function settle() {
 }
 
 /** Bật việc giữ bản trên máy. onFresh(): vừa tải xong trọn một bản mới, chờ người dùng đồng ý.
- * @param {() => void} onFresh */
+ * Trả về hàm huỷ để dọn lịch kiểm tra định kỳ và bộ nghe sự kiện khi cần thu hồi.
+ * @param {() => void} onFresh @returns {Promise<() => void>} */
 export async function keep(onFresh) {
-  if (!sw) return;
+  if (!sw) return () => {};
   const reg = await install();
   const current = reg.installing ?? reg.waiting ?? reg.active;
   if (twice && current && await past(current, 'installing', 'installed', 'activating')) {
     location.reload();
-    return;
+    return () => {};
   }
   /** @param {ServiceWorker | null} w */
   const tell = async w => {
     if (was && w && await done(w)) onFresh();
   };
   void tell(reg.installing ?? reg.waiting);
-  reg.addEventListener('updatefound', () => void tell(reg.installing));
+  const onUpdateFound = () => void tell(reg.installing);
+  reg.addEventListener('updatefound', onUpdateFound);
   let last = was ? 0 : Date.now();
   const look = () => {
     const now = Date.now();
@@ -108,8 +110,16 @@ export async function keep(onFresh) {
     }
   };
   look();
-  onWake(look);
-  setInterval(look, 6e4);
+  const offWake = onWake(look);
+  const timer = setInterval(look, 6e4);
+  let active = true;
+  return () => {
+    if (!active) return;
+    active = false;
+    clearInterval(timer);
+    offWake();
+    reg.removeEventListener?.('updatefound', onUpdateFound);
+  };
 }
 
 export async function swap() {

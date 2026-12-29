@@ -109,7 +109,7 @@ export function weave(parts, first, n, seam) {
         if (idle[dst] && !part.idle[src]) {
           px.set(part.px.subarray(STRIDE * src, STRIDE * (src + 1)), STRIDE * dst);
           idle[dst] = 0;
-          upgradedClose = px[STRIDE * dst + CLOSE] ?? 0;
+          upgradedClose = /** @type {number} */ (px[STRIDE * dst + CLOSE]);
         } else if (upgradedClose >= 0 && idle[dst]) {
           px.fill(upgradedClose, STRIDE * dst, STRIDE * (dst + 1));
         } else {
