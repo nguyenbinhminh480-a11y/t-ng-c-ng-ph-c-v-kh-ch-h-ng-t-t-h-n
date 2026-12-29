@@ -5,7 +5,7 @@ import { DISPOSE, Scope as LifeScope } from '../core/scope.js';
 import { Feeds, Live } from '../service/live.js';
 import { Pool } from '../service/pool.js';
 import { Store } from '../service/store.js';
-import { $, attr, h, hide, numberBox, put, viewTransition } from './dom.js';
+import { $, attr, h, hide, numberBox, put } from './dom.js';
 import { resetInk } from './draw.js';
 import { Finder } from './finder.js';
 import { TFS, findLabel, summarizeConfig, summarizeStores } from './format.js';
@@ -169,9 +169,7 @@ export class MatchScreen {
     if (this.locked || mode === this.mode) return;
     ++this.#beatSeq; clearTimeout(this.#calmTimer); this.#calmTimer = undefined;
     closePopovers(); this.mode = mode; this.#prefs.set('mode', mode);
-    clear(); this.finder.forget();
-    viewTransition(() => { this.draw(); this.paint(); });
-    this.onFollow();
+    clear(); this.finder.forget(); this.draw(); this.paint(); this.onFollow();
     if (mode === 'photo' && this.photo.err) fail(this.photo.err, PHOTO_LABEL);
   }
 

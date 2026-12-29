@@ -760,6 +760,7 @@ test('PhotoSample.open() cô lập ghi chú #read-note khi mở ảnh lỗi ho�
     replaceChildren() {},
     querySelectorAll() { return []; },
     append() {},
+    remove() {},
     getBoundingClientRect() { return { left: 0, top: 0, right: 600, bottom: 300, width: 600, height: 300 }; },
     getContext() {
       return {
@@ -865,7 +866,7 @@ test('PhotoSample.clear() huỷ sạch lượt open() đang giải mã và dừn
     getAttribute(k) { return this.attrs.get(k) ?? null; },
     setAttribute(k, v) { this.attrs.set(k, String(v)); },
     addEventListener() {}, removeEventListener() {}, scrollIntoView() {}, focus() {}, matches() { return false; },
-    contains() { return false; }, replaceChildren() {}, querySelectorAll() { return []; }, append() {},
+    contains() { return false; }, replaceChildren() {}, querySelectorAll() { return []; }, append() {}, remove() {},
     getBoundingClientRect() { return { left: 0, top: 0, right: 600, bottom: 300, width: 600, height: 300 }; },
     getContext() {
       return {
@@ -1069,6 +1070,7 @@ test('PhotoSample.clear() dọn sạch DOM màn ảnh khi khoá/xoá phiên: ẩ
       replaceChildren(...nodes) { this.children = nodes; },
       querySelectorAll() { return []; },
       append(...nodes) { this.children.push(...nodes); },
+      remove() {},
       getBoundingClientRect() { return { left: 0, top: 0, right: 600, bottom: 300, width: 600, height: 300 }; },
       getContext() {
         return {
