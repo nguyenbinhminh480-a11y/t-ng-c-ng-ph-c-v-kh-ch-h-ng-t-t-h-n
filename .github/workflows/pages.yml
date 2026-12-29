@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       tls_target:
-        description: 'URL HTTPS cần kiểm định TLS 1.3 + X25519MLKEM768 + chuỗi CA (để trống dùng URL vừa triển khai)'
+        description: 'URL HTTPS cần kiểm định TLS 1.3 + X25519MLKEM768 + chuỗi CA (để trống dùng vars.PRODUCTION_URL; bỏ qua trên *.github.io mặc định)'
         required: false
         default: ''
 permissions: {}
@@ -97,8 +97,10 @@ jobs:
         run: node tools/after.mjs "$URL" "$VERSION"
       - name: Kiểm định TLS 1.3, X25519MLKEM768 và chuỗi CA sau triển khai
         env:
-          TLS_TARGET: ${{ inputs.tls_target || vars.PRODUCTION_URL || needs.deploy.outputs.url }}
+          TLS_TARGET: ${{ inputs.tls_target || vars.PRODUCTION_URL }}
         run: |
           if [ -n "$TLS_TARGET" ]; then
             node tools/tls.mjs host "$TLS_TARGET" --warn-days=30
+          else
+            echo "Bỏ qua kiểm định chuỗi CA trên tên miền dùng chung *.github.io (GitHub tự cấp RSA-2048); đặt vars.PRODUCTION_URL hoặc inputs.tls_target để bật kiểm định TLS fail-closed."
           fi
