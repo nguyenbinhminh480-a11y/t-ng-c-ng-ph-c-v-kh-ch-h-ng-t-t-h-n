@@ -22,6 +22,7 @@ Kịch bản Node.js (`.mjs`), Python (`.py`) và nhân C/WASM (`tools/kernel/sc
 - `sync-agents.mjs`: nguồn duy nhất từ 7 `AGENTS.md`, có `--check`, cấm sinh chú thích HTML.
 - `hooks/`: 4 lõi (`gates.mjs`, `image-guard.mjs`, `bash-guard.mjs`, `file-check.mjs`), 8 cổng bất biến + chặn ảnh/MCP, `< 200 ms`.
 - `kernel/scan.c`: `-std=gnu17 -Wall -Wextra -Werror`, đạt `node tools/kernel/build.mjs --audit`.
+- `kernel/rust/`: Edition 2024 (`0` phụ thuộc ngoài, `0` Relaxed SIMD, tái lập từng byte); chạy cổng v4 qua `just -f tools/kernel/justfile agent-p1|agent-p3|agent-bench|agent-miri|agent-abort` (hỗ trợ Ticket 7 dòng `kind: fix+improve | fix | hygiene | opt | fix+opt`, xem `.claude/skills/bao-tri-rust-2024/SKILL.md`).
 
 ## Bẫy hay gặp
 - `stamp.mjs` phải loại trừ `AGENTS.md` và `.map` khỏi `FILES`.
