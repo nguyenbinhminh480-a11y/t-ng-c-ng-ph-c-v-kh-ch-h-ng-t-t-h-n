@@ -7,7 +7,7 @@ Tài liệu tóm lược ở thư mục gốc cho mọi phiên làm việc (ngư
 Ứng dụng trong `web/` chạy tĩnh 100% (không backend, không DB máy chủ, không thư viện runtime). Mọi tệp trong `web/js/` (trừ 4 điểm vào ghép tầng `web/js/guard.js`, `web/js/main.js`, `web/js/worker.js`, `web/sw.js`) chỉ được phụ thuộc xuống tầng dưới và không có phụ thuộc vòng:
 
 ```text
-ui/ (20 tệp)  ──►  service/ (9 tệp)  ──►  io/ (12 tệp)  ──►  core/ (26 tệp)
+ui/ (21 tệp)  ──►  service/ (9 tệp)  ──►  io/ (12 tệp)  ──►  core/ (27 tệp)
 ```
 
 | Tầng | Trách nhiệm | Được gọi | Cấm tuyệt đối | Cưỡng chế tự động |

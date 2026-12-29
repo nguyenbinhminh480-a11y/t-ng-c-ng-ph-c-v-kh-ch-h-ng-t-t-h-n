@@ -1,0 +1,221 @@
+Đánh giá toàn diện khả năng tận dụng React 19.3.1 và React Compiler cho dự án minhno1
+Không thể — và xét trên bài toán hiệu năng, an ninh lẫn bảo trì thì không nên — đưa trực tiếp React 19.3.1 cùng React Compiler vào mã nguồn sản xuất (⁠web/⁠ và ⁠dist/⁠) của dự án ⁠minhno1⁠. Việc nhúng trực tiếp sẽ va chạm đồng thời với năm chốt chặn bất biến của kho mã gồm Luật 5 về không thêm thư viện runtime hay bước biên dịch lúc phát triển, Luật 6 về trần dung lượng trong ⁠tests/moc.json⁠, cổng SAST cấm ⁠node_modules/⁠ và ⁠innerHTML⁠ trong ⁠tools/build-web.mjs⁠, chính sách Trusted Types không có policy ⁠default⁠ trong ⁠tools/stamp.mjs⁠, cùng quy trình chạy thẳng không biên dịch của ⁠tools/serve.mjs --dev⁠. Theo các phép đo đóng gói từ cộng đồng, chỉ riêng phần lõi ⁠react⁠ và ⁠react-dom/client⁠ đã chiếm 193,0–217,5 KB sau nén gọn (60,2–67,3 KB gzip), vượt 124,5%–140,3% toàn bộ trần phân tích JavaScript luồng chính của ứng dụng trước khi cộng thêm một dòng mã nghiệp vụ nào, trong khi mang lại hiệu quả tối ưu runtime gần như bằng không trên một giao diện chủ yếu là đồ họa Canvas 2D và nhân tính toán C/WebAssembly SIMD. [1][2]
+Tuy vậy, nếu phân tách bài toán trên mọi khía cạnh, mọi góc nhìn, mọi nơi và mọi mục đích thay vì trả lời nhị nguyên "dùng hay bỏ", dự án vẫn có thể khai thác giá trị cốt lõi xoay quanh React 19.3.1 và hệ sinh thái trình biên dịch cuối năm 2026 theo hai hướng hoàn toàn khả thi. Hướng thứ nhất áp dụng ngay cho sản phẩm chính ⁠minhno1⁠: chưng cất các chuẩn nền tảng và mẫu thiết kế đứng sau React 19.3 — nổi bật là Native View Transitions API (⁠document.startViewTransition⁠, đạt Baseline 2025) và tư duy bảo toàn trạng thái ẩn kiểu ⁠<Activity>⁠ — vào mã JavaScript thuần mà không phát sinh thư viện ngoài hay vi phạm bất kỳ luật bất biến nào. Hướng thứ hai dành cho các công cụ vệ tinh nằm ngoài ⁠dist/⁠ — điển hình là bảng điều khiển nội bộ phục vụ nghiên cứu và so sánh A/B các mô hình AI độc quyền qua hợp đồng ⁠AnalysisEngineSpec⁠ trong ⁠web/js/core/engine.js⁠ — hoặc cho kịch bản dài hạn khi ứng dụng mở rộng thành nền tảng đa màn hình phức tạp; tại những nơi đó, bộ đôi React 19.3.1 kết hợp trình biên dịch Rust ⁠oxc-transform-react⁠ và 22 luật React Compiler bản địa trong ⁠oxlint⁠ lại rất đáng giá, với điều kiện tránh tuyệt đối gói ⁠babel-plugin-react-compiler@1.0.0⁠ đang mang lỗ hổng chuỗi cung ứng ẩn. [1][2]
+Thẩm định dưới đây đối chiếu cấu trúc thực tế của kho mã ⁠minhno1⁠ tại thời điểm cuối tháng 12/2026 với thông số phát hành của React 19.3.0 (9/9/2026), bản vá bảo mật React Server Components 19.3.1 (14/10/2026), React Compiler v1.0 (7/10/2025) và nhánh trình biên dịch Rust của dự án Oxc (18/8/2026). [1][2]
+Giải phẫu kiến trúc minhno1 và bề mặt thực sự có thể chạm tới React
+⁠minhno1⁠ là một ứng dụng web tĩnh chạy hoàn toàn phía máy khách, lưu trữ và đối chiếu hơn 42,27 triệu nến lịch sử của 5 đồng tiền số (BTC, ETH, BNB, SOL, LINK) trên 15 khung thời gian — nén bằng thuật toán rANS thành 125 tệp nền chiếm 79,6 MB (80 MB làm tròn) — với mẫu lấy từ ảnh chụp biểu đồ hoặc luồng nến trực tiếp Binance. Toàn bộ ⁠package.json⁠ có đúng 0 gói phụ thuộc runtime (⁠dependencies⁠) và chỉ 6 công cụ phát triển (⁠@types/node⁠, ⁠axe-core⁠, ⁠esbuild⁠, ⁠klinecharts⁠, ⁠oxlint⁠, ⁠typescript⁠ 7.1.2). Yếu tố định hình mọi quyết định về thư viện giao diện nằm ở kiến trúc bốn tầng một chiều được cưỡng chế tự động bởi ⁠tests/rules.test.js⁠, ⁠.oxlintrc.json⁠ và 6 tệp cấu hình TypeScript 7 (⁠tsconfig.*.json⁠).
+Trong tổng số 67 tệp mã nguồn chia tầng nằm dưới ⁠web/js/⁠ (không tính 4 điểm vào ⁠guard.js⁠, ⁠main.js⁠, ⁠worker.js⁠ và ⁠sw.js⁠), có tới 47 tệp (70,1%) thuộc ba tầng dưới (⁠core/⁠ 26 tệp, ⁠io/⁠ 12 tệp, ⁠service/⁠ 9 tệp) bị cấm tuyệt đối mọi tiếp xúc với DOM và đối tượng ⁠window⁠. Ngay trong 20 tệp JavaScript thuộc tầng ⁠ui/⁠ (tổng dung lượng 166.185 byte, tương đương 162,29 KB mã nguồn chưa nén gọn), nhóm đồ họa Canvas 2D, vật lý vuốt-zoom và hàm định dạng văn bản thuần đã chiếm 48,2% dung lượng.
+Ngay cả trong 13 tệp (19,4% tổng số tệp chia tầng) thực sự dựng hoặc cập nhật DOM, bản thân lớp giao diện thuần của ⁠minhno1⁠ đã sở hữu sẵn những cơ chế tối ưu hiệu năng mà React và React Compiler thường được dùng để giải quyết. Toàn bộ tiện ích DOM cốt lõi trong ⁠web/js/ui/dom.js⁠ chỉ dài 5.982 byte (5,84 KB mã gốc chưa nén gọn) nhưng đã cài đặt đầy đủ bốn lớp bảo vệ: hàm ⁠h()⁠ dựng phần tử trực tiếp qua ⁠document.createElement⁠ mà không ghép chuỗi HTML; các hàm ⁠put()⁠, ⁠attr()⁠ và ⁠hide()⁠ đều kiểm tra giá trị hiện tại trước khi ghi để loại bỏ thao tác ghi DOM thừa; cơ chế ⁠renew()⁠ cho ⁠chips()⁠ và ⁠groupedChips()⁠ duy trì hai bảng ⁠WeakMap⁠ (⁠drawnRef⁠ cho mảng đã đóng băng ⁠Object.freeze⁠ và ⁠drawn⁠ lưu chữ ký JSON) nhằm bỏ qua ⁠replaceChildren()⁠ khi danh sách không đổi và chỉ cập nhật thuộc tính ⁠aria-pressed⁠; còn vòng đời listener và observer được giải phóng theo thứ tự LIFO thông qua ⁠Scope⁠ (⁠Symbol.dispose⁠) và ⁠AbortSignal⁠ mà không cần bộ điều phối Fiber.
+Ở nhánh đồ họa, sáu tệp Canvas 2D đã được tối ưu sâu ở cấp pixel nên không thể chuyển thành cây Virtual DOM. Tệp ⁠draw.js⁠ gộp cột pixel theo độ phức tạp O(chiều rộng) khi bề ngang mỗi nến nhỏ hơn 1px, căn chẵn lẻ độ dày thân và râu nến để triệt tiêu nhòe khử răng cưa, và lưu đệm màu giao diện trong ⁠inkCache⁠ (chỉ tạo nút thăm dò ⁠<i>⁠ tạm thời khi gặp biến CSS gián tiếp chưa có trong đệm). Tệp ⁠results.js⁠ gắn ⁠IntersectionObserver⁠ với biên ⁠200px 0px⁠ để bỏ qua việc vẽ lại các thẻ kết quả ngoài khung nhìn trong lúc người dùng kéo vuốt, phối hợp cùng ⁠content-visibility: auto⁠ trong ⁠web/style.css⁠ để trình duyệt bỏ qua tính bố cục các thẻ nằm xa. Trong khi đó, ⁠live-sample.js⁠ dùng chuỗi chữ ký khung ⁠frameSig⁠ để chặn vẽ lặp khi kích thước và giá nến không đổi, còn ⁠steer.js⁠ gom toàn bộ tương tác kéo, chụm phóng và quán tính trượt (⁠COAST = 325 ms⁠) vào đúng một vòng ⁠requestAnimationFrame⁠. Nếu đưa React vào ⁠minhno1⁠, toàn bộ 63,70 KB đồ họa này vẫn phải đứng ngoài cây render React dưới dạng mã mệnh lệnh (imperative) nối qua ⁠ref⁠; React lúc đó chỉ bọc ngoài một lớp vỏ mỏng gồm vài thanh điều khiển, 5 hộp popover vốn đã chạy bằng HTML Native Popover API (⁠showPopover()⁠/⁠hidePopover()⁠ trong ⁠popover.js⁠), và khung chữ của các thẻ kết quả.
+Bài toán định lượng về ngân sách hiệu năng và trần tests/moc.json
+Rào cản trực diện nhất của phương án tích hợp trực tiếp nằm ở bài toán ngân sách kích thước gói tải xuống. ⁠minhno1⁠ kiểm soát tốc độ sẵn sàng trên mạng 4G chậm — vốn đã được tối ưu từ 3,0 giây xuống còn 1,9 giây — thông qua năm ngưỡng trần định lượng lưu trong ⁠tests/moc.json⁠, được ⁠tools/build-web.mjs⁠ đo tự động theo cả kích thước gốc lẫn Gzip/Brotli ở mọi lượt dựng. Luật 6 trong ⁠AGENTS.md⁠ cùng ghi chú ⁠SCAR-BUILD-02⁠ trong ⁠tools/build-web.mjs⁠ cấm tuyệt đối việc nới trần hoặc che giấu sự phình to của bản dựng.
+Đối chiếu kích thước thực tế của React 19.3.1 với các trần này cho thấy mức vượt ngưỡng vượt xa biên độ có thể bù đắp bằng tối ưu mã thông thường. Khác với hiển thị trên Bundlephobia vốn chỉ đọc điểm vào chính nhỏ gọn của ⁠react-dom⁠ và bỏ sót bộ reconciler đã tách sang ⁠react-dom/client⁠ từ React 19, các phép đo đóng gói thực tế từ cộng đồng — gồm phép đo BundleJS cho React 19.2 (tháng 10/2025) và bài đo tổng hợp trên Medium (tháng 9/2026) — cho thấy cặp ⁠react⁠ và ⁠react-dom/client⁠ tiêu tốn từ 193,0 KB minified (60,2 KB gzip) lên tới 217,5 KB minified (67,3 KB gzip). Một bài phân tích source map ứng dụng sản xuất trên DEV Community cũng ghi nhận riêng ⁠react-dom⁠ chiếm 206.375 byte (206,38 kB thập phân) sau nén gọn, trong đó tệp ⁠react-dom-client.production.js⁠ chiếm 202.404 byte. Bên cạnh đó, một bài phân tích kỹ thuật về React 19.3 (tháng 9/2026) ghi nhận bản phân phối CJS chưa nén gọn của ⁠react-dom-client.production.js⁠ tăng từ khoảng 536 kB lên 625 kB (tương ứng mức tăng khoảng 16 kB gzip trên chính tệp chưa minify đó, từ 94,7 kB lên 110,5 kB) bất kể ứng dụng có gọi ⁠<ViewTransition>⁠ hay ⁠Fragment Refs⁠ hay không — cho thấy xu hướng phình lõi runtime rõ rệt ngay cả khi mức tăng thực tế trên đường truyền sau minify thấp hơn. [1][2][3][4]
+Ngay cả kiến trúc "lai" có chủ đích — giữ nguyên màn hình đăng nhập ⁠AuthGate⁠ bằng JavaScript thuần để bảo toàn trần 68 KB gzip lúc mở trang, rồi chỉ tải lười React 19.3.1 sau khi người dùng xác thực xong — vẫn bị các cổng kiểm định của ⁠tools/build-web.mjs⁠ chặn đứng. Nguyên nhân nằm ở công thức gom nhóm ngân sách trong ⁠tools/build-web.mjs⁠: nhóm ⁠mainThreadJsParse⁠ cộng dồn dung lượng chưa nén của toàn bộ tệp JavaScript luồng chính gồm ⁠guard.js⁠, ⁠main.js⁠, tệp tải sẵn và mọi chunk sau mở khóa, trong khi nhóm ⁠lazyChunks⁠ khóa trần từng chunk tải lười ở mức 35 KB gzip. Hệ quả là dù bố trí React vào giai đoạn tải nào, ba trong số năm ngưỡng trần của ⁠tests/moc.json⁠ đều bị xuyên thủng ngay cả khi chưa viết dòng mã ứng dụng nào.
+Chỉ tiêu ngân sách (tests/moc.json)
+Ngưỡng trần cứng hiện tại
+Riêng lõi React 19.3.1 (0 byte mã app)
+Mức tiêu thụ trần bởi riêng React
+Hệ quả với cổng CI tools/build-web.mjs
+mainThreadJsParseKb (JS luồng chính, thô)
+≤ 155,0 KB
+193,0 – 217,5 KB minified
+124,5% – 140,3% (+38,0 đến +62,5 KB tràn trần)
+Hỏng ngay lập tức kể cả khi tải lười sau đăng nhập
+gateCriticalGzipKb (Màn khoá đầy đủ, gzip)
+≤ 68,0 KB
+60,2 – 67,3 KB gzip
+88,5% – 99,0% (chỉ còn 0,7–7,8 KB cho HTML/CSS/Font/Auth)
+Bất khả thi nếu React dựng màn khoá AuthGate
+maxLazyChunkGzipKb (Mỗi chunk tải lười, gzip)
+≤ 35,0 KB
+60,2 – 67,3 KB gzip
+172,0% – 192,3%
+Hỏng ngay lập tức nếu tách React làm chunk lười
+postUnlockGzipKb (Khối sau mở khoá, gzip)
+≤ 105,0 KB
+60,2 – 67,3 KB gzip
+57,3% – 64,1%
+Chỉ còn ~37,7–44,8 KB cho toàn bộ worker, store, live, canvas và manifest
+totalGzipKb (Tổng gói dist/, gzip)
+≤ 230,0 KB
+60,2 – 67,3 KB gzip
+26,2% – 29,3%
+Thu hẹp mạnh dư địa cho các mô hình AI độc quyền tương lai
+
+Trên thiết bị di động tầm trung, chi phí còn kéo dài sau bước tải mạng: hơn 200 KB JavaScript nén gọn của bộ reconciler đòi hỏi phân tích cú pháp (parse), biên dịch JIT và cấp phát bộ nhớ cây Fiber ngay trên luồng chính. Đúng thời điểm mở khóa phiên, ⁠minhno1⁠ đồng thời chạy ⁠prewarmMatchData()⁠, giải mã AES-256-GCM tùy chọn người dùng, mở kho OPFS/IndexedDB và dựng biểu đồ nến trực tiếp đầu tiên. Bơm thêm gánh nặng khởi chạy React vào đúng điểm chuyển trạng thái nhạy cảm này sẽ đi ngược mục tiêu giữ độ trễ khởi động thấp mà kiến trúc hiện tại đã đạt được. [1][2][3]
+Thẩm định từng tính năng của React 19.3.1 trên từng góc nhìn kỹ thuật
+Một sai lầm thường gặp khi cân nhắc nâng cấp hoặc tích hợp React mới là đánh giá gộp toàn bộ danh mục tính năng của chuỗi 19.0–19.3 mà không lọc qua đặc thù thực tế của sản phẩm. Khi đặt từng API của React 19.3.1 lên đúng các tệp mã nguồn của ⁠minhno1⁠, bức tranh phân hóa rõ rệt thành các nhóm vô tác dụng do kiến trúc không có máy chủ, nhóm trùng lặp với giải pháp gọn nhẹ đã có sẵn, và nhóm làm phát sinh ma sát bảo mật ngoài dự tính.
+Bản vá 19.3.1 và toàn bộ nhánh máy chủ (RSC / SSR)
+Thay đổi duy nhất ghi trong nhật ký phát hành React 19.3.1 (14/10/2026) là một dòng về cải thiện giao thức truyền tải React Server Components (⁠#37845⁠). Đến ngày 10/11/2026, bản vá này mới được công bố rộng rãi gắn với hai lỗ hổng bảo mật lớn trên nhánh máy chủ: CVE-2026-126187 (điểm CVSS 4.0 cơ sở đạt 9,5 mức Nghiêm trọng theo đánh giá của GitHub với vai trò CNA, phân loại CWE-502, cho phép thực thi mã từ xa không cần xác thực trong những tình huống hiếm gặp khi phản hồi truyền nhiều typed array kèm giá trị do kẻ tấn công kiểm soát qua ⁠react-server-dom-webpack⁠, ⁠react-server-dom-parcel⁠ hoặc ⁠react-server-dom-turbopack⁠) và CVE-2026-130165 (CVSS 4.0 đạt 8,2 mức Cao, gây từ chối dịch vụ hết bộ nhớ hoặc quá tải CPU tại điểm cuối Server Function). Cả khuyến cáo chính thức từ đội ngũ React lẫn hồ sơ NVD đều xác nhận rằng ứng dụng không chạy React trên máy chủ hoặc không dùng framework/bundler hỗ trợ RSC hoàn toàn không chịu ảnh hưởng. Vì ⁠minhno1⁠ là ứng dụng web tĩnh 100% đăng tải lên GitHub Pages, toàn bộ nhánh máy chủ của React 19.2–19.3.1 — từ bản vá 19.3.1, ⁠use(browser())⁠, ⁠onBrowserBailout⁠, dựng ⁠<Context>⁠ trực tiếp trong Server Components, ⁠cacheSignal⁠, Partial Pre-rendering (⁠prerender⁠/⁠resume⁠) đến gom nhóm Suspense SSR — đều có giá trị thực dụng bằng 0 trên sản phẩm hiện hành. [1][2][3]
+Nhóm tính năng giao diện, hoạt ảnh và đồng bộ trạng thái
+Ngược lại, các tính năng phía trình duyệt (client-side) đòi hỏi sự phân tích chi li theo từng điểm chạm trong ⁠web/js/ui/⁠ để tách bạch giữa giá trị thực sự của ý tưởng thiết kế và chi phí của thư viện triển khai.
+Tính năng React (Phiên bản)
+Cơ chế cốt lõi
+Tương ứng thực tế trong minhno1
+Giá trị nếu nhúng React vào minhno1
+Khả năng tận dụng không cần React
+<ViewTransition> & addTransitionType (19.3)
+Điều phối hoạt ảnh chuyển cảnh bằng View Transition API của trình duyệt qua startTransition/Suspense
+match-screen.js (chuyển live ↔ photo), auth-gate.js (mở khóa), web/style.css (chưa có quy tắc view-transition)
+Trung bình về UX, nhưng quá đắt về dung lượng (trả ~60–67 KB gzip để bọc API có sẵn)
+Cao — Tận dụng ngay: gọi trực tiếp document.startViewTransition() (Baseline 2025)
+<Activity mode="visible|hidden"> (19.2, vá lỗi 19.3)
+Ẩn cây UI nhưng giữ state, tự gỡ effect và hạ ưu tiên cập nhật nền
+match-screen.js (xử lý trạng thái LiveSample và PhotoSample khi bật qua lại)
+Khá hữu ích để giữ state ảnh/vị trí zoom, nhưng phải chặn rò rỉ dữ liệu canvas khi khóa phiên
+Cao — Chưng cất mẫu thiết kế: tạm dừng nhịp/timer khi ẩn chế độ trong phiên, vẫn gọi scrubCanvases() khi khóa
+Fragment Refs (FragmentInstance) (19.3)
+Gắn ref vào <Fragment> để quản lý focus, IntersectionObse[span_39](start_span)[span_39](end_span)rver, ResizeObserver không cần <div> bọc
+popover.js (bẫy Tab), results.js (IntersectionObserver/ResizeObserver), dom.js
+Gần bằng 0: DOM thuần đã gắn trực tiếp observer và quản lý tiêu điểm mà không sinh <div> thừa
+Không cần vì mã thuần không bị ràng buộc cây component
+Tích hợp Trusted Types (#35816, 19.3)
+Truyền thẳng TrustedHTML/TrustedScript/TrustedScriptURL thay vì ép về chuỗi
+tools/stamp.mjs cưỡng chế require-trusted-types-for 'script'; trusted-types minhno1 (không có default)
+Thấp hơn hiện trạng: lõi react-dom vẫn có mã innerHTML (vướng SAST) và lỗi khi dựng <script> thiếu policy default
+Giữ nguyên hiện trạng: h() thuần trong dom.js chặt chẽ hơn một bậc
+Independent Transitions (#37290, 19.3) & useDeferredValue
+Các transition chậm không còn khóa chéo những transition độc lập khác
+finder.js (tìm 20 đoạn trên Worker pool), results.js (again(ahead)), live-sample.js
+Thấp: tác vụ nặng đã nằm hẳn ngoài luồng chính (Web Worker + WASM SIMD), UI vốn không bị nghẽn render
+Đã đạt hiệu quả cao hơn nhờ đa luồng Worker thật
+useEffectEvent (19.2, vá lỗi 19.3) & useSyncExternalStore
+Tách logic sự kiện không phản ứng khỏi useEffect; đồng bộ store ngoài
+live.js (onBeat), match-screen.js (#beatSeq), scope.js, store.js
+Chủ yếu giải quyết vấn đề phát sinh từ chính mô hình Hook (stale closure)
+Không phát sinh lỗi stale closure trong các lớp controller thuần
+useActionState, useOptimistic, use() (19.0–19.3)
+Quản lý biểu mẫu async, trạng thái chờ và cập nhật lạc quan
+auth-gate.js (biểu mẫu duy nhất: PBKDF2 600.000 vòng + honeypot + isTrusted + đếm ngược khóa)
+Không phù hợp: đăng nhập bảo mật không được phép optimistic và cần kiểm tra isTrusted chặt
+Không cần; cờ #busy và onsubmit hiện tại ngắn gọn và dễ kiểm toán
+Performance Tracks (19.2) & Owner Stack (19.1)
+Theo dõi lịch Scheduler/Component trong Chrome DevTools và truy vết lỗi render
+service/journal.js (nhật ký thời gian cục bộ), Chrome DevTools Performance
+Chỉ hữu ích khi gỡ lỗi cây React nhiều tầng
+Dùng Chrome Performance chuẩn kết hợp journal.js
+
+Điểm nghẽn bất ngờ về Trusted Types của React 19.3
+Một điểm kỹ thuật rất đáng lưu ý khi đối chiếu React 19.3 với tài liệu bảo mật ⁠docs/bao-mat.md⁠ nằm ở cơ chế Trusted Types. Nhiều phân tích công nghệ coi hỗ trợ Trusted Types bật mặc định (⁠facebook/react#35816⁠) là bước tiến lớn để các hệ thống bảo mật cao sử dụng React 19.3. Theo kết quả thực nghiệm từ một kho kiểm định cộng đồng (⁠eval-trusted-types-with-react⁠), bản thân việc khởi gắn (mount) một ứng dụng SPA React 19.3 tiêu chuẩn dưới chính sách CSP chặt tạo ra 0 vi phạm runtime, và các thuộc tính như ⁠<iframe srcDoc={TrustedHTML}>⁠ hay ⁠<script src={TrustedScriptURL}>⁠ đã được truyền thẳng đối tượng thay vì ép về chuỗi như thời React 19.2. [1][2][3][4]
+Tuy nhiên, chính bộ kiểm định cộng đồng này cũng phơi bày ba giới hạn cấu trúc khi đối chiếu với cấu hình cực chặt của ⁠minhno1⁠ (⁠require-trusted-types-for 'script'; trusted-types minhno1⁠ — không cho phép tạo policy ⁠default⁠). Thứ nhất, React DOM nội bộ vẫn tương tác trực tiếp với ba đích DOM nhạy cảm (⁠Element innerHTML⁠, ⁠Element setAttribute⁠, ⁠HTMLScriptElement textContent⁠) và khởi tạo thẻ ⁠<script>⁠ trong cây component bằng phép gán chuỗi ⁠div.innerHTML = "<script></script>"⁠, khiến trình duyệt ném ⁠TypeError⁠ nếu ứng dụng không mở policy ⁠default⁠. Thứ hai, vì tệp ⁠react-dom-client.production.js⁠ chứa sẵn mã thao tác ⁠innerHTML⁠ (nhật ký phát hành React 19.3 cũng gián tiếp xác nhận điều này qua mục sửa lỗi tránh gán ⁠innerHTML⁠ khi nội dung không đổi), bản đóng gói có React sẽ bị chặn đứng ngay bởi cổng SAST đầu ra ⁠FORBIDDEN_JS_SINK⁠ trong ⁠tools/build-web.mjs⁠; nới lỏng cổng này sẽ vi phạm ghi chú phòng ngừa ⁠SCAR-BUILD-03⁠. Thứ ba, mỗi khi một phép gán đích bị chặn trong pha render, React thử lại đồng bộ một lần trước khi đẩy lỗi lên Error Boundary, làm phát sinh đúp 2 sự kiện ⁠securitypolicyviolation⁠ cho mỗi vi phạm. Đặt cạnh thiết kế hiện tại của ⁠minhno1⁠ — vốn loại sạch ⁠innerHTML⁠ từ mã nguồn đến gói đầu ra và chỉ dựng DOM qua ⁠document.createElement⁠ trong ⁠h()⁠ — kiến trúc thuần hiện hành đang chặt hơn một bậc về phòng thủ chống DOM-based XSS. [1][2][3][4]
+Thẩm định React Compiler và thực tế chuỗi công cụ 2026
+Bên cạnh lõi React 19.3.1, trọng tâm thứ hai của bài toán là React Compiler — trình biên dịch thời điểm dựng (build-time) giúp tự động memo hóa component và hook thông qua biểu diễn trung gian dạng đồ thị luồng điều khiển (CFG-based HIR), đủ khả năng memo hóa mịn theo từng nhánh điều kiện kể cả sau lệnh ⁠return⁠ sớm, vượt qua giới hạn của ⁠useMemo⁠ và ⁠useCallback⁠ thủ công. [1][2][3][4]
+Hiệu quả runtime: vì sao số liệu từ Meta không chuyển hóa sang minhno1
+Trong thông báo phát hành React Compiler v1.0 (tháng 10/2025), đội ngũ React tại Meta báo cáo rằng việc triển khai trên các ứng dụng lớn như Meta Quest Store đã giúp cải thiện thời gian tải ban đầu và điều hướng liên trang tới 12%, tăng tốc một số tương tác hơn 2,5 lần, trong khi mức tiêu thụ bộ nhớ giữ trung tính. Cần đặt số liệu này đúng ngữ cảnh: đây là kết quả đo đạc nội bộ từ chính đơn vị phát triển công cụ trên các ứng dụng React quy mô lớn có cây component phức tạp; hiện không có benchmark độc lập nào cho thấy mức lợi ích tương tự trên ứng dụng đồ họa Canvas 2D cỡ nhỏ. [1][2][3][4]
+Soi chiếu trực tiếp vào nguyên lý hoạt động của React Compiler — vốn tập trung vào hai bài toán là cắt đứt re-render dây chuyền trong cây component và tránh tính lại các phép toán nặng nằm ngay trong thân component/hook — sẽ thấy mức cải thiện runtime trên ⁠minhno1⁠ tiệm cận 0 vì hai nguyên nhân gốc rễ. Một là mọi phép tính nặng (giải nén rANS đạt 18,6 triệu nến/giây, gộp 12 khung bằng nhân WASM SIMD, tính FFT, quét 20 đoạn giống nhất kèm 13 tín hiệu bối cảnh, và đọc nến từ ảnh chụp) đều đã được cô lập sang tầng ⁠core/⁠ và chạy song song trên Web Worker Pool (⁠pool.js⁠, ⁠worker.js⁠, ⁠reader⁠), hoàn toàn không chạy trên luồng render giao diện. Hai là tần suất đột biến DOM trên màn hình chính rất thấp và đã được khoanh vùng chính xác đến từng nút lá: ở chế độ nến trực tiếp (⁠live-sample.js⁠), nhịp cập nhật 1 giây/lần chỉ ghi chữ vào 4 phần tử (⁠#lv-num⁠, ⁠#lv-move⁠, ⁠#lv-left⁠, ⁠#lv-state⁠) qua ⁠put()⁠/⁠attr()⁠ có kiểm tra trùng lặp, còn mọi khung hình mượt theo nhịp làm tươi màn hình (⁠requestAnimationFrame⁠) khi vuốt biểu đồ ở ⁠results.js⁠ hay chỉnh nến ở ⁠editor.js⁠ đều diễn ra trên ⁠<canvas>⁠ chứ không đi qua DOM. [1][2][3][4]
+Xung đột chuỗi công cụ, nghịch lý cold build và lỗ hổng ẩn trong gói Babel
+Đặt hiệu quả runtime sang một bên để đánh giá thuần túy trên khía cạnh dây chuyền xây dựng phần mềm cuối năm 2026, hệ sinh thái React Compiler hiện phân thành hai nhánh công nghệ có hồ sơ rủi ro và hiệu năng khác hẳn nhau. [1][2][3][4]
+Nhánh chính thức chạy qua Babel là ⁠babel-plugin-react-compiler@1.0.0⁠, bắt buộc phải đặt đầu tiên trong chuỗi plugin Babel để giữ nguyên ngữ cảnh mã nguồn gốc. Tuy nhiên, báo cáo kỹ thuật ⁠react/react#38392⁠ (được tái hiện tĩnh ngày 25/11/2026 trên bản ⁠1.0.0⁠ đang là bản ổn định mới nhất thời điểm đó) chỉ ra rằng tệp đóng gói ⁠dist/index.js⁠ dựng bằng ⁠tsup⁠ chỉ giữ ⁠@babel/types⁠ ở ngoài, còn lại đã nhúng nội tuyến toàn bộ ⁠@babel/core@7.2.0⁠ cùng ⁠semver@5.7.1⁠ vào thẳng trong bundle mà không khai báo ở mục ⁠dependencies⁠ của ⁠package.json⁠. Hai bản phụ thuộc cũ này chứa hai lỗ hổng đã có mã định danh gồm CVE-2026-49356 (GHSA-4x5r-pxfx-6jf8 — đọc tệp tùy ý thông qua chú thích ⁠sourceMappingURL⁠, vá từ ⁠@babel/core@7.29.6⁠) và CVE-2022-25883 (GHSA-c2qf-rxjj-qqgw — tấn công ReDoS, vá từ ⁠semver@5.7.2⁠). Do mã dễ tổn thương bị nhúng kín bên trong tệp phân phối, cả ⁠npm audit⁠ lẫn công cụ quét SCA thông thường đều không nhìn thấy. Đối với một kho mã thi hành kỷ luật chuỗi cung ứng chặt chẽ như ⁠minhno1⁠ (⁠npm ci --ignore-scripts⁠, hoãn nâng cấp 7 ngày trên Dependabot, đối chiếu mã băm tệp từng byte), việc nạp ⁠babel-plugin-react-compiler@1.0.0⁠ là rủi ro an ninh không nên chấp nhận. [1][2][3][4]
+Nhánh thứ hai là hiện thực bằng Rust thuộc hệ sinh thái Oxc (⁠oxc-transform-react⁠ và 22 luật React Compiler bản địa trong ⁠oxlint⁠, công bố 18/8/2026) — rất gần gũi về mặt hạ tầng vì ⁠minhno1⁠ đã dùng sẵn ⁠oxlint@^1.99.0⁠. Theo công bố của nhóm Oxc, ⁠oxc-transform-react⁠ (nhị phân v0.144.0 gọn 3,97 MiB) xử lý trực tiếp trên AST của Oxc, đã được kiểm chứng tạo đầu ra đồng nhất với Babel trên hơn 100 kho mã lớn (trên 100.000 tệp nguồn) và nhanh hơn Babel trên 10 lần ở bước biến đổi (~10 ms so với ~100 ms mỗi tệp), dù nhóm cũng lưu ý bản Rust port vẫn còn một số đường biên đang gắn dấu ⁠Todo⁠ (10 đánh dấu ⁠TODO⁠ / 57 chẩn đoán ⁠Todo⁠) và chưa triển khai 4 nhóm luật (⁠config⁠, ⁠gating⁠, ⁠fbt⁠, ⁠memoized-effect-dependencies⁠). Một bài phân tích công nghệ (tháng 9/2026) dẫn lại phép đo của LogRocket trên ứng dụng 178 component (164 tệp) còn ghi nhận bước biến đổi cô lập của Oxc nhanh gấp 19 lần Babel (51,7 ms so với 986,6 ms), nhưng lại bộc lộ một nghịch lý quan trọng khi đo thời gian dựng nguội toàn trình (full cold build). [1][2][3][4]
+Vấn đề còn nằm ở tính tương thích với bundler hiện hành: cả tài liệu cài đặt chính thức của React lẫn công bố của Oxc đều không cung cấp tích hợp chính thức cho ⁠esbuild⁠ — công cụ đang đóng gói ⁠minhno1⁠ (⁠esbuild@^0.28.2⁠). Đường tích hợp chính thức của ⁠oxc-transform-react⁠ nằm trong ⁠@vitejs/plugin-react@^6.1.0⁠ đi kèm Vite 8 và Rolldown. Nếu cố giữ ⁠esbuild⁠, nhóm phải tự xây dựng và bảo trì một plugin ⁠onLoad⁠ gọi ⁠transformSync()⁠ từ ⁠oxc-transform-react⁠ cùng cơ chế đối chiếu source map v3 sạch đường dẫn tuyệt đối; quan trọng hơn, dự án sẽ đánh mất chế độ phát triển không cần biên dịch (⁠npm run dev⁠ qua ⁠tools/serve.mjs --dev⁠) cũng như khả năng kiểm thử E2E đối chứng trên cả bản mã nguồn gốc ⁠web/⁠ lẫn bản đóng gói ⁠dist/⁠. [1][2][3][4]
+Góc nhìn bảo mật, kỷ luật CI/SAST, TypeScript 7, WCAG và năng suất đội ngũ
+Tích hợp React 19.3.1 và React Compiler vào ⁠minhno1⁠ không dừng lại ở việc thay lớp hiển thị; nó tạo ra chuỗi va chạm trực tiếp với 9 cổng kiểm định trong ⁠tools/check.mjs⁠ (⁠ruff⁠, ⁠oxlint⁠, ⁠tsc⁠, ⁠bundle⁠, ⁠js⁠, ⁠py⁠, ⁠pyopt⁠, ⁠web⁠, ⁠anh⁠), kỷ luật 0 đường tắt né kiểm tra (⁠as any⁠, ⁠@ts-ignore⁠, ⁠@ts-expect-error⁠, ⁠oxlint-disable⁠, ⁠catch {}⁠ bị chặn cứng bởi ⁠tests/toolchain.test.js⁠), cũng như mô hình bảo vệ quyền riêng tư cục bộ trong ⁠docs/bao-mat.md⁠.
+Ở tầng kiểm định tĩnh và biên dịch, bốn ma sát kỹ thuật lập tức nảy sinh. Thứ nhất, hàm ⁠assertPureBrowserMetafile⁠ trong ⁠tools/build-web.mjs⁠ dùng biểu thức ⁠FORBIDDEN_INPUT_PATTERN = /(?:^|\/)node_modules\/|^node:/⁠ để chặn tuyệt đối mã từ ⁠node_modules/⁠ lọt vào gói trình duyệt; nhúng ⁠react⁠ và ⁠react-dom⁠ buộc phải khoét ngoại lệ vào chính rào chắn ngăn rò rỉ phụ thuộc bên thứ ba của dự án. Thứ hai, hệ thống kiểm kiểu TypeScript 7 (⁠typescript@^7.1.2⁠) trên 6 tệp ⁠tsconfig⁠ đang bật đồng thời ⁠strict⁠, ⁠exactOptionalPropertyTypes⁠, ⁠noUncheckedIndexedAccess⁠, ⁠verbatimModuleSyntax⁠, ⁠erasableSyntaxOnly⁠, ⁠maxNodeModuleJsDepth: 0⁠ và đặc biệt là ⁠skipLibCheck: false⁠. Kinh nghiệm thực tế trong hệ sinh thái React 19 cho thấy nhiều gói định nghĩa kiểu quanh ⁠@types/react⁠ gặp trục trặc khi tắt ⁠skipLibCheck⁠ hoặc bật chặt ⁠exactOptionalPropertyTypes⁠; hơn nữa toàn bộ ⁠web/js/⁠ hiện là tệp ⁠.js⁠ thuần chú thích JSDoc chạy thẳng được trên trình duyệt chứ không dùng ⁠.jsx⁠/⁠.tsx⁠, nên chuyển sang JSX buộc phải viết lại cấu hình kiểu lẫn luồng kiểm tra. Thứ ba, ⁠.oxlintrc.json⁠ đang cấm ⁠default export⁠ trên toàn bộ ⁠web/js/**⁠ (⁠import/no-default-export: "error"⁠) và buộc ghi rõ đuôi mở rộng (⁠import/extensions: ["error", "ignorePackages"]⁠), khiến mẫu tải lười ⁠React.lazy()⁠ vốn kỳ vọng ⁠default export⁠ cần thêm lớp bọc trung gian. Thứ tư, job ⁠nguon⁠ trong ⁠.github/workflows/check.yml⁠ đang dựng lại mã máy WASM và phông chữ từ nguồn rồi so sánh từng byte với kho mã; bổ sung hơn 200 KB mã runtime npm cùng chuỗi trình biên dịch mới làm phình đáng kể bề mặt rủi ro chuỗi cung ứng. [1][2][3][4]
+Ở tầng bảo vệ DOM và khả năng tiếp cận (WCAG 2.1/2.2 AA), ma sát càng rõ nét hơn. Tệp ⁠web/js/ui/auth-gate.js⁠ triển khai một ⁠MutationObserver⁠ canh gác ⁠#auth-gate⁠, ⁠#view-match⁠, ⁠<head>⁠ và ⁠documentElement⁠: khi chưa đăng nhập, mọi thay đổi cố gắng gỡ ⁠hidden⁠, sửa ⁠style.display⁠, đổi class hay chèn động thẻ ⁠<style>⁠ vào ⁠<head>⁠ đều bị hoàn tác ngay lập tức. Vì React 19 chủ động đối chiếu thuộc tính qua Virtual DOM và tự động nâng (hoist) các thẻ ⁠<style>⁠, ⁠<title>⁠, ⁠<meta>⁠ lên ⁠<head>⁠, việc để ⁠MutationObserver⁠ chống giả mạo chạy chồng lên cây do React quản lý rất dễ tạo ra xung đột trạng thái hoặc xóa nhầm nút nội bộ mà React kỳ vọng tồn tại. Tương tự, mọi tiêu chuẩn WCAG 2.1/2.2 AA của ⁠minhno1⁠ — kiểm tự động qua ⁠axe-core⁠, bẫy ⁠Tab⁠ và khôi phục tiêu điểm trong ⁠popover.js⁠, đích chạm tối thiểu 44px cho ⁠@media (pointer: coarse)⁠, chế độ tương phản cao ⁠@media (forced-colors: active)⁠, giữ cỡ chữ input 16px tránh iOS Safari tự phóng to, và công bố mức giá qua ⁠#say⁠ trong ⁠editor.js⁠ — đều đã hoàn thiện. Xét dưới góc nhìn năng suất phát triển (DX) và bảo trì, với quy mô chỉ 12 tệp điều phối DOM (78,30 KB) cùng 1 tệp tiện ích ⁠dom.js⁠ (5,84 KB) cho hai màn hình chính, chi phí viết lại toàn bộ tầng UI, sửa chuỗi CI, và xử lý nguy cơ hồi quy WCAG/iOS Safari lớn hơn rất nhiều so với lượng mã lặp có thể rút gọn nhờ JSX. [1][2][3][4]
+Bản đồ tận dụng theo mọi nơi và mọi mục đích
+Để đánh giá trọn vẹn mọi không gian triển khai và mục đích sử dụng trong dự án mà không gộp chung các bài toán khác bản chất, bảng ma trận dưới đây hệ thống hóa mức độ phù hợp của 10 năng lực cốt lõi thuộc hệ sinh thái React 19.3.1, React Compiler và Oxc trên cả 4 bối cảnh: sản phẩm chính ⁠dist/⁠ tuân thủ 6 Luật, chưng cất chuẩn web vào mã thuần (0 byte React), công cụ vệ tinh nội bộ tách khỏi ⁠dist/⁠ (AI Evaluation Workbench), và kịch bản mở rộng thành nền tảng đa màn hình tương lai (khi chủ động sửa Luật 5 và Luật 6).
+Năng lực / Công cụ (2025–2026)
+1. Lõi sản xuất dist/ (Giữ 6 Luật)
+2. Kế thừa thuần (0 byte React)
+3. AI Workbench nội bộ (Ngoài dist/)
+4. Nền tảng mở rộng lớn (Đổi Luật 5 & 6)
+<ViewTransition> & addTransitionType (React 19.3)
+Không khả thi (tràn trần moc.json)
+Tận dụng ngay qua Native document.startViewTransition()
+Áp dụng tốt cho chuyển đổi bảng so sánh
+Áp dụng tốt khi có nhiều luồng điều hướng
+<Activity mode="visible|hidden"> (React 19.2–19.3)
+Không khả thi (tràn trần moc.json)
+Tận dụng ngay theo mẫu thiết kế giữ state ẩn + dừng timer
+Áp dụng tốt để giữ cấu hình các tab A/B
+Áp dụng tốt để bảo toàn state đa màn hình
+Fragment Refs (FragmentInstance, React 19.3)
+Không cần
+Không cần (DOM thuần gắn trực tiếp observer/focus)
+Có điều kiện cho nhóm component tái sử dụng
+Có điều kiện cho thư viện UI nội bộ
+Tích hợp Trusted Types (#35816, React 19.3)
+Tránh (react-dom vướng FORBIDDEN_JS_SINK & thiếu default policy)
+Giữ nguyên h() + trusted-types minhno1 chặt hơn
+Có điều kiện nếu chạy dưới CSP chặt
+Có điều kiện (cần kiểm toán riêng thẻ <s[span_48](start_span)[span_48](end_span)cript> và SAST)
+Independent Transitions (#37290) & useEffectEvent
+Không cần (tác vụ nặng đã ở Worker pool)
+Đã có tương đương (#beatSeq, #round, AbortSignal)
+Áp dụng tốt cho lọc bảng lớn song song biểu đồ
+Áp dụng tốt khi trạng thái UI đa nguồn
+RSC, use(browser()), <Context> RSC & bản vá 19.3.1
+Vô tác dụng (100% tĩnh, 0 máy chủ)
+Không liên quan
+Không liên quan (chạy cục bộ phía client)
+Chỉ có ích nếu tương lai thêm máy chủ SSR/RSC
+babel-plugin-react-compiler@1.0.0
+Cấm / Tránh (mất zero-build dev + CVE ẩn)
+Không áp dụng
+Tránh (nhúng @babel/core@7.2.0 / CVE-2026-49356)
+Tránh (thay bằng nhánh Rust Oxc)
+Rust Compiler oxc-transform-react
+Không khả thi (không có plugin esbuild, mất dev thuần)
+Không áp dụng
+Tận dụng ngay qua Vite 8 (@vitejs/plugin-react@^6.1.0)
+Tận dụng ngay qua Vite 8 + Rolldown
+Oxlint 22 luật React Compiler bản địa
+Chưa cần (0 tệp React trong web/)
+Hạ tầng có sẵn (oxlint@^1.99.0 đã cài)
+Tận dụng ngay (0 gói mới, chạy Rust native)
+Tận dụng ngay với --deny-warnings
+Performance Tracks & Owner Stack[span_78](start_span)[span_78](end_span)
+Không áp dụng
+Dùng sẵn Chrome DevTools + service/journal.js
+Áp dụng tốt khi tối ưu bảng biểu phức tạp
+Áp dụng tốt khi gỡ lỗi cây component sâu
+
+Mục đích 1: Chưng cất giá trị ngay vào sản phẩm chính minhno1 với 0 byte React
+Đây là hướng hành động mang lại hiệu quả thực tế cao nhất ngay lúc này vì giữ nguyên 100% sáu luật bất biến, toàn bộ ngân sách ⁠tests/moc.json⁠ và chế độ phát triển không biên dịch. Trước hết, thay vì nạp cả bộ khung React 19.3 chỉ để dùng ⁠<ViewTransition>⁠, ⁠minhno1⁠ có thể gọi trực tiếp Native View Transitions API (⁠document.startViewTransition()⁠) — chuẩn nền tảng đã đạt Baseline 2025 từ 14/10/2025 (hỗ trợ Chrome 111+, Safari 18+, Firefox 144+; hỗ trợ ⁠types⁠ và ⁠view-transition-class⁠ từ Chrome 125+, Safari 18.2+ và Firefox 144+/147+). Vì đích trình duyệt của ⁠tools/build-web.mjs⁠ là ⁠chrome120⁠, ⁠safari17.4⁠ và ⁠firefox128⁠, dự án chỉ cần thêm một hàm bọc tiến hóa vài chục dòng trong ⁠web/js/ui/dom.js⁠ kiểm tra ⁠typeof document.startViewTransition === 'function'⁠ và tôn trọng ⁠@media (prefers-reduced-motion: reduce)⁠ đã khai báo sẵn trong ⁠web/style.css⁠. Nhờ đó, các pha chuyển đổi giữa chế độ ⁠live⁠ và ⁠photo⁠, chuyển từ ⁠auth-gate⁠ sang ⁠view-match⁠, hoặc chuyển bố cục danh sách kết quả sẽ mượt mà tương đương React 19.3 mà vẫn rơi về cập nhật tức thì an toàn trên Safari 17.4 và Firefox 128. [1][2][3][4][5][6][7][8][9][10][11][12][13]
+Thứ hai, ⁠minhno1⁠ có thể kế thừa trực tiếp tư duy của ⁠<Activity mode="visible|hidden">⁠ vào ⁠web/js/ui/match-screen.js⁠ mà không cần thêm thư viện. Phân tích mã nguồn ⁠match-screen.js⁠ cho thấy việc đảo liên tục giữa ⁠use('live')⁠ và ⁠use('photo')⁠ dễ kéo theo chu kỳ tạo/hủy lặp lại của ⁠LiveSample⁠ và ⁠PhotoSample⁠, đồng thời nếu lần tải động ⁠PhotoSample⁠ gặp sự cố mạng thì promise ⁠#loadingPhoto⁠ có nguy cơ kẹt ở trạng thái từ chối cho đến khi tải lại trang. Tách bạch việc giữ trạng thái phiên đang làm việc khỏi việc tạm dừng tác vụ nền theo đúng nguyên lý ⁠<Activity>⁠ — cụ thể là tạm dừng chu kỳ ⁠setInterval⁠ và tác vụ nền khi ẩn một chế độ trong lúc phiên đang mở khóa để người dùng quay lại đúng khung ảnh và vị trí nến đang chỉnh, nhưng vẫn kích hoạt triệt để ⁠scrubCanvases()⁠ và dọn sạch ⁠LifeScope⁠ khi khóa phiên qua ⁠AuthGate⁠ hoặc gặp ⁠pagehide⁠, kèm đặt lại ⁠#loadingPhoto = null⁠ trong nhánh lỗi — sẽ nâng trực tiếp trải nghiệm người dùng mà vẫn giữ trọn kỷ luật bảo mật.
+Mục đích 2: Không gian vệ tinh ngoài ⁠dist/⁠ nơi React 19.3.1 và Rust React Compiler thực sự tỏa sáng
+Tài liệu ⁠docs/kien-truc.md⁠ chỉ rõ ⁠minhno1⁠ đã đặt sẵn nền móng mở rộng cho các mô hình AI độc quyền thông qua giao diện bất biến ⁠AnalysisEngineSpec⁠, bộ đăng ký ⁠createEngineRegistry()⁠ / ⁠resolveEngine()⁠ và hàm trích xuất vector đặc trưng 6 chiều bất biến tỷ lệ (⁠extractFeatures⁠) trong ⁠web/js/core/engine.js⁠, phục vụ so sánh A/B không hồi quy với chuẩn vét cạn ⁠tests/oracle.js⁠ và các ngưỡng trong ⁠tests/moc.json⁠. Khi phát triển nhánh AI này, đội ngũ sẽ cần một bảng điều khiển đánh giá và đối sánh mô hình nội bộ (AI Evaluation Workbench) chạy cục bộ cho kỹ sư và nhà phân tích, đặt cô lập trong thư mục công cụ (như một gói riêng dưới ⁠tools/⁠) và tuyệt đối không đóng gói vào ⁠dist/⁠ công khai.
+Đây là nơi bộ đôi React 19.3.1 và React Compiler phát huy đúng sở trường. Một bảng điều khiển đánh giá AI đòi hỏi hàng loạt bộ lọc đa chiều theo đồng, khung thời gian và phiên bản engine, bảng phân phối 6 đặc trưng hình học, so sánh song song top-20 giữa hai mô hình, biểu mẫu tinh chỉnh tham số và nhiều tab trạng thái lồng nhau — loại giao diện giàu trạng thái DOM phức tạp mà viết bằng ⁠h()⁠ thuần rất tốn công bảo trì. Nhờ thiết kế bốn tầng tách biệt hoàn hảo (⁠core/⁠ và ⁠service/⁠ hoàn toàn không chạm DOM), ứng dụng Workbench bằng React 19.3.1 có thể nhập thẳng ⁠web/js/core/engine.js⁠, ⁠web/js/service/search.js⁠, ⁠web/js/service/store.js⁠ và chạy trực tiếp nhân WASM SIMD trong Web Worker, đồng bộ tiến độ vào giao diện qua ⁠useSyncExternalStore⁠, ⁠useTransition⁠ (tận dụng Independent Transitions của 19.3 để bộ lọc mượt mà song song với quá trình tính toán) và ⁠<Activity>⁠ để giữ nguyên trạng thái các tab thử nghiệm. [1][2][3][4][5][6][7][8][9][10][11][12][13]
+Để giữ chuẩn bảo mật và hiệu năng tương xứng với văn hóa của ⁠minhno1⁠, cấu hình chuỗi công cụ cho Workbench nên chọn chính xác ba thành phần đã kiểm chứng: dùng ⁠react@19.3.1⁠ và ⁠react-dom@19.3.1⁠ (ghi nhận 0 lỗ hổng trực tiếp trên Snyk, và không dùng RSC nên miễn nhiễm CVE-2026-126187/130165); dùng Vite 8 + ⁠@vitejs/plugin-react@^6.1.0⁠ + ⁠oxc-transform-react⁠ (⁠react({ compiler: true })⁠) thay cho ⁠babel-plugin-react-compiler@1.0.0⁠ để vừa có tốc độ dựng lại nóng nhanh gấp nhiều lần vừa né hoàn toàn lỗ hổng chuỗi cung ứng ẩn CVE-2026-49356 và CVE-2022-25883; đồng thời tái sử dụng ngay ⁠oxlint@^1.99.0⁠ sẵn có bằng một block ⁠overrides⁠ bật plugin ⁠"react"⁠ và ⁠"categories": { "correctness": "error" }⁠ riêng cho thư mục Workbench nhằm kích hoạt 22 luật React Compiler bản địa bằng Rust (⁠purity⁠, ⁠immutability⁠, ⁠refs⁠, ⁠set-state-in-render⁠, ⁠set-state-in-effect⁠, ⁠rule-suppression⁠) mà không cần cài thêm ESLint. [1][2][3][4][5][6][7][8][9][10][11][12][13]
+Mục đích 3: Ngưỡng chuyển đổi và tiêu chuẩn kiểm định PoC nếu tương lai mở rộng lớn
+Luật 5 trong ⁠AGENTS.md⁠ không cấm đoán thư viện một cách giáo điều mà đặt tiêu chuẩn bằng chứng định lượng rõ ràng: không thêm thư viện runtime hay bước dựng khi chưa có số đo chứng minh sự cần thiết. Nếu trong tương lai ⁠minhno1⁠ phát triển từ công cụ chuyên biệt hai chế độ thành một nền tảng đa màn hình lớn (chẳng hạn thêm quản trị danh mục, hệ thống cảnh báo đa quy tắc, nhật ký phân tích tương tác nhiều bảng biểu DOM và có nhiều kỹ sư UI cùng phát triển), việc di trú sang React 19.3.1 và Rust React Compiler chỉ nên kích hoạt khi hội tụ đủ bốn điều kiện tiên quyết sau:
+Hạng mục đo kiểm PoC (Trước vs Sau)
+Mốc hiện tại của minhno1
+Tiêu chí chấp nhận tối thiểu (Go Gate) khi cân nhắc di trú
+Công cụ / Lệnh đo chuẩn trong kho mã
+Thời gian sẵn sàng trên mạng 4G chậm
+1,9 giây
+Nằm trong ngưỡng hồi quy tối đa do chủ dự án phê duyệt bằng ADR trước khi thử nghiệm
+Playwright + giả lập 4G trong tests/e2e.cjs
+Độ mượt kéo/zoom trên 20 thẻ biểu đồ kết quả
+Mượt theo nhịp requestAnimationFrame nhờ IntersectionObserver + gộp cột O(chiều rộng)
+0 khung hình bị khựng do React re-render trong suốt cử chỉ kéo (moving = true)
+Chrome DevTools Performance + React Performance Tracks
+Độ chính xác 20 đoạn & bộ đọc ảnh
+Khớp tuyệt đối tests/oracle.js và trần ảnh trong tests/moc.json
+100% đạt không sai lệch (0 bài kiểm bị bỏ qua)
+node tools/check.mjs js anh
+An ninh CSP, Trusted Types & chuỗi cung ứng
+0 vi phạm securitypolicyviolation, 0 gói CVE ẩn, 0 XSS sink
+0 vi phạm Trusted Types dưới trusted-types minhno1 (không mở default policy), không dùng babel-plugin-react-compiler@1.0.0, 0 cảnh báo oxlint/tsc
+tests/e2e.cjs + node tools/check.mjs oxlint tsc + kiểm toán tarball npm
+Khả năng tiếp cận WCAG 2.1/2.2 AA
+0 lỗi axe-core, bẫy Tab, forced-colors, đích chạm 44px
+0 lỗi axe-core mới, giữ trọn mọi phím tắt trên chart và trình sửa nến
+tests/e2e.cjs (axe-core) + tests/popover.test.js
+
+Tổng kết lại, lợi thế cốt lõi của ⁠minhno1⁠ nằm ở kỷ luật kỹ thuật hiếm có: từng byte tải xuống trình duyệt, từng lời gọi API Binance và từng đường biên bảo mật đều được đo đạc và khóa chặt bằng kiểm thử tự động. Ép React 19.3.1 và React Compiler vào gói sản xuất ⁠dist/⁠ sẽ đánh đổi đúng những ưu thế đắt giá nhất đó để giải quyết các nút thắt DOM mà ⁠minhno1⁠ không hề gặp phải. Chiến lược tối ưu nhất trên mọi góc nhìn là giữ lõi sản xuất 0-React nhưng hấp thụ ngay Native View Transitions API và mô hình giữ trạng thái ẩn kiểu ⁠<Activity>⁠, đồng thời dành trọn bộ đôi React 19.3.1 + Rust React Compiler (⁠oxc-transform-react⁠) + 22 luật Oxlint cho các công cụ vệ tinh giàu trạng thái nằm ngoài ⁠dist/⁠ như bảng điều khiển nghiên cứu và đối chứng A/B mô hình AI trên nền ⁠web/js/core/engine.js⁠. [1][2][3]
+
+1, https://news.ycombinator.com/item?id=45730797 (It is pretty established at this point that React has (relative) terrible)
+2, https://medium.com/@uiround/we-bundled-12-popular-npm-imports-and-3-built-ins-heres-what-each-one-costs-afb113879d8f (We Bundled 12 Popular npm Imports and 3 Built-ins ... - Medium)
+3, https://oxc.rs/blog/2026-08-18-react-compiler-support (React Compiler Support - Oxc)
+4, https://github.com/react/react/issues/38392 (babel-plugin-react-compiler bundles an outdated @babel/core and)
+5, https://github.com/advisories/GHSA-xqc2-xf4c-x3h3 (Unauthenticated Remote Code Execution in React Server ... - GitHub)
+6, https://nvd.nist.gov/vuln/detail/CVE-2026-126187 (NVD-CVE-2026-126187 - NIST)
+7, https://www.rapid7.com/db/vulnerabilities/cve-2026-130165/ (CVE-2026-130165: Inefficient Algorithmic Complexity - Rapid7)
+8, https://www.tuskira.ai/advisories/cve-2026-126187 (CVE-2026-126187: React Server Components RCE ... - Tuskira AI)
+9, https://nvd.nist.gov/vuln/detail/CVE-2026-130165 (CVE-2026-130165 Detail - NVD)
+10, https://github.com/advisories/GHSA-xqc2-xf4c-x3h3 (Unauthenticated Remote Code Execution in React Server ... - GitHub)
+11, https://nvd.nist.gov/vuln/detail/CVE-2026-126187 (NVD-CVE-2026-126187 - NIST)
+12, https://github.com/react/react/security/advisories/GHSA-xqc2-xf4c-x3h3 (Unauthenticated Remote Code Execution in React Server ... - GitHub)
+13, https://react.dev/blog/2026/09/09/react-19-3 (React 19.3)

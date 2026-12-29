@@ -23,9 +23,9 @@ export class Finder {
   armed = false;
 
   /** @param {FinderOpts} opts */
-  constructor({ pool, scope, results, prefs, source, ahead, free, onIdle }) {
+  constructor({ pool, scope, results, prefs, source, ahead, free, onIdle, onFound }) {
     this.#prefs = prefs; this.pool = pool; this.scope = scope; this.results = results;
-    this.source = source; this.ahead = ahead; this.free = free; this.onIdle = onIdle;
+    this.source = source; this.ahead = ahead; this.free = free; this.onIdle = onIdle; this.onFound = onFound;
     $('find').onclick = () => { closePopovers(); this.#stopped = false; this.armed = true; void this.find(true); };
     $('stop').onclick = () => { this.#stopped = true; this.armed = false; this.#stop?.abort(); };
     const autoBox = /** @type {HTMLInputElement} */ ($('lv-auto'));
@@ -116,6 +116,7 @@ export class Finder {
       );
       if (!shown || round !== this.#round) return;
       this.#shown = sample.key ?? null;
+      this.onFound?.(result.total);
       watch.lap('vẽ');
       watch.done(`Tìm ${n} nến trong ${int(result.total)} nến`, {
         spent: result.spent,
