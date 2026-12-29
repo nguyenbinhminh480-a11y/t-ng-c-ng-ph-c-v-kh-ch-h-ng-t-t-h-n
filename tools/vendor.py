@@ -9,6 +9,8 @@ Phông được rút gọn: Inter chỉ giữ độ đậm 400 đến 700, nhữ
 25 KB thay vì 59 KB. Inter Tight chỉ để viết giá và điểm giống nên chỉ giữ chữ số: 2 KB thay vì 23 KB. Trang viết ra ký tự nào ngoài đó thì
 tests/rules.test.js báo; thêm nó vào "chỉ giữ" rồi chạy với "ghi".
 """
+from __future__ import annotations
+
 import base64
 import hashlib
 import io
@@ -21,10 +23,10 @@ import urllib.request
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 BOOK = ROOT / "tools" / "vendor.json"
-KEEP = ["kern", "mark", "mkmk", "ccmp", "locl", "tnum", "calt"]
+KEEP: list[str] = ["kern", "mark", "mkmk", "ccmp", "locl", "tnum", "calt"]
 
 
-def _require_npm_registry_url(url):
+def _require_npm_registry_url(url: str) -> str:
     parsed = urllib.parse.urlsplit(url)
     if (
         parsed.scheme != "https"
@@ -37,20 +39,20 @@ def _require_npm_registry_url(url):
     return url
 
 
-def package(name, integrity):
+def package(name: str, integrity: str) -> tarfile.TarFile:
     pkg, version = name.rsplit("@", 1)
     if not pkg or not version or "\\" in pkg or "\\" in version or "?" in name or "#" in name:
         raise ValueError(f"Tên gói npm không hợp lệ: {name!r}")
     url = _require_npm_registry_url(f"https://registry.npmjs.org/{pkg}/-/{pkg.split('/')[-1]}-{version}.tgz")
     with urllib.request.urlopen(url, timeout=60) as resp:
-        data = resp.read()
+        data = bytes(resp.read())
     got = "sha512-" + base64.b64encode(hashlib.sha512(data).digest()).decode()
     if got != integrity:
         raise ValueError(f"{name}: gói tải về có mã {got}, khác với mã đã ghi")
     return tarfile.open(fileobj=io.BytesIO(data))
 
 
-def shrink(data, only=None):
+def shrink(data: bytes, only: str | None = None) -> bytes:
     from fontTools import subset
     from fontTools.ttLib import TTFont
     from fontTools.varLib import instancer
@@ -72,7 +74,7 @@ def shrink(data, only=None):
     return out.getvalue()
 
 
-def main():
+def main() -> None:
     write, book, wrong = sys.argv[1:] == ["ghi"], json.loads(BOOK.read_text()), []
     for item in book:
         member_path = f"package/{item['đường dẫn trong gói']}"

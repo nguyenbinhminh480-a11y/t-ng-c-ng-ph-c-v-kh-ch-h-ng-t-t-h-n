@@ -138,7 +138,8 @@ class Codec(unittest.TestCase):
             "console.log(JSON.stringify({ out, rejected }));\n"
         )
         node = shutil.which("node")
-        self.assertIsNotNone(node)
+        if node is None:
+            self.fail("không tìm thấy lệnh node trong PATH")
         res = subprocess.run(
             [node, "--input-type=module", "-e", script],
             input=json.dumps(payload).encode(),
@@ -251,7 +252,8 @@ class Assets(unittest.TestCase):
         ohlc, idle = random_candles(1500)
         ohlc = ohlc // np.where(np.arange(1500) < 700, 1, 100)[:, None] * np.where(np.arange(1500) < 700, 1, 100)[:, None]  # sàn tăng bước giá ở nến 700
         ohlc, idle = hush(ohlc, idle)
-        fine = build.write("SOL", "5m", 1597104000000, *random_candles(1500), 0)
+        raw_ohlc, raw_idle = random_candles(1500)
+        fine = build.write("SOL", "5m", 1597104000000, raw_ohlc, raw_idle, 0)
         meta = build.write("SOL", "5m", 1597104000000, ohlc, idle, 0)
         self.assertLess(meta["blocks"][0]["bytes"], 0.93 * fine["blocks"][0]["bytes"])
         self.assertLess(meta["blocks"][1]["bytes"], 0.7 * fine["blocks"][1]["bytes"])

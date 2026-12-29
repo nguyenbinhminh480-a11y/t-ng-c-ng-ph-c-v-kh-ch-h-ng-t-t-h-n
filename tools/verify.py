@@ -6,14 +6,22 @@
     python3 tools/verify.py --tail 2400      đổi độ dài đoạn cuối cần kiểm (mặc định 1.800)
     python3 tools/verify.py all              so mọi nến Binance trong kho, khoảng 20 phút (giữ dưới giới hạn của sàn)
 """
+from __future__ import annotations
+
 import collections
 import concurrent.futures as cf
 import itertools
 import pathlib
 import random
 import sys
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from numpy.typing import NDArray
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import codec
@@ -43,7 +51,7 @@ BITSTAMP = {"1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "12h", "1d"}
 DEFAULT_TAIL = 1800  # phủ trọn 1.440 nến 1m của lượt cập nhật hằng ngày cộng thêm 6 giờ dự phòng
 
 
-def _check_ohlc_and_idle(asset, tf, ohlc, idle):
+def _check_ohlc_and_idle(asset: str, tf: str, ohlc: NDArray[np.int64], idle: NDArray[np.bool_]) -> None:
     """Kiểm mọi bất biến OHLC [1, MOST], bao trùm thân và độ phẳng của nến không giao dịch."""
     if ohlc.ndim != 2 or ohlc.shape[1] != 4 or len(ohlc) == 0:
         raise ValueError(f"{asset} {tf}: mảng OHLC rỗng hoặc sai hình dạng")
@@ -67,7 +75,12 @@ def _check_ohlc_and_idle(asset, tf, ohlc, idle):
             raise ValueError(f"{asset} {tf}: nến không giao dịch #{bad} không phẳng ở giá đóng trước")
 
 
-def _fold_derived(asset, tf, meta, base):
+def _fold_derived(
+    asset: str,
+    tf: str,
+    meta: dict[str, Any],
+    base: tuple[str, dict[str, Any], NDArray[np.int64], NDArray[np.bool_]],
+) -> tuple[NDArray[np.int64], NDArray[np.bool_]]:
     """Tái tạo dãy OHLC và cờ idle của khung dẫn xuất từ khung nền vật lý, áp dụng nến seam nếu có."""
     base_tf, base_meta, base_ohlc, base_idle = base
     derived_from = meta.get("derivedFrom")
@@ -99,7 +112,12 @@ def _fold_derived(asset, tf, meta, base):
     return ohlc, idle
 
 
-def load(asset, tf, meta, base=None):
+def load(
+    asset: str,
+    tf: str,
+    meta: dict[str, Any],
+    base: tuple[str, dict[str, Any], NDArray[np.int64], NDArray[np.bool_]] | None = None,
+) -> tuple[NDArray[np.int64], NDArray[np.bool_]]:
     derived_from = meta.get("derivedFrom")
     if derived_from is not None:
         if base is None:
@@ -109,7 +127,7 @@ def load(asset, tf, meta, base=None):
         blocks = meta.get("blocks")
         if not blocks:
             raise ValueError(f"{asset} {tf}: danh sách blocks rỗng")
-        parts = []
+        parts: list[tuple[NDArray[np.int64], NDArray[np.bool_]]] = []
         for b in blocks:
             fname = b["file"]
             if (
@@ -175,14 +193,14 @@ def load(asset, tf, meta, base=None):
     return ohlc, idle
 
 
-def headroom_warnings(data):
+def headroom_warnings(data: dict[tuple[str, str], tuple[NDArray[np.int64], NDArray[np.bool_]]]) -> list[str]:
     """Cảnh báo (không làm trượt kiểm tra) khi giá chạm sàn nguyên 1 hoặc >= 25% ngưỡng MOST."""
-    bounds = {}
+    bounds: dict[str, tuple[int, int]] = {}
     for (asset, _), (ohlc, _) in data.items():
         lo, hi = int(ohlc.min()), int(ohlc.max())
         prev = bounds.get(asset)
         bounds[asset] = (min(lo, prev[0]), max(hi, prev[1])) if prev else (lo, hi)
-    warnings = []
+    warnings: list[str] = []
     warn_high = MOST // 4
     for asset, (lo, hi) in bounds.items():
         if lo <= 1:
@@ -192,7 +210,13 @@ def headroom_warnings(data):
     return warnings
 
 
-def pick_starts(tf, meta, everything=False, since_ms=None, tail=DEFAULT_TAIL):
+def pick_starts(
+    tf: str,
+    meta: dict[str, Any],
+    everything: bool = False,
+    since_ms: int | None = None,
+    tail: int = DEFAULT_TAIL,
+) -> set[int]:
     """Chọn các chỉ số bắt đầu (mỗi lượt hỏi 1.000 nến) cho phần Binance."""
     s, n = meta["binanceFrom"], meta["count"]
     if s >= n:
@@ -210,12 +234,12 @@ def pick_starts(tf, meta, everything=False, since_ms=None, tail=DEFAULT_TAIL):
     return starts
 
 
-def parse_args(args):
+def parse_args(args: Sequence[str]) -> tuple[bool, int, int | None, int, list[str]]:
     everything = False
     seed = 1
-    since_ms = None
+    since_ms: int | None = None
     tail = DEFAULT_TAIL
-    names = []
+    names: list[str] = []
     i = 0
     while i < len(args):
         tok = args[i]
@@ -247,17 +271,25 @@ def parse_args(args):
     return everything, seed, since_ms, tail, names or list(ASSETS)
 
 
-def compare(asset, tf, meta, ohlc, idle, i, src):
+def compare(
+    asset: str,
+    tf: str,
+    meta: dict[str, Any],
+    ohlc: NDArray[np.int64],
+    idle: NDArray[np.bool_],
+    i: int,
+    src: str,
+) -> tuple[str, str, str, int, list[tuple[str, Any, Any]]]:
     """So tối đa 1000 nến từ vị trí i. -> (đồng, sàn, khung, số nến đã so, [(giờ, kho, sàn) của các nến lệch])"""
     at = meta["start"]
     first = int(slot(tf, at, at))
     stop = min(i + 1000, meta["count"] if src == "binance" else meta["binanceFrom"])
     t0 = slot_time(tf, first + i, at)
+    rows: list[tuple[int, list[float], float]] = []
     if src == "binance":
         raw = ask(API.format(asset, tf, t0), 40)
         if not isinstance(raw, list):
             raise ValueError(f"{asset} {tf}: API Binance không trả về danh sách nến")
-        rows = []
         for idx, r in enumerate(raw):
             if not isinstance(r, list) or len(r) < 6:
                 raise ValueError(f"{asset} {tf}: dòng #{idx} từ API Binance sai cấu trúc")
@@ -271,7 +303,6 @@ def compare(asset, tf, meta, ohlc, idle, i, src):
         got = data_obj.get("ohlc") if isinstance(data_obj, dict) else None
         if not isinstance(got, list):
             raise ValueError(f"{asset} {tf}: API Bitstamp thiếu danh sách data.ohlc")
-        rows = []
         for idx, r in enumerate(got):
             if not isinstance(r, dict) or not all(k in r for k in ("timestamp", "open", "high", "low", "close", "volume")):
                 raise ValueError(f"{asset} {tf}: dòng #{idx} từ API Bitstamp sai cấu trúc")
@@ -279,7 +310,8 @@ def compare(asset, tf, meta, ohlc, idle, i, src):
             px_vals = [_parse_float_finite(r[k], f"{asset} {tf} bitstamp[{idx}].{k}") for k in ("open", "high", "low", "close")]
             vol_val = _parse_float_finite(r["volume"], f"{asset} {tf} bitstamp[{idx}].volume")
             rows.append((t_val, px_vals, vol_val))
-    seen, bad = np.zeros(stop - i, bool), []
+    seen = np.zeros(stop - i, bool)
+    bad: list[tuple[str, Any, Any]] = []
     when = lambda k: str(np.datetime64(slot_time(tf, first + k, at), "ms"))[:16]
     for t, px, volume in rows:
         k = int(slot(tf, t, at)) - first
@@ -297,16 +329,21 @@ def compare(asset, tf, meta, ohlc, idle, i, src):
     return asset, src, tf, int(seen.sum()), bad
 
 
-def main():
+def main() -> bool:
     everything, seed, since_ms, tail, names = parse_args(sys.argv[1:])
     random.seed(seed)
     raw_man = load_manifest(OUT / "manifest.json", check_compat=True)
-    man = {(a, tf): m for a, v in raw_man["assets"].items() if a in names for tf, m in v["tf"].items()}
-    total, days = {}, collections.Counter()
+    man: dict[tuple[str, str], dict[str, Any]] = {
+        (a, tf): m for a, v in raw_man["assets"].items() if a in names for tf, m in v["tf"].items()
+    }
+    total: dict[tuple[str, str], list[Any]] = {}
+    days: collections.Counter[str] = collections.Counter()
     with cf.ThreadPoolExecutor(16) as ex:
         base_keys = [k for k, m in man.items() if "derivedFrom" not in m]
         derived_keys = [k for k, m in man.items() if "derivedFrom" in m]
-        data = dict(zip(base_keys, ex.map(lambda k: load(*k, man[k]), base_keys), strict=True))
+        data: dict[tuple[str, str], tuple[NDArray[np.int64], NDArray[np.bool_]]] = dict(
+            zip(base_keys, ex.map(lambda k: load(k[0], k[1], man[k]), base_keys), strict=True)
+        )
         for a, tf in derived_keys:
             m = man[a, tf]
             base_tf = m["derivedFrom"]
@@ -315,7 +352,7 @@ def main():
             data[a, tf] = load(a, tf, m, base=(base_tf, man[a, base_tf], *data[a, base_tf]))
         for msg in headroom_warnings(data):
             print(msg, flush=True)
-        jobs = []
+        jobs: list[cf.Future[tuple[str, str, str, int, list[tuple[str, Any, Any]]]]] = []
         for (a, tf), m in man.items():
             s = m["binanceFrom"]
             starts = pick_starts(tf, m, everything=everything, since_ms=since_ms, tail=tail)

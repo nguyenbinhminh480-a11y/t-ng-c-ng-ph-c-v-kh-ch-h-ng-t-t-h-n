@@ -361,3 +361,77 @@ test('Cổng 8 (Tầng 1 & Tầng 3): chặn ảnh ngoài danh sách trắng ở
     rmSync(scratchRepo, { recursive: true, force: true });
   }
 });
+
+test('Antigravity hooks (.agents/hooks.json & antigravity-adapter.mjs): chặn 8 cổng, chống lặp Stop và fail-closed', () => {
+  const cfg = JSON.parse(readFileSync(at('.agents/hooks.json'), 'utf8'));
+  assert.ok(Array.isArray(cfg.PreToolUse) && cfg.PreToolUse.length >= 3);
+  assert.ok(Array.isArray(cfg.PostToolUse) && cfg.PostToolUse.length >= 1);
+  assert.ok(Array.isArray(cfg.Stop) && cfg.Stop.length >= 1);
+  for (const list of [cfg.PreToolUse, cfg.PostToolUse, cfg.Stop]) {
+    for (const h of list) {
+      assert.match(h.command, /^node \.\/tools\/hooks\/antigravity-adapter\.mjs (?:PreToolUse|PostToolUse|Stop)$/);
+    }
+  }
+
+  // PreToolUse file: chặn đường tắt, tệp rác ở gốc và ảnh ngoài danh sách trắng; bơm thẻ @scar cho tệp trọng yếu
+  const badBypass = ['// @ts', '-ignore\nexport const x = 1;\n'].join('');
+  const denyBypass = runHook('tools/hooks/antigravity-adapter.mjs', {
+    tool_name: 'write_to_file',
+    tool_input: { TargetFile: at('web/js/core/scope.js'), CodeContent: badBypass },
+  }, ['PreToolUse']);
+  assert.equal(denyBypass.json?.decision, 'deny');
+  assert.match(denyBypass.json?.reason ?? '', /Cổng 1/);
+
+  const denyRoot = runHook('tools/hooks/antigravity-adapter.mjs', {
+    tool_name: 'write_file',
+    tool_input: { file_path: at('stray-report.md'), content: '# rác\n' },
+  }, ['PreToolUse']);
+  assert.equal(denyRoot.json?.decision, 'deny');
+  assert.match(denyRoot.json?.reason ?? '', /Cổng 2/);
+
+  const denyImg = runHook('tools/hooks/antigravity-adapter.mjs', {
+    tool_name: 'write_to_file',
+    tool_input: { TargetFile: at('docs/leak.png'), CodeContent: 'x' },
+  }, ['PreToolUse']);
+  assert.equal(denyImg.json?.decision, 'deny');
+  assert.match(denyImg.json?.reason ?? '', /Cổng 8/);
+
+  const allowScar = runHook('tools/hooks/antigravity-adapter.mjs', {
+    tool_name: 'replace_file_content',
+    tool_input: {
+      TargetFile: at('web/js/core/codec.js'),
+      TargetContent: 'export const HEAD = 6',
+      ReplacementContent: 'export const HEAD = 6',
+    },
+  }, ['PreToolUse']);
+  assert.equal(allowScar.json?.decision, 'allow');
+  assert.match(allowScar.json?.additionalContext ?? '', /SCAR-CODEC-01/);
+
+  // PreToolUse shell & MCP: chặn /tmp, --no-verify và chụp ảnh vào kho
+  const denyShell = runHook('tools/hooks/antigravity-adapter.mjs', {
+    tool_name: 'run_command',
+    tool_input: { CommandLine: 'echo x > /tmp/leak.txt' },
+  }, ['PreToolUse']);
+  assert.equal(denyShell.json?.decision, 'deny');
+
+  const denyMcp = runHook('tools/hooks/antigravity-adapter.mjs', {
+    tool_name: 'mcp__chrome__take_screenshot',
+    tool_input: { filename: 'docs/snap.png' },
+  }, ['PreToolUse']);
+  assert.equal(denyMcp.json?.decision, 'deny');
+
+  // Stop: chống vòng lặp vô hạn khi continuationActive === true
+  const stopSkip = runHook('tools/hooks/antigravity-adapter.mjs', { continuationActive: true }, ['Stop']);
+  assert.equal(stopSkip.json, null);
+
+  // Fail-closed khi JSON đầu vào hỏng (thoát mã 0 + decision: deny)
+  const brokenOut = execFileSync(process.execPath, [at('tools/hooks/antigravity-adapter.mjs'), 'PreToolUse'], {
+    cwd: ROOT,
+    input: '{invalid-json',
+    encoding: 'utf8',
+  });
+  const brokenJson = JSON.parse(brokenOut);
+  assert.equal(brokenJson.decision, 'deny');
+  assert.match(brokenJson.reason, /fail-closed/);
+});
+

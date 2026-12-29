@@ -17,7 +17,7 @@ type TfId =
   | '1h' | '2h' | '4h' | '6h' | '8h' | '12h'
   | '1d' | '3d' | '1w' | '1M';
 
-type AssetId = 'BTC' | 'ETH' | 'SOL' | 'BNB' | 'XRP';
+type AssetId = 'BTC' | 'ETH' | 'BNB' | 'SOL' | 'LINK';
 
 interface SymbolConstructor {
   readonly dispose: unique symbol;

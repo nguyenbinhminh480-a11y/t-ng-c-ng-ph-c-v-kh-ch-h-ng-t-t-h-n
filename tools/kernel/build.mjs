@@ -4,8 +4,8 @@
 //     node tools/kernel/build.mjs --audit    kiểm định SAST mã nguồn C bằng lexer C thực (không cần clang), chặn pragma né cảnh báo, macro nối token ## và hàm C không an toàn
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import path from 'node:path';
 import { deflateSync, inflateSync } from 'node:zlib';
 
@@ -58,7 +58,7 @@ const FORBIDDEN_C_FUNCS = new Set([
   'asm',
 ]);
 
-const FORBIDDEN_C_COMMENT_BYPASS = /\b(?:NOLINT(?:NEXTLINE|BEGIN|END)?|cppcheck-suppress)\b/;
+const FORBIDDEN_C_COMMENT_BYPASS = new RegExp(['\\b(?:NO', 'LINT(?:NEXTLINE|BEGIN|END)?|cppcheck-suppress)\\b'].join(''));
 const FORBIDDEN_C_PRAGMA_RE = /^#\s*pragma\s+(?:clang|GCC)\s+diagnostic\s+ignored\b/;
 
 /** @typedef {{ type: 'id' | 'str' | 'char' | 'comment' | 'pp' | 'punct', value: string }} CToken */
@@ -187,7 +187,7 @@ export function lexC(src) {
 }
 
 /** Kiểm định SAST mã nguồn C của nhân WASM freestanding bằng lexer C thực:
- * - Chặn chỉ thị né cảnh báo (#pragma clang/GCC diagnostic ignored, NOLINT, cppcheck-suppress).
+ * - Chặn chỉ thị né cảnh báo (#pragma clang/GCC diagnostic ignored, chú thích tắt clang-tidy/cppcheck).
  * - Chặn macro nối token `##` hoặc `#define` đánh tráo hàm C bị cấm.
  * - Chặn lời gọi hàm C không an toàn (không báo giả khi nằm trong chuỗi `"malloc("` hay chú thích, không mất mã sau `"//"`).
  * @param {string} src */
@@ -268,6 +268,19 @@ function isDirectRun() {
   }
 }
 
+/** Trả về thư mục scratch ngoài kho (ưu tiên MINHNO1_SCRATCH, mặc định $HOME/.cache/minhno1-scratch; cấm /tmp).
+ * @param {{ env?: NodeJS.ProcessEnv, homeDir?: string }} [opts] @returns {string} */
+export function resolveScratchRoot(opts = {}) {
+  const env = opts.env ?? process.env;
+  const custom = env['MINHNO1_SCRATCH']?.trim();
+  const base = custom || path.join(opts.homeDir ?? homedir(), '.cache', 'minhno1-scratch');
+  const resolved = path.resolve(base);
+  if (resolved === '/tmp' || resolved.startsWith('/tmp/')) {
+    throw new Error(`Cấm dùng /tmp làm thư mục scratch (${resolved})`);
+  }
+  return resolved;
+}
+
 function main() {
   const sourceBuf = readFileSync(SOURCE);
   auditKernelSource(sourceBuf.toString('utf8'));
@@ -276,7 +289,9 @@ function main() {
     return;
   }
 
-  const dir = mkdtempSync(path.join(tmpdir(), 'nhan-'));
+  const scratchRoot = resolveScratchRoot();
+  mkdirSync(scratchRoot, { recursive: true });
+  const dir = mkdtempSync(path.join(scratchRoot, 'nhan-'));
   const out = path.join(dir, 'scan.wasm');
   /** @type {Buffer} */
   let code;

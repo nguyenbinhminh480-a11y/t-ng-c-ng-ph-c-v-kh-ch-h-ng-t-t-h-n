@@ -1,14 +1,20 @@
 """Nén và giải tệp nến bằng chính mã của trang, chạy trong Node: phần đọc và mô tả định dạng ở web/js/core/codec.js, phần nén ở tools/codec.mjs."""
+from __future__ import annotations
+
 import pathlib
 import shutil
 import subprocess
+from typing import TYPE_CHECKING
 
 import numpy as np
+
+if TYPE_CHECKING:
+    from numpy.typing import ArrayLike, NDArray
 
 CLI = pathlib.Path(__file__).with_suffix(".mjs")
 
 
-def _node(op, data):
+def _node(op: str, data: bytes) -> bytes:
     node = shutil.which("node")
     if not node:
         raise FileNotFoundError("không tìm thấy lệnh node trong PATH")
@@ -19,7 +25,7 @@ def _node(op, data):
     return r.stdout
 
 
-def encode(ohlc, idle):
+def encode(ohlc: ArrayLike, idle: ArrayLike) -> bytes:
     """ohlc: số nguyên (n, 4) mở, cao, thấp, đóng; idle: bool (n,)."""
     arr = np.asarray(ohlc)
     if arr.ndim != 2 or arr.shape[1] != 4 or len(arr) == 0:
@@ -46,7 +52,7 @@ def encode(ohlc, idle):
     return _node("pack", np.uint32(len(arr)).tobytes() + arr.astype("<i4").tobytes() + quiet.tobytes())
 
 
-def decode(data):
+def decode(data: bytes) -> tuple[NDArray[np.int64], NDArray[np.bool_]]:
     raw = _node("unpack", data)
     if len(raw) < 4:
         raise ValueError("dữ liệu giải nén bị cắt cụt phần đầu")
@@ -56,6 +62,6 @@ def decode(data):
     return np.frombuffer(raw, "<i4", 4 * n, 4).reshape(-1, 4).astype(np.int64), np.frombuffer(raw, np.uint8, n, 4 + 16 * n).astype(bool)
 
 
-def stamp(data):
+def stamp(data: bytes) -> str:
     """Mã kiểm mà bộ nén đã ghi ở đầu tệp; danh mục chép lại để trang biết tệp có đúng bản không."""
     return data[:8].hex()
