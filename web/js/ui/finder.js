@@ -23,16 +23,19 @@ export class Finder {
   armed = false;
 
   /** @param {FinderOpts} opts */
-  constructor({ pool, scope, results, prefs, source, ahead, free, onIdle, onFound }) {
+  constructor({ pool, scope, results, prefs, source, ahead, free, onIdle, onFound, onProgress }) {
     this.#prefs = prefs; this.pool = pool; this.scope = scope; this.results = results;
-    this.source = source; this.ahead = ahead; this.free = free; this.onIdle = onIdle; this.onFound = onFound;
-    $('find').onclick = () => { closePopovers(); this.#stopped = false; this.armed = true; void this.find(true); };
-    $('stop').onclick = () => { this.#stopped = true; this.armed = false; this.#stop?.abort(); };
+    this.source = source; this.ahead = ahead; this.free = free; this.onIdle = onIdle; this.onFound = onFound; this.onProgress = onProgress;
+    $('find').onclick = () => { void this.start(); };
+    $('stop').onclick = () => this.stop();
     const autoBox = /** @type {HTMLInputElement} */ ($('lv-auto'));
     this.#autoBox = autoBox;
     this.reload();
     autoBox.onchange = () => { prefs.set('auto', autoBox.checked); this.#onAutoToggle(autoBox.checked); };
   }
+
+  start() { closePopovers(); this.#stopped = false; this.armed = true; return this.find(true); }
+  stop() { this.#stopped = true; this.armed = false; this.#stop?.abort(); }
 
   reload() { this.#autoBox.checked = this.#prefs.get('auto', v => typeof v === 'boolean', true); }
 
@@ -96,11 +99,13 @@ export class Finder {
       const bar = /** @type {HTMLProgressElement} */ ($('bar'));
       const onProgress = (/** @type {number} */ done, /** @type {number} */ all) => {
         if (round !== this.#round || stop.signal.aborted) return;
-        bar.value = all > 0 ? done / all : 0;
+        const ratio = all > 0 ? done / all : 0;
+        bar.value = ratio;
         const label = this.#tight
           ? `Đã so ${all > 0 ? Math.floor(100 * done / all) : 0}%`
           : `Đã so ${int(done)}/${int(all)} nến`;
         put($('bar-text'), label);
+        this.onProgress?.(true, label, ratio);
       };
       const result = await search(list, this.pool, sample.px, onProgress, stop.signal, {
         before: sample.before,
@@ -157,8 +162,13 @@ export class Finder {
     if (keepFocus) $(on ? 'stop' : 'find').focus();
     if (on) {
       /** @type {HTMLProgressElement} */ ($('bar')).value = 0;
-      put($('bar-text'), 'Đang lấy nến mới nhất…');
-      this.#tight = $('progress').clientWidth < 240;
+      const initLabel = 'Đang lấy nến mới nhất…';
+      put($('bar-text'), initLabel);
+      const progW = $('progress').clientWidth || document.getElementById('scan-ai-prog')?.clientWidth || 0;
+      this.#tight = progW > 0 && progW < 240;
+      this.onProgress?.(true, initLabel, 0);
+    } else {
+      this.onProgress?.(false, '', 0);
     }
   }
 }

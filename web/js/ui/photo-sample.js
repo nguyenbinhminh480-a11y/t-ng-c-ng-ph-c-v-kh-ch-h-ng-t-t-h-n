@@ -1,5 +1,5 @@
-// Nguồn mẫu từ ảnh: những nến đọc được trong ảnh, và đoạn nào trong đó được đem đi so.
-import { $, chips, onChip, put } from './dom.js';
+// Nguồn mẫu từ ảnh: quản lý ảnh đọc được, ngăn chỉnh ảnh thu gọn (#photo-studio) và hội thoại AI.
+import { $, attr, chips, hide, onChip, put } from './dom.js';
 import { summarizeSpan } from './format.js';
 import { Photo } from './photo.js';
 import { bindPopover } from './popover.js';
@@ -20,11 +20,17 @@ export class PhotoSample {
   /** @type {[number, number]} */ span = [0, -1]; // đoạn mẫu, tính cả hai đầu
   /** @type {unknown} */ err = null; // lỗi của lần đọc gần nhất
 
-  /** onChange(lỗi hoặc null, vừa đọc lại ảnh hay chỉ sửa nến); onSpan(): đoạn mẫu vừa đổi; onWait(): vừa bắt đầu hoặc vừa xong việc đọc.
-   * @param {WorkerPoolLike} pool @param {{ onChange: (err: unknown, fresh: boolean) => void, onSpan: () => void, onWait: () => void }} callbacks */
-  constructor(pool, { onChange, onSpan, onWait }) {
+  /** @param {WorkerPoolLike} pool @param {PhotoSampleCallbacks} callbacks */
+  constructor(pool, { onChange, onSpan, onWait, onFind, onStop, onViewHits }) {
     this.onChange = onChange; this.onSpan = onSpan;
-    this.chat = new ScanChat({ onPickImage: () => $('file').click() });
+    this.chat = new ScanChat({
+      onPickImage: () => $('file').click(),
+      onFind,
+      onStop,
+      onInspect: () => this.setStudio(true),
+      onViewHits,
+      onReset: () => { this.clear(); this.onChange(null, true); },
+    });
     this.#scope.add(() => this.chat.destroy());
     this.photo = new Photo(
       pool,
@@ -35,6 +41,12 @@ export class PhotoSample {
     this.#scope.add(() => this.photo.destroy());
     const tunePop = bindPopover($('tune-btn'), $('tune-pop'), { align: 'end' });
     this.#scope.add(() => tunePop.destroy());
+
+    const editBtn = $('photo-edit-btn');
+    const closeBtn = $('photo-edit-close');
+    this.#scope.on(editBtn, 'click', () => this.setStudio(Boolean($('photo-studio').hidden)));
+    this.#scope.on(closeBtn, 'click', () => this.setStudio(false));
+
     const fromEl = /** @type {HTMLInputElement} */ ($('from'));
     const toEl = /** @type {HTMLInputElement} */ ($('to'));
     const unsureBtn = $('unsure');
@@ -66,17 +78,25 @@ export class PhotoSample {
   get count() { return this.photo.candles.length; }
   get filled() { return this.count > 0; }
   get ready() { return this.filled && !this.photo.reading; }
-  get blank() { return !this.photo.image && !this.photo.reading; } // chưa có ảnh nào, cũng không có ảnh nào đang mở
+  get blank() { return !this.photo.image && !this.photo.reading; }
   get summary() { return summarizeSpan(this.span[0], this.span[1], this.count); }
 
-  /** note: câu ghi cạnh số nến, thay cho lời nhắc thường; cô lập theo thế hệ mở để không rò sang ảnh khác.
-   * @param {Blob} blob @param {string | null} [note] */
+  /** Mở hoặc thu gọn ngăn Chỉnh ảnh & nến (#photo-studio). @param {boolean} open */
+  setStudio(open) {
+    const canOpen = open && Boolean(this.photo.image);
+    hide($('photo-studio'), !canOpen);
+    attr($('photo-edit-btn'), 'aria-expanded', canOpen);
+    if (canOpen) this.photo.draw();
+    else { this.photo.quit(); this.photo.editor.select(-1); }
+  }
+
+  /** @param {Blob} blob @param {string | null} [note] */
   async open(blob, note = null) {
     const seq = ++this.#openSeq;
     this.#note = note;
     this.#matches = null;
     const fileName = 'name' in blob && typeof blob.name === 'string' && blob.name.trim() ? blob.name.trim() : '';
-    const caption = note ? 'Ảnh mẫu biểu đồ' : fileName ? `Ảnh đã gửi: ${fileName}` : 'Ảnh biểu đồ vừa gửi';
+    const caption = note || (fileName ? `Ảnh biểu đồ: ${fileName}` : 'Ảnh biểu đồ');
     this.chat.onImageSent(blob, caption);
     try {
       await this.photo.open(blob);
@@ -84,19 +104,31 @@ export class PhotoSample {
       if (seq === this.#openSeq) this.#note = null;
     }
   }
-  show() { this.photo.draw(); }
-  quit() { return this.photo.quit(); }
 
-  /** Nhận kết quả 20 đoạn giống mới tìm được để không gian AI tóm lược thống kê.
-   * @param {DisplayedFound | null} found @param {number} [total] */
+  show() { if (!$('photo-studio').hidden) this.photo.draw(); }
+
+  quit() {
+    if (this.photo.quit()) return true;
+    if (!$('photo-studio').hidden) { this.setStudio(false); return true; }
+    return false;
+  }
+
+  /** @param {DisplayedFound | null} found @param {number} [total] */
   setMatches(found, total = 0) {
     this.#matches = summarizeFoundForScan(found, total);
     this.chat.updateSnapshot(this.#snapshot(this.err), { autoReply: Boolean(this.#matches) });
   }
 
+  /** @param {boolean} busy @param {string} [label] @param {number} [ratio] */
+  setSearchState(busy, label = '', ratio = 0) {
+    this.chat.setSearchState(busy, label, ratio);
+  }
+
   clear() {
     this.#openSeq++;
     this.#matches = null;
+    this.setStudio(false);
+    hide($('photo-edit-btn'), true);
     this.photo.clear();
     this.chat.clear();
     this.span = [0, -1];
@@ -118,8 +150,7 @@ export class PhotoSample {
     }
   }
 
-  /** Mẫu đem đi so. Toạ độ trong ảnh không phải giá thật, nên không tính biên độ phần trăm.
-   * @returns {SampleTaken | null} */
+  /** @returns {SampleTaken | null} */
   take() {
     if (!this.filled) return null;
     const { candles } = this.photo;
@@ -132,8 +163,7 @@ export class PhotoSample {
     };
   }
 
-  /** Phần này luôn ghi lên trang, kể cả khi người dùng đã sang nến trực tiếp trong lúc ảnh đang đọc: lúc quay lại phải thấy đúng ảnh vừa đọc.
-   * @param {unknown} err @param {boolean} fresh */
+  /** @param {unknown} err @param {boolean} fresh */
   #took(err, fresh) {
     const { candles, colors, warnings = [] } = this.photo;
     const n = candles.length;
@@ -142,18 +172,18 @@ export class PhotoSample {
     const guess = candles.filter(c => c.guess).length;
     this.err = err;
     this.#note = null;
+    hide($('photo-edit-btn'), !this.photo.image);
     $('after-read').hidden = $('readout').hidden = !n && !colors;
     put($('read-count'), n ? `${n} nến` : 'Chưa đọc được nến');
     const summaryNote = [note, ...!guess ? [] : warnings.length ? warnings : [`${guess} nến cam là đoán`]].filter(Boolean).join(' · ') || 'Chạm vào nến để sửa';
     put($('read-note'), !n ? '' : summaryNote);
-    $('unsure').hidden = !guess || !!warnings.length; // cả ảnh là đoán thì khỏi đi tìm từng nến đoán
+    $('unsure').hidden = !guess || !!warnings.length;
     if (colors) {
       (/** @type {const} */ (['up', 'down'])).forEach((way, i) => {
         const c = colors[i];
         if (c) $(`sw-${way}`).style.background = $(`sw-${way}-pop`).style.background = `rgb(${c.map(Math.round).join(',')})`;
       });
     }
-    // Đoạn mẫu đang chạm nến cuối thì vẫn chạm nến cuối sau khi thêm hay xoá nến.
     if (fresh) this.#matches = null;
     if (n) this.#cut(fresh ? 0 : a, fresh || b >= n || b === this.#was - 1 ? n - 1 : b, false);
     this.#was = n;
@@ -174,7 +204,6 @@ export class PhotoSample {
     };
   }
 
-  // Sang nến đoán kế tiếp, hết thì quay lại từ đầu: viền cam nhỏ trên ảnh thì không phải ai cũng thấy.
   #nextGuess() {
     const { candles, editor } = this.photo;
     const n = candles.length;

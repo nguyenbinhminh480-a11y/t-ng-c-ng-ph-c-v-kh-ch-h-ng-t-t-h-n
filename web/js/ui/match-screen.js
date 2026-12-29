@@ -61,6 +61,7 @@ export class MatchScreen {
       pool, prefs, scope: this.scope, results: this.results,
       source: () => this.source, ahead: () => this.ahead, free, onIdle: () => this.draw(),
       onFound: total => { if (this.mode === 'photo') this.photo.setMatches?.(this.results.found, total); },
+      onProgress: (busy, label, ratio) => { if (this.mode === 'photo') this.photo.setSearchState?.(busy, label, ratio); },
     });
     this.#aheadBox = numberBox(/** @type {HTMLInputElement} */ ($('ahead')), {
       min: 0, none: 0, now: () => this.ahead,
@@ -70,7 +71,8 @@ export class MatchScreen {
       },
     });
     const scopePop = bindPopover($('scope-btn'), $('scope-pop'));
-    this.#life.add(() => scopePop.destroy());
+    const aiScopePop = bindPopover($('ai-scope-btn'), $('scope-pop'), { align: 'end' });
+    this.#life.add(() => { scopePop.destroy(); aiScopePop.destroy(); });
     const srcPhoto = $('src-photo'), srcLive = $('src-live');
     srcPhoto.onclick = () => { this.use('photo'); void this.#greetPhoto(); };
     srcLive.onclick = () => this.use('live');
@@ -188,6 +190,12 @@ export class MatchScreen {
         onChange: (err, fresh) => this.#onPhotoRead(err, fresh),
         onSpan: () => this.draw(),
         onWait: () => this.#updateFindGate(),
+        onFind: () => { if (!this.locked && this.mode === 'photo' && this.scope.stores && this.photo.ready) void this.finder.start(); },
+        onStop: () => this.finder.stop(),
+        onViewHits: () => {
+          const behavior = globalThis.matchMedia?.('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth';
+          $('hits').parentElement?.scrollIntoView?.({ behavior });
+        },
       });
       if (this.locked || this.#life.disposed || seq !== this.#photoLoadSeq) {
         inst.destroy?.();
@@ -213,12 +221,10 @@ export class MatchScreen {
   }
 
   async #greetPhoto() {
-    const needsDemo = () => !this.locked && this.mode === 'photo' && this.photo.blank;
-    if (!needsDemo()) return;
+    if (this.locked || this.mode !== 'photo' || !this.photo.blank) return;
     clear(PHOTO_LABEL);
     try {
-      const [blob] = await Promise.all([this.demo().catch(() => null), this.#ensurePhotoLoaded()]);
-      if (blob && needsDemo()) await this.show(blob, 'Ảnh mẫu · thay bằng ảnh của bạn');
+      await this.#ensurePhotoLoaded();
     } catch (err) { if (!this.locked && this.mode === 'photo') fail(err, PHOTO_LABEL); }
   }
 
@@ -246,6 +252,7 @@ export class MatchScreen {
     const isLive = this.mode === 'live';
     const noSample = !isLive && !this.photo.filled;
     const note = isLive ? (this.finder?.note ?? '') : '';
+    attr($('view-match'), 'data-mode', this.mode);
     /** @type {Array<[string[], boolean]>} */
     const visibility = [
       [['by-live', 'cfg-live', 'cfg-auto'], !isLive],
