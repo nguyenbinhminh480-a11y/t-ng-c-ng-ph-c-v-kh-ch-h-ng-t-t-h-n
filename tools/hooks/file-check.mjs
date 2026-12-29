@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { auditKernelSource } from '../kernel/build.mjs';
+import { auditRustKernelSource } from '../kernel/rust-build.mjs';
 import { ROOT, toRelPath } from './gates.mjs';
 
 const OXLINT_BIN = path.join(ROOT, 'node_modules', '.bin', 'oxlint');
@@ -62,6 +63,21 @@ export function checkEditedFile(filePath, opts = {}) {
       auditKernelSource(readFileSync(abs, 'utf8'));
     } catch (e) {
       errors.push(`[scan.c SAST] ${e instanceof Error ? e.message : String(e)}`);
+    }
+    return { ok: errors.length === 0, rel, errors, notes };
+  }
+
+  if (rel.endsWith('.rs')) {
+    try {
+      auditRustKernelSource(readFileSync(abs, 'utf8'), rel);
+    } catch (e) {
+      errors.push(`[rust SAST ${rel}] ${e instanceof Error ? e.message : String(e)}`);
+    }
+    const fmt = runTool('rustfmt', ['--edition', '2024', '--check', rel], rootDir);
+    if (fmt.missing) {
+      notes.push(`Bỏ qua rustfmt cho ${rel}: chưa cài nhị phân rustfmt trong môi trường.`);
+    } else if (!fmt.ok) {
+      errors.push(`[rustfmt ${rel}]\n${fmt.output}`);
     }
     return { ok: errors.length === 0, rel, errors, notes };
   }

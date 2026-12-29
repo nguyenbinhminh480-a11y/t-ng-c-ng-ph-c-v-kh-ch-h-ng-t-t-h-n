@@ -14,6 +14,7 @@ import { scan } from '../web/js/core/match.js';
 import { prepare } from '../web/js/core/score.js';
 import { encode } from '../tools/codec.mjs';
 import { resolveScratchRoot } from '../tools/kernel/build.mjs';
+import { assertNoRelaxedSimdWasm, auditRustCrate, auditRustKernelSource, auditRustManifest } from '../tools/kernel/rust-build.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..'), wasm = await make();
 const same = (a, b, what) => { assert.equal(a.n, b.n, what); assert.ok(a.px.every((v, j) => v === b.px[j]) && a.idle.every((v, j) => v === b.idle[j]), `${what}: khác nhau`); };
@@ -363,6 +364,37 @@ test('tools/kernel/build.mjs: resolveScratchRoot dùng $HOME/.cache/minhno1-scra
   assert.equal(resolveScratchRoot({ env: { MINHNO1_SCRATCH: '/home/demo/scratch' }, homeDir: '/home/demo' }), '/home/demo/scratch');
   assert.throws(() => resolveScratchRoot({ env: { MINHNO1_SCRATCH: '/tmp/bad-scratch' }, homeDir: '/home/demo' }), /Cấm dùng \/tmp/);
 });
+
+test('nhân Rust Edition 2024 (tools/kernel/rust/) đạt SAST 0 đường tắt, 0 phụ thuộc ngoài và chặn Relaxed SIMD (BIT_EXACT_GUARD)', async () => {
+  const { inflateSync } = await import('node:zlib');
+  const { CODE } = await import('../web/js/core/kernel-code.js');
+
+  const audited = auditRustCrate();
+  assert.ok(audited.files >= 3, `crate Rust phải có đủ lib.rs/types.rs/wasm_kernel.rs, hiện có ${audited.files}`);
+
+  // Kiểm âm tính SAST Rust: chặn allow/expect, unwrap/panic, thuộc tính tiền 2024, Relaxed SIMD và unsafe thiếu SAFETY
+  assert.throws(() => auditRustKernelSource(['#[al', 'low(clippy::all)]\npub fn f() {}'].join('')), /thuộc tính né kiểm tra/);
+  assert.throws(() => auditRustKernelSource(['#[ex', 'pect(warnings)]\npub fn f() {}'].join('')), /thuộc tính né kiểm tra/);
+  assert.throws(() => auditRustKernelSource(['pub fn f(x: Option<i32>) -> i32 { x.un', 'wrap() }'].join('')), /hoảng loạn/);
+  assert.throws(() => auditRustKernelSource(['#[ex', 'port_name = "x"] pub extern "C" fn x() {}'].join('')), /tiền Edition 2024/);
+  assert.throws(() => auditRustKernelSource('pub fn f() { f32x4_relaxed_madd(); }'), /Relaxed SIMD/);
+  assert.throws(() => auditRustKernelSource('pub fn f(p: *const i32) -> i32 { unsafe { *p } }'), /SAFETY:/);
+  assert.doesNotThrow(() => auditRustKernelSource('// SAFETY: caller guarantees valid pointer\npub fn f(p: *const i32) -> i32 { unsafe { *p } }'));
+
+  // Kiểm âm tính Cargo.toml: bắt buộc edition 2024, lto+abort và 0 dependencies
+  assert.throws(() => auditRustManifest('[package]\nedition = "2021"\n'), /edition = "2024"/);
+  assert.throws(() => auditRustManifest('[package]\nedition = "2024"\n[dependencies]\nserde = "1"\n[profile.release]\nlto = true\npanic = "abort"\n'), /crate phụ thuộc ngoài/);
+
+  // Kiểm BIT_EXACT_GUARD trên nhị phân WASM thật trong kho và ca giả chứa Relaxed SIMD / chuỗi panic
+  const repoWasm = inflateSync(Buffer.from(CODE, 'base64'));
+  const repoCheck = assertNoRelaxedSimdWasm(repoWasm);
+  assert.ok(repoCheck.rawBytes > 1000 && repoCheck.simdMarkers > 100);
+  const fakeRelaxed = Buffer.from([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00, 10, 4, 0xfd, 0x85, 0x02, 0x0b]);
+  assert.throws(() => assertNoRelaxedSimdWasm(fakeRelaxed), /Relaxed SIMD/);
+  const fakePanic = Buffer.concat([Buffer.from([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]), Buffer.from('panicked at')]);
+  assert.throws(() => assertNoRelaxedSimdWasm(fakePanic), /chuỗi panic Rust/);
+});
+
 
 
 

@@ -1,0 +1,37 @@
+set shell := ["bash", "-euo", "pipefail", "-c"]
+
+# Chạy từ thư mục gốc kho: just -f tools/kernel/justfile <recipe> ...
+# Đặt tại tools/kernel/ để giữ bất biến ZERO_ROOT_POLLUTION (ALLOWED_ROOT trong tests/rules.test.js).
+
+# Phase 1: Freshness + Dirty + Two-Tier Baseline Clippy (Chỉ đọc)
+agent-p1 pkg="minhno1-kernel" target_file="" feature_flags="" offline="halt" manifest="tools/kernel/rust/Cargo.toml":
+    python3 tools/kernel/rust_agent_gate.py phase1 \
+        --pkg "{{pkg}}" \
+        --manifest-path "{{manifest}}" \
+        --target-file "{{target_file}}" \
+        --feature-flags "{{feature_flags}}" \
+        --offline-freshness "{{offline}}"
+
+# Phase 3: Format + Clippy Delta (Host & WASM32 SIMD128) + Non-Zero Tests + SemVer + Diff/Lock Audit
+agent-p3 test_filter="" require_nonzero="true":
+    python3 tools/kernel/rust_agent_gate.py phase3 \
+        --test-filter "{{test_filter}}" \
+        {{ if require_nonzero == "true" { "--require-nonzero-tests" } else { "" } }}
+
+# Benchmark quản lý timeout + so sánh Baseline vs Patched chuẩn JSON
+agent-bench mode="auto" cmd="node tools/kernel/rust-build.mjs --bench" max_reg="5.0":
+    python3 tools/kernel/rust_agent_gate.py bench \
+        --mode "{{mode}}" \
+        --cmd "{{cmd}}" \
+        --max-regression-pct "{{max_reg}}" \
+        --fail-on-regression
+
+# Miri UB Audit có timeout và tách riêng unsupported operation
+agent-miri test_filter="" require_nonzero="true":
+    python3 tools/kernel/rust_agent_gate.py miri \
+        --test-filter "{{test_filter}}" \
+        {{ if require_nonzero == "true" { "--require-nonzero-tests" } else { "" } }}
+
+# Phase 5 Clean Abort: Chỉ hoàn tác đúng tệp agent sửa, bảo toàn 100% tệp dirty của người dùng
+agent-abort task_branch="":
+    python3 tools/kernel/rust_agent_gate.py abort --task-branch "{{task_branch}}"

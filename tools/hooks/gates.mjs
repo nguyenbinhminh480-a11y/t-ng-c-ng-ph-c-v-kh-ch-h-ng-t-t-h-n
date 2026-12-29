@@ -81,6 +81,14 @@ const BYPASS_ALL_RE = new RegExp(
   ].join('|'),
 );
 
+const RUST_BYPASS_RE = new RegExp(
+  [
+    ['#!?\\[(?:al', 'low|ex', 'pect)\\('].join(''),
+    ['\\.(?:un', 'wrap|ex', 'pect)\\s*\\('].join(''),
+    ['\\b(?:pa', 'nic|to', 'do|unim', 'plemented|unreach', 'able)!\\s*\\('].join(''),
+  ].join('|'),
+);
+
 const WEB_SINK_RE = new RegExp(
   [
     ['\\.inner', 'HTML\\b'].join(''),
@@ -297,11 +305,19 @@ export function checkFileEdit(opts) {
 
   // Cổng 1: cấm đường tắt & sink nguy hiểm
   const inCodeTree = /^(?:web|tools|types|tests)\//.test(rel);
-  const isCodeFile = /\.(?:[cm]?js|ts|py|c|h)$/.test(rel);
+  const isCodeFile = /\.(?:[cm]?js|ts|py|c|h|rs)$/.test(rel);
   if (inCodeTree && isCodeFile) {
     const bypass = content.match(BYPASS_ALL_RE);
     if (bypass) {
       violations.push(`Cổng 1 (${rel}): chứa đường tắt né kiểm tra bị cấm "${bypass[0]}".`);
+    }
+    if (rel.endsWith('.rs')) {
+      const testIdx = content.indexOf('#[cfg(test)]');
+      const prodRust = testIdx !== -1 ? content.slice(0, testIdx) : content;
+      const rustHit = prodRust.match(RUST_BYPASS_RE);
+      if (rustHit) {
+        violations.push(`Cổng 1 (${rel}): chứa đường tắt hoặc lời gọi hoảng loạn Rust bị cấm "${rustHit[0]}".`);
+      }
     }
     if (rel.startsWith('web/')) {
       const sink = content.match(WEB_SINK_RE);

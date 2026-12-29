@@ -1,0 +1,303 @@
+//! Miền kiểu an toàn biên dịch cho nhân `minhno1` (cấm hoàn toàn mã `unsafe`).
+#![forbid(unsafe_code)]
+
+pub const TOP: usize = 4096;
+pub const PIECE: usize = 1024;
+pub const COLS: usize = 5;
+pub const SHAPE_COLS: usize = 3;
+pub const MARKED: usize = 512;
+pub const FEW: usize = 4;
+pub const CTX: usize = 14;
+pub const LEAD: usize = 16;
+pub const CAP: i32 = (1 << 22) - 1;
+pub const NEAR: f32 = 1e-4;
+pub const KIND_LEN: usize = 240;
+pub const RUN_STRIDE: usize = 2 * TOP + 16;
+
+/// Mục bảng ký hiệu rANS: giá trị tối thiểu và số bit lẻ.
+#[repr(C)]
+#[derive(Copy, Clone, Default, Debug, PartialEq, Eq)]
+pub struct Kind {
+    pub least: i32,
+    pub bits: i32,
+}
+
+/// Tham số mẫu ngắn 1–4 nến do JavaScript nạp qua bộ nhớ chia sẻ.
+#[repr(C)]
+#[derive(Copy, Clone, Default, Debug)]
+pub struct Aim {
+    pub path: [f32; 4 * FEW],
+    pub form: [f32; 3 * FEW],
+    pub geo: [f32; 3],
+    pub weight: f32,
+    pub amp: f32,
+    pub rel: f32,
+    pub both: [f32; 2],
+}
+
+/// Đệm căn lề 16 byte cho mọi phép tải/ghi WASM SIMD128.
+#[repr(C, align(16))]
+pub struct Aligned<T>(pub T);
+
+/// Chỉ số khe bộ nhớ chia sẻ giữa JS và nhân WASM (khớp tuyệt đối với `web/js/core/kernel.js`).
+///
+/// Không thể gán số nguyên trần làm chỉ số khe — mọi chuyển đổi bắt buộc đi qua [`SlotId::from_raw`]:
+///
+/// ```compile_fail,E0308
+/// use minhno1_kernel::types::SlotId;
+/// let _invalid: SlotId = 99;
+/// ```
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum SlotId {
+    Twiddle,
+    KernelPath,
+    KernelShape,
+    MaxPath,
+    MaxShape,
+    Edge,
+    At,
+    Most,
+    Next,
+    Kind,
+    Aim,
+}
+
+impl SlotId {
+    #[must_use]
+    pub const fn from_raw(raw: i32) -> Option<Self> {
+        match raw {
+            0 => Some(Self::Twiddle),
+            1 => Some(Self::KernelPath),
+            2 => Some(Self::KernelShape),
+            3 => Some(Self::MaxPath),
+            4 => Some(Self::MaxShape),
+            5 => Some(Self::Edge),
+            6 => Some(Self::At),
+            7 => Some(Self::Most),
+            8 => Some(Self::Next),
+            9 => Some(Self::Kind),
+            10 => Some(Self::Aim),
+            _ => None,
+        }
+    }
+}
+
+/// Cỡ biến đổi Fourier hợp lệ do JavaScript chọn (`1024` hoặc `4096`).
+///
+/// Không thể truyền số nguyên tuỳ ý (như `2048` hay `0`) làm cỡ biến đổi:
+///
+/// ```compile_fail,E0308
+/// use minhno1_kernel::types::FftSize;
+/// let _invalid: FftSize = 2048;
+/// ```
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum FftSize {
+    Small,
+    Large,
+}
+
+impl FftSize {
+    #[must_use]
+    pub const fn from_raw(raw: i32) -> Option<Self> {
+        match raw {
+            1024 => Some(Self::Small),
+            4096 => Some(Self::Large),
+            _ => None,
+        }
+    }
+
+    #[must_use]
+    pub const fn points(self) -> usize {
+        match self {
+            Self::Small => 1024,
+            Self::Large => TOP,
+        }
+    }
+
+    #[must_use]
+    pub const fn eps(self) -> f32 {
+        match self {
+            Self::Small => 10.0 * 1e-6,
+            Self::Large => 12.0 * 1e-6,
+        }
+    }
+}
+
+/// Quy đổi đại lượng không âm sang bậc ngữ cảnh rANS (khớp `level()` trong `codec.js`).
+#[must_use]
+pub const fn rank(value: u32) -> usize {
+    let clamped = value | 4;
+    let shift = 29_u32.saturating_sub(clamped.leading_zeros());
+    ((shift << 2) + (value >> shift)) as usize
+}
+
+/// Chặn bụi sai số tổng dồn (khớp `dust()` trong `web/js/core/match.js`).
+#[must_use]
+pub fn dust(sum: f64, sample_len: i32) -> f32 {
+    if sum < 9_007_199_254_740_992.0 {
+        1e-30
+    } else {
+        let scale = f64::from(sample_len.saturating_add(3)) * 1.2e-10 * sum;
+        f64_to_f32_lossy(scale)
+    }
+}
+
+/// Thu hẹp `u64` đã đảm bảo nằm trong 32 bit thấp sang `u32` không kích hoạt cảnh báo pedantic.
+#[must_use]
+const fn low_u32(val: u64) -> u32 {
+    let bytes = val.to_le_bytes();
+    u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]])
+}
+
+/// Cắt phần nguyên của `f32` không âm sang `i32` an toàn (`NaN`/âm → `0`, tràn `>= 2^31`/vô cực → `i32::MAX`).
+#[must_use]
+pub const fn f32_to_i32_trunc(value: f32) -> i32 {
+    if value.is_nan() {
+        return 0;
+    }
+    let bits = value.to_bits();
+    let exp = ((bits >> 23) & 0xff).cast_signed() - 127;
+    if exp < 0 || (bits >> 31) != 0 {
+        return 0;
+    }
+    if exp >= 31 {
+        return i32::MAX;
+    }
+    let mant = (bits & 0x7f_ffff) | 0x80_0000;
+    let raw = if exp >= 23 {
+        mant << (exp - 23).cast_unsigned()
+    } else {
+        mant >> (23 - exp).cast_unsigned()
+    };
+    raw.cast_signed()
+}
+
+/// Chuyển `f64` sang `f32` chuẩn IEEE-754 làm tròn gần nhất (chẵn khi ở giữa).
+#[must_use]
+pub const fn f64_to_f32_lossy(value: f64) -> f32 {
+    let bits = value.to_bits();
+    let sign = low_u32(bits >> 63) << 31;
+    let exp_raw = low_u32((bits >> 52) & 0x7ff).cast_signed();
+    let frac = bits & ((1_u64 << 52) - 1);
+    if exp_raw == 0x7ff {
+        if frac == 0 {
+            return f32::from_bits(sign | 0x7f80_0000);
+        }
+        return f32::from_bits(sign | 0x7fc0_0000 | low_u32(frac >> 29));
+    }
+    if exp_raw == 0 {
+        return f32::from_bits(sign);
+    }
+    let exp32 = (exp_raw - 1023) + 127;
+    if exp32 >= 255 {
+        return f32::from_bits(sign | 0x7f80_0000);
+    }
+    if exp32 <= 0 {
+        let shift = 1 - exp32;
+        if shift > 24 {
+            return f32::from_bits(sign);
+        }
+        let sig = (1_u64 << 52) | frac;
+        let total_shift = (29 + shift).cast_unsigned();
+        let half = 1_u64 << (total_shift - 1);
+        let mask = (1_u64 << total_shift) - 1;
+        let rem = sig & mask;
+        let mut mant = low_u32(sig >> total_shift);
+        if rem > half || (rem == half && (mant & 1) != 0) {
+            mant += 1;
+        }
+        return f32::from_bits(sign | mant);
+    }
+    let half = 1_u64 << 28;
+    let rem = frac & ((1_u64 << 29) - 1);
+    let mut mant = low_u32(frac >> 29);
+    if rem > half || (rem == half && (mant & 1) != 0) {
+        mant += 1;
+        if mant == (1 << 23) {
+            return f32::from_bits(sign | ((exp32 + 1).cast_unsigned() << 23));
+        }
+    }
+    f32::from_bits(sign | (exp32.cast_unsigned() << 23) | mant)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn slot_id_is_exhaustive_and_bounded() {
+        for raw in 0..=10 {
+            assert!(SlotId::from_raw(raw).is_some());
+        }
+        assert!(SlotId::from_raw(-1).is_none());
+        assert!(SlotId::from_raw(11).is_none());
+    }
+
+    #[test]
+    fn fft_size_matches_higham_bound() {
+        assert_eq!(FftSize::from_raw(1024), Some(FftSize::Small));
+        assert_eq!(FftSize::from_raw(4096), Some(FftSize::Large));
+        assert_eq!(FftSize::from_raw(0), None);
+        assert_eq!(FftSize::from_raw(2048), None);
+        assert_eq!(FftSize::Small.points(), 1024);
+        assert_eq!(FftSize::Large.points(), 4096);
+    }
+
+    #[test]
+    fn rank_matches_codec_level_invariants() {
+        assert_eq!(rank(0), 0);
+        assert_eq!(rank(4), 4);
+        assert_eq!(rank(7), 7);
+        assert_eq!(rank(8), 8);
+        assert_eq!(rank(15), 11);
+        assert_eq!(rank(16), 12);
+    }
+
+    #[test]
+    fn f32_to_i32_trunc_handles_edges() {
+        assert_eq!(f32_to_i32_trunc(-5.5), 0);
+        assert_eq!(f32_to_i32_trunc(f32::NEG_INFINITY), 0);
+        assert_eq!(f32_to_i32_trunc(f32::NAN), 0);
+        assert_eq!(f32_to_i32_trunc(0.0), 0);
+        assert_eq!(f32_to_i32_trunc(0.999), 0);
+        assert_eq!(f32_to_i32_trunc(1.0), 1);
+        assert_eq!(f32_to_i32_trunc(511.9), 511);
+        assert_eq!(f32_to_i32_trunc(512.0), 512);
+        assert_eq!(f32_to_i32_trunc(2_147_483_648.0), i32::MAX);
+        assert_eq!(f32_to_i32_trunc(f32::INFINITY), i32::MAX);
+    }
+
+    #[test]
+    fn f64_to_f32_lossy_matches_ieee754() {
+        let cases: [(f64, f32); 10] = [
+            (0.0, 0.0),
+            (-0.0, -0.0),
+            (1.0, 1.0),
+            (-1.0, -1.0),
+            (0.5, 0.5),
+            (0.7, 0.7_f32),
+            (1e-30, 1e-30_f32),
+            (1e39, f32::INFINITY),
+            (f64::INFINITY, f32::INFINITY),
+            (f64::NEG_INFINITY, f32::NEG_INFINITY),
+        ];
+        for (input, expected) in cases {
+            assert_eq!(
+                f64_to_f32_lossy(input).to_bits(),
+                expected.to_bits(),
+                "mismatch for {input}"
+            );
+        }
+        assert!(f64_to_f32_lossy(f64::NAN).is_nan());
+    }
+
+    #[test]
+    fn dust_respects_53bit_threshold() {
+        assert_eq!(dust(0.0, 20).to_bits(), 1e-30_f32.to_bits());
+        assert_eq!(
+            dust(9_007_199_254_740_991.0, 20).to_bits(),
+            1e-30_f32.to_bits()
+        );
+        assert!(dust(9_007_199_254_740_992.0, 20) > 1.0);
+    }
+}

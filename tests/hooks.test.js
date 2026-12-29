@@ -433,5 +433,21 @@ test('Antigravity hooks (.agents/hooks.json & antigravity-adapter.mjs): chặn 8
   const brokenJson = JSON.parse(brokenOut);
   assert.equal(brokenJson.decision, 'deny');
   assert.match(brokenJson.reason, /fail-closed/);
+
+  // Cổng 1 Rust Edition 2024: chặn thuộc tính né cảnh báo, .unwrap() và macro hoảng loạn ngoài #[cfg(test)]
+  const badRustAllow = ['#[al', 'low(warnings)]\npub fn f() {}\n'].join('');
+  const badRustUnwrap = ['pub fn f(x: Option<i32>) -> i32 { x.un', 'wrap() }\n'].join('');
+  const okRust = 'pub fn f(x: Option<i32>) -> i32 { x.unwrap_or(0) }\n#[cfg(test)]\nmod t { #[test] fn ok() { assert_eq!(Some(1).expect("ok"), 1); } }\n';
+  for (const [label, code] of [['allow', badRustAllow], ['unwrap', badRustUnwrap]]) {
+    const res = runHook('tools/hooks/antigravity-adapter.mjs', {
+      tool_name: 'write_to_file',
+      tool_input: { TargetFile: at('tools/kernel/rust/src/types.rs'), CodeContent: code },
+    }, ['PreToolUse']);
+    assert.equal(res.json?.decision, 'deny', `phải chặn đường tắt Rust (${label})`);
+    assert.match(res.json?.reason ?? '', /Cổng 1/);
+  }
+  const goodRust = checkFileEdit({ filePath: 'tools/kernel/rust/src/types.rs', content: okRust, diskContent: '' });
+  assert.equal(goodRust.ok, true, goodRust.violations.join('\n'));
 });
+
 

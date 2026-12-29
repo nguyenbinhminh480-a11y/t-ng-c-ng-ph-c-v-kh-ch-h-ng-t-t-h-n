@@ -24,4 +24,5 @@ ignore = [
 "tools/fetch.py" = ["S310", "S314"]    # URL đã kiểm _require_https_url(); XML đã chặn DOCTYPE/ENTITY trước ET.fromstring()
 "tools/vendor.py" = ["S310", "PLC0415"] # URL đã kiểm _require_npm_registry_url(); fontTools chỉ cài ở bước dựng phông chữ
 "tools/verify.py" = ["S311"]           # lấy mẫu đối chiếu ngẫu nhiên theo seed cố định, không dùng cho mật mã
+"tools/kernel/rust_agent_gate.py" = ["S603", "S108"] # gọi nhị phân tuyệt đối qua shutil.which & danh sách trắng ALLOWED_BINS, không shell=True; S108 chỉ dùng để chặn đường dẫn /tmp
 "tests/test_build.py" = ["S101", "S603"]  # bài kiểm dùng assert và gọi node tuyệt đối qua shutil.which

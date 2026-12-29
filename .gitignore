@@ -19,6 +19,7 @@ dist/
 web/data/*/*.bin
 tests/bench/anh/
 tests/bench/khac/
+tools/kernel/rust/target/
 
 # Khóa mặc định toàn bộ phần mở rộng ảnh trên toàn kho (Default-Deny)
 *.png
