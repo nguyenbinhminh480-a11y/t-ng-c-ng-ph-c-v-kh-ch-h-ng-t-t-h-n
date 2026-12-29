@@ -5,7 +5,10 @@ import { $ } from './dom.js';
 const picture = (list, allowEmpty = false) => [...list ?? []].find(f => f.type.startsWith('image/') || (allowEmpty && f.type === ''));
 
 /** @param {boolean} on */
-const mark = on => $('drop').classList.toggle('over', on);
+const mark = on => {
+  $('drop').classList.toggle('over', on);
+  document.getElementById('by-photo')?.classList.toggle('over', on);
+};
 
 /** @param {HTMLElement} area @param {{ onImage: (file: File) => void, onWrong: () => void }} handlers @param {AbortSignal} [signal] @returns {() => void} */
 export function intake(area, { onImage, onWrong }, signal) {

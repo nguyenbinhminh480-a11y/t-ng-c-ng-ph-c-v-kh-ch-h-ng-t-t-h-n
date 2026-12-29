@@ -332,6 +332,7 @@ interface ScanMetric {
 interface ScanHistoryItem {
   readonly role: 'user' | 'ai';
   readonly text: string;
+  readonly intent?: string | undefined;
 }
 
 interface ScanReply {
@@ -339,8 +340,10 @@ interface ScanReply {
   readonly engineId: string;
   readonly steps: readonly ScanReasoningStep[];
   readonly answer: string;
+  readonly bullets?: readonly string[] | undefined;
   readonly metrics: readonly ScanMetric[];
   readonly suggestions: readonly string[];
+  readonly action?: 'search' | 'inspect' | null | undefined;
   readonly disclaimer: string;
 }
 
@@ -1021,10 +1024,20 @@ type PhotoSourceLike = SampleSourceLike & {
   quit(): boolean;
   open?(blob: Blob, note?: string | null): Promise<void>;
   setMatches?(found: DisplayedFound | null, total?: number): void;
+  setSearchState?(busy: boolean, label?: string, ratio?: number): void;
   clear?(): void;
   destroy?(): void;
 };
-type PhotoSampleCtor = new (pool: WorkerPoolLike, callbacks: { onChange: (err: unknown, fresh: boolean) => void; onSpan: () => void; onWait: () => void }) => PhotoSourceLike;
+interface PhotoSampleCallbacks {
+  onChange: (err: unknown, fresh: boolean) => void;
+  onSpan: () => void;
+  onWait: () => void;
+  onFind?: () => void;
+  onStop?: () => void;
+  onOpenScope?: () => void;
+  onViewHits?: () => void;
+}
+type PhotoSampleCtor = new (pool: WorkerPoolLike, callbacks: PhotoSampleCallbacks) => PhotoSourceLike;
 interface MatchScreenOpts {
   pool: WorkerPoolLike;
   reader: WorkerPoolLike;
@@ -1056,6 +1069,7 @@ interface FinderOpts {
   free: () => number;
   onIdle: () => void;
   onFound?: (total: number) => void;
+  onProgress?: (busy: boolean, label: string, ratio: number) => void;
 }
 
 interface CandleDocSnapshot {

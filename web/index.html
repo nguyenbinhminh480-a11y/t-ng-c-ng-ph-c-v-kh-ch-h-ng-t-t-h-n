@@ -57,12 +57,23 @@
 <div class="lv-stage"><canvas id="lv-chart" tabindex="0" role="application" aria-label="Biểu đồ nến trực tiếp" aria-describedby="lv-chart-desc"></canvas><span id="lv-chart-desc" class="sr-only">Dùng phím mũi tên trái, phải để xem nến cũ hơn hoặc mới hơn; phím cộng, trừ để phóng; phím End để về nến mới nhất.</span><button type="button" id="lv-now" aria-label="Về nến mới nhất" title="Về nến mới nhất" hidden><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 3.5 8 8l-4.5 4.5M8 3.5 12.5 8 8 12.5"/></svg></button></div>
 </div>
 <div id="by-photo" hidden>
+<div class="ai-topbar">
+<button type="button" id="src-live" class="icon-btn quiet" aria-label="Quay lại biểu đồ trực tiếp" title="Quay lại biểu đồ trực tiếp">←</button>
+<div class="ai-head-info"><strong>AI Biểu đồ</strong><span id="scan-ai-status" class="ai-status" role="status">Tại máy</span></div>
+<div class="ai-head-acts">
+<button type="button" id="photo-edit-btn" class="quiet ai-hdr-btn" aria-expanded="false" aria-controls="photo-studio" hidden>Chỉnh ảnh</button>
+<button type="button" id="ai-scope-btn" class="quiet ai-hdr-btn" aria-controls="scope-pop" aria-label="Phạm vi đối chiếu" title="Phạm vi đối chiếu">Phạm vi</button>
+<button type="button" id="scan-ai-reset" class="quiet ai-hdr-btn" aria-label="Cuộc trò chuyện mới" title="Cuộc trò chuyện mới">Mới</button>
+</div>
+</div>
+<input type="file" id="file" class="sr-only" accept="image/*" tabindex="-1" aria-hidden="true">
+<p id="shot-wait" class="ai-wait" role="status" hidden>Đang đọc nến…</p>
+<div id="photo-studio" class="photo-studio" hidden>
 <div class="tool-bar">
-<button type="button" id="src-live" class="icon-btn" aria-label="Quay lại biểu đồ trực tiếp" title="Quay lại biểu đồ trực tiếp">←</button>
-<span class="file-pick"><input type="file" id="file" accept="image/*"><label class="button sub" for="file">Chọn ảnh</label></span>
 <button type="button" id="crop" aria-pressed="false">Khoanh</button>
 <button type="button" id="whole" hidden>Bỏ khoanh</button>
 <div id="after-read" class="inline-ctx" hidden><button type="button" id="tune-btn" class="pop-trigger" aria-controls="tune-pop" aria-label="Màu nến và hiển thị"><span class="swatches" aria-hidden="true"><i id="sw-up"></i><i id="sw-down"></i></span><span class="pop-v">Màu</span><span class="chev" aria-hidden="true">▾</span></button></div>
+<button type="button" id="photo-edit-close" class="icon-btn quiet" aria-label="Đóng chỉnh ảnh" title="Đóng chỉnh ảnh">✕</button>
 </div>
 <div class="photo-meta">
 <div id="readout" class="readout" role="status" hidden><strong id="read-count"></strong><span id="read-note"></span></div>
@@ -72,7 +83,6 @@
 <div class="shot" id="drop">
 <canvas id="shot" width="45" height="26" tabindex="0" role="application" aria-label="Ảnh chart và các nến đọc được. Mũi tên trái, phải để chọn nến, Enter để sửa." aria-describedby="hint"></canvas>
 <i id="aim" hidden></i>
-<p id="shot-wait" hidden>Đang đọc nến…</p>
 </div>
 <div id="editor" hidden>
 <canvas id="loupe" tabindex="0" role="application" aria-label="Phóng to nến đang chọn, để chỉnh cao, thân, thấp" aria-describedby="say"></canvas>
@@ -82,6 +92,7 @@
 <button type="button" id="ed-undo">Hoàn tác</button><button type="button" id="ed-done" class="main">Xong</button>
 </div>
 <p class="hint keys" id="say" role="status"></p>
+</div>
 </div>
 <section id="scan-ai" class="scan-ai" aria-label="Không gian phân tích AI"></section>
 <div id="tune-pop" class="pop-panel pop-sm" role="dialog" aria-label="Màu và hiển thị nến">
@@ -110,6 +121,14 @@
 <div class="act-row">
 <div id="scope">
 <button type="button" id="scope-btn" class="pop-trigger scope-trigger" aria-controls="scope-pop"><span id="scope-summary" class="pop-v"></span><span id="lv-auto-badge" class="auto-tag">Tự tìm</span><span class="chev" aria-hidden="true">▾</span></button>
+</div>
+<div id="go">
+<button type="button" id="find" class="main big" aria-label="Tìm đoạn giống" disabled>Tìm</button>
+<div id="progress" hidden><progress id="bar" max="1" value="0" aria-label="Đang tìm"></progress><p><span id="bar-text"></span><button type="button" id="stop" class="quiet">Dừng</button></p></div>
+</div>
+</div>
+</div>
+</div>
 <div id="scope-pop" class="pop-panel pop-wide" role="dialog" aria-label="Cấu hình mẫu và phạm vi tìm kiếm">
 <div class="pop-sec pop-nums">
 <label id="cfg-live" class="num-field"><span class="pop-title">Mẫu đối chiếu</span><span class="num-wrap"><input type="number" id="lv-len" inputmode="numeric" min="1" step="1"><span class="num-unit">nến</span></span></label>
@@ -126,14 +145,6 @@
 <div class="chips track" id="as-chips" role="group" aria-label="Đồng"></div>
 <div class="fg-grid fg-2" id="tf-sets"></div>
 <div id="tf-chips" class="fg-groups" role="group" aria-label="Khung thời gian"></div>
-</div>
-</div>
-</div>
-<div id="go">
-<button type="button" id="find" class="main big" aria-label="Tìm đoạn giống" disabled>Tìm</button>
-<div id="progress" hidden><progress id="bar" max="1" value="0" aria-label="Đang tìm"></progress><p><span id="bar-text"></span><button type="button" id="stop" class="quiet">Dừng</button></p></div>
-</div>
-</div>
 </div>
 </div>
 </section>

@@ -241,13 +241,13 @@ test('cô lập vùng chạm: mọi phần tử position:absolute đều không 
   const html = read('web/index.html'), css = read('web/style.css');
   // Mọi khối CSS có position:absolute trong toàn dự án phải mang pointer-events:none để không cướp chạm nút bên dưới.
   const absRules = [...css.matchAll(/([^{}]+)\{([^{}]*position\s*:\s*absolute[^{}]*)\}/g)];
-  assert.ok(absRules.length >= 4, 'phải kiểm đủ các khối position:absolute (.sr-only, #file, #aim, #shot-wait)');
+  assert.ok(absRules.length >= 4, 'phải kiểm đủ các khối position:absolute (.sr-only, #file, #aim, .ai-wait)');
   for (const [, sel, body] of absRules) {
     assert.match(body, /pointer-events\s*:\s*none/, `khối "${sel.trim()}" có position:absolute nhưng thiếu pointer-events:none`);
   }
-  assert.match(css, /\.file-pick\{[^}]*position:relative/, '.file-pick phải tạo khung định vị riêng cho #file');
   assert.match(css, /#file\{[^}]*clip-path:inset\(50%\)[^}]*pointer-events:none|#file\{[^}]*pointer-events:none[^}]*clip-path:inset\(50%\)/, '#file phải cắt gọn và vô hiệu hóa pointer-events');
-  assert.match(html, /<span class="file-pick"><input type="file" id="file"[^>]*><label[^>]*for="file">/, '#file và label Chọn ảnh phải nằm liền nhau trong .file-pick, tách khỏi nút #src-live');
+  assert.doesNotMatch(html, /<label[^>]*for="file"[^>]*>Chọn ảnh<\/label>/, 'không giữ nút Chọn ảnh thừa ở ngoài khi đã có nút gửi ảnh trong khung chat AI');
+  assert.match(html, /<input type="file" id="file"[^>]*tabindex="-1"[^>]*>/, '#file ẩn tách khỏi nút #src-live và chỉ mở qua nút gửi ảnh trong khung chat');
 });
 
 test('countdown và liveStatus gọn sạch: bỏ chữ "đóng nến sau" và chỉ hiển thị chấm trạng thái/cảnh báo', () => {
