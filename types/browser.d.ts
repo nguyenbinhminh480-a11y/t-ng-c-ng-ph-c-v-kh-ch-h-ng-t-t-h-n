@@ -55,6 +55,7 @@ interface PopoverApi {
   close(refocus?: boolean): void;
   toggle(): void;
   destroy(): void;
+  [Symbol.dispose](): void;
 }
 
 interface PoolJob {

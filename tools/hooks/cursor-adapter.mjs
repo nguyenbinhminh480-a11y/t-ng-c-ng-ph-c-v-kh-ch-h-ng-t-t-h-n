@@ -1,0 +1,75 @@
+// Adapter Cursor hooks gọi 3 lõi dùng chung (bash-guard.mjs, gates.mjs, file-check.mjs, stop-gate.mjs).
+// Hỗ trợ 3 sự kiện: beforeShellExecution, afterFileEdit, stop.
+import { existsSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { checkBashCommand } from './bash-guard.mjs';
+import { checkEditedFile } from './file-check.mjs';
+import { ROOT, checkFileEdit, toRelPath } from './gates.mjs';
+import { evaluateStopGate } from './stop-gate.mjs';
+
+/** @param {string} event @param {Record<string, unknown>} input @param {{ rootDir?: string, checks?: Array<{ label: string, run: () => string | null }> }} [opts] */
+export function evaluateCursorEvent(event, input, opts = {}) {
+  const rootDir = opts.rootDir ?? ROOT;
+
+  if (event === 'beforeShellExecution') {
+    const cmd = String(input['command'] ?? '');
+    const res = checkBashCommand(cmd);
+    if (!res.ok) {
+      return {
+        permission: 'deny',
+        userMessage: res.violations.join('\n'),
+        agentMessage: res.violations.join('\n'),
+      };
+    }
+    return { permission: 'allow' };
+  }
+
+  if (event === 'afterFileEdit') {
+    const filePath = String(input['file_path'] ?? input['path'] ?? '');
+    if (!filePath) return { status: 'ok' };
+    const rel = toRelPath(filePath, rootDir);
+    const abs = path.join(rootDir, rel);
+    const content = typeof input['content'] === 'string'
+      ? input['content']
+      : (existsSync(abs) ? readFileSync(abs, 'utf8') : '');
+    const gate = checkFileEdit({ filePath: rel, content, rootDir });
+    const lint = existsSync(abs) ? checkEditedFile(rel, { rootDir }) : { ok: true, errors: [], notes: [] };
+    const allErrors = [...gate.violations, ...lint.errors];
+    if (allErrors.length) {
+      return {
+        status: 'error',
+        followup_message: `Phát hiện vi phạm sau khi sửa ${rel}:\n${allErrors.join('\n')}`,
+      };
+    }
+    return {
+      status: 'ok',
+      ...(gate.scarContext ? { additionalContext: gate.scarContext } : {}),
+    };
+  }
+
+  if (event === 'stop') {
+    if (input['stop_hook_active'] === true || input['loop_count'] === 1) return {};
+    const res = evaluateStopGate(input, opts);
+    if (res) {
+      return { followup_message: res.reason };
+    }
+    return {};
+  }
+
+  return { status: 'ignored' };
+}
+
+if (import.meta.filename === process.argv[1]) {
+  const event = process.argv[2] ?? '';
+  try {
+    const raw = readFileSync(0, 'utf8').trim();
+    const input = raw ? /** @type {Record<string, unknown>} */ (JSON.parse(raw)) : {};
+    const out = evaluateCursorEvent(event, input);
+    process.stdout.write(`${JSON.stringify(out)}\n`);
+  } catch (e) {
+    process.stdout.write(`${JSON.stringify({
+      permission: 'deny',
+      agentMessage: `Lỗi nội bộ cursor-adapter (fail-closed): ${e instanceof Error ? e.message : String(e)}`,
+    })}\n`);
+  }
+}

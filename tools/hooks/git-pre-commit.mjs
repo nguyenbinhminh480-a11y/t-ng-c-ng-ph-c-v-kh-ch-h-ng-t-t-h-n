@@ -1,0 +1,114 @@
+// Logic Git pre-commit dùng chung (được .githooks/pre-commit gọi):
+// Quét các tệp staged qua 7 cổng bất biến (gates.mjs), file-check.mjs và sync-agents.mjs --check.
+import { execFileSync } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { syncAgents } from '../sync-agents.mjs';
+import { checkEditedFile } from './file-check.mjs';
+import { ROOT, checkFileEdit, isGeneratedRuleFile } from './gates.mjs';
+
+/** Lấy danh sách tệp staged trong Git.
+ * @param {string} rootDir @returns {string[]} */
+function getStagedFiles(rootDir) {
+  const out = execFileSync('git', ['diff', '--cached', '--name-only', '--diff-filter=ACMR'], {
+    cwd: rootDir,
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  return out.split('\n').map(s => s.trim()).filter(Boolean);
+}
+
+/** @param {{ rootDir?: string, stagedFiles?: readonly string[], skipSyncCheck?: boolean }} [opts] */
+export async function runPreCommit(opts = {}) {
+  const rootDir = opts.rootDir ?? ROOT;
+  const staged = opts.stagedFiles ? [...opts.stagedFiles] : getStagedFiles(rootDir);
+  /** @type {string[]} */
+  const errors = [];
+
+  if (!staged.length) return { ok: true, errors };
+
+  const touchingAgents = staged.some(f => f === 'AGENTS.md' || f.endsWith('/AGENTS.md'));
+
+  for (const rel of staged) {
+    const abs = path.join(rootDir, rel);
+    if (!existsSync(abs)) continue;
+    const content = readFileSync(abs, 'utf8');
+    // Cho phép commit các tệp sinh tự động khi đi kèm AGENTS.md (và sẽ được sync-agents --check xác minh)
+    const allowGeneratedSync = touchingAgents && isGeneratedRuleFile(rel);
+    const gate = checkFileEdit({
+      filePath: rel,
+      content,
+      rootDir,
+      stagedFiles: staged,
+      allowGeneratedSync,
+    });
+    if (!gate.ok) errors.push(...gate.violations);
+
+    const lint = checkEditedFile(rel, { rootDir });
+    if (!lint.ok) errors.push(...lint.errors);
+  }
+
+  if (!opts.skipSyncCheck && rootDir === ROOT) {
+    const syncRes = await syncAgents({ check: true });
+    if (syncRes.drifted.length) {
+      errors.push(`Lệch đồng bộ AGENTS.md (${syncRes.drifted.join(', ')}); hãy chạy node tools/sync-agents.mjs.`);
+    }
+  }
+
+  return { ok: errors.length === 0, errors };
+}
+
+/** Kiểm tra thông điệp commit tiếng Việt cho .githooks/commit-msg.
+ * @param {string} rawMessage @returns {{ ok: boolean, reason?: string }} */
+export function validateCommitMessage(rawMessage) {
+  const firstLine = rawMessage
+    .replaceAll('\r\n', '\n')
+    .split('\n')
+    .map(l => l.trim())
+    .find(l => l.length > 0 && !l.startsWith('#')) ?? '';
+
+  if (!firstLine) {
+    return { ok: false, reason: 'Thông điệp commit không được để trống.' };
+  }
+  if (firstLine.length < 8) {
+    return { ok: false, reason: `Tiêu đề commit quá ngắn (${firstLine.length} ký tự); hãy mô tả rõ bằng tiếng Việt.` };
+  }
+  if (firstLine.length > 120) {
+    return { ok: false, reason: `Tiêu đề commit quá dài (${firstLine.length} > 120 ký tự).` };
+  }
+  if (/^(?:Merge |Revert )/.test(firstLine)) {
+    return { ok: true };
+  }
+  const hasVietnameseDiacritic = /[àáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵđ]/i.test(firstLine);
+  if (!hasVietnameseDiacritic) {
+    return {
+      ok: false,
+      reason: `Tiêu đề commit bắt buộc viết bằng tiếng Việt có dấu (nhận: "${firstLine}").`,
+    };
+  }
+  return { ok: true };
+}
+
+if (import.meta.filename === process.argv[1]) {
+  const mode = process.argv[2];
+  if (mode === '--commit-msg') {
+    const msgFile = process.argv[3];
+    if (!msgFile || !existsSync(msgFile)) {
+      console.error('Thiếu đường dẫn tệp thông điệp commit.');
+      process.exit(1);
+    }
+    const check = validateCommitMessage(readFileSync(msgFile, 'utf8'));
+    if (!check.ok) {
+      console.error(`TỪ CHỐI COMMIT: ${check.reason}`);
+      process.exit(1);
+    }
+    process.exit(0);
+  }
+
+  const res = await runPreCommit();
+  if (!res.ok) {
+    console.error('TỪ CHỐI PRE-COMMIT:');
+    for (const err of res.errors) console.error(`- ${err}`);
+    process.exit(1);
+  }
+}

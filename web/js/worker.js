@@ -3,7 +3,7 @@ import { isUserFacing } from './core/candles.js';
 import { run, gifts } from './service/jobs.js';
 
 self.onmessage = async ({ data }) => {
-  const req = /** @type {WorkerRequest} */ (data);
+  const req = /** @type {WorkerMessage} */ (data);
   if (req.call) { self.postMessage({ call: true }); return; } // trang gọi hỏi xem worker còn sống không
   try {
     const ok = await run(req);

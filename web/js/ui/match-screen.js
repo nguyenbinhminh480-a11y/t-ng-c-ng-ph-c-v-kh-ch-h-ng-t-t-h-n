@@ -1,5 +1,6 @@
 // Màn hình chính: ghép nguồn mẫu (trực tiếp hoặc ảnh), phạm vi tìm, bộ điều phối lượt tìm và danh sách kết quả.
 import { UserError } from '../core/candles.js';
+import { DISPOSE, Scope as LifeScope } from '../core/scope.js';
 import { Feeds, Live } from '../service/live.js';
 import { Pool } from '../service/pool.js';
 import { Store } from '../service/store.js';
@@ -34,12 +35,14 @@ function loadPhotoModule(attempt) {
 const UNOPENED_PHOTO = { blank: true, filled: false, ready: false, err: null, summary: '', show() {}, quit: () => false, take: () => null };
 
 export class MatchScreen {
+  #life = new LifeScope();
   /** @type {PrefsLike} */ #prefs;
   /** @type {() => void} */ #aheadBox;
   /** @type {ReturnType<typeof setTimeout> | undefined} */ #calmTimer;
   /** @type {Promise<void> | null} */ #loadingPhoto = null;
   /** @type {NonNullable<MatchScreenOpts['loadPhoto']>} */ #loadPhoto;
   #loadAttempt = 0;
+  #photoLoadSeq = 0;
   #beatSeq = 0;
   /** @type {'live' | 'photo'} */ mode = 'live';
   /** @type {PhotoSourceLike} */ photo = UNOPENED_PHOTO;
@@ -51,6 +54,7 @@ export class MatchScreen {
     this.reader = reader; this.demo = demo; this.onFollow = onFollow; this.#loadPhoto = loadPhoto; this.#prefs = prefs;
     this.ahead = prefs.get('ahead', okAhead, 0);
     this.results = new Results();
+    this.#life.add(() => this.results.destroy());
     this.scope = new Scope(prefs, () => this.draw(), () => (this.mode === 'live' ? this.live?.asset ?? null : null));
     this.finder = new Finder({
       pool, prefs, scope: this.scope, results: this.results,
@@ -63,20 +67,37 @@ export class MatchScreen {
         this.ahead = v; prefs.set('ahead', v); this.draw(); this.results.again(v).catch(fail);
       },
     });
-    bindPopover($('scope-btn'), $('scope-pop'));
-    $('src-photo').onclick = () => { this.use('photo'); void this.#greetPhoto(); };
-    $('src-live').onclick = () => this.use('live');
-    intake($('view-match'), {
+    const scopePop = bindPopover($('scope-btn'), $('scope-pop'));
+    this.#life.add(() => scopePop.destroy());
+    const srcPhoto = $('src-photo'), srcLive = $('src-live');
+    srcPhoto.onclick = () => { this.use('photo'); void this.#greetPhoto(); };
+    srcLive.onclick = () => this.use('live');
+    this.#life.add(() => { srcPhoto.onclick = null; srcLive.onclick = null; });
+    this.#life.add(intake($('view-match'), {
       onImage: file => void this.show(file),
       onWrong: () => fail(new UserError('Hãy thả một tệp ảnh vào đây.'), PHOTO_LABEL),
+    }, this.#life.signal));
+    this.#life.on(document, 'keydown', /** @param {KeyboardEvent} e */ e => {
+      if (!this.locked && e.key === 'Escape' && !e.defaultPrevented && this.photo.quit()) e.preventDefault();
     });
-    document.addEventListener('keydown', e => { if (!this.locked && e.key === 'Escape' && !e.defaultPrevented && this.photo.quit()) e.preventDefault(); });
-    setInterval(() => { if (!this.locked && this.mode === 'live' && !document.hidden) this.live?.tick(); }, 1000);
+    const tickId = setInterval(() => { if (!this.locked && this.mode === 'live' && !document.hidden) this.live?.tick(); }, 1000);
+    this.#life.add(() => clearInterval(tickId));
+    this.#life.add(() => { clearTimeout(this.#calmTimer); this.#calmTimer = undefined; });
     this.draw();
   }
 
+  destroy() {
+    this.pause();
+    this.live?.destroy?.(); this.live = null;
+    this.photo.destroy?.(); this.photo = UNOPENED_PHOTO;
+    this.scope.close();
+    this.#life.destroy();
+  }
+
+  [DISPOSE]() { this.destroy(); }
+
   pause() {
-    this.locked = true; ++this.#beatSeq;
+    this.locked = true; ++this.#beatSeq; ++this.#photoLoadSeq;
     clearTimeout(this.#calmTimer); this.#calmTimer = undefined;
     closePopovers(); clear(); this.finder.forget(); this.photo.clear?.();
   }
@@ -152,14 +173,26 @@ export class MatchScreen {
   #ensurePhotoLoaded() { return this.#loadingPhoto ??= this.#loadPhotoComponent().catch(err => { this.#loadingPhoto = null; throw err; }); }
 
   async #loadPhotoComponent() {
+    const seq = ++this.#photoLoadSeq;
     hide($('shot-wait'), false);
     try {
       const { PhotoSample } = await this.#loadPhoto(this.#loadAttempt++);
-      this.photo = new PhotoSample(this.reader, {
+      if (this.locked || this.#life.disposed || seq !== this.#photoLoadSeq) {
+        this.#loadingPhoto = null;
+        return;
+      }
+      const inst = new PhotoSample(this.reader, {
         onChange: (err, fresh) => this.#onPhotoRead(err, fresh),
         onSpan: () => this.draw(),
         onWait: () => this.#updateFindGate(),
       });
+      if (this.locked || this.#life.disposed || seq !== this.#photoLoadSeq) {
+        inst.destroy?.();
+        inst.clear?.();
+        this.#loadingPhoto = null;
+        return;
+      }
+      this.photo = inst;
     } catch (cause) {
       throw new UserError('Chưa tải được phần đọc ảnh, có thể do mạng yếu. Hãy tải lại trang.', { cause });
     } finally { hide($('shot-wait'), true); }
@@ -273,8 +306,9 @@ export async function prewarmMatchData({ worker, dataUrl, prefetchLive = false }
   return { pool, reader, openBlock, stores, feeds };
 }
 
-/** @param {{ prefs: MatchScreenOpts['prefs'], demo: () => Promise<Blob | null>, free: () => number, worker: PoolOpts, dataUrl: URL, rescue: () => Promise<boolean>, isSignedIn: () => boolean, prewarmed?: Promise<PrewarmedMatchData> | null, onOnline?: (cb: () => void) => void, onReady?: (rt: { stop: () => void, resume: (reopen: boolean) => void }) => void }} cfg */
+/** @param {{ prefs: MatchScreenOpts['prefs'], demo: () => Promise<Blob | null>, free: () => number, worker: PoolOpts, dataUrl: URL, rescue: () => Promise<boolean>, isSignedIn: () => boolean, prewarmed?: Promise<PrewarmedMatchData> | null, onOnline?: (cb: () => void) => (() => void) | void, onReady?: (rt: { stop: () => void, resume: (reopen: boolean) => void, destroy: () => void, [DISPOSE]: () => void }) => void }} cfg */
 export async function bootMatchScreen({ prefs, demo, free, worker, dataUrl, rescue, isSignedIn, prewarmed = null, onOnline, onReady }) {
+  const life = new LifeScope();
   /** @type {PrewarmedMatchData | null} */ let pendingWarm = prewarmed ? await prewarmed.catch(() => null) : null;
   const { pool, reader, openBlock } = pendingWarm ?? createPools(worker);
   /** @type {Live | null} */ let live = null;
@@ -289,17 +323,20 @@ export async function bootMatchScreen({ prefs, demo, free, worker, dataUrl, resc
   /** @param {Record<string, StoreLike> | null | undefined} stores @param {PrewarmedMatchData['feeds'] | null | undefined} feeds */
   const releaseBundle = (stores, feeds) => {
     feeds?.destroy?.();
-    Object.values(stores ?? {})[0]?.shelf?.destroy?.();
+    const shelves = new Set(Object.values(stores ?? {}).map(s => s.shelf).filter(Boolean));
+    for (const shelf of shelves) shelf?.destroy?.();
   };
 
-  new MutationObserver(() => { resetInk(); if (!match.locked) match.paint(); })
-    .observe(document.documentElement, { attributeFilter: ['data-theme'] });
+  if (typeof MutationObserver === 'function') {
+    life.observe(new MutationObserver(() => { resetInk(); if (!match.locked) match.paint(); }))
+      .observe(document.documentElement, { attributeFilter: ['data-theme'] });
+  }
 
   /** @param {boolean} [fresh] */
   function openStores(fresh = false) {
     if (opening && (!fresh || openingFresh)) return opening;
     const gen = ++openGen;
-    const stale = () => gen !== openGen || match.locked || !isSignedIn();
+    const stale = () => gen !== openGen || match.locked || life.disposed || !isSignedIn();
     const initial = fresh ? null : pendingWarm;
     if (fresh && pendingWarm) releaseBundle(pendingWarm.stores, pendingWarm.feeds);
     pendingWarm = null;
@@ -334,11 +371,12 @@ export async function bootMatchScreen({ prefs, demo, free, worker, dataUrl, resc
     return opening;
   }
 
-  onOnline?.(() => { if (!opened && !match.locked && isSignedIn()) void openStores(true); });
+  const offOnline = onOnline?.(() => { if (!opened && !match.locked && !life.disposed && isSignedIn()) void openStores(true); });
+  if (typeof offOnline === 'function') life.add(offOnline);
   const stop = () => { ++openGen; opening = null; openingFresh = false; live?.set(null); pool.stop(); reader.stop(); match.pause(); };
   /** @param {boolean} reopen */
   const resume = reopen => {
-    if (!isSignedIn()) return;
+    if (life.disposed || !isSignedIn()) return;
     if (reopen) {
       ++openGen; opening = null; openingFresh = false; opened = false; started = false;
       if (pendingWarm) { releaseBundle(pendingWarm.stores, pendingWarm.feeds); pendingWarm = null; }
@@ -350,11 +388,19 @@ export async function bootMatchScreen({ prefs, demo, free, worker, dataUrl, resc
     if (reopen || !opened) void openStores(reopen);
     else if (!started) {
       const gen = openGen;
-      void (async () => { await match.start(); if (gen === openGen && !match.locked && isSignedIn()) started = true; })();
+      void (async () => { await match.start(); if (gen === openGen && !match.locked && !life.disposed && isSignedIn()) started = true; })();
     }
   };
+  const destroy = () => {
+    stop();
+    live?.destroy(); live = null;
+    if (pendingWarm) { releaseBundle(pendingWarm.stores, pendingWarm.feeds); pendingWarm = null; }
+    releaseBundle(activeStores, activeFeeds); activeFeeds = null; activeStores = null;
+    match.destroy();
+    life.destroy();
+  };
 
-  const rt = { stop, resume };
+  const rt = { stop, resume, destroy, [DISPOSE]() { destroy(); } };
   onReady?.(rt);
   if (!isSignedIn()) stop();
   else {

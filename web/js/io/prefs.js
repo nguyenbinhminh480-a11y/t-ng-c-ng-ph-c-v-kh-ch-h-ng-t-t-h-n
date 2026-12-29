@@ -1,4 +1,10 @@
 // Tùy chọn người dùng trong localStorage, mã hoá AES-256-GCM khi phiên đã mở khoá.
+// @scar SCAR-PREFS-01 | Đau: rò khoá AES-GCM khi signIn chen lúc signOut | Bẫy: flush trước lock
+// @reflex Khoá phiên đồng bộ bằng clearSession() trước khi xả ghi | Canh: tests/auth.test.js
+// @scar SCAR-PREFS-02 | Đau: khoá chưa mở vẫn ghi bản rõ ra localStorage | Bẫy: fallback plaintext
+// @reflex Giữ fail-closed khi vaultRequired mà vaultKey==null | Canh: tests/auth.test.js
+// @scar SCAR-PREFS-03 | Đau: dữ liệu hỏng trong localStorage làm treo trang | Bẫy: bỏ kiểm kiểu
+// @reflex Kiểm giá trị đọc và báo lỗi giải mã tường minh | Canh: tests/auth.test.js
 import { LOCK_STORAGE_KEY, VAULT_PREFIX } from '../core/auth.js';
 import { decryptText, encryptText } from './vault.js';
 

@@ -1,4 +1,10 @@
 // Nhân WebAssembly SIMD: giải mã khối và sàng các đoạn (mã nguồn ở tools/kernel/scan.c).
+// @scar SCAR-WASM-01 | Đau: mẫu 1–4 nến đầu khối bị sót hạng 1 | Bẫy: đẩy [0,14) vào WASM
+// @reflex Tính thẳng [first,14) trong JS trước khi gọi nhân | Canh: tests/kernel.test.js
+// @scar SCAR-WASM-02 | Đau: WASM hỏng lặng lẽ rơi về JS chậm 2x | Bẫy: nuốt lỗi nạp nhân
+// @reflex Kiểm đủ chữ ký và khớp kết quả với JS | Canh: tests/kernel.test.js
+// @scar SCAR-WASM-03 | Đau: tràn Int32 khi khoảng giá > SAFE_SPAN | Bẫy: bỏ kiểm span
+// @reflex Chuyển về đường JS khi vượt SAFE_SPAN | Canh: tests/kernel.test.js
 import { MOST as PRICE_TOP, UserError } from './candles.js';
 import { LEVELS, LOW, ONE, PAIR, SIGN, SLOTS, header, place, unpack } from './codec.js';
 import { plan } from './fft.js';

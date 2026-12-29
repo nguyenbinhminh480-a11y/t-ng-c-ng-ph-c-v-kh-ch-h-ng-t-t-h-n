@@ -1,0 +1,14 @@
+# Cấu hình Codex CLI cho dự án minhno1 (sandbox chặt + ngữ cảnh AGENTS.md phân cấp).
+# Nguồn quy tắc duy nhất: AGENTS.md gốc và 6 tệp AGENTS.md lồng nhau theo tầng.
+
+approval_policy = "on-request"
+sandbox_mode = "workspace-write"
+project_doc_max_bytes = 32768
+
+[sandbox_workspace_write]
+network_access = false
+writable_roots = ["."]
+
+[shell_environment_policy]
+inherit = "core"
+exclude = ["AUTH_SALT_HEX", "AUTH_VERIFIER_HEX", "*_SECRET*", "*_TOKEN*", "*_KEY*"]

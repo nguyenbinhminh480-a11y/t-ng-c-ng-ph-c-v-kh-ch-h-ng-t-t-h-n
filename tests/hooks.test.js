@@ -1,0 +1,236 @@
+// Kiểm thử toàn diện hệ 7 chốt chặn Lớp 4 trên lõi chung, Claude Code, Cursor, Codex CLI và Git hooks.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { checkBashCommand } from '../tools/hooks/bash-guard.mjs';
+import {
+  applyEditPatch,
+  checkFileEdit,
+  extractScarContext,
+  isGeneratedRuleFile,
+} from '../tools/hooks/gates.mjs';
+import { runPreCommit } from '../tools/hooks/git-pre-commit.mjs';
+
+const ROOT = path.resolve(import.meta.dirname, '..');
+const at = f => path.join(ROOT, f);
+
+/** @param {string} script @param {unknown} payload @param {string[]} [args] */
+function runHook(script, payload, args = []) {
+  const t0 = performance.now();
+  const stdout = execFileSync(process.execPath, [at(script), ...args], {
+    cwd: ROOT,
+    input: JSON.stringify(payload),
+    encoding: 'utf8',
+  });
+  return { ms: performance.now() - t0, stdout, json: stdout.trim() ? JSON.parse(stdout) : null };
+}
+
+test('lõi gates.mjs mô phỏng patch trên RAM (Write/Edit/MultiEdit) và chặn chính xác cả 7 cổng + khoá tệp sinh tự động', () => {
+  const sample = 'const a = 1;\nconst b = 2;\n';
+  assert.deepEqual(applyEditPatch(sample, 'Write', { content: 'const x = 3;\n' }), { ok: true, content: 'const x = 3;\n' });
+  assert.deepEqual(
+    applyEditPatch(sample, 'Edit', { old_string: 'const a = 1;', new_string: 'const a = 9;' }),
+    { ok: true, content: 'const a = 9;\nconst b = 2;\n' },
+  );
+  assert.deepEqual(
+    applyEditPatch(sample, 'MultiEdit', { edits: [{ old_string: '1', new_string: '10' }, { old_string: '2', new_string: '20' }] }),
+    { ok: true, content: 'const a = 10;\nconst b = 20;\n' },
+  );
+
+  // Cổng 1: cấm đường tắt đa ngôn ngữ & sink nguy hiểm
+  const tsIgnore = ['// @ts', '-ignore\nconst x = 1;'].join('');
+  const g1Bypass = checkFileEdit({ filePath: 'web/js/core/scope.js', content: tsIgnore, diskContent: '' });
+  assert.equal(g1Bypass.ok, false);
+  assert.ok(g1Bypass.violations.some(v => v.includes('Cổng 1')));
+
+  const badInner = ['el.inner', 'HTML = x;'].join('');
+  const g1WebSink = checkFileEdit({ filePath: 'web/js/ui/dom.js', content: badInner, diskContent: '' });
+  assert.equal(g1WebSink.ok, false);
+  assert.ok(g1WebSink.violations.some(v => v.includes('Cổng 1')));
+
+  const badExec = ['exec', 'Sync("ls");'].join('');
+  const g1ToolsSink = checkFileEdit({ filePath: 'tools/check.mjs', content: badExec, diskContent: '' });
+  assert.equal(g1ToolsSink.ok, false);
+  assert.ok(g1ToolsSink.violations.some(v => v.includes('Cổng 1')));
+
+  // Cổng 2: chặn tệp gốc ngoài danh sách trắng & tên gói bắt đầu bằng dấu chấm trong package-lock.json
+  const g2Root = checkFileEdit({ filePath: 'rogue-file.txt', content: 'x', diskContent: null });
+  assert.equal(g2Root.ok, false);
+  assert.ok(g2Root.violations.some(v => v.includes('Cổng 2')));
+
+  const g2Lock = checkFileEdit({ filePath: 'package-lock.json', content: '{"name":".minhno1-scratch"}', diskContent: '{}' });
+  assert.equal(g2Lock.ok, false);
+  assert.ok(g2Lock.violations.some(v => v.includes('Cổng 2')));
+
+  // Cổng 3: chốt tests/moc.json chỉ được tốt lên (Luật 6)
+  const mocRaw = readFileSync(at('tests/moc.json'), 'utf8');
+  const moc = JSON.parse(mocRaw);
+  const relaxed = structuredClone(moc);
+  relaxed['trang']['trần tổng bản đóng gói, đã nén (KB)'] += 10;
+  const g3Bad = checkFileEdit({ filePath: 'tests/moc.json', content: JSON.stringify(relaxed, null, 2), diskContent: mocRaw });
+  assert.equal(g3Bad.ok, false);
+  assert.ok(g3Bad.violations.some(v => v.includes('Cổng 3')));
+
+  const tighter = structuredClone(moc);
+  tighter['trang']['trần tổng bản đóng gói, đã nén (KB)'] -= 1;
+  const g3Good = checkFileEdit({ filePath: 'tests/moc.json', content: JSON.stringify(tighter, null, 2), diskContent: mocRaw });
+  assert.equal(g3Good.ok, true);
+
+  // Cổng 4: chặn sửa đồng thời mã sản xuất và tệp canh bất biến nếu chưa có ALLOW_INVARIANT_COEDIT
+  const g4Coedit = checkFileEdit({
+    filePath: 'tests/rules.test.js',
+    content: '// test\n',
+    diskContent: '// test\n',
+    stagedFiles: ['web/js/core/scope.js'],
+    allowInvariantCoedit: false,
+  });
+  assert.equal(g4Coedit.ok, false);
+  assert.ok(g4Coedit.violations.some(v => v.includes('Cổng 4')));
+
+  // Cổng 5: kiểm an toàn web/sw.js (new Headers thiếu xoá header nén & MANIFEST[] trần)
+  const g5Sw = checkFileEdit({
+    filePath: 'web/sw.js',
+    content: 'const h = new Headers(); const x = MANIFEST[k];\n',
+    diskContent: '',
+  });
+  assert.equal(g5Sw.ok, false);
+  assert.ok(g5Sw.violations.some(v => v.includes('Cổng 5')));
+
+  // Cổng 6: khoá web/vendor/fonts/LICENSE, unicode-range trong web/style.css và tệp sinh tự động
+  assert.equal(isGeneratedRuleFile('CLAUDE.md'), true);
+  assert.equal(isGeneratedRuleFile('.cursor/rules/core.mdc'), true);
+  assert.equal(isGeneratedRuleFile('AGENTS.md'), false);
+  assert.equal(checkFileEdit({ filePath: 'CLAUDE.md', content: 'sửa tay', diskContent: '' }).ok, false);
+  assert.equal(checkFileEdit({ filePath: 'web/vendor/fonts/LICENSE', content: 'x', diskContent: 'y' }).ok, false);
+  assert.equal(
+    checkFileEdit({ filePath: 'web/style.css', content: '@font-face { font-family: X; src: url(x.woff2); }', diskContent: '' }).ok,
+    false,
+  );
+
+  // Cổng 7: bảo vệ tests/auth.test.js (cấm .includes trên ciphertext & cấm giảm số assert)
+  const g7Cipher = checkFileEdit({
+    filePath: 'tests/auth.test.js',
+    content: 'assert.equal(ciphertext.includes("abc"), false);\n',
+    diskContent: 'assert.equal(1, 1);\n',
+    allowTestRelax: false,
+  });
+  assert.equal(g7Cipher.ok, false);
+  assert.ok(g7Cipher.violations.some(v => v.includes('Cổng 7')));
+
+  const g7Weaken = checkFileEdit({
+    filePath: 'tests/auth.test.js',
+    content: 'assert.equal(1, 1);\n',
+    diskContent: 'assert.equal(1, 1);\nassert.equal(2, 2);\n',
+    allowTestRelax: false,
+  });
+  assert.equal(g7Weaken.ok, false);
+  assert.ok(g7Weaken.violations.some(v => v.includes('Cổng 7')));
+
+  // Trích xuất thẻ sẹo @scar trên tệp trọng yếu
+  const scars = extractScarContext('web/js/core/auth.js', readFileSync(at('web/js/core/auth.js'), 'utf8'));
+  assert.match(scars, /SCAR-AUTH/);
+});
+
+test('Claude Code PreToolUse pre-edit.mjs trả chuẩn JSON 2026 permissionDecision: deny (exit 0), tiêm @scar và độ trễ < 200ms', () => {
+  const badInner = ['export function bad(el) { el.inner', 'HTML = "<b>x</b>"; }\n'].join('');
+  const denyRes = runHook('tools/hooks/pre-edit.mjs', {
+    tool_name: 'Write',
+    tool_input: {
+      file_path: at('web/js/ui/dom.js'),
+      content: badInner,
+    },
+  });
+  assert.equal(denyRes.json?.hookSpecificOutput?.hookEventName, 'PreToolUse');
+  assert.equal(denyRes.json?.hookSpecificOutput?.permissionDecision, 'deny');
+  assert.match(denyRes.json?.hookSpecificOutput?.permissionDecisionReason ?? '', /Cổng 1/);
+  assert.ok(denyRes.ms < 200, `độ trễ pre-edit.mjs là ${denyRes.ms.toFixed(1)}ms, vượt trần 200ms`);
+
+  // Khi chạm tệp trọng yếu hợp lệ -> allow kèm additionalContext chứa thẻ @scar
+  const authSrc = readFileSync(at('web/js/core/auth.js'), 'utf8');
+  const firstExport = authSrc.split('\n').find(l => l.startsWith('export const ')) ?? '';
+  assert.ok(firstExport.length > 0);
+  const allowRes = runHook('tools/hooks/pre-edit.mjs', {
+    tool_name: 'Edit',
+    tool_input: {
+      file_path: at('web/js/core/auth.js'),
+      old_string: firstExport,
+      new_string: firstExport,
+    },
+  });
+  assert.ok(authSrc.includes('SCAR-AUTH'));
+  assert.equal(allowRes.json?.hookSpecificOutput?.permissionDecision, 'allow');
+  assert.match(allowRes.json?.hookSpecificOutput?.additionalContext ?? '', /SCAR-AUTH/);
+  assert.ok(allowRes.ms < 200, `độ trễ pre-edit.mjs (allow+@scar) là ${allowRes.ms.toFixed(1)}ms, vượt trần 200ms`);
+});
+
+test('bash-guard.mjs và pre-bash.mjs chặn sed -i tests/moc.json, /tmp, --no-verify, --force và npm/pip install không kiểm soát', () => {
+  const blocked = [
+    'sed -i "s/230/999/" tests/moc.json',
+    'mkdir -p /tmp/demo',
+    'git commit --no-verify -m "x"',
+    'git push --force origin main',
+    'npm install lodash',
+    'pip install requests',
+  ];
+  for (const cmd of blocked) {
+    assert.equal(checkBashCommand(cmd).ok, false, `phải chặn lệnh nguy hiểm: ${cmd}`);
+    const res = runHook('tools/hooks/pre-bash.mjs', { tool_name: 'Bash', tool_input: { command: cmd } });
+    assert.equal(res.json?.hookSpecificOutput?.permissionDecision, 'deny', `pre-bash.mjs phải deny: ${cmd}`);
+  }
+  for (const okCmd of ['npm run check', 'npm ci --ignore-scripts', 'node tools/typecheck.mjs']) {
+    assert.equal(checkBashCommand(okCmd).ok, true, `không được chặn nhầm lệnh hợp lệ: ${okCmd}`);
+  }
+});
+
+test('stop-gate.mjs tránh vòng lặp vô hạn khi stop_hook_active=true và pre-compact.mjs xuất tóm tắt bất biến', () => {
+  const stopRes = runHook('tools/hooks/stop-gate.mjs', { stop_hook_active: true });
+  assert.equal(stopRes.stdout.trim(), '');
+  const compactRes = runHook('tools/hooks/pre-compact.mjs', {});
+  assert.equal(compactRes.json?.hookSpecificOutput?.hookEventName, 'PreCompact');
+  assert.match(compactRes.json?.hookSpecificOutput?.additionalContext ?? '', /MINHNO1/);
+});
+
+test('Cursor adapter, cấu hình 4 agent và Git hooks (commit-msg + runPreCommit) hoạt động chuẩn 100%', async () => {
+  // Kiểm cấu hình tĩnh của Claude Code, Cursor và Codex CLI
+  const claudeSettings = JSON.parse(readFileSync(at('.claude/settings.json'), 'utf8'));
+  assert.ok(claudeSettings.hooks?.PreToolUse && claudeSettings.hooks?.PostToolUse && claudeSettings.hooks?.Stop && claudeSettings.hooks?.PreCompact);
+  const cursorHooks = JSON.parse(readFileSync(at('.cursor/hooks.json'), 'utf8'));
+  assert.equal(cursorHooks.version, 1);
+  assert.ok(cursorHooks.hooks?.beforeShellExecution && cursorHooks.hooks?.afterFileEdit && cursorHooks.hooks?.stop);
+  const codexToml = readFileSync(at('.codex/config.toml'), 'utf8');
+  assert.match(codexToml, /project_doc_max_bytes/);
+  assert.match(codexToml, /sandbox_mode\s*=\s*"workspace-write"/);
+
+  // Cursor adapter: beforeShellExecution chặn lệnh vi phạm
+  const curDeny = runHook('tools/hooks/cursor-adapter.mjs', { command: 'git push --force' }, ['beforeShellExecution']);
+  assert.equal(curDeny.json?.permission, 'deny');
+  const curAllow = runHook('tools/hooks/cursor-adapter.mjs', { command: 'npm run typecheck' }, ['beforeShellExecution']);
+  assert.equal(curAllow.json?.permission, 'allow');
+
+  // Cursor adapter: stop với stop_hook_active=true không lặp
+  const curStop = runHook('tools/hooks/cursor-adapter.mjs', { stop_hook_active: true }, ['stop']);
+  assert.deepEqual(curStop.json, {});
+
+  // Git hook commit-msg: chặn tiếng Anh / quá ngắn, chấp nhận tiếng Việt (dùng scratch ngoài repo, KHÔNG dùng /tmp)
+  const scratch = path.join(os.homedir(), '.minhno1-scratch', `hooks-${process.pid}-${Date.now()}`);
+  mkdirSync(scratch, { recursive: true });
+  try {
+    const msgFile = path.join(scratch, 'COMMIT_EDITMSG');
+    writeFileSync(msgFile, 'fix bug\n');
+    assert.throws(
+      () => execFileSync(at('.githooks/commit-msg'), [msgFile], { cwd: ROOT, stdio: 'pipe' }),
+      /tiếng Việt|quá ngắn|Command failed/,
+    );
+    writeFileSync(msgFile, 'feat: bổ sung quản lý vòng đời Scope cho các thành phần UI\n');
+    execFileSync(at('.githooks/commit-msg'), [msgFile], { cwd: ROOT, stdio: 'pipe' });
+
+    // runPreCommit trên tệp hợp lệ phải xanh (bao gồm kiểm sync-agents)
+    const preRes = await runPreCommit({ stagedFiles: ['web/js/core/scope.js'] });
+    assert.equal(preRes.ok, true, preRes.errors.join('\n'));
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+});

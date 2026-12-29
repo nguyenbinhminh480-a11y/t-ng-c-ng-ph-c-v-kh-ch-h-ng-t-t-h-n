@@ -3,12 +3,14 @@ import { $, chips, onChip, put } from './dom.js';
 import { summarizeSpan } from './format.js';
 import { Photo } from './photo.js';
 import { bindPopover } from './popover.js';
+import { DISPOSE, Scope } from '../core/scope.js';
 import { CTX_LEN, MIN_LEN, contextMeta } from '../core/score.js';
 
 /** @param {readonly ReadChartCandle[]} list */
 const pixels = list => list.flatMap(c => [c.o, c.h, c.l, c.c]);
 
 export class PhotoSample {
+  #scope = new Scope();
   /** @type {string | null} */ #note = null; // câu ghi kèm ảnh sắp đọc
   #was = 0; // số nến ở lần đổi trước
   #openSeq = 0; // thế hệ open để cô lập ghi chú
@@ -25,9 +27,12 @@ export class PhotoSample {
       onWait,
       mode => { $('tune-btn').dataset['active'] = String(mode === 'pick'); },
     );
-    bindPopover($('tune-btn'), $('tune-pop'), { align: 'end' });
+    this.#scope.add(() => this.photo.destroy());
+    const tunePop = bindPopover($('tune-btn'), $('tune-pop'), { align: 'end' });
+    this.#scope.add(() => tunePop.destroy());
     const fromEl = /** @type {HTMLInputElement} */ ($('from'));
     const toEl = /** @type {HTMLInputElement} */ ($('to'));
+    const unsureBtn = $('unsure');
     fromEl.oninput = () => {
       const a = Number(fromEl.value) - 1;
       this.#cut(a, Math.max(this.span[1], a + MIN_LEN - 1));
@@ -36,9 +41,23 @@ export class PhotoSample {
       const b = Number(toEl.value) - 1;
       this.#cut(Math.min(this.span[0], b - MIN_LEN + 1), b);
     };
-    $('unsure').onclick = () => this.#nextGuess();
-    onChip($('lasts'), 'last', k => this.#cut(this.count - Number(k), this.count - 1));
+    unsureBtn.onclick = () => this.#nextGuess();
+    const lastsEl = $('lasts');
+    onChip(lastsEl, 'last', k => this.#cut(this.count - Number(k), this.count - 1));
+    this.#scope.add(() => {
+      fromEl.oninput = null;
+      toEl.oninput = null;
+      unsureBtn.onclick = null;
+      lastsEl.onclick = null;
+    });
   }
+
+  destroy() {
+    this.clear();
+    this.#scope.destroy();
+  }
+
+  [DISPOSE]() { this.destroy(); }
   get count() { return this.photo.candles.length; }
   get filled() { return this.count > 0; }
   get ready() { return this.filled && !this.photo.reading; }

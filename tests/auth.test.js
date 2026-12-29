@@ -1,4 +1,10 @@
 // Kiểm thử cổng đăng nhập bắt buộc, dẫn xuất khoá PBKDF2+HKDF, mã hoá AES-256-GCM dữ liệu người dùng và tự khoá phiên.
+// @scar SCAR-AUTH-01 | Đau: .includes() trên Base64 AES-GCM đỏ ngẫu nhiên | Bẫy: kiểm chuỗi con bản mã
+// @reflex Luôn kiểm giải mã vòng tròn và khác bản rõ, cấm .includes() trên ciphertext | Canh: tests/rules.test.js
+// @scar SCAR-AUTH-05 | Đau: lộ tài khoản thật trong test công khai | Bẫy: hardcode bản thật
+// @reflex Dùng bộ tài khoản/verifier giả lập trong web/js/core/auth.js | Canh: tests/auth.test.js
+// @scar SCAR-AUTH-06 | Đau: xoá/làm yếu assert bỏ lọt lỗ hổng khoá | Bẫy: nới điều kiện test
+// @reflex Giữ nguyên toàn bộ assert PBKDF2, HKDF, lockout và fail-closed | Canh: tests/hooks.test.js
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';

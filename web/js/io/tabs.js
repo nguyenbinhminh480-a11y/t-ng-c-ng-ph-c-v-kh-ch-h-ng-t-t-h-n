@@ -4,7 +4,23 @@
 const ears = new Map();
 /** @type {BroadcastChannel | null | undefined} */
 let line;
+let lifecycleWired = false;
+function wireLifecycle() {
+  if (lifecycleWired || typeof globalThis.addEventListener !== 'function') return;
+  lifecycleWired = true;
+  globalThis.addEventListener('pagehide', () => {
+    if (line) {
+      line.onmessage = null;
+      line.close?.();
+    }
+    line = undefined;
+  });
+  globalThis.addEventListener('pageshow', () => {
+    if (ears.size > 0 && line === undefined) channel();
+  });
+}
 function channel() {
+  wireLifecycle();
   if (line !== undefined) return line;
   try {
     line = new BroadcastChannel('nen');

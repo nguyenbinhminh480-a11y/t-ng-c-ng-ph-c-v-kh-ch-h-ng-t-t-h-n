@@ -1,4 +1,5 @@
 // Mô hình chỉnh sửa nến (CandleDocument) tách khỏi khung phóng to Canvas/DOM (Editor).
+import { DISPOSE, Scope } from '../core/scope.js';
 import { $, holdPointer, put, track, WAY } from './dom.js';
 import { fit } from './draw.js';
 import { FONT, MARKS, outline } from './photo-marks.js';
@@ -132,6 +133,7 @@ export class CandleDocument {
 }
 
 export class Editor {
+  #scope = new Scope();
   /** @type {PhotoSheetLike} */ sheet;
   /** @type {CandleDocument} */ doc;
   /** @type {() => void} */ redraw;
@@ -153,29 +155,31 @@ export class Editor {
     this.box = /** @type {HTMLCanvasElement} */ ($('loupe'));
     this.reset();
 
-    this.box.addEventListener('pointerdown', e => this.#grab(e));
-    this.box.addEventListener('keydown', e => this.#tune(e));
+    this.#scope.on(this.box, 'pointerdown', /** @param {PointerEvent} e */ e => this.#grab(e));
+    this.#scope.on(this.box, 'keydown', /** @param {KeyboardEvent} e */ e => this.#tune(e));
     /** @param {Event} e */
     const stopPinch = e => { if (e.cancelable) e.preventDefault(); };
-    for (const ev of ['gesturestart', 'gesturechange', 'gestureend']) this.box.addEventListener(ev, stopPinch, { passive: false });
-    this.box.addEventListener('touchmove', e => { if (e.touches.length > 1 && e.cancelable) e.preventDefault(); }, { passive: false });
-    this.box.addEventListener('focus', () => redraw());
-    this.box.addEventListener('blur', () => {
+    for (const ev of ['gesturestart', 'gesturechange', 'gestureend']) this.#scope.on(this.box, ev, stopPinch, { passive: false });
+    this.#scope.on(this.box, 'touchmove', /** @param {TouchEvent} e */ e => { if (e.touches.length > 1 && e.cancelable) e.preventDefault(); }, { passive: false });
+    this.#scope.on(this.box, 'focus', () => redraw());
+    this.#scope.on(this.box, 'blur', () => {
       this.nudge = null;
       redraw();
     });
 
-    $('ed-prev').onclick = () => this.select(this.sel - 1);
-    $('ed-next').onclick = () => this.select(this.sel + 1);
-    $('ed-done').onclick = () => {
+    const prevBtn = $('ed-prev'), nextBtn = $('ed-next'), doneBtn = $('ed-done');
+    const flipBtn = $('ed-flip'), delBtn = $('ed-del'), addBtn = $('ed-add'), undoBtn = $('ed-undo');
+    prevBtn.onclick = () => this.select(this.sel - 1);
+    nextBtn.onclick = () => this.select(this.sel + 1);
+    doneBtn.onclick = () => {
       this.select(-1);
       leave({ preventScroll: true });
     };
-    $('ed-flip').onclick = () => {
+    flipBtn.onclick = () => {
       this.nudge = null;
       if (this.doc.flip(this.sel)) this.#changed();
     };
-    $('ed-del').onclick = () => {
+    delBtn.onclick = () => {
       this.nudge = null;
       const nextSel = this.doc.removeAt(this.sel);
       if (nextSel !== null) {
@@ -183,7 +187,7 @@ export class Editor {
         this.#changed();
       }
     };
-    $('ed-add').onclick = () => {
+    addBtn.onclick = () => {
       this.nudge = null;
       const nextSel = this.doc.insertAfter(this.sel);
       if (nextSel !== null) {
@@ -191,7 +195,7 @@ export class Editor {
         this.#changed();
       }
     };
-    $('ed-undo').onclick = () => {
+    undoBtn.onclick = () => {
       this.nudge = null;
       const prevSel = this.doc.popUndo();
       if (prevSel !== null) {
@@ -199,7 +203,17 @@ export class Editor {
         this.#changed();
       }
     };
+    this.#scope.add(() => {
+      prevBtn.onclick = nextBtn.onclick = doneBtn.onclick = flipBtn.onclick = delBtn.onclick = addBtn.onclick = undoBtn.onclick = null;
+    });
   }
+
+  destroy() {
+    this.reset();
+    this.#scope.destroy();
+  }
+
+  [DISPOSE]() { this.destroy(); }
 
   get undo() {
     return this.doc.history;

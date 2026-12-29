@@ -131,14 +131,10 @@ async function readPhoto([img, crop, colors]) {
 }
 
 /** @param {WorkerRequest} req @returns {Promise<unknown>} */
-export function run({ op, args }) {
-  if (op === 'read') {
-    return readPhoto(/** @type {[ImagePixels, CropRect | null | undefined, ColorPair | null | undefined]} */ (args));
-  }
-  if (op === 'cut') {
-    return cutBlock(/** @type {[BlockPart, BlockCutSpan[]]} */ (args));
-  }
-  return scanBlock(/** @type {ScanTaskInput} */ (args[0]));
+export function run(req) {
+  if (req.op === 'read') return readPhoto(req.args);
+  if (req.op === 'cut') return cutBlock(req.args);
+  return scanBlock(req.args[0]);
 }
 
 /** @param {{ folds?: Record<string, FoldRun>, runs?: FoldRun[], cuts?: CandleTail[], hits?: ScanHit[] }} res @returns {Transferable[]} */

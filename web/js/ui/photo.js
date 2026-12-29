@@ -1,6 +1,7 @@
 // Vùng làm việc với ảnh chart: hiện ảnh, khoanh vùng, chỉ màu nến, đọc nến, chọn một nến để sửa (editor.js).
 // Việc gì cũng làm được bằng cả ba cách: kéo, chạm từng điểm, hoặc chỉ dùng bàn phím.
 import { UserError } from '../core/candles.js';
+import { DISPOSE, Scope } from '../core/scope.js';
 import { $, holdPointer, track, WAY } from './dom.js';
 import { fit } from './draw.js';
 import { Editor } from './editor.js';
@@ -44,6 +45,7 @@ async function extent(blob) {
 /** @typedef {'crop' | 'pick' | null} PhotoMode */
 
 export class Photo {
+  #scope = new Scope();
   #inWorker = false;
   job = 0;
   /** @type {HTMLCanvasElement | null} */ image = null;
@@ -67,22 +69,34 @@ export class Photo {
     this.pool = pool; this.onChange = onChange; this.onWait = onWait; this.onMode = onMode;
     this.canvas = /** @type {HTMLCanvasElement} */ ($('shot'));
     this.editor = new Editor(this, { redraw: () => this.draw(), edited: () => this.onChange(null, false), leave: how => this.canvas.focus(how) });
+    this.#scope.add(() => this.editor.destroy());
     this.reset();
-    this.canvas.addEventListener('pointerdown', e => this.#down(e));
-    this.canvas.addEventListener('keydown', e => this.#keys(e));
+    this.#scope.on(this.canvas, 'pointerdown', /** @param {PointerEvent} e */ e => this.#down(e));
+    this.#scope.on(this.canvas, 'keydown', /** @param {KeyboardEvent} e */ e => this.#keys(e));
     const parent = this.canvas.parentElement;
-    if (parent) new ResizeObserver(() => this.draw()).observe(parent);
+    if (parent && typeof ResizeObserver === 'function') this.#scope.observe(new ResizeObserver(() => this.draw())).observe(parent);
     // Bấm nút bằng bàn phím (detail = 0) thì hiện dấu cộng ở giữa ảnh để dời bằng phím mũi tên.
     for (const m of /** @type {const} */ (['crop', 'pick'])) {
-      $(m).onclick = e => { if (this.image && !this.reading) this.#mode(this.mode === m ? null : m, e.detail ? null : this.#middle()); };
+      const btn = $(m);
+      btn.onclick = e => { if (this.image && !this.reading) this.#mode(this.mode === m ? null : m, e.detail ? null : this.#middle()); };
+      this.#scope.add(() => { btn.onclick = null; });
     }
-    $('whole').onclick = () => { if (this.image && !this.reading) { this.crop = null; void this.read(); } };
-    $('swap').onclick = () => {
+    const wholeBtn = $('whole'), swapBtn = $('swap'), marksEl = $('show-marks');
+    wholeBtn.onclick = () => { if (this.image && !this.reading) { this.crop = null; void this.read(); } };
+    swapBtn.onclick = () => {
       closePopovers();
       if (this.image && !this.reading && this.colors) { this.colors = [this.colors[1], this.colors[0]]; this.fixed = true; void this.read(); }
     };
-    $('show-marks').onchange = () => this.draw();
+    marksEl.onchange = () => this.draw();
+    this.#scope.add(() => { wholeBtn.onclick = swapBtn.onclick = marksEl.onchange = null; });
   }
+
+  destroy() {
+    this.clear();
+    this.#scope.destroy();
+  }
+
+  [DISPOSE]() { this.destroy(); }
 
   reset() {
     if (this.image) this.image.width = this.image.height = 0; // giải phóng bộ đệm GPU của ảnh cũ ngay (nhất là trên iOS Safari)
@@ -155,6 +169,10 @@ export class Photo {
       if (id === this.job) this.#wait(false);
       throw e;
     } finally { bmp?.close?.(); }
+    if (id !== this.job) {
+      if (c) c.width = c.height = 0;
+      return;
+    }
     this.reset(); this.image = c;
     await this.read(id);
   }

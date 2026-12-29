@@ -1,4 +1,10 @@
 // Đọc nến từ ảnh chart. Đầu vào là ImageData, đầu ra là nến theo đơn vị điểm ảnh (giá = -y).
+// @scar SCAR-READ-01 | Đau: ảnh nhiễu gây tràn stack và treo 38s | Bẫy: Math.min(...arr)
+// @reflex Dùng vòng lặp/reduce và từ chối sớm ảnh không nền phẳng | Canh: tests/reader-none.test.js
+// @scar SCAR-READ-02 | Đau: bảng giá/cột khối lượng thành nến giả | Bẫy: nhận dãy không râu
+// @reflex Loại cột chung đáy và dãy >80% không râu | Canh: tests/reader-none.test.js
+// @scar SCAR-READ-03 | Đau: chữ/nhãn trục giá thành nến thừa đầu cuối | Bẫy: tin màu giống nến
+// @reflex San nền + cắt trục theo lưới + bỏ đầu cuối thiếu bằng chứng | Canh: tests/reader.test.js
 // San nền chuyển sắc (reader/flat.js) -> cắt bỏ trục giá (reader/mask.js) -> đoán các cặp màu nến (reader/color.js) -> tô nhãn điểm ảnh, bỏ vạch giá và cột khối lượng
 // (reader/mask.js) -> tìm nhịp đều và nhận sơ từng nến (reader/grid.js) -> giữ vài cách đọc hợp lý nhất -> học cách ảnh này vẽ nến (reader/paint.js)
 // -> đo lại từng nến theo bằng chứng của cả cột điểm ảnh rồi nối cả dãy (reader/evidence.js, reader/fit.js).

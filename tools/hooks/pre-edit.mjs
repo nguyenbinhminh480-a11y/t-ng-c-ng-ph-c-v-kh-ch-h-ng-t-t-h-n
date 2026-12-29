@@ -1,0 +1,106 @@
+// Adapter Claude Code PreToolUse cho Write / Edit / MultiEdit:
+// Mô phỏng bản vá trong RAM, chạy đủ 7 cổng (< 200 ms), từ chối qua permissionDecision: "deny" (exit 0)
+// và bơm thẻ @scar qua additionalContext khi chạm 13 tệp trọng yếu.
+import { execFileSync } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { ROOT, applyEditPatch, checkFileEdit, toRelPath } from './gates.mjs';
+
+/** Đọc JSON từ stdin (hoặc trả {} nếu rỗng). */
+function readStdinJson() {
+  const raw = readFileSync(0, 'utf8').trim();
+  if (!raw) return /** @type {Record<string, unknown>} */ ({});
+  return /** @type {Record<string, unknown>} */ (JSON.parse(raw));
+}
+
+/** Lấy danh sách tệp đang sửa trong git (nếu có .git) để phục vụ Cổng 4.
+ * @param {string} rootDir @returns {string[]} */
+function dirtyFiles(rootDir) {
+  if (!existsSync(path.join(rootDir, '.git'))) return [];
+  try {
+    const out = execFileSync('git', ['status', '--porcelain'], {
+      cwd: rootDir,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
+    return out
+      .split('\n')
+      .map(l => l.slice(3).trim())
+      .filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
+/** Xử lý đầu vào PreToolUse (tách hàm thuần để dễ kiểm thử đơn vị).
+ * @param {Record<string, unknown>} input @param {{ rootDir?: string, stagedFiles?: readonly string[] }} [opts] */
+export function evaluatePreEdit(input, opts = {}) {
+  const rootDir = opts.rootDir ?? ROOT;
+  const toolName = String(input['tool_name'] ?? 'Write');
+  const toolInput = typeof input['tool_input'] === 'object' && input['tool_input'] !== null
+    ? /** @type {Record<string, unknown>} */ (input['tool_input'])
+    : {};
+  const filePath = String(toolInput['file_path'] ?? toolInput['path'] ?? '');
+  if (!filePath) return null;
+
+  const rel = toRelPath(filePath, rootDir);
+  const abs = path.join(rootDir, rel);
+  const diskContent = existsSync(abs) ? readFileSync(abs, 'utf8') : null;
+  const patched = applyEditPatch(diskContent, toolName, toolInput);
+  if (!patched.ok) {
+    return {
+      hookSpecificOutput: {
+        hookEventName: 'PreToolUse',
+        permissionDecision: 'deny',
+        permissionDecisionReason: `Không thể kiểm định bản vá trước khi ghi (${rel}): ${patched.reason}`,
+      },
+    };
+  }
+
+  const staged = opts.stagedFiles ?? dirtyFiles(rootDir);
+  const res = checkFileEdit({
+    filePath: rel,
+    content: patched.content,
+    rootDir,
+    diskContent,
+    stagedFiles: staged,
+  });
+
+  if (!res.ok) {
+    return {
+      hookSpecificOutput: {
+        hookEventName: 'PreToolUse',
+        permissionDecision: 'deny',
+        permissionDecisionReason: res.violations.join('\n'),
+      },
+    };
+  }
+
+  if (res.scarContext) {
+    return {
+      hookSpecificOutput: {
+        hookEventName: 'PreToolUse',
+        permissionDecision: 'allow',
+        additionalContext: res.scarContext,
+      },
+    };
+  }
+
+  return null;
+}
+
+if (import.meta.filename === process.argv[1]) {
+  try {
+    const out = evaluatePreEdit(readStdinJson());
+    if (out) process.stdout.write(`${JSON.stringify(out)}\n`);
+  } catch (e) {
+    const deny = {
+      hookSpecificOutput: {
+        hookEventName: 'PreToolUse',
+        permissionDecision: 'deny',
+        permissionDecisionReason: `Lỗi nội bộ pre-edit hook (fail-closed): ${e instanceof Error ? e.message : String(e)}`,
+      },
+    };
+    process.stdout.write(`${JSON.stringify(deny)}\n`);
+  }
+}

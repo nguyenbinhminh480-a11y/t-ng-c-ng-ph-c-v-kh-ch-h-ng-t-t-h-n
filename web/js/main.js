@@ -43,7 +43,8 @@ function dropPrewarm() {
   void (async () => {
     try {
       const warm = await stale;
-      Object.values(warm.stores)[0]?.shelf?.destroy?.();
+      const shelves = new Set(Object.values(warm.stores).map(s => s.shelf).filter(Boolean));
+      for (const shelf of shelves) shelf?.destroy?.();
       warm.feeds.destroy?.();
       warm.pool.stop();
       warm.reader.stop();
@@ -100,7 +101,10 @@ runtime = await bootMatchScreen({
   rescue: edition.rescue,
   isSignedIn: () => auth.signedIn,
   prewarmed: pendingPrewarm,
-  onOnline: cb => addEventListener('online', cb),
+  onOnline: cb => {
+    addEventListener('online', cb);
+    return () => removeEventListener('online', cb);
+  },
   onReady: rt => {
     runtime = rt;
     if (!auth.signedIn) return;

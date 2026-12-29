@@ -9,6 +9,8 @@ const TSC_BIN = path.join(ROOT, 'node_modules', 'typescript', 'bin', 'tsc');
 
 export const PROJECTS = /** @type {const} */ ([
   { name: 'core', config: 'tsconfig.core.json' },
+  { name: 'io', config: 'tsconfig.io.json' },
+  { name: 'service', config: 'tsconfig.service.json' },
   { name: 'browser', config: 'tsconfig.json' },
   { name: 'worker', config: 'tsconfig.worker.json' },
   { name: 'tools', config: 'tsconfig.tools.json' },

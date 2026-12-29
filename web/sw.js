@@ -1,9 +1,12 @@
 // Service worker: giữ mọi tệp làm nên trang trên máy, để mất mạng vẫn mở được, và mỗi lần đổi bản là đổi trọn gói.
+// @scar SCAR-SW-01 | Đau: tra MANIFEST[f] dính prototype key | Bẫy: đọc thẳng MANIFEST[f]
+// @reflex Luôn tra qua lookupManifest() có Object.hasOwn | Canh: tests/publish.test.js
+// @scar SCAR-SW-02 | Đau: giữ content-encoding/length cũ gây lỗi giải mã | Bẫy: sao chép nguyên Headers
+// @reflex Chỉ truyền content-type + CSP mới hoặc xoá header mã hoá | Canh: tests/publish.test.js
+// @scar SCAR-SW-03 | Đau: trộn tệp hai bản khi deploy dở dang | Bẫy: bỏ kiểm SHA-256
+// @reflex Đối chiếu đủ 8 byte đầu SHA-256 từng tệp với MANIFEST | Canh: tests/publish.test.js
 // Không đụng tới nến (io/blocks.js lo) và không đụng tới sàn. tools/stamp.mjs điền lúc đăng: FILES là đường dẫn -> mã băm của nội dung,
 // CSP là chính sách kết nối của trang.
-//
-// Một bản chỉ được nhận khi có đủ mọi tệp đúng mã băm. Máy chủ hay trạm trung chuyển còn trả vài tệp của bản khác thì bỏ, lần sau thử lại,
-// và người xem vẫn dùng bản cũ còn nguyên vẹn. Tệp cất theo mã băm nên tệp nào không đổi thì không phải tải lại.
 const FILES = {}, CSP = '';
 /** @type {ServiceWorkerGlobalScope} */
 const sw = /** @type {ServiceWorkerGlobalScope} */ (/** @type {unknown} */ (self));
@@ -11,15 +14,19 @@ const sw = /** @type {ServiceWorkerGlobalScope} */ (/** @type {unknown} */ (self
 const MANIFEST = FILES;
 const HOME = new URL('./', sw.location.href).href, box = () => caches.open('trang');
 /** @param {string} f */
-const key = f => `${HOME}${f}?${MANIFEST[f] ?? ''}`;
+const lookupManifest = f => (Object.hasOwn(MANIFEST, f) ? MANIFEST[f] : undefined);
+/** @param {string} f */
+const key = f => `${HOME}${f}?${lookupManifest(f) ?? ''}`;
 
 /** @param {string} f @returns {Promise<Response>} */
 async function pull(f) {
+  const want = lookupManifest(f);
+  if (!want) throw new Error(`${f} không có trong danh mục bản này`);
   for (const cache of /** @type {const} */ (['default', 'reload'])) { // reload: bỏ qua bản trình duyệt đang nhớ tạm
     const res = await fetch(HOME + f, { cache });
     if (!res.ok) continue;
     const body = await res.arrayBuffer(), sum = new Uint8Array(await crypto.subtle.digest('SHA-256', body));
-    if (Array.from(sum.subarray(0, 8), b => b.toString(16).padStart(2, '0')).join('') === MANIFEST[f]) return new Response(body, { headers: { 'content-type': res.headers.get('content-type') ?? '' } });
+    if (Array.from(sum.subarray(0, 8), b => b.toString(16).padStart(2, '0')).join('') === want) return new Response(body, { headers: { 'content-type': res.headers.get('content-type') ?? '' } });
   }
   throw new Error(`${f} trên máy chủ không phải của bản này`);
 }

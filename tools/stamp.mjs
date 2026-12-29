@@ -25,7 +25,7 @@ const hash = data => createHash('sha256').update(data).digest('hex').slice(0, 16
  * @param {string} dir @returns {Promise<string[]>} */
 export async function shell(dir) {
   const all = await readdir(dir, { recursive: true, withFileTypes: true });
-  return all.filter(e => e.isFile()).map(e => path.relative(dir, path.join(e.parentPath, e.name)).split(path.sep).join('/')).filter(f => !/^data\/|^sw\.js$|LICENSE$|\.map$/.test(f)).sort();
+  return all.filter(e => e.isFile()).map(e => path.relative(dir, path.join(e.parentPath, e.name)).split(path.sep).join('/')).filter(f => !/^data\/|^sw\.js$|LICENSE$|\.map$|(^|\/)AGENTS\.md$/.test(f)).sort();
 }
 /** -> số hiệu của bản, tính từ nội dung: không tệp nào đổi thì số hiệu không đổi, dù đăng lại bao nhiêu lần để thêm nến.
  * @param {string} dir @returns {Promise<string>} */

@@ -1,9 +1,10 @@
-// Đóng gói bản sản xuất từ web/ sang dist/ bằng esbuild:
-// - Mục tiêu hiện đại đồng nhất với TS 7 (es2024 + Chrome 120 / Safari 17.4 / Firefox 128)
-// - Nén gọn, cắt mã chết (tree-shaking), tách gói tải lười (code splitting) cho bộ đọc ảnh
-// - Sinh source map tách rời (.map), không bỏ qua bất kỳ cảnh báo nào, đầu ra tất định theo byte
-// - Giữ nguyên khả năng đóng dấu CSP + Service Worker qua tools/stamp.mjs
-//     node tools/build-web.mjs [--out dist] [--stamp]
+// Đóng gói bản sản xuất từ web/ sang dist/ bằng esbuild (node tools/build-web.mjs [--out dist] [--stamp]).
+// @scar SCAR-BUILD-01 | Đau: bơm sai hex salt/verifier khoá chết bản thật | Bẫy: bỏ kiểm hex
+// @reflex Xác thực AUTH_SALT_HEX/VERIFIER_HEX qua validateAuthHexPair | Canh: tests/toolchain.test.js
+// @scar SCAR-BUILD-02 | Đau: nới trần ngân sách giấu phình gói | Bẫy: tăng ngưỡng moc.json
+// @reflex Giữ nguyên 4 trụ cột ngân sách và đầu ra tất định | Canh: tests/toolchain.test.js
+// @scar SCAR-BUILD-03 | Đau: gói ra lẫn XSS sink hoặc rò tên thật | Bẫy: bỏ SAST đầu ra
+// @reflex Quét sạch gói dist/ sau esbuild và chặn mọi cảnh báo | Canh: tests/toolchain.test.js
 import { appendFile, cp, link, mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import path from 'node:path';

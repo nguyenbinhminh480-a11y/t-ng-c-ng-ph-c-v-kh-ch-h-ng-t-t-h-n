@@ -7,7 +7,7 @@ Tài liệu tóm lược ở thư mục gốc cho mọi phiên làm việc (ngư
 Ứng dụng trong `web/` chạy tĩnh 100% (không backend, không DB máy chủ, không thư viện runtime). Mọi tệp trong `web/js/` (trừ 4 điểm vào ghép tầng `web/js/guard.js`, `web/js/main.js`, `web/js/worker.js`, `web/sw.js`) chỉ được phụ thuộc xuống tầng dưới và không có phụ thuộc vòng:
 
 ```text
-ui/ (20 tệp)  ──►  service/ (9 tệp)  ──►  io/ (12 tệp)  ──►  core/ (25 tệp)
+ui/ (20 tệp)  ──►  service/ (9 tệp)  ──►  io/ (12 tệp)  ──►  core/ (26 tệp)
 ```
 
 | Tầng | Trách nhiệm | Được gọi | Cấm tuyệt đối | Cưỡng chế tự động |
@@ -34,7 +34,7 @@ Mọi thay đổi đều đi qua một cửa duy nhất `tools/check.mjs`, khóa
 
 | Lớp kiểm định | Cấu hình / Điểm vào | Tiêu chuẩn cưỡng chế | Lệnh |
 |---|---|---|---|
-| **TypeScript 7** | `tsconfig.base.json` + 4 cấu hình (`tsconfig.core.json`, `tsconfig.json`, `tsconfig.worker.json`, `tsconfig.tools.json`) | `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `noImplicitOverride`, `noFallthroughCasesInSwitch`, `noImplicitReturns`, `noPropertyAccessFromIndexSignature`, `verbatimModuleSyntax`, `erasableSyntaxOnly`, `maxNodeModuleJsDepth: 0`, `skipLibCheck: false`; 0 `as any`/`@ts-*` | `npm run typecheck` |
+| **TypeScript 7** | `tsconfig.base.json` + 6 cấu hình (`tsconfig.core.json`, `tsconfig.io.json`, `tsconfig.service.json`, `tsconfig.json`, `tsconfig.worker.json`, `tsconfig.tools.json`) | `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `noImplicitOverride`, `noFallthroughCasesInSwitch`, `noImplicitReturns`, `noPropertyAccessFromIndexSignature`, `verbatimModuleSyntax`, `erasableSyntaxOnly`, `maxNodeModuleJsDepth: 0`, `skipLibCheck: false`; 0 `as any`/`@ts-*` | `npm run typecheck` |
 | **Oxlint + SAST JS** | `.oxlintrc.json` | `--deny-warnings`, `--report-unused-disable-directives-severity=error`, `correctness`/`suspicious`/`perf`, cô lập `env.browser: false` cho `web/js/core/` (chỉ mở 6 hàm thuần trong `types/core.d.ts`), cấm XSS sink trên `web/js` & `web/sw.js`, cấm `node:*` ở `web/`, cấm `exec`/`execSync` ở `tools/`; 0 `eslint-disable`/`oxlint-disable` | `npm run lint` |
 | **Ruff + SAST Python** | `ruff.toml` | `S` (Bandit), `B`, `BLE`, `DTZ`, `NPY`, `PERF`, `PTH`, `TRY`, `ASYNC`, `EXE`, `FA`, `INT`, `PLR*`; 0 `# noqa`/`# type: ignore`/`# nosec` | `node tools/check.mjs ruff` |
 | **C / WASM SIMD + SAST** | `tools/kernel/scan.c` + `tools/kernel/build.mjs` | `clang-18 --target=wasm32 -std=gnu17 -O2 -msimd128 -nostdlib -ffreestanding -Wall -Wextra -Werror -Wundef -Wstrict-prototypes -Wimplicit-fallthrough -Wformat=2 -Wwrite-strings -Wl,--strip-all`; cổng SAST `auditKernelSource` cấm `#pragma ... diagnostic ignored`/`NOLINT`/`cppcheck-suppress` và hàm C không an toàn; tái lập từng byte trong job `nguon` (Node 24 + Clang 18) | `node tools/kernel/build.mjs --audit` |

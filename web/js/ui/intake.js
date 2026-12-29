@@ -7,22 +7,25 @@ const picture = (list, allowEmpty = false) => [...list ?? []].find(f => f.type.s
 /** @param {boolean} on */
 const mark = on => $('drop').classList.toggle('over', on);
 
-/** @param {HTMLElement} area @param {{ onImage: (file: File) => void, onWrong: () => void }} handlers */
-export function intake(area, { onImage, onWrong }) {
-  /** @type {HTMLInputElement} */ ($('file')).onchange = e => {
+/** @param {HTMLElement} area @param {{ onImage: (file: File) => void, onWrong: () => void }} handlers @param {AbortSignal} [signal] @returns {() => void} */
+export function intake(area, { onImage, onWrong }, signal) {
+  const fileEl = /** @type {HTMLInputElement} */ ($('file'));
+  fileEl.onchange = e => {
     const input = /** @type {HTMLInputElement} */ (e.target);
     const f = input.files?.[0];
     input.value = ''; // xoá để chọn lại đúng tệp đó vẫn được
     if (f) onImage(f);
   };
-  addEventListener('paste', e => {
+  /** @param {ClipboardEvent} e */
+  const onPaste = e => {
     if (area.hidden) return;
     const f = picture(e.clipboardData?.files);
     if (f) {
       e.preventDefault();
       onImage(f);
     }
-  });
+  };
+  globalThis.addEventListener?.('paste', onPaste, signal ? { signal } : undefined);
   area.ondragover = e => {
     e.preventDefault();
     mark(true);
@@ -37,4 +40,13 @@ export function intake(area, { onImage, onWrong }) {
     if (f) onImage(f);
     else onWrong();
   };
+  const cleanup = () => {
+    globalThis.removeEventListener?.('paste', onPaste);
+    fileEl.onchange = null;
+    area.ondragover = null;
+    area.ondragleave = null;
+    area.ondrop = null;
+  };
+  signal?.addEventListener('abort', cleanup, { once: true });
+  return cleanup;
 }

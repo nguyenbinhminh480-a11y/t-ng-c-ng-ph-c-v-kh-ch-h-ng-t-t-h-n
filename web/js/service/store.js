@@ -1,4 +1,10 @@
 // Kho nến phía trình duyệt: tải khối cần dùng, quản lý đuôi TailBuffer và nối nến mới từ Binance.
+// @scar SCAR-STORE-01 | Đau: kho đổi bản lúc mở gây lệch 500 nến/giá 0 | Bẫy: không khớp hash
+// @reflex Đối chiếu checksum và số nến từng khối với danh mục | Canh: tests/store.test.js
+// @scar SCAR-STORE-02 | Đau: kho lùi bản điền nến phẳng giả hoặc mất tail | Bẫy: giữ t.kept cũ
+// @reflex Chặn MAX_GAP và đặt lại t.kept khi danh mục đổi | Canh: tests/store.test.js
+// @scar SCAR-STORE-03 | Đau: máy hết chỗ vẫn báo đã lưu sẵn | Bẫy: nuốt lỗi QuotaExceeded
+// @reflex Ghi nhận lỗi đĩa và giữ cờ full từ load() | Canh: tests/store.test.js
 import { cut, recall, remember } from '../io/blocks.js';
 import { FINAL_MS, PAGE, klines, now, parseKlines, sync } from '../io/binance.js';
 import * as db from '../io/db.js';
@@ -7,7 +13,7 @@ import { ErrorCode, MAX_GAP, OHLC, TailBuffer, UserError, isErrorCode } from '..
 import { catalog } from '../core/catalog.js';
 import { nests, slot, timeOf, weave } from '../core/frame.js';
 import { LEFT, RIGHT } from '../core/match.js';
-import { note } from './journal.js';
+import { note, oops } from './journal.js';
 import { Shelf } from './shelf.js';
 
 const { STRIDE } = OHLC;
@@ -398,7 +404,11 @@ export class Store {
   }
 
   /** @param {string} tf */
-  recall(tf) { return this.#tail(tf).past ??= this.#recall(tf).catch(() => {}); }
+  recall(tf) {
+    return this.#tail(tf).past ??= this.#recall(tf).catch(e => {
+      oops(e, `đọc đuôi nến ${this.asset}/${tf}`);
+    });
+  }
 
   /** @param {string} tf */
   async #recall(tf) {

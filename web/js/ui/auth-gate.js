@@ -1,4 +1,5 @@
 // Cổng đăng nhập bắt buộc, chống tự động hoá/sửa lén DOM và bảng điều khiển bảo mật phiên.
+import { DISPOSE, Scope } from '../core/scope.js';
 import { formatWait } from '../service/auth.js';
 import { $, attr, hide, put } from './dom.js';
 import { bindPopover, closePopovers } from './popover.js';
@@ -20,6 +21,7 @@ export function scrubCanvases() {
 }
 
 export class AuthGate {
+  #scope = new Scope();
   /** @type {AuthServiceLike} */ #auth;
   /** @type {() => void} */ #onUnlock;
   /** @type {() => void} */ #onIntent;
@@ -46,13 +48,14 @@ export class AuthGate {
       attr(userIn, 'aria-invalid', false);
       attr(passIn, 'aria-invalid', false);
     };
-    userIn.addEventListener('input', clearInvalid);
-    passIn.addEventListener('input', clearInvalid);
+    this.#scope.on(userIn, 'input', clearInvalid);
+    this.#scope.on(passIn, 'input', clearInvalid);
 
     form.onsubmit = e => {
       e.preventDefault();
       void this.#submit(e.isTrusted !== false);
     };
+    this.#scope.add(() => { form.onsubmit = null; });
     toggleBtn.onclick = () => {
       const show = passIn.type === 'password';
       passIn.type = show ? 'text' : 'password';
@@ -61,11 +64,14 @@ export class AuthGate {
       put(toggleBtn, show ? 'Ẩn' : 'Hiện');
       passIn.focus();
     };
+    this.#scope.add(() => { toggleBtn.onclick = null; });
     const clearNotice = () => {
       if (!this.#busy && this.#auth.remainingLockMs() === 0) hide($('auth-err'), true);
     };
     userIn.oninput = clearNotice;
     passIn.oninput = clearNotice;
+    this.#scope.add(() => { userIn.oninput = null; passIn.oninput = null; });
+    this.#scope.add(() => this.#stopCountdown());
 
     this.#bindSecurityPopover();
     this.#bindActivity();
@@ -81,10 +87,18 @@ export class AuthGate {
       this.#onIntent();
     };
     for (const ev of /** @type {const} */ (['input', 'focus'])) {
-      userIn.addEventListener(ev, signalIntent);
-      passIn.addEventListener(ev, signalIntent);
+      this.#scope.on(userIn, ev, signalIntent);
+      this.#scope.on(passIn, ev, signalIntent);
     }
   }
+
+  destroy() {
+    this.#stopCountdown();
+    this.#scope.destroy();
+    this.#pop = null;
+  }
+
+  [DISPOSE]() { this.destroy(); }
 
   /** @returns {Promise<void>} */
   waitUnlock() {
@@ -112,21 +126,25 @@ export class AuthGate {
   }
 
   #bindSecurityPopover() {
-    this.#pop = bindPopover($('sec-btn'), $('sec-pop'), { align: 'start' });
+    const secBtn = $('sec-btn');
+    this.#pop = bindPopover(secBtn, $('sec-pop'), { align: 'start' });
+    this.#scope.add(() => this.#pop?.destroy());
     const confirmBox = $('sec-wipe-confirm');
+    const secLock = /** @type {HTMLButtonElement} */ ($('sec-lock'));
     const wipeBtn = /** @type {HTMLButtonElement} */ ($('sec-wipe'));
     const wipeYes = /** @type {HTMLButtonElement} */ ($('sec-wipe-yes'));
     const wipeNo = /** @type {HTMLButtonElement} */ ($('sec-wipe-no'));
     const reset = () => { hide(confirmBox, true); hide(wipeBtn, false); };
 
-    $('sec-btn').addEventListener('click', reset);
-    /** @type {HTMLButtonElement} */ ($('sec-lock')).onclick = () => { reset(); void this.#auth.signOut('manual', true); };
+    this.#scope.on(secBtn, 'click', reset);
+    secLock.onclick = () => { reset(); void this.#auth.signOut('manual', true); };
     wipeBtn.onclick = () => { hide(wipeBtn, true); hide(confirmBox, false); wipeNo.focus(); };
     wipeNo.onclick = () => { reset(); wipeBtn.focus(); };
     wipeYes.onclick = async () => {
       wipeYes.disabled = true;
       try { await this.#auth.wipeAll(); } finally { wipeYes.disabled = false; reset(); }
     };
+    this.#scope.add(() => { secLock.onclick = wipeBtn.onclick = wipeNo.onclick = wipeYes.onclick = null; });
   }
 
   #bindActivity() {
@@ -138,7 +156,7 @@ export class AuthGate {
       this.#auth.touch();
     };
     for (const ev of /** @type {const} */ (['pointerdown', 'keydown', 'wheel', 'touchstart'])) {
-      document.addEventListener(ev, bump, { passive: true });
+      this.#scope.on(document, ev, bump, { passive: true });
     }
   }
 
@@ -148,7 +166,7 @@ export class AuthGate {
     const main = $('view-match');
     const gateClass = gate.className ?? '';
     const mainClass = main.className ?? '';
-    const obs = new MutationObserver(records => {
+    const obs = this.#scope.observe(new MutationObserver(records => {
       if (this.#auth.signedIn) return;
       if (!main.hidden) hide(main, true);
       if (gate.hidden) hide(gate, false);
@@ -165,7 +183,7 @@ export class AuthGate {
           }
         }
       }
-    });
+    }));
     const attrOpts = { attributes: true, attributeFilter: ['hidden', 'style', 'class'] };
     const childOpts = { childList: true };
     try {
@@ -177,14 +195,13 @@ export class AuthGate {
   }
 
   #bindPageHide() {
-    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+    if (typeof document !== 'undefined') {
       // Trên di động, xả sớm các lượt crypto.subtle.encrypt khi tab chuyển ẩn để tránh bị ngắt lúc pagehide.
-      document.addEventListener('visibilitychange', () => {
+      this.#scope.on(document, 'visibilitychange', () => {
         if ((document.hidden || document.visibilityState === 'hidden') && this.#auth.signedIn) void this.#auth.flushPrefs?.();
       });
     }
-    if (typeof addEventListener !== 'function') return;
-    addEventListener('pagehide', () => {
+    this.#scope.on(globalThis, 'pagehide', () => {
       if (!this.#auth.signedIn) return;
       void this.#auth.flushPrefs?.();
       scrubCanvases();

@@ -1,0 +1,77 @@
+// Adapter Claude Code Stop hook: kiểm chốt đồng bộ AGENTS.md, oxlint và typecheck 6 cấu hình trước khi kết thúc.
+// Luôn kiểm input.stop_hook_active đầu tiên để tránh vòng lặp vô hạn.
+import { execFileSync } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { ROOT } from './gates.mjs';
+
+const OXLINT_BIN = path.join(ROOT, 'node_modules', '.bin', 'oxlint');
+
+/** @param {string} bin @param {readonly string[]} args @param {string} cwd */
+function runStep(bin, args, cwd) {
+  try {
+    execFileSync(bin, args, {
+      cwd,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+      env: { ...process.env, FORCE_COLOR: '0', NO_COLOR: '1' },
+    });
+    return null;
+  } catch (e) {
+    const err = /** @type {{ stdout?: string | Buffer, stderr?: string | Buffer, message?: string }} */ (e);
+    return `${String(err.stdout ?? '')}\n${String(err.stderr ?? '')}`.trim() || String(err.message ?? e);
+  }
+}
+
+/** @param {Record<string, unknown>} input @param {{ rootDir?: string, checks?: Array<{ label: string, run: () => string | null }> }} [opts] */
+export function evaluateStopGate(input, opts = {}) {
+  // Bắt buộc kiểm stop_hook_active trước mọi thứ để tránh vòng lặp dừng vô hạn.
+  if (input['stop_hook_active'] === true) return null;
+
+  const rootDir = opts.rootDir ?? ROOT;
+  const checks = opts.checks ?? [
+    {
+      label: 'sync-agents --check',
+      run: () => runStep(process.execPath, ['tools/sync-agents.mjs', '--check'], rootDir),
+    },
+    ...(existsSync(OXLINT_BIN)
+      ? [{
+          label: 'oxlint',
+          run: () => runStep(OXLINT_BIN, ['-c', '.oxlintrc.json', '--deny-warnings', 'web', 'tools', 'tests'], rootDir),
+        }]
+      : []),
+    {
+      label: 'typecheck 6/6',
+      run: () => runStep(process.execPath, ['tools/typecheck.mjs'], rootDir),
+    },
+  ];
+
+  /** @type {string[]} */
+  const failures = [];
+  for (const step of checks) {
+    const err = step.run();
+    if (err) failures.push(`[${step.label}]\n${err.slice(0, 1200)}`);
+  }
+
+  if (failures.length) {
+    return {
+      decision: 'block',
+      reason: `Chưa thể kết thúc phiên — còn lỗi kiểm định:\n${failures.join('\n\n')}`,
+    };
+  }
+  return null;
+}
+
+if (import.meta.filename === process.argv[1]) {
+  try {
+    const raw = readFileSync(0, 'utf8').trim();
+    const input = raw ? /** @type {Record<string, unknown>} */ (JSON.parse(raw)) : {};
+    const out = evaluateStopGate(input);
+    if (out) process.stdout.write(`${JSON.stringify(out)}\n`);
+  } catch (e) {
+    process.stdout.write(`${JSON.stringify({
+      decision: 'block',
+      reason: `Lỗi nội bộ stop-gate hook: ${e instanceof Error ? e.message : String(e)}`,
+    })}\n`);
+  }
+}

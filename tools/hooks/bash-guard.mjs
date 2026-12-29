@@ -1,0 +1,56 @@
+// Lõi chặn lệnh shell lách luật dùng chung cho Claude Code và Cursor (< 50 ms).
+// Chặn ghi đè tệp bất biến bằng shell, dùng /tmp, --no-verify, --force và cài gói tự phát.
+
+const PROTECTED_TARGETS = [
+  'tests/moc.json',
+  'web/vendor/fonts/LICENSE',
+  'tests/rules.test.js',
+  'tests/toolchain.test.js',
+  'tests/oracle.js',
+  'package-lock.json',
+  '.claude/rules/',
+  '.cursor/rules/',
+  '.agent/rules/',
+];
+
+const SHELL_MUTATORS_RE = /\b(?:sed\s+-i|perl\s+-[a-z]*i|tee\b|cp\b|mv\b|rm\b|truncate\b|dd\b|node\s+-e|python3?\s+-c)|(?:^|[^&])>>?\s*\S/;
+const TMP_PATH_RE = /(?:^|[\s"'=:(])\/tmp(?:\/|$|[\s"':;)])/;
+const GIT_NO_VERIFY_RE = /\bgit\s+commit\b[^\n]*(?:--no-verify\b|(?:\s|^)-n(?:\s|$))/;
+const GIT_FORCE_PUSH_RE = /\bgit\s+push\b[^\n]*(?:--force\b|(?:\s|^)-f(?:\s|$))/;
+const UNMANAGED_INSTALL_RE = /\b(?:npm\s+(?:install|i|add)\b|yarn\s+add\b|pnpm\s+add\b|bun\s+(?:add|install)\b|pip3?\s+install\b)/;
+
+/** Kiểm tra một câu lệnh shell trước khi thực thi.
+ * @param {string} command
+ * @returns {{ ok: boolean, violations: string[] }} */
+export function checkBashCommand(command) {
+  /** @type {string[]} */
+  const violations = [];
+  const cmd = String(command ?? '').trim();
+  if (!cmd) return { ok: true, violations };
+
+  if (TMP_PATH_RE.test(cmd)) {
+    violations.push('Cấm dùng /tmp trong lệnh shell; hãy dùng thư mục scratch ngoài repo và dọn sạch sau khi xong.');
+  }
+
+  if (GIT_NO_VERIFY_RE.test(cmd)) {
+    violations.push('Cấm chạy git commit --no-verify / -n bỏ qua móc kiểm định.');
+  }
+
+  if (GIT_FORCE_PUSH_RE.test(cmd)) {
+    violations.push('Cấm chạy git push --force / -f.');
+  }
+
+  if (UNMANAGED_INSTALL_RE.test(cmd)) {
+    violations.push('Cấm cài thêm gói không kiểm soát (npm/yarn/pnpm/bun/pip install); chỉ dùng npm ci --ignore-scripts khi đã được duyệt.');
+  }
+
+  if (SHELL_MUTATORS_RE.test(cmd)) {
+    for (const target of PROTECTED_TARGETS) {
+      if (cmd.includes(target)) {
+        violations.push(`Cấm dùng lệnh shell chỉnh/ghi đè tệp được bảo vệ "${target}".`);
+      }
+    }
+  }
+
+  return { ok: violations.length === 0, violations };
+}

@@ -1,4 +1,19 @@
 // Bảng nổi: đặt cạnh nút mở nó, lật lên khi hết chỗ, đóng khi bấm ra ngoài hay bấm Esc. Mỗi lúc chỉ mở một bảng.
+import { DISPOSE } from '../core/scope.js';
+
+const FOCUSABLE_SEL = 'button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),a[href],[tabindex]:not([tabindex="-1"])';
+
+/** @param {HTMLElement} panel @returns {HTMLElement[]} */
+function focusablesIn(panel) {
+  if (typeof panel.querySelectorAll !== 'function') return [];
+  /** @type {HTMLElement[]} */
+  const out = [];
+  for (const el of panel.querySelectorAll(FOCUSABLE_SEL)) {
+    if (el instanceof HTMLElement && !el.hidden && !el.closest?.('[hidden]')) out.push(el);
+  }
+  return out;
+}
+
 /** @param {{ top: number, bottom: number, left: number, right: number }} anchor @param {{ width: number, height: number }} panel
  * @param {number} vw @param {number} vh @param {{ align?: 'start' | 'end', gap?: number, pad?: number }} [opts] */
 export function placePopover(anchor, panel, vw, vh, { align = 'start', gap = 6, pad = 8 } = {}) {
@@ -17,7 +32,8 @@ export function placePopover(anchor, panel, vw, vh, { align = 'start', gap = 6, 
 
 /** @type {Set<PopoverApi>} */
 const active = new Set();
-let wired = false;
+/** @type {Document | null} */
+let wiredDoc = null;
 let placeFrame = 0;
 function schedulePlace() {
   if (placeFrame || !active.size) return;
@@ -26,25 +42,47 @@ function schedulePlace() {
     : (queueMicrotask(() => { placeFrame = 0; for (const p of active) p.place(); }), 1);
 }
 function wireGlobals() {
-  if (wired) return;
-  wired = true;
+  if (wiredDoc === document) return;
+  wiredDoc = document;
   document.addEventListener('pointerdown', e => {
-    const target = e.target;
+    const target = e?.target;
     for (const p of active) {
       if (!(target instanceof Node) || (!p.panel.contains(target) && !p.trigger.contains(target))) p.close(false);
     }
   });
   document.addEventListener('keydown', e => {
-    if (e.key !== 'Escape' || !active.size) return;
+    if (!active.size || !e) return;
     const last = [...active].at(-1);
     if (!last) return;
-    e.preventDefault();
-    e.stopPropagation();
-    last.close(true);
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      last.close(true);
+      return;
+    }
+    if (e.key === 'Tab') {
+      const list = focusablesIn(last.panel);
+      if (!list.length) {
+        e.preventDefault();
+        last.panel.focus?.({ preventScroll: true });
+        return;
+      }
+      const first = list[0], end = list.at(-1);
+      const cur = document.activeElement;
+      if (e.shiftKey) {
+        if (cur === first || !last.panel.contains(cur)) {
+          e.preventDefault();
+          end?.focus({ preventScroll: true });
+        }
+      } else if (cur === end || !last.panel.contains(cur)) {
+        e.preventDefault();
+        first?.focus({ preventScroll: true });
+      }
+    }
   }, true);
   addEventListener('resize', schedulePlace, { passive: true });
   addEventListener('scroll', e => {
-    const target = e.target;
+    const target = e?.target;
     for (const p of active) {
       if (!(target instanceof Node) || !p.panel.contains(target)) { schedulePlace(); break; }
     }
@@ -85,6 +123,12 @@ export function bindPopover(trigger, panel, { align = 'start', onOpen, onClose }
       trigger.setAttribute('aria-expanded', 'true'); panel.style.visibility = 'hidden';
       if (hasNative) panel.showPopover(); else panel.hidden = false;
       panel.classList.add('is-open'); api.place(); panel.style.visibility = '';
+      const first = focusablesIn(panel)[0];
+      if (first) first.focus?.({ preventScroll: true });
+      else if (typeof panel.setAttribute === 'function') {
+        if (!panel.hasAttribute?.('tabindex')) panel.setAttribute('tabindex', '-1');
+        panel.focus?.({ preventScroll: true });
+      }
       onOpen?.();
     },
     close(refocus = false) {
@@ -96,7 +140,8 @@ export function bindPopover(trigger, panel, { align = 'start', onOpen, onClose }
       if (refocus) trigger.focus({ preventScroll: true });
     },
     toggle() { if (api.openNow) api.close(false); else api.open(); },
-    destroy() { api.close(false); trigger.removeEventListener('click', onClick); },
+    destroy() { api.close(false); trigger.removeEventListener?.('click', onClick); },
+    [DISPOSE]() { api.destroy(); },
   };
   /** @param {MouseEvent} e */
   const onClick = e => { e.stopPropagation(); api.toggle(); };

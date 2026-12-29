@@ -1,8 +1,15 @@
 // Nến trực tiếp: hỏi Binance 2 giây/lần, chia sẻ giữa các tab và tự nối khi mất mạng.
+// @scar SCAR-LIVE-01 | Đau: tab lạnh nối hàng vạn nến phẳng giả | Bẫy: bridge không MAX_GAP
+// @reflex Dùng mốc nến cuối tính near và kẹp bridge theo MAX_GAP | Canh: tests/live.test.js
+// @scar SCAR-LIVE-02 | Đau: nến đang chạy bị tính là đã đóng | Bẫy: so theo lúc nhận
+// @reflex Đếm giờ sàn bằng performance.now() theo lúc hỏi | Canh: tests/live.test.js
+// @scar SCAR-LIVE-03 | Đau: vòng lặp #fill quay mãi không dừng | Bẫy: tin first tự giảm
+// @reflex Bắt buộc first giảm nghiêm ngặt và hỗ trợ AbortSignal | Canh: tests/live.test.js
 import { PAGE, klines, now, rest, resting, slowDown, slowed, sync } from '../io/binance.js';
 import { hidden, onWake } from '../io/page.js';
 import { alone, hear, say } from '../io/tabs.js';
 import { ErrorCode, MAX_GAP, OHLC, UserError, isErrorCode } from '../core/candles.js';
+import { DISPOSE, Scope } from '../core/scope.js';
 import { oops } from './journal.js';
 
 const { OPEN, HIGH, LOW, CLOSE, STRIDE } = OHLC;
@@ -113,11 +120,14 @@ export class Feed {
 
   /** @param {RawKlinesResponse} got */
   heard(got) {
-    const page = this.store.read(this.tf, got);
+    const { store, tf } = this;
+    const page = store.read(tf, got);
     const firstPage = page[0];
     const lastRow = this.rows.at(-1);
     if (got.asked < this.asked || !firstPage || (this.live ? (lastRow !== undefined && firstPage.t > lastRow.t) : page.length <= this.keep)) return;
-    this.#take(page, got.asked, this.live);
+    const gap = lastRow ? store.slot(tf, got.asked) - store.slot(tf, lastRow.t) : Infinity;
+    const near = lastRow !== undefined && gap >= 0 && gap < NEAR_SLOTS;
+    this.#take(page, got.asked, near);
     this.shared = performance.now();
   }
 
@@ -163,21 +173,24 @@ export class Feed {
     }
   }
 
-  /** @param {number} want @param {{ refresh?: boolean, onRateLimit?: () => void }} [opts] */
-  ensure(want, { refresh = true, onRateLimit } = {}) {
+  /** @param {number} want @param {{ refresh?: boolean, onRateLimit?: () => void, signal?: AbortSignal }} [opts] */
+  ensure(want, { refresh = true, onRateLimit, signal } = {}) {
+    if (signal?.aborted) return Promise.resolve(false);
     if (!Number.isSafeInteger(want) || want <= 0) return Promise.resolve(false);
     this.keep = Math.max(this.keep, want);
     if (!this.rows.length || this.rows.length >= this.keep) return Promise.resolve(false);
-    return this.fillJob ??= this.#fill(refresh, onRateLimit).finally(() => {
+    return this.fillJob ??= this.#fill(refresh, onRateLimit, signal).finally(() => {
       this.fillJob = null;
     });
   }
 
-  /** @param {boolean} refresh @param {(() => void) | undefined} onRateLimit */
-  async #fill(refresh, onRateLimit) {
+  /** @param {boolean} refresh @param {(() => void) | undefined} onRateLimit @param {AbortSignal | undefined} signal */
+  async #fill(refresh, onRateLimit, signal) {
     const { store, tf } = this;
     let grew = false;
+    let prevFirst = Infinity;
     while (this.rows.length && this.rows.length < this.keep) {
+      if (signal?.aborted) break;
       const headRow = this.rows[0];
       if (!headRow) break;
       const head = store.slot(tf, headRow.t);
@@ -188,10 +201,12 @@ export class Feed {
           if (slowed(e)) onRateLimit?.();
         });
       }
-      if (head > store.count(tf)) break;
-      const old = rowsOf(store, tf, await store.range(tf, from, head - from));
+      if (signal?.aborted || head > store.count(tf)) break;
+      const old = rowsOf(store, tf, await store.range(tf, from, head - from, signal));
+      if (signal?.aborted) break;
       const first = this.rows[0]?.t;
-      if (first === undefined) break;
+      if (first === undefined || first >= prevFirst) break;
+      prevFirst = first;
       const older = old.filter(r => r.t < first);
       const lastOlder = older.at(-1);
       if (!lastOlder || after(store, tf, lastOlder) !== first) break;
@@ -224,6 +239,8 @@ export class Feeds {
     this.#all.clear();
   }
 
+  [DISPOSE]() { this.destroy(); }
+
   /** @param {string} asset @param {string} tf */
   of(asset, tf) {
     const k = `${asset}/${tf}`;
@@ -239,6 +256,7 @@ export class Feeds {
 }
 
 export class Live {
+  #scope = new Scope();
   /** @type {LiveFeedLike | null} */ focus = null;
   fails = 0;
   /** @type {boolean | null} */ ok = null;
@@ -250,11 +268,19 @@ export class Live {
   /** @param {() => unknown} onBeat */
   constructor(onBeat) {
     this.onBeat = onBeat;
-    onWake(() => this.wake());
-    hear('rest', body => {
+    this.#scope.add(onWake(() => this.wake(), this.#scope.signal));
+    this.#scope.add(hear('rest', body => {
       if (typeof body === 'number') rest(body);
+    }));
+    this.#scope.add(() => {
+      this.focus = null;
+      clearTimeout(this.timer);
+      this.timer = undefined;
     });
   }
+
+  destroy() { this.#scope.destroy(); }
+  [DISPOSE]() { this.destroy(); }
 
   get cooling() { return resting() > 0; }
   pauseForRateLimit() { slowDown(); }

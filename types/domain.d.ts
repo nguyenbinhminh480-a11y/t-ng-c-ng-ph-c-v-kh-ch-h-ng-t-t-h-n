@@ -1,6 +1,41 @@
 // Shared domain contracts across core, io, service, ui, worker, and tools.
 // Pure ambient declarations (zero runtime footprint, checked with skipLibCheck: false).
 
+// Kiểu định danh không phát sinh mã chạy (Branded Types — Poka-Yoke TS 7.0)
+declare const BRAND_PRICE_INT: unique symbol;
+declare const BRAND_EPOCH_MS: unique symbol;
+declare const BRAND_BAR_INDEX: unique symbol;
+declare const BRAND_PIXEL_COORD: unique symbol;
+
+type PriceInt = number & { readonly [BRAND_PRICE_INT]: 'PriceInt' };
+type EpochMs = number & { readonly [BRAND_EPOCH_MS]: 'EpochMs' };
+type BarIndex = number & { readonly [BRAND_BAR_INDEX]: 'BarIndex' };
+type PixelCoord = number & { readonly [BRAND_PIXEL_COORD]: 'PixelCoord' };
+
+type TfId =
+  | '1m' | '3m' | '5m' | '15m' | '30m'
+  | '1h' | '2h' | '4h' | '6h' | '8h' | '12h'
+  | '1d' | '3d' | '1w' | '1M';
+
+type AssetId = 'BTC' | 'ETH' | 'SOL' | 'BNB' | 'XRP';
+
+interface SymbolConstructor {
+  readonly dispose: unique symbol;
+}
+
+interface Disposable {
+  destroy?(): void;
+  [Symbol.dispose](): void;
+}
+
+interface ScopeDisposable extends Disposable {
+  destroy(): void;
+}
+
+type CryptoRoundTripVerifier = (
+  plaintext: string,
+) => Promise<{ readonly cipher: string; readonly roundTrip: string; readonly distinct: boolean }>;
+
 type OhlcTuple = [number, number, number, number];
 type RgbTuple = [number, number, number];
 type ColorPair = [RgbTuple, RgbTuple];
@@ -736,12 +771,34 @@ interface ScanBlockResult {
   spent: number[];
 }
 
-interface WorkerRequest {
-  id?: number;
-  call?: boolean;
-  op: 'scan' | 'cut' | 'read';
-  args: unknown[];
+type ScanWorkerArgs = [ScanTaskInput];
+type CutWorkerArgs = [BlockPart, BlockCutSpan[]];
+type ReadWorkerArgs = [ImagePixels, CropRect | null | undefined, ColorPair | null | undefined];
+
+interface WorkerScanRequest {
+  id?: number | undefined;
+  call?: false | undefined;
+  op: 'scan';
+  args: ScanWorkerArgs;
 }
+
+interface WorkerCutRequest {
+  id?: number | undefined;
+  call?: false | undefined;
+  op: 'cut';
+  args: CutWorkerArgs;
+}
+
+interface WorkerReadRequest {
+  id?: number | undefined;
+  call?: false | undefined;
+  op: 'read';
+  args: ReadWorkerArgs;
+}
+
+type WorkerRequest = WorkerScanRequest | WorkerCutRequest | WorkerReadRequest;
+
+type WorkerMessage = { call: true; id?: number | undefined } | WorkerRequest;
 
 interface WorkerPoolLike {
   run<T = unknown>(op: 'scan' | 'cut' | 'read', args: unknown[] | (() => unknown[]), soon?: boolean): Promise<T>;
@@ -836,7 +893,7 @@ interface LiveFeedLike {
   readonly left: number | null;
   poll(): Promise<void>;
   stored(): Promise<void>;
-  ensure(want: number, opts?: { refresh?: boolean; onRateLimit?: () => void }): Promise<boolean>;
+  ensure(want: number, opts?: { refresh?: boolean; onRateLimit?: () => void; signal?: AbortSignal | undefined }): Promise<boolean>;
 }
 
 type F64 = Float64Array;
@@ -881,7 +938,7 @@ type SearchTarget = { store: StoreLike; tf: string };
 type StandFn = (store: StoreLike, tf: string, first: number, size: number) => ContextStand;
 type SearchFn = (list: SearchTarget[], pool: WorkerPoolLike, sample: PriceSeries, onProgress: (done: number, total: number) => void, signal?: AbortSignal | null, opts?: SearchOptions) => Promise<SearchResult>;
 type SignSpec = [string | ((tf: string) => string), string | null, (v: SignalValue, closed: number) => string];
-type PhotoSourceLike = SampleSourceLike & { blank: boolean; filled: boolean; err: unknown; show(): void; quit(): boolean; open?(blob: Blob, note?: string | null): Promise<void>; clear?(): void };
+type PhotoSourceLike = SampleSourceLike & { blank: boolean; filled: boolean; err: unknown; show(): void; quit(): boolean; open?(blob: Blob, note?: string | null): Promise<void>; clear?(): void; destroy?(): void };
 type PhotoSampleCtor = new (pool: WorkerPoolLike, callbacks: { onChange: (err: unknown, fresh: boolean) => void; onSpan: () => void; onWait: () => void }) => PhotoSourceLike;
 interface MatchScreenOpts {
   pool: WorkerPoolLike;

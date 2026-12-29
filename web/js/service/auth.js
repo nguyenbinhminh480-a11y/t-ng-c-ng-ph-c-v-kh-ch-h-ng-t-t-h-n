@@ -3,6 +3,7 @@ import {
   IDLE_LOCK_MS, mergeLockState, normalizeUsername, parseLockState,
   recordFailure, remainingLockMs, validatePassword,
 } from '../core/auth.js';
+import { DISPOSE, Scope } from '../core/scope.js';
 import { onWake } from '../io/page.js';
 import * as prefs from '../io/prefs.js';
 import { hear, say } from '../io/tabs.js';
@@ -12,7 +13,8 @@ import {
 } from '../io/vault.js';
 import { clear as clearJournal, note } from './journal.js';
 
-const IDLE_CHECK_MS = 15_000, TAB_TOPIC = 'khoa', FAIL_TOPIC = 'khoa-thu';
+const IDLE_CHECK_MS = 15_000, TAB_TOPIC = 'khoa', FAIL_TOPIC = 'khoa-thu', ACTIVE_TOPIC = 'khoa-hoat-dong';
+const ACTIVE_SYNC_THROTTLE_MS = 5000;
 const CANCEL_RES = Object.freeze({ ok: false, message: 'Phiên đăng nhập đã bị huỷ. Vui lòng thử lại.' });
 
 /** @param {number} ms */
@@ -24,6 +26,7 @@ export function formatWait(ms) {
 }
 
 export class AuthService {
+  #scope = new Scope();
   /** @type {(reason: AuthLockReason) => void} */ #onLock;
   /** @type {() => number} */ #now;
   /** @type {() => number} */ #mono;
@@ -35,6 +38,7 @@ export class AuthService {
   #session = 0;
   #lastActive = 0;
   #lastActiveMono = 0;
+  #lastActivityBroadcast = -Infinity;
   #signedIn = false;
   #sync = true;
   #username = '';
@@ -47,15 +51,31 @@ export class AuthService {
     this.#mono = mono ?? (now ? wall : () => performance.now());
     this.#verify = verify; this.#sync = listen;
     this.#memLock = readLockState(this.#now());
+    this.#scope.add(() => this.#stopIdleWatch());
     if (listen) {
-      hear(TAB_TOPIC, body => {
+      this.#scope.add(hear(TAB_TOPIC, body => {
         if (body === 'wipe') void this.signOut('wipe', false);
         else if (this.#signedIn || this.#busy) void this.signOut('tab', false);
-      });
-      hear(FAIL_TOPIC, body => { const at = this.#now(); this.#memLock = mergeLockState(this.#memLock, parseLockState(body, at), at); });
-      onWake(() => this.#checkIdle());
+      }));
+      this.#scope.add(hear(FAIL_TOPIC, body => { const at = this.#now(); this.#memLock = mergeLockState(this.#memLock, parseLockState(body, at), at); }));
+      this.#scope.add(hear(ACTIVE_TOPIC, body => {
+        if (!this.#signedIn || typeof body !== 'number' || !Number.isFinite(body)) return;
+        const at = this.#now(), monoAt = this.#mono();
+        if (body > this.#lastActive && body <= at + IDLE_CHECK_MS) {
+          this.#lastActive = Math.min(body, at);
+          this.#lastActiveMono = monoAt;
+        }
+      }));
+      this.#scope.add(onWake(() => this.#checkIdle(), this.#scope.signal));
     }
   }
+
+  destroy() {
+    this.#stopIdleWatch();
+    this.#scope.destroy();
+  }
+
+  [DISPOSE]() { this.destroy(); }
 
   get signedIn() { return this.#signedIn; }
   get username() { return this.#username; }
@@ -82,7 +102,16 @@ export class AuthService {
     };
   }
 
-  touch() { if (this.#signedIn) { this.#lastActive = this.#now(); this.#lastActiveMono = this.#mono(); } }
+  touch() {
+    if (!this.#signedIn) return;
+    const at = this.#now(), monoAt = this.#mono();
+    this.#lastActive = at;
+    this.#lastActiveMono = monoAt;
+    if (this.#sync && monoAt - this.#lastActivityBroadcast >= ACTIVE_SYNC_THROTTLE_MS) {
+      this.#lastActivityBroadcast = monoAt;
+      say(ACTIVE_TOPIC, at);
+    }
+  }
 
   /** @param {string} rawUser @param {string} rawPass @returns {Promise<AuthSignInResult>} */
   async signIn(rawUser, rawPass) {
@@ -118,6 +147,7 @@ export class AuthService {
       });
       if (seq !== this.#session) { void prefs.seal(); return CANCEL_RES; }
       this.#signedIn = true; this.#username = user; this.#lastActive = this.#now(); this.#lastActiveMono = this.#mono();
+      this.#lastActivityBroadcast = -Infinity;
       this.#startIdleWatch();
       const warning = unlocked.corrupt.length > 0
         ? `Không giải mã được tùy chọn đã lưu (${unlocked.corrupt.join(', ')}), đang dùng mặc định.`

@@ -20,8 +20,8 @@ export const search = async (list, pool, sample, onProgress, signal, opts) => {
   signal?.throwIfAborted();
   const head = list?.[0];
   if (!head) return empty();
-  const { store } = head;
-  const { built } = store;
+  const stores = [...new Set(list.map(x => x.store))];
+  const builtBefore = new Map(stores.map(s => [s, s.built]));
 
   let cancel = () => {};
   /** @type {Promise<never>} */
@@ -39,7 +39,11 @@ export const search = async (list, pool, sample, onProgress, signal, opts) => {
     } catch (e) {
       if (!isErrorCode(e, ErrorCode.STALE)) throw e;
       pool.stop('scan');
-      if (!await Promise.race([stopped, store.renew(built)])) throw e;
+      const renewed = await Promise.race([
+        stopped,
+        Promise.all(stores.map(s => s.renew(builtBefore.get(s) ?? s.built))),
+      ]);
+      if (!renewed.some(Boolean)) throw e;
     }
     return await once(stopped, list, pool, sample, onProgress, signal, opts);
   } finally {

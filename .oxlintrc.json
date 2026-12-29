@@ -174,6 +174,66 @@
         "DecompressionStream": "readonly",
         "Response": "readonly",
         "WebAssembly": "readonly"
+      },
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              { "group": ["../io/*", "../io/**", "../../io/*"], "message": "Vi phạm kiến trúc 4 tầng: core không được nhập io/." },
+              { "group": ["../service/*", "../service/**", "../../service/*"], "message": "Vi phạm kiến trúc 4 tầng: core không được nhập service/." },
+              { "group": ["../ui/*", "../ui/**", "../../ui/*"], "message": "Vi phạm kiến trúc 4 tầng: core không được nhập ui/." }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["web/js/io/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              { "group": ["../service/*", "../service/**"], "message": "Vi phạm kiến trúc 4 tầng: io không được nhập service/." },
+              { "group": ["../ui/*", "../ui/**"], "message": "Vi phạm kiến trúc 4 tầng: io không được nhập ui/." }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["web/js/service/**"],
+      "env": { "browser": false },
+      "globals": {
+        "AbortController": "readonly",
+        "AbortSignal": "readonly",
+        "atob": "readonly",
+        "Blob": "readonly",
+        "btoa": "readonly",
+        "clearInterval": "readonly",
+        "clearTimeout": "readonly",
+        "DecompressionStream": "readonly",
+        "DOMException": "readonly",
+        "navigator": "readonly",
+        "performance": "readonly",
+        "Response": "readonly",
+        "setInterval": "readonly",
+        "setTimeout": "readonly",
+        "TextDecoder": "readonly",
+        "URL": "readonly",
+        "WebAssembly": "readonly",
+        "Worker": "readonly"
+      },
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              { "group": ["../ui/*", "../ui/**"], "message": "Vi phạm kiến trúc 4 tầng: service không được nhập ui/." }
+            ]
+          }
+        ]
       }
     },
     {

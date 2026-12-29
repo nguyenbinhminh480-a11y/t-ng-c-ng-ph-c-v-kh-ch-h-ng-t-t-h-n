@@ -1,4 +1,10 @@
 // Chấm điểm giống nhau giữa mẫu và đoạn nến (đường giá + dáng thân/râu - phạt lệch dáng, nhân kích thước và bối cảnh).
+// @scar SCAR-SCORE-01 | Đau: điểm NaN hoặc >1 sát trần MOST | Bẫy: không kẹp biên chia 0
+// @reflex Chặn NaN/Infinity và kẹp điểm trong [0,1] | Canh: tests/match.test.js
+// @scar SCAR-SCORE-02 | Đau: chặn trên bối cảnh < điểm thật gây tỉa nhầm | Bẫy: giảm hệ số sai
+// @reflex Đảm bảo chặn trên luôn >= điểm thật | Canh: tests/context.test.js
+// @scar SCAR-SCORE-03 | Đau: mẫu 1–5 nến kịch trần 99.9% vô ích | Bẫy: bỏ 13 tín hiệu
+// @reflex Giữ đủ hình dáng + 13 tín hiệu bối cảnh | Canh: tests/context.test.js
 import { OHLC } from './candles.js';
 import { aim, misses } from './context.js';
 import { banned, bodies, clashes, looks } from './shape.js';

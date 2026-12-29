@@ -1,4 +1,10 @@
 // Nhóm worker chia việc: hàng đợi Deque O(1), dự phòng luồng chính và giám sát nhịp tim.
+// @scar SCAR-POOL-01 | Đau: worker đã stop() bắn lỗi muộn làm hỏng nhóm | Bẫy: quên gỡ listener
+// @reflex Mọi đường bỏ worker đi qua #drop() trước terminate() | Canh: tests/pool.test.js
+// @scar SCAR-POOL-02 | Đau: stop() bỏ sót việc đang chạy dự phòng #alone | Bẫy: chỉ huỷ queue
+// @reflex Giữ tham chiếu this.solo và reject AbortError ngay | Canh: tests/pool.test.js
+// @scar SCAR-POOL-03 | Đau: lỗi môi trường Worker bị reset broken=false | Bẫy: coi mọi lỗi là tạm
+// @reflex Phân biệt permanentBroken với worker chết tạm | Canh: tests/pool.test.js
 import { ErrorCode, codedError } from '../core/candles.js';
 import { Deque } from '../core/ds.js';
 
@@ -12,6 +18,7 @@ export class Pool {
   next = 1;
   /** @type {Map<number, PoolJob>} */ wait = new Map();
   broken = false;
+  #permanentBroken = false;
   busy = false;
   /** @type {PoolJob | null} */ solo = null;
   /** @type {ReturnType<typeof setTimeout> | undefined} */ calling;
@@ -132,7 +139,8 @@ export class Pool {
       try {
         const run = await this.here();
         if (this.solo !== job) continue;
-        job.resolve(await run({ op: job.op, args: inputs(job) }));
+        const req = /** @type {WorkerRequest} */ ({ op: job.op, args: inputs(job) });
+        job.resolve(await run(req));
       } catch (e) {
         job.reject(e);
       } finally {
@@ -140,7 +148,7 @@ export class Pool {
       }
     }
     this.busy = false;
-    this.broken = false;
+    if (!this.#permanentBroken) this.broken = false;
   }
 
   #pump() {
@@ -148,8 +156,15 @@ export class Pool {
     while (this.queue.length && !this.broken) {
       let w;
       try {
+        if (typeof Worker !== 'function') {
+          this.broken = true;
+          continue;
+        }
         w = this.#pick();
-      } catch {
+      } catch (e) {
+        if (e instanceof Error && (e.name === 'SecurityError' || e.name === 'TypeError' || e.name === 'ReferenceError')) {
+          this.#permanentBroken = true;
+        }
         this.broken = true;
         continue;
       }

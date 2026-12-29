@@ -61,7 +61,7 @@ test('cấu hình TypeScript giữ toàn bộ cờ nghiêm ngặt cao nhất, c�
   assert.deepEqual(coreCfg.compilerOptions.types, [], 'tsconfig.core.json không được nạp kiểu toàn cục @types/*');
   const coreDts = readFileSync(at('types/core.d.ts'), 'utf8');
   assert.doesNotMatch(coreDts, /\b(?:declare\s+(?:var|const|function|class|namespace)\s+(?:window|document|fetch|localStorage|sessionStorage|caches|indexedDB|setTimeout|setInterval|performance|navigator|BroadcastChannel|Worker|XMLHttpRequest|WebSocket|EventSource|console))\b/, 'types/core.d.ts không được mở API DOM/mạng/lưu trữ/timer');
-  assert.deepEqual(PROJECTS.map(p => p.config), ['tsconfig.core.json', 'tsconfig.json', 'tsconfig.worker.json', 'tsconfig.tools.json']);
+  assert.deepEqual(PROJECTS.map(p => p.config), ['tsconfig.core.json', 'tsconfig.io.json', 'tsconfig.service.json', 'tsconfig.json', 'tsconfig.worker.json', 'tsconfig.tools.json']);
 
   const tscBin = at('node_modules/typescript/bin/tsc');
   const listFiles = cfg => new Set(
@@ -69,14 +69,22 @@ test('cấu hình TypeScript giữ toàn bộ cờ nghiêm ngặt cao nhất, c�
       .trim().split('\n').map(f => path.relative(ROOT, f).split(path.sep).join('/')),
   );
   const coreFiles = listFiles('tsconfig.core.json');
+  const ioFiles = listFiles('tsconfig.io.json');
+  const serviceFiles = listFiles('tsconfig.service.json');
   const browserFiles = listFiles('tsconfig.json');
   const workerFiles = listFiles('tsconfig.worker.json');
   const toolsFiles = listFiles('tsconfig.tools.json');
-  const checked = new Set([...coreFiles, ...browserFiles, ...workerFiles, ...toolsFiles]);
+  const checked = new Set([...coreFiles, ...ioFiles, ...serviceFiles, ...browserFiles, ...workerFiles, ...toolsFiles]);
 
   const coreTargets = walk(at('web/js/core')).filter(f => f.endsWith('.js'))
     .map(f => path.relative(ROOT, f).split(path.sep).join('/'));
+  const ioTargets = walk(at('web/js/io')).filter(f => f.endsWith('.js'))
+    .map(f => path.relative(ROOT, f).split(path.sep).join('/'));
+  const serviceTargets = walk(at('web/js/service')).filter(f => f.endsWith('.js'))
+    .map(f => path.relative(ROOT, f).split(path.sep).join('/'));
   assert.deepEqual(coreTargets.filter(f => !coreFiles.has(f)), [], 'tsconfig.core.json phải bao phủ 100% tệp trong web/js/core/');
+  assert.deepEqual(ioTargets.filter(f => !ioFiles.has(f)), [], 'tsconfig.io.json phải bao phủ 100% tệp trong web/js/io/');
+  assert.deepEqual(serviceTargets.filter(f => !serviceFiles.has(f)), [], 'tsconfig.service.json phải bao phủ 100% tệp trong web/js/service/');
 
   const prodTargets = [
     ...walk(at('web/js')).filter(f => f.endsWith('.js')),
@@ -110,11 +118,17 @@ test('cấu hình Oxlint và Ruff tách biệt env, bật đầy đủ danh mụ
   }
   const coreIsolationOverride = oxlint.overrides.find(o => o.files.length === 1 && o.files[0] === 'web/js/core/**');
   assert.equal(coreIsolationOverride?.env?.browser, false, '.oxlintrc.json phải tắt env browser cho tầng thuần web/js/core/**');
+  assert.ok(coreIsolationOverride?.rules?.['no-restricted-imports'], '.oxlintrc.json phải chặn import chéo tầng từ web/js/core/**');
   assert.deepEqual(
     Object.keys(coreIsolationOverride?.globals ?? {}).sort(),
     ['Blob', 'DecompressionStream', 'Response', 'WebAssembly', 'atob', 'btoa'],
     '.oxlintrc.json chỉ được mở đúng 6 hàm thuần trong types/core.d.ts cho web/js/core/**',
   );
+  const ioLayerOverride = oxlint.overrides.find(o => o.files.length === 1 && o.files[0] === 'web/js/io/**');
+  assert.ok(ioLayerOverride?.rules?.['no-restricted-imports'], '.oxlintrc.json phải chặn web/js/io/** gọi service/ui');
+  const serviceLayerOverride = oxlint.overrides.find(o => o.files.length === 1 && o.files[0] === 'web/js/service/**');
+  assert.equal(serviceLayerOverride?.env?.browser, false, '.oxlintrc.json phải tắt env browser cho web/js/service/**');
+  assert.ok(serviceLayerOverride?.rules?.['no-restricted-imports'], '.oxlintrc.json phải chặn web/js/service/** gọi ui');
   const webSecurityOverride = oxlint.overrides.find(o => o.files.includes('web/js/**') && o.files.includes('web/sw.js') && o.rules?.['no-restricted-properties']);
   assert.ok(webSecurityOverride, '.oxlintrc.json phải cấm XSS sink qua no-restricted-properties cho cả web/js/** và web/sw.js');
   assert.equal(webSecurityOverride.rules['import/no-nodejs-modules'], 'error', '.oxlintrc.json phải cấm import node:* trong mã trình duyệt');

@@ -1,4 +1,10 @@
 // Đọc tệp nến (phần nén ở tools/codec.mjs; đổi bên này thì phải đổi cả bên kia).
+// @scar SCAR-CODEC-01 | Đau: header giả n=4 tỷ gây tràn RAM | Bẫy: cấp mảng trước kiểm
+// @reflex Kiểm checksum + header/MAX_CANDLES trước | Canh: tests/codec.test.js
+// @scar SCAR-CODEC-02 | Đau: Float32 sai 1 cent từ 167772 USD | Bẫy: đổi OHLC sang Float32
+// @reflex Giữ giá Int32 ở mọi nơi | Canh: tests/codec.test.js
+// @scar SCAR-CODEC-03 | Đau: checksum khớp nhưng sum(runs)!=n treo vô hạn | Bẫy: tin checksum
+// @reflex Chặn sum(runs), FLAG=0 bằng UserError | Canh: tests/codec.test.js
 import { MOST, UserError, sane } from './candles.js';
 const clz = Math.clz32;
 export const HEAD = 6, SLOTS = 1024, LOW = 32768, LEVELS = 120, CAP = 2 ** 22 - 1, GROUPS = 5;

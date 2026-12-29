@@ -1,0 +1,32 @@
+---
+generated_from: tools/AGENTS.md
+trigger: glob
+globs:
+  - "tools/**/*"
+---
+
+> Tệp sinh tự động từ AGENTS.md qua tools/sync-agents.mjs — cấm sửa tay.
+
+# Công cụ xây dựng & kiểm định (`tools/`)
+
+Kịch bản Node.js (`.mjs`), Python (`.py`) và nhân C/WASM (`tools/kernel/scan.c`).
+
+## Kỷ luật bảo mật & công cụ
+- Cấm đường tắt né kiểm tra (`@ts-*`, `as any`, `*-disable`, `# noqa`, `NOLINT`, `catch {}`).
+- Cấm `exec` / `execSync` trong `tools/**/*.mjs`; chỉ dùng `execFile` / `execFileSync` kèm mảng tham số.
+- Cấm dùng `/tmp`; dùng thư mục scratch ngoài repo và dọn sạch sau khi chạy.
+- Python kiểm biên bằng ngoại lệ thật (`ValueError`, `RuntimeError`), không dựa vào `assert` dưới `python3 -O`.
+
+## Bất biến bắt buộc
+- `build-web.mjs`: xuất tất định, SAST đầu ra, bơm `AUTH_SALT_HEX`/`AUTH_VERIFIER_HEX` từ env (kiểm chặt hex), canh 4 trụ cột `tests/moc.json`.
+- `sync-agents.mjs`: nguồn duy nhất từ 7 `AGENTS.md`, có `--check`, cấm sinh chú thích HTML.
+- `hooks/`: 3 lõi dùng chung (`gates.mjs`, `bash-guard.mjs`, `file-check.mjs`), độ trễ `< 200 ms`, chuẩn JSON Claude Code/Cursor.
+- `kernel/scan.c`: `-std=gnu17 -Wall -Wextra -Werror`, đạt `node tools/kernel/build.mjs --audit`.
+
+## Bẫy hay gặp
+- `stamp.mjs` phải loại trừ `AGENTS.md` và `.map` khỏi `FILES`.
+- Không ghi nguyên văn chuỗi đường tắt bị cấm trong `tools/hooks/*.mjs`.
+- Tra `docs/bai-hoc/ci-toolchain.md`.
+
+## Kiểm định
+- `node tools/typecheck.mjs && node tools/sync-agents.mjs --check && node tools/check.mjs oxlint bundle`

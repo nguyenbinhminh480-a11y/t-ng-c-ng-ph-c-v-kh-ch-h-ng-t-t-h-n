@@ -1,4 +1,10 @@
 // Quét và gộp đoạn giống mẫu nhất (chạy độc lập trình duyệt trong worker/Node).
+// @scar SCAR-MATCH-01 | Đau: sót hạng 3 ở top 20 do lọc ranh giới | Bẫy: chỉ đối chứng từng khối
+// @reflex So khớp tuyệt đối 20 đoạn với tests/oracle.js | Canh: tests/match.test.js
+// @scar SCAR-MATCH-02 | Đau: mẫu 9999 nến chậm 7–23s vì gửi thừa biên | Bẫy: gửi mọi đoạn mép
+// @reflex Chỉ gửi đoạn biên thực sự có thể đổi hạng | Canh: tests/match.test.js
+// @scar SCAR-MATCH-03 | Đau: ôm 39 MB nến kèm kết quả thừa | Bẫy: giữ nến cho mọi ứng viên
+// @reflex Chỉ giữ nến cho đoạn còn cơ hội lọt top | Canh: tests/match.test.js
 import { OHLC } from './candles.js';
 import { SpacingFilter, TopKHeap } from './ds.js';
 import { plan, sizeFor } from './fft.js';

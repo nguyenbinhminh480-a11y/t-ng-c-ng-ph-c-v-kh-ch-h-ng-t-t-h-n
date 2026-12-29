@@ -7,17 +7,18 @@ import { steer } from './steer.js';
 import { View } from './view.js';
 import { OHLC } from '../core/candles.js';
 import { LEAD } from '../core/context.js';
+import { DISPOSE, Scope } from '../core/scope.js';
 import { CTX_LEN, MIN_LEN, contextMeta } from '../core/score.js';
+import { oops } from '../service/journal.js';
 
 const { OPEN, CLOSE } = OHLC;
 const MAX_HELD = 20000; // vuốt về quá khứ thì giữ nhiều nhất bấy nhiêu nến
 const GROW_BY = 1500; // mỗi lần lấy thêm chừng này
 
 export class LiveSample {
+  #scope = new Scope();
   /** @type {Set<string>} */ #asked = new Set(); // những lần đã xin thêm nến cũ: chỗ hổng không lấp được thì đừng xin mãi
   /** @type {() => void} */ #len;
-  /** @type {ResizeObserver | null} */ #ro = null;
-  #ac = new AbortController();
   dead = false;
   view = new View(); // đang xem chỗ nào của dãy nến
   /** @type {boolean | null} */ ok = null;
@@ -33,19 +34,24 @@ export class LiveSample {
     this.len = typeof len === 'number' && Number.isSafeInteger(len) && len >= MIN_LEN ? len : 40;
     this.assetPicker = new AssetPicker($('lv-asset-btn'), $('lv-asset-pop'), $('lv-assets'), names, v => this.#set({ asset: v }));
     this.tfPicker = new TimeframePicker($('lv-tf-btn'), $('lv-tf-pop'), $('lv-tf-grid'), v => this.#set({ tf: v }));
+    this.#scope.add(() => this.assetPicker.destroy());
+    this.#scope.add(() => this.tfPicker.destroy());
     this.#len = numberBox(/** @type {HTMLInputElement} */ ($('lv-len')), { min: MIN_LEN, now: () => this.len, set: v => this.#set({ len: v }) });
     const parent = $('lv-chart').parentElement;
-    if (parent) { this.#ro = new ResizeObserver(() => this.paint()); this.#ro.observe(parent); }
-    steer($('lv-chart'), this.view, { foot: FOOT, paint: () => this.draw(), ends: true, signal: this.#ac.signal });
-    $('lv-now').onclick = () => { this.view.home(); this.draw(); $('lv-chart').focus({ preventScroll: true }); };
+    if (parent && typeof ResizeObserver === 'function') this.#scope.observe(new ResizeObserver(() => this.paint())).observe(parent);
+    steer($('lv-chart'), this.view, { foot: FOOT, paint: () => this.draw(), ends: true, signal: this.#scope.signal });
+    const nowBtn = $('lv-now');
+    nowBtn.onclick = () => { this.view.home(); this.draw(); $('lv-chart').focus({ preventScroll: true }); };
+    this.#scope.add(() => { nowBtn.onclick = null; });
     this.#controls();
   }
 
   destroy() {
-    this.dead = true; this.#ro?.disconnect(); this.#ro = null; this.#ac.abort();
-    $('lv-now').onclick = null;
-    this.assetPicker.destroy(); this.tfPicker.destroy();
+    this.dead = true;
+    this.#scope.destroy();
   }
+
+  [DISPOSE]() { this.destroy(); }
 
   get feed() { return this.feedOf(this.asset, this.tf); }
   get n() { return Math.min(this.len, this.feed.rows.length); }
@@ -122,11 +128,14 @@ export class LiveSample {
     this.#asked.add(key);
     void (async () => {
       try {
-        const grew = await feed.ensure(want, { refresh, onRateLimit: this.onRateLimit });
+        const grew = await feed.ensure(want, { refresh, onRateLimit: this.onRateLimit, signal: this.#scope.signal });
         if (this.dead || this.feed !== feed) return;
         this.show();
         if (grew && this.n !== n) this.#tell(false);
-      } catch { /* giữ nến đang có khi kho tạm lỗi */ }
+      } catch (e) {
+        this.#asked.delete(key);
+        if (!this.dead && !(e instanceof DOMException && e.name === 'AbortError')) oops(e, 'nạp thêm nến cũ');
+      }
     })();
   }
 
@@ -146,7 +155,7 @@ export class LiveSample {
     const cur = (form ?? rows.at(-1))?.px, shown = cur ? price(cur[CLOSE], store.digits) : '';
     put($('lv-num'), shown || (feed.storedErr ? 'Chưa có dữ liệu' : 'Đang tải…'));
     put($('lv-unit'), shown ? ' USDT' : '');
-    const sig = `${canvas.clientWidth}x${canvas.clientHeight}|${this.key}|${form?.px}`;
+    const sig = `${canvas.clientWidth}x${canvas.clientHeight}|${this.key}|${form?.px}|${Boolean(feed.storedErr)}`;
     if (!force && sig === this.frameSig) return;
     this.frameSig = sig; this.draw();
     attr(canvas, 'aria-label', `Biểu đồ ${this.name}, ${n} nến gần nhất. Mũi tên trái, phải để xem nến cũ hơn, mới hơn; phím cộng, trừ để phóng; End để về nến mới nhất.`);

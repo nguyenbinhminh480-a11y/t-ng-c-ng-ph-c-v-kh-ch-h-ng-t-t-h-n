@@ -1,6 +1,7 @@
 // Những luật của dự án do máy canh: cách ghép mã, lời hứa với người dùng, và các con số, lệnh, đường dẫn viết trong tài liệu.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { gzipSync } from 'node:zlib';
@@ -13,8 +14,8 @@ import { ours } from '../web/js/ui/notice.js';
 
 const ROOT = path.resolve(import.meta.dirname, '..'), at = f => path.join(ROOT, f), text = f => readFileSync(at(f), 'utf8');
 const files = (dir, skip) => readdirSync(at(dir), { withFileTypes: true }).flatMap(e => e.name === skip ? [] : e.isDirectory() ? files(`${dir}/${e.name}`, skip) : [`${dir}/${e.name}`]);
-const WEB = files('web', 'data'), CODE = WEB.filter(f => /\.(html|css|js|webmanifest)$/.test(f)), MOC = JSON.parse(text('tests/moc.json'));
-const DOCS = ['README.md', 'CLAUDE.md', 'ARCHITECTURE.md', 'AGENTS.md', 'docs', '.claude'].filter(f => existsSync(at(f))).flatMap(f => statSync(at(f)).isDirectory() ? files(f, 'superpowers') : [f]).filter(f => f.endsWith('.md'));
+const WEB = files('web', 'data').filter(f => !/(?:^|\/)AGENTS\.md$/.test(f)), CODE = WEB.filter(f => /\.(html|css|js|webmanifest)$/.test(f)), MOC = JSON.parse(text('tests/moc.json'));
+const DOCS = ['README.md', 'CLAUDE.md', 'GEMINI.md', 'ARCHITECTURE.md', 'AGENTS.md', 'docs', '.claude', '.agent'].filter(f => existsSync(at(f))).flatMap(f => statSync(at(f)).isDirectory() ? files(f, 'superpowers') : [f]).filter(f => f.endsWith('.md'));
 const vi = (x, digits) => x.toLocaleString('vi-VN', { minimumFractionDigits: digits, maximumFractionDigits: digits });
 
 // Kiến trúc: xem docs/kien-truc.md. Mỗi tệp thuộc đúng một tầng, chỉ được gọi những tầng dưới nó, và không đụng tới thứ thuộc về tầng khác.
@@ -92,6 +93,8 @@ test('tệp lấy từ ngoài đúng từng byte với bản đã ghi nguồn g�
   const book = JSON.parse(text('tools/vendor.json')), OUTSIDE = [...WEB.filter(f => f.startsWith('web/vendor/')), ...files('tests/bench/vendor')];
   assert.deepEqual(book.map(x => x['tệp']).sort(), OUTSIDE.filter(f => !f.endsWith('LICENSE')).sort());
   for (const x of book) assert.equal(createHash('sha256').update(readFileSync(at(x['tệp']))).digest('hex'), x.sha256, `${x['tệp']} khác với bản dựng từ ${x['gói']}`);
+  const fontLicenseHash = createHash('sha256').update(readFileSync(at('web/vendor/fonts/LICENSE'))).digest('hex');
+  assert.equal(fontLicenseHash, '1e1c8b3dc6dfcbd5498a33f17fcc68ff2d39c599f6e8195fbf14601261dbef6a', 'SHA-256 của web/vendor/fonts/LICENSE bị thay đổi bất thường');
 });
 
 test('phông đã rút gọn vẫn đủ mọi chữ trang viết ra: thiếu một chữ thì chữ đó hiện bằng phông khác, lạc hẳn giữa câu', () => {
@@ -217,8 +220,13 @@ test('lệnh và đường dẫn trong tài liệu đều có thật', () => {
   assert.deepEqual(missing, []);
 });
 
-test('sổ bài học và tài liệu bảo mật: mọi bài kiểm được nhắc tên vẫn còn đó, hướng đã thử phải kèm số đo', () => {
-  const items = part => text('docs/bai-hoc.md').split(/^## /m).find(s => s.startsWith(part))?.split('\n').filter(l => l.startsWith('- ')) ?? [], tests = [...files('tests', 'fixtures').filter(f => /\.(js|cjs|py)$/.test(f)).map(text), ...files('tests/fixtures').map(f => `ảnh ${path.parse(f).name}`)].join('\n');
+test('sổ bài học (INDEX + 7 chuyên đề) và tài liệu bảo mật: mọi bài kiểm còn sống, thẻ sẹo @scar hợp lệ và SCAR-AUTH-01 được giữ', () => {
+  const indexText = text('docs/bai-hoc/INDEX.md');
+  assert.ok(indexText.split('\n').length < 120, `docs/bai-hoc/INDEX.md phải dưới 120 dòng, hiện có ${indexText.split('\n').length}`);
+  const topicFiles = files('docs/bai-hoc').filter(f => f.endsWith('.md') && !f.endsWith('/INDEX.md'));
+  assert.equal(topicFiles.length, 7, `docs/bai-hoc/ phải có đúng 7 chuyên đề, hiện có ${topicFiles.length}`);
+  const items = part => topicFiles.flatMap(f => text(f).split(/^## /m).find(s => s.startsWith(part))?.split('\n').filter(l => l.startsWith('- ')) ?? []);
+  const tests = [...files('tests', 'fixtures').filter(f => /\.(js|cjs|py)$/.test(f)).map(text), ...files('tests/fixtures').map(f => `ảnh ${path.parse(f).name}`)].join('\n');
   const guarded = items('Đã sai'), tried = items('Đã thử');
   assert.ok(guarded.length && tried.length);
   for (const l of guarded) { const names = [...(l.split('Canh:')[1] ?? '').matchAll(/`([^`]+)`/g)].map(m => m[1]); assert.ok(names.length, `thiếu "Canh: \`tên bài kiểm\`": ${l}`); for (const n of names) assert.ok(tests.includes(n), `không còn bài kiểm "${n}" mà sổ nói đang canh: ${l}`); }
@@ -228,7 +236,7 @@ test('sổ bài học và tài liệu bảo mật: mọi bài kiểm được nh
   assert.ok(existsSync(at('ARCHITECTURE.md')), 'thiếu ARCHITECTURE.md');
   assert.ok(existsSync(at('AGENTS.md')), 'thiếu AGENTS.md');
   for (const tier of ['ui', 'service', 'io', 'core']) {
-    const count = files(`web/js/${tier}`).length;
+    const count = files(`web/js/${tier}`).filter(f => f.endsWith('.js')).length;
     assert.equal(+(text('docs/kien-truc.md').match(new RegExp(`${tier}/ +\\((\\d+) tệp\\)`))?.[1] ?? -1), count, `docs/kien-truc.md ghi sai số tệp của tầng ${tier}`);
     assert.equal(+(text('ARCHITECTURE.md').match(new RegExp(`${tier}/ +\\((\\d+) tệp\\)`))?.[1] ?? -1), count, `ARCHITECTURE.md ghi sai số tệp của tầng ${tier}`);
   }
@@ -239,6 +247,23 @@ test('sổ bài học và tài liệu bảo mật: mọi bài kiểm được nh
     assert.ok(names.length, `dòng bảo mật thiếu bài canh: ${row}`);
     for (const n of names) assert.ok(tests.includes(n), `không còn bài kiểm "${n}" mà docs/bao-mat.md nói đang canh`);
   }
+  // Mọi thẻ sẹo @scar/@reflex trong mã nguồn đều phải trỏ tới bài kiểm thử còn tồn tại.
+  const scarSources = [...OURS, ...files('tools').filter(f => f.endsWith('.mjs')), ...files('tests', 'fixtures').filter(f => f.endsWith('.js'))];
+  let scarCount = 0;
+  for (const f of scarSources) {
+    const lines = text(f).split('\n');
+    for (let i = 0; i < lines.length; i++) {
+      if (!/^\/\/ @scar SCAR-[A-Z0-9-]+ \|/.test(lines[i] ?? '')) continue;
+      scarCount++;
+      const reflex = lines[i + 1] ?? '';
+      const m = reflex.match(/^\/\/ @reflex .+ \| Canh: ([\w./-]+)/);
+      assert.ok(m, `${f}:${i + 1} thiếu dòng @reflex kèm Canh: <path>`);
+      assert.ok(existsSync(at(m[1])), `${f}:${i + 2} trỏ tới tệp canh không tồn tại: ${m[1]}`);
+    }
+  }
+  assert.ok(scarCount >= 35, `phải có đủ thẻ sẹo @scar đồng vị trí trên các tệp trọng yếu, hiện có ${scarCount}`);
+  // SCAR-AUTH-01: không dùng .includes() trên biến bản mã trong tests/auth.test.js.
+  assert.doesNotMatch(plain('tests/auth.test.js'), /\b(?:raw|cipher|ct|blob)\w*\.includes\(/, 'SCAR-AUTH-01: cấm kiểm tra mật mã bằng .includes() trên bản mã trong tests/auth.test.js');
   // CI dùng npm ci thì kho bắt buộc phải có package-lock.json khớp package.json.
   if (files('.github/workflows').some(f => /\bnpm ci\b/.test(text(f)))) assert.ok(existsSync(at('package-lock.json')), 'CI chạy npm ci nhưng thiếu package-lock.json');
 });
@@ -283,22 +308,30 @@ test('khóa gói (package-lock.json) khớp package.json, ghim mã băm toàn v�
   assert.deepEqual(ciSteps.filter(s => !declaredSteps.includes(s)), [], 'CI check.yml gọi bước kiểm không tồn tại trong tools/check.mjs');
 });
 
-test('hướng dẫn cho AI ngắn gọn (AGENTS.md < 150 dòng & < 5 KB, CLAUDE.md bọc mỏng) và danh sách trắng thư mục gốc không chứa tệp lạc', () => {
+test('hướng dẫn cho AI ngắn gọn (AGENTS.md phân cấp, đồng bộ 4 agent) và danh sách trắng thư mục gốc không chứa tệp lạc', () => {
   const agents = text('AGENTS.md');
   assert.ok(agents.split('\n').length < 150, `AGENTS.md dài ${agents.split('\n').length} dòng, phải < 150 dòng`);
   assert.ok(Buffer.byteLength(agents, 'utf8') < 5 * 1024, `AGENTS.md nặng ${Buffer.byteLength(agents, 'utf8')} byte, phải < 5 KB`);
+  for (const sub of ['web/js/core/AGENTS.md', 'web/js/io/AGENTS.md', 'web/js/service/AGENTS.md', 'web/js/ui/AGENTS.md', 'tools/AGENTS.md', 'tests/AGENTS.md']) {
+    const s = text(sub);
+    assert.ok(s.split('\n').length <= 50, `${sub} quá dài (${s.split('\n').length} dòng)`);
+    assert.ok(Buffer.byteLength(s, 'utf8') <= 1600, `${sub} nặng ${Buffer.byteLength(s, 'utf8')} byte`);
+  }
   assert.ok(text('CLAUDE.md').includes('@AGENTS.md'), 'CLAUDE.md phải dẫn @AGENTS.md');
   assert.ok(text('CLAUDE.md').length <= 2000, `CLAUDE.md dài ${text('CLAUDE.md').length} ký tự, cần giữ là lớp bọc mỏng`);
+  assert.ok(text('GEMINI.md').includes('AGENTS.md'), 'GEMINI.md phải dẫn nguồn AGENTS.md');
+  const syncOut = execFileSync(process.execPath, [at('tools/sync-agents.mjs'), '--check'], { cwd: ROOT, encoding: 'utf8' });
+  assert.match(syncOut, /đồng bộ/i, 'tools/sync-agents.mjs --check phải xác nhận đồng bộ 100%');
   const skills = files('.claude/skills').filter(f => f.endsWith('/SKILL.md'));
   assert.ok(skills.length);
   for (const f of skills) { const [, name, about] = text(f).match(/^---\nname: ([a-z0-9-]+)\ndescription: (.+)\n---\n/) ?? assert.fail(`${f}: thiếu name hoặc description`); assert.equal(name, f.split('/').at(-2)); assert.ok(about.length <= 1024); }
 
   // Danh sách trắng thư mục gốc: chặn public/, .ruff_cache/ và mọi tệp/thư mục lạc ngoài quy ước kho.
   const ALLOWED_ROOT = new Set([
-    '.agents', '.cache', '.claude', '.env.example', '.git', '.github', '.gitignore', '.oxlintrc.json',
-    'AGENTS.md', 'ARCHITECTURE.md', 'CLAUDE.md', 'README.md', 'dist', 'docs', 'node_modules',
+    '.agent', '.agents', '.cache', '.claude', '.codex', '.cursor', '.env.example', '.git', '.github', '.githooks', '.gitignore', '.oxlintrc.json',
+    'AGENTS.md', 'ARCHITECTURE.md', 'CLAUDE.md', 'GEMINI.md', 'README.md', 'dist', 'docs', 'node_modules',
     'package-lock.json', 'package.json', 'ruff.toml', 'test-results', 'tests', 'tools',
-    'tsconfig.base.json', 'tsconfig.core.json', 'tsconfig.json', 'tsconfig.tools.json', 'tsconfig.worker.json',
+    'tsconfig.base.json', 'tsconfig.core.json', 'tsconfig.io.json', 'tsconfig.json', 'tsconfig.service.json', 'tsconfig.tools.json', 'tsconfig.worker.json',
     'types', 'web',
   ]);
   const rootEntries = readdirSync(ROOT).filter(name => !ALLOWED_ROOT.has(name));
