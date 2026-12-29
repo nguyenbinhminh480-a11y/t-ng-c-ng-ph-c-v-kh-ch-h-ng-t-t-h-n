@@ -237,7 +237,7 @@ button[aria-pressed=true]{background:var(--main);color:var(--on-main);border-col
 #view-match[data-mode=photo]:not(:has(#hits li)) .found{display:none}
 #by-photo{height:100%;align-self:stretch;display:flex;flex-direction:column;gap:0;position:relative}
 #by-photo:has(#photo-studio:not([hidden])){height:auto;min-height:100%}
-#by-photo:has(#photo-studio:not([hidden])) .scan-ai{min-height:280px}
+#by-photo:has(#photo-studio:not([hidden])) .scan-ai,#by-photo:has(#photo-studio:not([hidden])) .ai-log{flex:none;overflow:visible}
 .ai-topbar{flex:none;display:flex;align-items:center;gap:6px;padding-bottom:8px;border-bottom:1px solid var(--line)}
 .ai-head-info{display:flex;align-items:baseline;gap:8px;min-width:0;flex:1}
 .ai-head-info strong{font-size:15px;font-weight:600;white-space:nowrap}
