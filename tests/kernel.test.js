@@ -370,7 +370,7 @@ test('nhân Rust Edition 2024 (tools/kernel/rust/) đạt SAST 0 đường tắt
   const { CODE } = await import('../web/js/core/kernel-code.js');
 
   const audited = auditRustCrate();
-  assert.ok(audited.files >= 3, `crate Rust phải có đủ lib.rs/types.rs/wasm_kernel.rs, hiện có ${audited.files}`);
+  assert.ok(audited.files >= 11, `crate Rust phải tách đủ các mô-đun Hexagonal/Vertical Slice (lib, types, simd, state, abi, 6 lát cắt), hiện có ${audited.files}`);
 
   // Kiểm âm tính SAST Rust: chặn allow/expect, unwrap/panic, thuộc tính tiền 2024, Relaxed SIMD và unsafe thiếu SAFETY
   assert.throws(() => auditRustKernelSource(['#[al', 'low(clippy::all)]\npub fn f() {}'].join('')), /thuộc tính né kiểm tra/);
@@ -393,6 +393,66 @@ test('nhân Rust Edition 2024 (tools/kernel/rust/) đạt SAST 0 đường tắt
   assert.throws(() => assertNoRelaxedSimdWasm(fakeRelaxed), /Relaxed SIMD/);
   const fakePanic = Buffer.concat([Buffer.from([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]), Buffer.from('panicked at')]);
   assert.throws(() => assertNoRelaxedSimdWasm(fakePanic), /chuỗi panic Rust/);
+});
+
+test('kiến trúc Modular Monolith + Hexagonal/Vertical Slice của nhân Rust: phụ thuộc một chiều, cô lập state/ABI và chống God-file', async () => {
+  const { readdir } = await import('node:fs/promises');
+  const srcDir = path.join(ROOT, 'tools/kernel/rust/src');
+  const ALLOWED_DEPS = {
+    'types.rs': [],
+    'simd.rs': ['types'],
+    'state.rs': ['types', 'simd'],
+    'fft_wasm.rs': ['types', 'simd'],
+    'fold_wasm.rs': ['simd', 'state'],
+    'codec_wasm.rs': ['types', 'simd', 'state'],
+    'chunk_wasm.rs': ['types', 'simd', 'state'],
+    'brief_wasm.rs': ['types', 'simd', 'state'],
+    'sieve_wasm.rs': ['types', 'simd', 'state', 'fft_wasm', 'chunk_wasm', 'brief_wasm'],
+    'abi.rs': ['types', 'simd', 'state', 'codec_wasm', 'fold_wasm', 'sieve_wasm'],
+  };
+  const files = (await readdir(srcDir)).filter(f => f.endsWith('.rs')).sort();
+  assert.deepEqual(files, ['lib.rs', ...Object.keys(ALLOWED_DEPS)].sort(), 'danh sách mô-đun trong tools/kernel/rust/src/ phải khớp sơ đồ kiến trúc');
+
+  const violations = [];
+  const exportedAbis = [];
+  for (const name of files) {
+    const src = await readFile(path.join(srcDir, name), 'utf8');
+    const lines = src.split('\n').length;
+    if (lines > 500) violations.push(`${name} dài ${lines} dòng (vượt trần chống God-file 500 dòng)`);
+    if (name === 'types.rs') {
+      assert.ok(src.includes('#![forbid(unsafe_code)]'), 'types.rs phải khoá #![forbid(unsafe_code)]');
+      if (src.includes('core::arch::wasm32')) violations.push('types.rs không được chạm core::arch::wasm32');
+    }
+    const exportsHere = [...src.matchAll(/#\[unsafe\(export_name\s*=\s*"([^"]+)"\)\]/g)].map(m => m[1]);
+    if (name !== 'abi.rs' && exportsHere.length) violations.push(`${name} rò rỉ export_name: ${exportsHere.join(', ')}`);
+    if (name === 'abi.rs') exportedAbis.push(...exportsHere);
+    if (name !== 'state.rs' && /\b(?:struct WasmCell|static\s+(?:BUF|META|__heap_base))\b/.test(src)) {
+      violations.push(`${name} khai báo trạng thái toàn cục ngoài state.rs`);
+    }
+    if (name !== 'lib.rs') {
+      const allowed = new Set(ALLOWED_DEPS[name]);
+      for (const [, dep] of src.matchAll(/\buse\s+crate::([a-z0-9_]+)\b/g)) {
+        if (!allowed.has(dep)) violations.push(`${name} vi phạm luồng phụ thuộc một chiều khi gọi crate::${dep}`);
+      }
+    }
+  }
+  assert.deepEqual(violations, [], `vi phạm kiến trúc nhân Rust:\n${violations.join('\n')}`);
+  assert.deepEqual(
+    exportedAbis.sort(),
+    ['begin', 'block', 'fold', 'gaps', 'heap', 'ranges', 'sample', 'sieve', 'slot', 'state', 'within'],
+    'abi.rs phải xuất đúng 11 hàm ABI khớp kernel.js',
+  );
+});
+
+test('biên FFI nhân WASM chặn count âm và khoảng ngược (to <= from) chạy 0 lượt không văng OOB', async () => {
+  const { inflateSync } = await import('node:zlib');
+  const { CODE } = await import('../web/js/core/kernel-code.js');
+  const { instance } = await WebAssembly.instantiate(inflateSync(Buffer.from(CODE, 'base64')));
+  const exp = instance.exports;
+  assert.doesNotThrow(() => exp.ranges(-1, 0), 'ranges(-1) phải chạy 0 lượt');
+  assert.doesNotThrow(() => exp.within(-1, 0, 0, 1), 'within(-1) phải chạy 0 lượt');
+  assert.doesNotThrow(() => exp.gaps(0, 0, 0, 5, 3, 100, 1, 0), 'gaps(from > to) phải chạy 0 lượt');
+  assert.equal(exp.sieve(10, 5, 0.5), 0, 'sieve(from > last) phải trả 0');
 });
 
 test('load_chunk() với khúc lẻ % 4 và nửa sau rỗng (chunk_len = 0) trên cả FFT 1024 lẫn 4096 khớp tuyệt đối JS', () => {

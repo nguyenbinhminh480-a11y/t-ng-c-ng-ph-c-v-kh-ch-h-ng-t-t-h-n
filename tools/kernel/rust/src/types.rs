@@ -161,14 +161,58 @@ pub const fn rank(value: u32) -> usize {
     if level < LEVELS { level } else { LEVELS - 1 }
 }
 
+/// Ngưỡng sàn dương tối thiểu cho `dust()` (khớp `1e-30` trong `web/js/core/match.js`).
+pub const DUST_MIN: f32 = 1e-30;
+/// Mốc chính xác nguyên tuyệt đối `2^53` của `f64` trước khi cộng thêm sai số tổng dồn.
+pub const DUST_THRESHOLD: f64 = 9_007_199_254_740_992.0;
+
+/// Chuyển độ dài/chỉ số `i32` từ ranh giới FFI sang `usize` an toàn: giá trị âm trả về `0`
+/// (khớp hành vi vòng lặp `0` lượt của `scan.c`, tránh cuộn thành `~4e9` phần tử).
+///
+/// ```
+/// use minhno1_kernel::types::nonneg_usize;
+/// assert_eq!(nonneg_usize(-1), 0);
+/// assert_eq!(nonneg_usize(i32::MIN), 0);
+/// assert_eq!(nonneg_usize(0), 0);
+/// assert_eq!(nonneg_usize(128), 128);
+/// ```
+#[must_use]
+pub const fn nonneg_usize(value: i32) -> usize {
+    if value <= 0 {
+        0
+    } else {
+        value.cast_unsigned() as usize
+    }
+}
+
+/// Tính phần tỷ lệ `f64` của `dust()` khi `sum >= 2^53`; trả `None` nếu `sum < 2^53` hoặc `NaN`.
+///
+/// Nguồn chân lý duy nhất dùng chung giữa [`dust`] (host) và `simd::dust_wasm` (`wasm32`),
+/// bảo đảm `sample_len` âm không bao giờ tạo ngưỡng âm hay `0.0`.
+#[must_use]
+pub fn dust_scale(sum: f64, sample_len: i32) -> Option<f64> {
+    if sum >= DUST_THRESHOLD {
+        let clamped_len = sample_len.max(0);
+        Some(f64::from(clamped_len.saturating_add(3)) * 1.2e-10 * sum)
+    } else {
+        None
+    }
+}
+
 /// Chặn bụi sai số tổng dồn (khớp `dust()` trong `web/js/core/match.js`).
+///
+/// Luôn trả ngưỡng dương `>= DUST_MIN` kể cả khi `sample_len <= 0` hoặc `sum` là `NaN`:
+///
+/// ```
+/// use minhno1_kernel::types::{DUST_MIN, dust};
+/// assert_eq!(dust(f64::NAN, 20), DUST_MIN);
+/// assert!(dust(9_007_199_254_740_992.0, -3) >= DUST_MIN);
+/// ```
 #[must_use]
 pub fn dust(sum: f64, sample_len: i32) -> f32 {
-    if sum < 9_007_199_254_740_992.0 {
-        1e-30
-    } else {
-        let scale = f64::from(sample_len.saturating_add(3)) * 1.2e-10 * sum;
-        f64_to_f32_lossy(scale)
+    match dust_scale(sum, sample_len) {
+        Some(scale) => f64_to_f32_lossy(scale),
+        None => DUST_MIN,
     }
 }
 
@@ -390,5 +434,32 @@ mod tests {
             1e-30_f32.to_bits()
         );
         assert!(dust(9_007_199_254_740_992.0, 20) > 1.0);
+    }
+
+    #[test]
+    fn dust_never_returns_negative_zero_or_nan() {
+        for bad_len in [-3, -10, -1000, i32::MIN] {
+            let floor = dust(DUST_THRESHOLD, bad_len);
+            assert!(
+                floor.is_finite() && floor >= DUST_MIN,
+                "dust(2^53, {bad_len}) = {floor} phải dương >= 1e-30"
+            );
+            assert_eq!(floor.to_bits(), dust(DUST_THRESHOLD, 0).to_bits());
+        }
+        assert_eq!(dust(f64::NAN, 20).to_bits(), DUST_MIN.to_bits());
+        assert_eq!(dust_scale(f64::NAN, 20), None);
+        assert_eq!(dust_scale(DUST_THRESHOLD - 1.0, 20), None);
+        assert!(dust_scale(DUST_THRESHOLD, -5).is_some_and(|v| v > 1.0));
+    }
+
+    #[test]
+    fn nonneg_usize_clamps_negative_ffi_counts_to_zero() {
+        assert_eq!(nonneg_usize(i32::MIN), 0);
+        assert_eq!(nonneg_usize(-1024), 0);
+        assert_eq!(nonneg_usize(-1), 0);
+        assert_eq!(nonneg_usize(0), 0);
+        assert_eq!(nonneg_usize(1), 1);
+        assert_eq!(nonneg_usize(4096), 4096);
+        assert_eq!(nonneg_usize(i32::MAX), 2_147_483_647);
     }
 }
