@@ -13,9 +13,9 @@ Quy ước không đổi: mọi mục dưới `## Đã sai, giờ có bài canh`
 | [sync-binance.md](sync-binance.md) | Đồng bộ Binance, kho nến & trực tiếp | 26 | 2 | 5 | Store, Feed, Binance API, rate limit, bảo trì, TailBuffer, IndexedDB quota, seam Bitstamp/Binance, pipeline Python. |
 | [worker-sw.md](worker-sw.md) | Worker pool, Service Worker & CSP | 12 | 3 | 2 | Pool worker, dự phòng luồng chính, cập nhật SW, CSP trong worker, preload danh mục, vòng đời gói. |
 | [ui-a11y.md](ui-a11y.md) | Giao diện, Canvas 2D & tiếp cận WCAG | 21 | 2 | 7 | Tiếp cận bàn phím/WCAG 1.4.4/forced-colors, vuốt/zoom di động, vẽ Canvas khít pixel, editor/loupe, chống giật layout. |
-| [ci-toolchain.md](ci-toolchain.md) | CI, chuỗi công cụ, đóng gói & bẫy kiểm thử | 7 | 10 | 11 | package-lock, ngân sách gói/tải trang, TypeScript/Oxlint/esbuild, Safari/Playwright E2E và bẫy chạy thử. |
+| [ci-toolchain.md](ci-toolchain.md) | CI, chuỗi công cụ, đóng gói & bẫy kiểm thử | 8 | 10 | 11 | package-lock, ngân sách gói/tải trang, TypeScript/Oxlint/esbuild, chặn ảnh kho, Safari/Playwright E2E và bẫy chạy thử. |
 
-Tổng cộng: **227 mục** (146 bài canh, 51 hướng đã loại, 30 bẫy chạy thử) — bảo toàn 100% từ sổ gốc.
+Tổng cộng: **228 mục** (147 bài canh, 51 hướng đã loại, 30 bẫy chạy thử) — bảo toàn 100% từ sổ gốc.
 
 ## Cách dùng nhanh
 

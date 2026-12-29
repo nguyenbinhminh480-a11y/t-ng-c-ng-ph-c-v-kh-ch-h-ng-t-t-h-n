@@ -15,5 +15,10 @@
     "trần phân tích JS luồng chính bản đóng gói (KB)": 155,
     "trần mỗi gói tải lười bản đóng gói, đã nén (KB)": 35,
     "trần tổng bản đóng gói, đã nén (KB)": 230
+  },
+  "ảnh kho": {
+    "trần số tệp ảnh được theo dõi": 13,
+    "trần tổng dung lượng ảnh được theo dõi (byte)": 2440882,
+    "trần dung lượng ảnh web/ (byte)": 15435
   }
 }
