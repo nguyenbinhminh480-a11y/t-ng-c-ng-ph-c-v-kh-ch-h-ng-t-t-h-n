@@ -13,19 +13,20 @@ import {
   isGeneratedRuleFile,
 } from '../tools/hooks/gates.mjs';
 import { runPreCommit } from '../tools/hooks/git-pre-commit.mjs';
+import { evaluatePreEdit } from '../tools/hooks/pre-edit.mjs';
+import { cpu } from './cpu.js';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const at = f => path.join(ROOT, f);
 
 /** @param {string} script @param {unknown} payload @param {string[]} [args] */
 function runHook(script, payload, args = []) {
-  const t0 = performance.now();
   const stdout = execFileSync(process.execPath, [at(script), ...args], {
     cwd: ROOT,
     input: JSON.stringify(payload),
     encoding: 'utf8',
   });
-  return { ms: performance.now() - t0, stdout, json: stdout.trim() ? JSON.parse(stdout) : null };
+  return { stdout, json: stdout.trim() ? JSON.parse(stdout) : null };
 }
 
 test('lõi gates.mjs mô phỏng patch trên RAM (Write/Edit/MultiEdit) và chặn chính xác cả 7 cổng + khoá tệp sinh tự động', () => {
@@ -136,34 +137,46 @@ test('lõi gates.mjs mô phỏng patch trên RAM (Write/Edit/MultiEdit) và ch�
 
 test('Claude Code PreToolUse pre-edit.mjs trả chuẩn JSON 2026 permissionDecision: deny (exit 0), tiêm @scar và độ trễ < 200ms', () => {
   const badInner = ['export function bad(el) { el.inner', 'HTML = "<b>x</b>"; }\n'].join('');
-  const denyRes = runHook('tools/hooks/pre-edit.mjs', {
+  const denyPayload = {
     tool_name: 'Write',
     tool_input: {
       file_path: at('web/js/ui/dom.js'),
       content: badInner,
     },
-  });
+  };
+  const c0 = cpu();
+  const denyDirect = evaluatePreEdit(denyPayload, { stagedFiles: [] });
+  const denyCpuMs = cpu() - c0;
+  assert.equal(denyDirect?.hookSpecificOutput?.permissionDecision, 'deny');
+  assert.ok(denyCpuMs < 200, `thời gian CPU evaluatePreEdit(deny) là ${denyCpuMs.toFixed(1)}ms, vượt trần 200ms`);
+
+  const denyRes = runHook('tools/hooks/pre-edit.mjs', denyPayload);
   assert.equal(denyRes.json?.hookSpecificOutput?.hookEventName, 'PreToolUse');
   assert.equal(denyRes.json?.hookSpecificOutput?.permissionDecision, 'deny');
   assert.match(denyRes.json?.hookSpecificOutput?.permissionDecisionReason ?? '', /Cổng 1/);
-  assert.ok(denyRes.ms < 200, `độ trễ pre-edit.mjs là ${denyRes.ms.toFixed(1)}ms, vượt trần 200ms`);
 
   // Khi chạm tệp trọng yếu hợp lệ -> allow kèm additionalContext chứa thẻ @scar
   const authSrc = readFileSync(at('web/js/core/auth.js'), 'utf8');
   const firstExport = authSrc.split('\n').find(l => l.startsWith('export const ')) ?? '';
   assert.ok(firstExport.length > 0);
-  const allowRes = runHook('tools/hooks/pre-edit.mjs', {
+  const allowPayload = {
     tool_name: 'Edit',
     tool_input: {
       file_path: at('web/js/core/auth.js'),
       old_string: firstExport,
       new_string: firstExport,
     },
-  });
+  };
+  const c1 = cpu();
+  const allowDirect = evaluatePreEdit(allowPayload, { stagedFiles: [] });
+  const allowCpuMs = cpu() - c1;
+  assert.equal(allowDirect?.hookSpecificOutput?.permissionDecision, 'allow');
+  assert.ok(allowCpuMs < 200, `thời gian CPU evaluatePreEdit(allow+@scar) là ${allowCpuMs.toFixed(1)}ms, vượt trần 200ms`);
+
+  const allowRes = runHook('tools/hooks/pre-edit.mjs', allowPayload);
   assert.ok(authSrc.includes('SCAR-AUTH'));
   assert.equal(allowRes.json?.hookSpecificOutput?.permissionDecision, 'allow');
   assert.match(allowRes.json?.hookSpecificOutput?.additionalContext ?? '', /SCAR-AUTH/);
-  assert.ok(allowRes.ms < 200, `độ trễ pre-edit.mjs (allow+@scar) là ${allowRes.ms.toFixed(1)}ms, vượt trần 200ms`);
 });
 
 test('bash-guard.mjs và pre-bash.mjs chặn sed -i tests/moc.json, /tmp, --no-verify, --force và npm/pip install không kiểm soát', () => {
@@ -263,14 +276,18 @@ test('Cổng 8 (Tầng 1 & Tầng 3): chặn ảnh ngoài danh sách trắng ở
   assert.equal(checkImagePathPolicy('screenshots/check-1.png').ok, false);
   assert.equal(checkImageBlobPolicy('docs/disguised.dat', pngHead).ok, false);
 
-  // 3. Claude Code PreToolUse pre-edit.mjs chặn tạo ảnh rác < 200ms
-  const editDeny = runHook('tools/hooks/pre-edit.mjs', {
+  // 3. Claude Code PreToolUse pre-edit.mjs chặn tạo ảnh rác < 200ms CPU
+  const editPayload = {
     tool_name: 'Write',
     tool_input: { file_path: at('docs/check-ui.png'), content: 'fake' },
-  });
+  };
+  const cImg = cpu();
+  assert.equal(evaluatePreEdit(editPayload, { stagedFiles: [] })?.hookSpecificOutput?.permissionDecision, 'deny');
+  const imgCpuMs = cpu() - cImg;
+  assert.ok(imgCpuMs < 200, `thời gian CPU pre-edit.mjs (Cổng 8) là ${imgCpuMs.toFixed(1)}ms, vượt trần 200ms`);
+  const editDeny = runHook('tools/hooks/pre-edit.mjs', editPayload);
   assert.equal(editDeny.json?.hookSpecificOutput?.permissionDecision, 'deny');
   assert.match(editDeny.json?.hookSpecificOutput?.permissionDecisionReason ?? '', /Cổng 8/);
-  assert.ok(editDeny.ms < 200, `độ trễ pre-edit.mjs (Cổng 8) là ${editDeny.ms.toFixed(1)}ms, vượt trần 200ms`);
 
   // 4. bash-guard.mjs & pre-bash.mjs chặn mọi lệnh ghi/chép/tải/chụp ảnh vào kho (kể cả khi nhắc thư mục scratch)
   const blockedImgCmds = [

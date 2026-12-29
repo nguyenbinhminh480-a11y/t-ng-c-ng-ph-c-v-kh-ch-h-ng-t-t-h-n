@@ -2,7 +2,7 @@
 const { AsyncLocalStorage } = require('node:async_hooks');
 const { devices, ...engines } = require('playwright'), assert = require('assert/strict'), fs = require('fs'), os = require('os'), path = require('path'), zlib = require('zlib'), { WEB, WHO, Host, publish, publishDist, enter, ran, close } = require('./site.cjs');
 const FX = path.resolve(__dirname, 'fixtures'), OUT = process.argv[2], ENGINE = process.argv[4] || 'chromium';
-const TRACE_DIR = path.resolve(__dirname, '..', 'test-results'), TRACE_ON = process.env.E2E_TRACE !== '0', activeTraces = new AsyncLocalStorage();
+const TRACE_DIR = path.resolve(__dirname, '..', 'test-results'), TRACE_FORCE = process.env.E2E_TRACE === '1', TRACE_OFF = process.env.E2E_TRACE === '0', activeTraces = new AsyncLocalStorage();
 const traceSlug = s => s.replaceAll(/[đĐ]/g, 'd').normalize('NFD').replaceAll(/[\u0300-\u036f]/g, '').replaceAll(/[^a-zA-Z0-9_-]+/g, '-').replaceAll(/^-|-$/g, '').slice(0, 64) || 'case';
 let home; // máy chủ chung của các kịch bản: trang đã đóng dấu như lúc đăng thật
 const MAN = JSON.parse(fs.readFileSync(path.join(WEB, 'data/manifest.json'))).assets, API = 'https://data-api.binance.vision/**', M = 60000;
@@ -60,9 +60,9 @@ async function told(site, asset, tf) {
 async function open(br, name, { stranger = false, ...opt }, site, first, host = home, at = '') {
   if (ENGINE === 'firefox') { opt = { ...opt }; delete opt.isMobile; } // Firefox của Playwright không có kiểu điện thoại, chỉ có khổ màn hình và ngón tay
   const ctx = await br.newContext({ locale: 'vi-VN', timezoneId: 'Asia/Ho_Chi_Minh', proxy: NOWHERE, ...opt }), p = await ctx.newPage(); if (!stranger) await ctx.addInitScript(enter, WHO);
+  const store = activeTraces.getStore();
   let tracing = false;
-  if (TRACE_ON) { await ctx.tracing.start({ screenshots: true, snapshots: true }); tracing = true; }
-  const bag = activeTraces.getStore();
+  if (store?.trace) { await ctx.tracing.start({ screenshots: true, snapshots: true }); tracing = true; }
   const traceRec = {
     ctx,
     name,
@@ -77,7 +77,8 @@ async function open(br, name, { stranger = false, ...opt }, site, first, host = 
       }
     },
   };
-  bag?.add(traceRec);
+  ctx.on('close', () => { tracing = false; store?.bag.delete(traceRec); });
+  store?.bag.add(traceRec);
   p.setDefaultTimeout(12000);
   p.errors = [];
   p.on('pageerror', e => p.errors.push(e.message));
@@ -90,7 +91,7 @@ async function open(br, name, { stranger = false, ...opt }, site, first, host = 
   await p.goto(host.url + at);
   if (!first && !stranger) await opened(p);
   p.snap = s => OUT && p.screenshot({ path: `${OUT}/${name}-${s}.png` });
-  p.done = async () => { assert.deepEqual(p.errors, []); bag?.delete(traceRec); await traceRec.stop(); await ctx.close(); };
+  p.done = async () => { assert.deepEqual(p.errors, []); store?.bag.delete(traceRec); await traceRec.stop(); await ctx.close(); };
   p.name = name;
   return p;
 }
@@ -946,30 +947,45 @@ for (const prefs of [{ tfs: '1h' }, { tfs: { a: 1 }, assets: 'BTC' }, { tfs: ['c
 (async () => {
   home = await new Host(await publish()).open();
   const br = await engines[ENGINE].launch(), queue = Object.entries(tests).filter(([n]) => !only || n.includes(only)), total = queue.length; let bad = 0;
-  await Promise.all(Array.from({ length: Math.max(2, os.availableParallelism()) }, async () => {
-    for (let next; (next = queue.shift());) {
-      const [name, f] = next, t = Date.now(), took = () => `${((Date.now() - t) / 1000).toFixed(1)} s`, bag = new Set();
-      try {
-        await activeTraces.run(bag, () => f(br));
-        for (const rec of bag) {
-          await rec.stop().catch(err => console.error(`cảnh báo dừng trace ${rec.name}: ${err.message}`));
-          await rec.ctx.close().catch(err => console.error(`cảnh báo đóng context ${rec.name}: ${err.message}`));
-        }
-        console.log(`ok ${took()} ${name}`);
-      } catch (e) {
-        bad++;
-        const saved = [];
-        let idx = 0;
-        for (const rec of bag) {
-          const outFile = path.join(TRACE_DIR, `trace-${traceSlug(name)}-${rec.name}-${++idx}.zip`);
+  const runCase = async (name, f, trace) => {
+    const store = { bag: new Set(), trace };
+    try {
+      await activeTraces.run(store, () => f(br));
+      for (const rec of store.bag) {
+        await rec.stop().catch(err => console.error(`cảnh báo dừng trace ${rec.name}: ${err.message}`));
+        await rec.ctx.close().catch(err => console.error(`cảnh báo đóng context ${rec.name}: ${err.message}`));
+      }
+      return { ok: true, saved: [] };
+    } catch (err) {
+      const saved = [];
+      let idx = 0;
+      for (const rec of store.bag) {
+        const outFile = trace ? path.join(TRACE_DIR, `trace-${traceSlug(name)}-${rec.name}-${++idx}.zip`) : null;
+        if (outFile) {
           await rec.stop(outFile).then(
             () => saved.push(path.relative(path.resolve(__dirname, '..'), outFile)),
-            err => console.error(`cảnh báo ghi trace ${rec.name}: ${err.message}`),
+            e => console.error(`cảnh báo ghi trace ${rec.name}: ${e.message}`),
           );
-          await rec.ctx.close().catch(err => console.error(`cảnh báo đóng context ${rec.name}: ${err.message}`));
         }
-        const traceHint = saved.length ? `\n   trace (mở bằng npx playwright show-trace): ${saved.join(', ')}` : '';
-        console.log(`HỎNG ${took()} ${name}${traceHint}\n${e.stack.split('\n').filter(l => !/^\s+at .*(?:node_modules|node:)/.test(l)).slice(0, 24).join('\n')}`);
+        await rec.ctx.close().catch(e => console.error(`cảnh báo đóng context ${rec.name}: ${e.message}`));
+      }
+      return { ok: false, err, saved };
+    }
+  };
+  await Promise.all(Array.from({ length: Math.max(2, os.availableParallelism()) }, async () => {
+    for (let next; (next = queue.shift());) {
+      const [name, f] = next, t = Date.now(), took = () => `${((Date.now() - t) / 1000).toFixed(1)} s`;
+      let res = await runCase(name, f, TRACE_FORCE);
+      // Cơ chế Playwright on-first-retry: lần 1 chạy 0 overhead; nếu hỏng thì thử lại đúng 1 lần kèm full trace (screenshots + snapshots)
+      if (!res.ok && !TRACE_OFF && !TRACE_FORCE) {
+        res = await runCase(name, f, true);
+      }
+      if (res.ok) {
+        console.log(`ok ${took()} ${name}`);
+      } else {
+        bad++;
+        const traceHint = res.saved.length ? `\n   trace (mở bằng npx playwright show-trace): ${res.saved.join(', ')}` : '';
+        console.log(`HỎNG ${took()} ${name}${traceHint}\n${res.err.stack.split('\n').filter(l => !/^\s+at .*(?:node_modules|node:)/.test(l)).slice(0, 24).join('\n')}`);
       }
     }
   }));

@@ -4,7 +4,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { ROOT, applyEditPatch, checkFileEdit, toRelPath } from './gates.mjs';
+import { INVARIANT_GUARD_FILES, ROOT, applyEditPatch, checkFileEdit, toRelPath } from './gates.mjs';
 import { checkImagePathPolicy } from './image-guard.mjs';
 
 /** Đọc JSON từ stdin (hoặc trả {} nếu rỗng). */
@@ -68,14 +68,25 @@ export function evaluatePreEdit(input, opts = {}) {
     };
   }
 
-  const staged = opts.stagedFiles ?? dirtyFiles(rootDir);
-  const res = checkFileEdit({
+  // Kiểm trước các cổng tức thời (< 5 ms), tránh gọi git status thừa nếu đã có vi phạm.
+  let res = checkFileEdit({
     filePath: rel,
     content: patched.content,
     rootDir,
     diskContent,
-    stagedFiles: staged,
   });
+  if (res.ok && (rel.startsWith('web/') || rel.startsWith('tools/') || INVARIANT_GUARD_FILES.has(rel))) {
+    const staged = opts.stagedFiles ?? dirtyFiles(rootDir);
+    if (staged.length > 0) {
+      res = checkFileEdit({
+        filePath: rel,
+        content: patched.content,
+        rootDir,
+        diskContent,
+        stagedFiles: staged,
+      });
+    }
+  }
 
   if (!res.ok) {
     return {
