@@ -9,19 +9,20 @@ globs:
 
 # Công cụ xây dựng & kiểm định (`tools/`)
 
-Kịch bản Node.js (`.mjs`), Python (`.py`) và nhân C/WASM (`tools/kernel/scan.c`).
+Kịch bản Node.js (`.mjs`), Python (`.py`) và nhân C/Rust WASM (`tools/kernel/`).
 
 ## Kỷ luật bảo mật & công cụ
 - Cấm đường tắt né kiểm tra (`@ts-*`, `as any`, `*-disable`, `# noqa`, `NOLINT`, `catch {}`).
-- Cấm `exec` / `execSync` trong `tools/**/*.mjs`; chỉ dùng `execFile` / `execFileSync` kèm mảng tham số.
-- Cấm dùng `/tmp`; dùng thư mục scratch ngoài repo và dọn sạch sau khi chạy.
-- Python kiểm biên bằng ngoại lệ thật (`ValueError`, `RuntimeError`), không dựa vào `assert` dưới `python3 -O`.
+- Cấm `exec`/`execSync` trong `tools/**/*.mjs`; chỉ dùng `execFile`/`execFileSync` kèm mảng tham số.
+- Cấm `/tmp`; dùng thư mục scratch ngoài repo rồi dọn sạch.
+- Python kiểm biên bằng `ValueError`/`RuntimeError`, không dựa vào `assert` dưới `python3 -O`.
 
 ## Bất biến bắt buộc
-- `build-web.mjs`: xuất tất định, SAST đầu ra, bơm `AUTH_SALT_HEX`/`AUTH_VERIFIER_HEX` từ env (kiểm chặt hex), canh 4 trụ cột `tests/moc.json`.
-- `sync-agents.mjs`: nguồn duy nhất từ 7 `AGENTS.md`, có `--check`, cấm sinh chú thích HTML.
-- `hooks/`: 4 lõi (`gates.mjs`, `image-guard.mjs`, `bash-guard.mjs`, `file-check.mjs`), 8 cổng bất biến + chặn ảnh/MCP, `< 200 ms`.
-- `kernel/scan.c`: `-std=gnu17 -Wall -Wextra -Werror`, đạt `node tools/kernel/build.mjs --audit`.
+- `build-web.mjs`: xuất tất định, SAST đầu ra, bơm `AUTH_SALT_HEX`/`AUTH_VERIFIER_HEX` (hex chặt), canh `tests/moc.json`.
+- `sync-agents.mjs`: 1 nguồn từ 7 `AGENTS.md`, có `--check`, cấm chú thích HTML.
+- `hooks/`: 4 lõi (`gates`, `image-guard`, `bash-guard`, `file-check`), 8 cổng + chặn ảnh/MCP, `< 200 ms`.
+- `kernel/scan.c`: `-std=gnu17 -Wall -Wextra -Werror`, đạt `kernel/build.mjs --audit`.
+- `kernel/rust/`: Edition 2024, 0 crate/Relaxed SIMD; cổng v4 `rust_agent_gate.py`/`justfile` (Ticket `fix+improve`, skill `bao-tri-rust-2024`).
 
 ## Bẫy hay gặp
 - `stamp.mjs` phải loại trừ `AGENTS.md` và `.map` khỏi `FILES`.

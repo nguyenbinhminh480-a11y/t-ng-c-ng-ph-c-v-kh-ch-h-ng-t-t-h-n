@@ -16,12 +16,30 @@ description: Chỉ thị bảo trì và tối ưu tự hành cho Rust bản mớ
 - **Cấm Relaxed SIMD (`BIT_EXACT_GUARD`):** mọi phép giải mã và gộp khung chỉ dùng SIMD128 tất định (`core::arch::wasm32`), bảo đảm khớp từng bit với `tests/oracle.js` trên mọi kiến trúc CPU.
 - **Không dùng `/tmp` và không làm bẩn kho:** đặt `--target-dir` vào `$HOME/.cache/minhno1-scratch/` rồi dọn sạch.
 
-## 2. Quy trình 5 pha bắt buộc
+## 2. Hợp đồng Ticket 7 dòng (`fix+improve`, `fix`, `hygiene`, `opt`, `fix+opt`)
+
+Mọi tác vụ có thể gửi ngắn gọn qua Ticket 7 dòng dùng `just -f tools/kernel/justfile agent-p1` / `agent-p3` / `agent-abort`:
+
+```yaml
+id: RS-XXXX
+kind: fix+improve                            # fix+improve | fix | hygiene | opt | fix+opt
+pkg: "minhno1-kernel"                        # Tên [package].name trong Cargo.toml
+target: "tools/kernel/rust/src/types.rs :: ten_ham"
+fix: "<lỗi cần sửa>"                         # Bắt buộc tái hiện fail trước khi vá
+improve: "<cải tiến nhỏ cùng phạm vi>"       # Siết kiểu, bỏ clone/alloc thừa, hiện đại hóa 2024+
+allowed_paths: ["tools/kernel/rust/src/", "tests/"]
+# bench_filter: ""                           # Chỉ bỏ comment khi cần đo tốc độ
+```
+
+- Khi `kind: fix+improve`: bắt buộc hoàn tất và báo cáo rõ **cả 2 vế** `fix:` (có test tái hiện đỏ trước → xanh sau) và `improve:` (giữ nguyên `pub` SemVer) trong cùng 1 lượt gọn.
+- Chỉ chạy `agent-bench baseline` (Pha 1) và `agent-bench patched` / `compare` (Pha 3) khi `bench_filter` không rỗng (hoặc `kind` là `opt` / `fix+opt`).
+
+## 3. Quy trình 5 pha bắt buộc
 
 - **Cổng thực thi tất định v4 (Bắt buộc khi tồn tại `tools/kernel/rust_agent_gate.py`):** mọi trạng thái lưu tại `.git/agent-gate-state.json` (không làm bẩn `git status`), hỗ trợ bọc 1 dòng qua `just -f tools/kernel/justfile` hoặc gọi trực tiếp `python3 tools/kernel/rust_agent_gate.py`:
   - **Pha 1 (Bước 1–5 & 7):** chạy `python3 tools/kernel/rust_agent_gate.py phase1 --pkg "<pkg>" --target-file "<target_file>" --feature-flags "<feature_flags>" --offline-freshness "<halt|warn>"` (hoặc `just -f tools/kernel/justfile agent-p1 ...`). Nếu mã thoát `!= 0`, **DỪNG NGAY** theo đúng `halt_code` trong JSON (cấm tự diễn giải ngược lại).
   - **Pha 3 (Format, Clippy Delta host + wasm32, Test >= 1, Doctest, SemVer, Diff/Lock Audit):** chạy `python3 tools/kernel/rust_agent_gate.py phase3 --test-filter "<filter>" --require-nonzero-tests`. Mọi JSON có `status != "PASS"` đều làm hỏng vòng lặp; parser ngoặc nhọn xử lý chính xác mọi khối `#[cfg(test)]` dù đặt giữa tệp.
-  - **Đo hiệu năng có kiểm soát timeout (`bench`):** chạy `python3 tools/kernel/rust_agent_gate.py bench --mode baseline --cmd "<lệnh đo>"` trước khi vá và `--mode compare --fail-on-regression` sau khi vá để so sánh độ lệch chuẩn hoá.
+  - **Đo hiệu năng có kiểm soát timeout (`bench`):** chỉ chạy khi `bench_filter` không rỗng hoặc `opt`/`fix+opt` — chạy `python3 tools/kernel/rust_agent_gate.py bench --mode baseline --cmd "<lệnh đo>"` trước khi vá và `--mode compare --fail-on-regression` sau khi vá.
   - **Kiểm tra UB (`miri`):** khi chạm mã `unsafe`, chạy `python3 tools/kernel/rust_agent_gate.py miri --require-nonzero-tests` để bắt `Undefined Behavior` và phân tách `unsupported operation`.
   - **Pha 5 Hoàn nguyên sạch (`abort`):** chạy `python3 tools/kernel/rust_agent_gate.py abort --task-branch "<task_branch>"` thay vì chạy lệnh `git` thủ công để bảo toàn 100% tệp dirty của người dùng.
 
