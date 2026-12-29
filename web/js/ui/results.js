@@ -15,20 +15,19 @@ const DAILY_TFS = new Set(['1d', '3d', '1w', '1M']);
 
 export class Results {
   #scope = new Scope();
-  #rowScope = new Scope();
   /** @type {AbortController | null} */ #stop = null;
   /** @type {FoundPayload | null} */ #latest = null;
   #drawnKey = '';
   #span = '';
+  #view = new View();
   /** @type {HTMLCanvasElement[]} */ #canvases = [];
-  /** @type {View[]} */ #views = [];
   /** @type {Set<HTMLCanvasElement>} */ #visible = new Set();
   /** @type {IntersectionObserver | null} */ #io = null;
   /** @type {DisplayedFound | null} */ found = null;
 
   constructor() {
     const list = $('hits');
-    const sizeKey = () => `${list.clientWidth}x${list.clientHeight}@${globalThis.devicePixelRatio || 1}`;
+    const sizeKey = () => `${list.clientWidth}@${globalThis.devicePixelRatio || 1}`;
     if (typeof ResizeObserver === 'function') {
       this.#scope.observe(new ResizeObserver(() => {
         if (sizeKey() !== this.#drawnKey) this.paint();
@@ -43,7 +42,7 @@ export class Results {
         }
       }, { rootMargin: '200px 0px' }));
     }
-    this.#scope.add(() => this.#rowScope.destroy());
+    steer(list, this.#view, { foot: FOOT, paint: moving => this.paint(moving), signal: this.#scope.signal });
     this.#scope.add(() => { this.#stop?.abort(); this.#stop = null; });
   }
 
@@ -104,21 +103,19 @@ export class Results {
   }
 
   #resetRows() {
-    this.#rowScope.destroy();
-    this.#rowScope = new Scope();
     for (const c of this.#canvases) this.#io?.unobserve(c);
     this.#visible.clear();
     this.#canvases = [];
-    this.#views = [];
   }
 
   #draw() {
     if (!this.found) return;
     const { hits, n } = this.found;
     const span = `${n}+${hits[0]?.ahead}`;
-    const keepViews = span === this.#span && this.#views.length === hits.length;
-    const prevViews = keepViews ? this.#views : [];
-    this.#span = span;
+    if (span !== this.#span) { // tự tìm lại với cùng số nến thì giữ chỗ đang xem
+      this.#span = span;
+      this.#view.reset();
+    }
     this.#resetRows();
 
     $('empty-hits').hidden = hits.length > 0;
@@ -127,12 +124,7 @@ export class Results {
     const list = $('hits');
     list.replaceChildren(...hits.map(x => buildRow(x, n, known)));
     this.#canvases = [...list.querySelectorAll('canvas')];
-    this.#views = this.#canvases.map((canvas, idx) => {
-      const view = prevViews[idx] ?? new View();
-      this.#io?.observe(canvas);
-      steer(canvas, view, { foot: FOOT, paint: moving => this.#paintOne(idx, moving), signal: this.#rowScope.signal });
-      return view;
-    });
+    for (const canvas of this.#canvases) this.#io?.observe(canvas);
     this.paint();
   }
 
@@ -149,17 +141,6 @@ export class Results {
     return list.length;
   }
 
-  /** @param {number} idx @param {boolean} [moving] */
-  #paintOne(idx, moving = false) {
-    if (!this.found) return;
-    const canvas = this.#canvases[idx];
-    const hit = this.found.hits[idx];
-    const view = this.#views[idx];
-    if (!canvas || !hit || !view || !canvas.clientWidth) return;
-    if (moving && this.#io && this.#visible.size > 0 && !this.#visible.has(canvas)) return;
-    drawHit(canvas, hit, this.found.sample, view);
-  }
-
   /** moving: đang vuốt dở, chỉ vẽ những hình đang giao khung nhìn theo IntersectionObserver; dừng lại rồi vẽ nốt. @param {boolean} [moving] */
   paint(moving = false) {
     if (!this.found) return;
@@ -168,19 +149,18 @@ export class Results {
     const all = this.#canvases;
     const firstW = all[0]?.clientWidth ?? Number.NaN;
     const useVisible = moving && this.#io !== null && this.#visible.size > 0;
-    /** @type {Array<[HTMLCanvasElement, DisplayHit, View]>} */
+    /** @type {Array<[HTMLCanvasElement, DisplayHit]>} */
     const todo = [];
     for (let idx = 0; idx < all.length; idx++) {
       const canvas = all[idx];
       const hit = hits[idx];
-      const view = this.#views[idx];
-      if (!canvas || !hit || !view || !canvas.clientWidth) continue;
+      if (!canvas || !hit || !canvas.clientWidth) continue;
       if (useVisible && !this.#visible.has(canvas)) continue;
-      todo.push([canvas, hit, view]);
+      todo.push([canvas, hit]);
     }
-    this.#drawnKey = `${list.clientWidth}x${list.clientHeight}@${globalThis.devicePixelRatio || 1}`;
+    this.#drawnKey = `${list.clientWidth}@${globalThis.devicePixelRatio || 1}`;
     list.classList.toggle('long', firstW / (n + (hits[0]?.ahead ?? Number.NaN)) < CLEAR);
-    for (const [canvas, hit, view] of todo) drawHit(canvas, hit, sample, view);
+    for (const [canvas, hit] of todo) drawHit(canvas, hit, sample, this.#view);
   }
 }
 
@@ -207,7 +187,7 @@ function buildRow({ store, tf, i, score: s, px, then, odd, miss = [] }, n, known
       known > 0 && h('span.fit', null, `tín hiệu ${known - miss.length}/${known}`),
       h('div.where', null, h('b', null, name), span(from), more && span(more)),
     ),
-    h('canvas', { tabindex: 0, role: 'img', 'aria-label': `Đoạn giống ${score(s)}, ${name}, bắt đầu ${from}${fit ? `, ${fit} nến${where}` : ''}` }),
+    h('canvas', { role: 'img', 'aria-label': `Đoạn giống ${score(s)}, ${name}, bắt đầu ${from}${fit ? `, ${fit} nến${where}` : ''}` }),
     h('div.then', null, then
       ? [h('b', { class: pctClass(then.change) || null }, pct(then.change)), span(`sau ${then.bars} nến`), span(`cao ${pct(then.high)}`), span(`thấp ${pct(then.low)}`)]
       : span('Đoạn mới nhất, chưa có nến sau đó')),

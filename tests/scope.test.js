@@ -92,9 +92,15 @@ test('50 chu kỳ mở–khoá–xoá liên tiếp trên AuthService, AuthGate, 
       this.firstElementChild = { textContent: '' };
       this.parentElement = { clientWidth: 360, clientHeight: 160 };
     }
-    addEventListener(ev, fn) {
+    addEventListener(ev, fn, opts) {
+      const sig = opts && typeof opts === 'object' ? opts.signal : null;
+      if (sig?.aborted) return;
       const s = this.listeners.get(ev) ?? this.listeners.set(ev, new Set()).get(ev);
-      if (!s.has(fn)) { s.add(fn); activeListeners++; }
+      if (!s.has(fn)) {
+        s.add(fn);
+        activeListeners++;
+        sig?.addEventListener('abort', () => this.removeEventListener(ev, fn), { once: true });
+      }
     }
     removeEventListener(ev, fn) {
       const s = this.listeners.get(ev);
@@ -370,6 +376,8 @@ test('Results.paint(true) không gọi getBoundingClientRect() trong vòng vẽ 
     clientWidth: 360,
     clientHeight: 500,
     classList: { toggle() {} },
+    addEventListener() {},
+    removeEventListener() {},
     replaceChildren() {},
     querySelectorAll: () => [canvas],
   };

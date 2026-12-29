@@ -233,6 +233,7 @@ const tests = {
     const p = await open(br, 'banphim', { viewport: { width: 1360, height: 860 } }), key = async (k, times = 1) => { while (times--) await p.keyboard.press(k); }, count = async () => +(await text(p, '#read-count')).match(/\d+/)[0];
     const ready = () => p.waitForFunction(() => document.getElementById('shot-wait').hidden), here = sel => p.evaluate(s => document.activeElement.matches(s), sel);
     // Kiểm chứng .num-wrap:focus-within luôn hiển thị viền tiêu điểm rõ ở cả chế độ thường lẫn forced-colors:active.
+    await openPop(p, '#scope-btn', '#scope-pop');
     await p.focus('#lv-len');
     const normalOutline = await p.$eval('#lv-len', el => {
       const s = getComputedStyle(el.closest('.num-wrap'));
@@ -250,6 +251,7 @@ const tests = {
       assert.ok(forcedOutline.width >= 2, `.num-wrap:focus-within ở forced-colors:active phải rộng >= 2px, đo được ${forcedOutline.width}`);
     } finally {
       await p.emulateMedia({ forcedColors: 'none' });
+      await key('Escape');
     }
     await openScan(p);
     // Luôn thấy mình đang đứng ở đâu, và bấm xong vẫn đứng ở đó.

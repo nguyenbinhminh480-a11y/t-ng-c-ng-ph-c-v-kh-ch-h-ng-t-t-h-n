@@ -1,5 +1,6 @@
 # Luật soát mã Python (bao gồm SAST, NumPy, hiệu năng và chống nuốt lỗi). Ghi rõ ra đây để ruff bản nào, trên máy nào cũng soát như nhau.
 target-version = "py312"
+cache-dir = ".cache/ruff"  # giữ thư mục gốc sạch theo danh sách trắng của tests/rules.test.js
 
 [lint]
 select = [
