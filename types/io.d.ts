@@ -46,6 +46,7 @@ interface AbortSignal extends EventTarget {
 declare var AbortSignal: {
   prototype: AbortSignal;
   timeout(ms: number): AbortSignal;
+  any(signals: readonly AbortSignal[]): AbortSignal;
 };
 
 interface AbortController {

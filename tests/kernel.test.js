@@ -13,6 +13,7 @@ import { make } from '../web/js/core/kernel.js';
 import { scan } from '../web/js/core/match.js';
 import { prepare } from '../web/js/core/score.js';
 import { encode } from '../tools/codec.mjs';
+import { resolveScratchRoot } from '../tools/kernel/build.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..'), wasm = await make();
 const same = (a, b, what) => { assert.equal(a.n, b.n, what); assert.ok(a.px.every((v, j) => v === b.px[j]) && a.idle.every((v, j) => v === b.idle[j]), `${what}: khác nhau`); };
@@ -355,5 +356,13 @@ test('tệp cụt R, thừa bits hay bom live lớn / R nhỏ dù checksum khớ
     bad(() => wasm.unpack(words), `${label}: WASM unpack()`);
   }
 });
+
+test('tools/kernel/build.mjs: resolveScratchRoot dùng $HOME/.cache/minhno1-scratch và chặn tuyệt đối /tmp', () => {
+  const dir = resolveScratchRoot({ env: {}, homeDir: '/home/demo' });
+  assert.equal(dir, '/home/demo/.cache/minhno1-scratch');
+  assert.equal(resolveScratchRoot({ env: { MINHNO1_SCRATCH: '/home/demo/scratch' }, homeDir: '/home/demo' }), '/home/demo/scratch');
+  assert.throws(() => resolveScratchRoot({ env: { MINHNO1_SCRATCH: '/tmp/bad-scratch' }, homeDir: '/home/demo' }), /Cấm dùng \/tmp/);
+});
+
 
 
