@@ -379,6 +379,11 @@ test('nhân Rust Edition 2024 (tools/kernel/rust/) đạt SAST 0 đường tắt
   assert.throws(() => auditRustKernelSource(['#[ex', 'port_name = "x"] pub extern "C" fn x() {}'].join('')), /tiền Edition 2024/);
   assert.throws(() => auditRustKernelSource('pub fn f() { f32x4_relaxed_madd(); }'), /Relaxed SIMD/);
   assert.throws(() => auditRustKernelSource('pub fn f(p: *const i32) -> i32 { unsafe { *p } }'), /SAFETY:/);
+  assert.throws(
+    () => auditRustKernelSource('pub fn f(p: *const i32) -> i32 {\n  for _ in 0..1 {\n    // SAFETY: valid\n    let _ = unsafe { *p };\n  }\n  unsafe { *p }\n}'),
+    /SAFETY:/,
+    'cấm kế thừa chú thích // SAFETY: xuyên qua dấu đóng khối } của khối trước',
+  );
   assert.doesNotThrow(() => auditRustKernelSource('// SAFETY: caller guarantees valid pointer\npub fn f(p: *const i32) -> i32 { unsafe { *p } }'));
 
   // Kiểm âm tính Cargo.toml: bắt buộc edition 2024, lto+abort và 0 dependencies
