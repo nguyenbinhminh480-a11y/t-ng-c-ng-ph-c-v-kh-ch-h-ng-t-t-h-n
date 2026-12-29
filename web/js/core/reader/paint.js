@@ -130,7 +130,7 @@ export class Paint {
    * Dò rộng ra hai bên, vì nhịp có khi tìm ra từ râu hay từ chữ đứng cạnh nến, tâm lệch hẳn tâm thân.
    * @param {readonly GridCandle[]} real @param {ColorPair} pair */
   #width(real, pair) {
-    const { w, p, x0, bw } = this, J = Math.ceil(Math.max(p, bw) * 0.8) + 4;
+    const { w, p, x0, bw } = this, J = Math.ceil(Math.max(p, bw) * 0.82) + 4;
     /** @type {Array<{ shift: number, col: Float64Array }>} */
     const cols = [];
     for (const c of real) {
@@ -297,7 +297,7 @@ export class Paint {
   /** Nét đứt che kín thì không biết dưới đó có râu không. Nhưng ở ảnh bị thu phóng, bị nén thì nét đè lên râu khác màu nét đè lên nền: học hai màu ấy ở những nét mà khe ngay trên
    * và khe ngay dưới cùng là râu, hay cùng là nền. Hai nhóm tách hẳn nhau thì biết được từng hàng. @param {Veil} veil */
   #sheer({ slot, on, ink }) {
-    const { w, d, y0, rows, w0, w1, gap, bg } = this, x = this.left(slot) + ((w0 + w1) >> 1), side = w1 - w0 + 2;
+    const { w, d, y0, rows, w0, w1, gap, bg } = this, x = this.left(slot) + ((w0 + w1) >> 1), side = w1 - w0 + 2; if (x < side || x + side >= w) return;
     /** @param {number} i */
     const at = i => (y0 + i) * w + x;
     /** khe ở hàng i là râu (0), là nền (1) hay thứ khác (-1) @param {number} i */
@@ -327,7 +327,7 @@ export class Paint {
   #volume(k, seen) {
     const { w, y0, rows, bw, first, last, gap } = this, body = this.body[k], hist = new Float64Array(41); let sum = 0;
     if (bw >= 3) for (let s = first; s <= last; s++) {
-      const L = this.left(s), c = seen.get(s); if (L + 1 < 0 || L + bw - 2 >= w) continue;
+      const L = this.left(s), c = seen.get(s); if (L + 1 < 0 || L + Math.max(2, bw - 2) >= w) continue;
       for (let i = 0, run = 0, was = 0; i < rows; i++) {
         const q = (y0 + i) * w + L, own = c && y0 + i >= c.top - 1 && y0 + i <= c.bottom, a = own || gap[i * w + L + 1] ? 0 : this.ink(q + 1, body); if (a <= 0.15 || a >= 0.85) { run = 0; continue; }
         const b = this.ink(q + bw - 2, body);

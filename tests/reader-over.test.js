@@ -257,3 +257,134 @@ test('Evidence.#weigh(): không đọc tràn hàng mảng gap khi nến nằm s�
     assert.equal(dBody, 0, `${label}: hàng vạch ngang phải xoá điểm dương W và B (body delta = 0)`);
   }
 });
+
+test('Paint.#sheer(): không đọc tràn hàng mảng gap khi con trỏ nằm sát mép phải ảnh (x + side >= w)', () => {
+  const bg = [20, 24, 32], up = [30, 200, 120], dn = [220, 60, 80];
+  const dashBare = [140, 145, 155], dashOver = [60, 210, 140];
+  // p = 14, bw = 8 (q = -3.5), w0 = w1 = 4 => side = w1 - w0 + 2 = 2.
+  // Đặt x0 = 3.5, w = 146 => slot = 10 có left(10) = 140, x = 144 = w - 2 => x + side = 146 === w (tràn sang cột 0 hàng kế!).
+  const w = 146, h = 220, p = 14, bw = 8, x0 = 3.5;
+  const d = new Uint8ClampedArray(w * h * 4);
+  for (let i = 0; i < w * h; i++) d.set([...bg, 255], i * 4);
+  const cs = [];
+  for (let slot = 0; slot < 9; slot++) {
+    const k = slot % 2 === 0 ? 1 : 2, col = k === 1 ? up : dn;
+    const left = Math.floor(x0 + slot * p - 3.5), top = 40 + (slot % 3) * 8, bottom = top + 24;
+    for (let y = top; y <= bottom; y++) for (let x = left; x < left + bw; x++) d.set([...col, 255], (y * w + x) * 4);
+    for (let y = top - 6; y <= bottom + 6; y++) d.set([...col, 255], (y * w + left + 4) * 4);
+    cs.push({ slot, k, top, bottom, high: top - 6, low: bottom + 6, sure: true });
+  }
+  const cx = Math.floor(x0 + 10 * p - 3.5) + 4; // 144
+  // Vẽ mảng đặc màu xanh lá phủ kín từ x = 140..145 (cột x - side = 142 KHÔNG phải nền trống!) ở y = 10..99.
+  for (let y = 10; y < 100; y++) for (let x = cx - 4; x < w; x++) d.set([...up, 255], (y * w + x) * 4);
+  // Vẽ vạch con trỏ đứt nét dọc trên cột cx = 144 (mỗi nét dài 8 hàng, bước 16 hàng) đi xuyên qua cả mảng đặc lẫn nền trống.
+  for (let y = 4; y < h - 4; y++) if ((y - 4) % 16 < 8) {
+    const col = y >= 10 && y < 100 ? dashOver : dashBare;
+    d.set([...col, 255], (y * w + cx) * 4);
+  }
+  const paint = new Paint({ w, h, d }, { bg, vivid: [up, dn], gray: [dashBare] }, {
+    band: { y0: 20, y1: 180, others: [] },
+    cs,
+    grid: { p, x0, bw },
+    pair: [up, dn],
+    drop: null,
+  });
+  assert.ok(paint.veil !== null && paint.veil.slot === 10, 'điều kiện đầu vào: phải nhận được con trỏ dọc ở slot 10');
+  const side = paint.w1 - paint.w0 + 2;
+  assert.ok(cx + side >= w, 'điều kiện biên: x + side phải >= w');
+  assert.equal(paint.gap[(50 - paint.y0) * w + cx - side], 0, 'cột bên trái cx - side trong mảng đặc không được là nền trống');
+  assert.ok(paint.veil.ink.every(v => v === 0.5), 'cấm đọc tràn sang đầu hàng kế để học màu râu từ mảng đặc; veil.ink phải giữ mức trung tính 0.5');
+});
+
+test('Paint.#width(): không đọc tràn col[-1] thành NaN khi nhịp nến lớn (p >= 250) làm lệch tâm dò sát biên', () => {
+  const bg = [20, 24, 32], up = [30, 200, 120], dn = [220, 60, 80];
+  // p = 250, bw = 250 => J cũ = ceil(250 * 0.8) + 4 = 204, wide tối đa = 255.
+  // Với i = -750 => q = -75 - 1 - 255/2 = -203.5 => shift = 0 cho a = 204 + floor(-203.5) = 0, a - 1 = -1 => col[-1] = undefined => sum = NaN!
+  // Đặt thân nến rộng đúng 255 cột ở đúng [X - 204, X + 50] để ứng viên (wide = 255, q = -203.5) là nghiệm tối ưu duy nhất.
+  const p = 250, bw = 250, x0 = 260, w = 1200, h = 40;
+  const d = new Uint8ClampedArray(w * h * 4);
+  for (let i = 0; i < w * h; i++) d.set([...bg, 255], i * 4);
+  const cs = [];
+  for (let slot = 0; slot < 3; slot++) {
+    const k = slot % 2 === 0 ? 1 : 2, col = k === 1 ? up : dn;
+    const X = Math.floor(x0 + slot * p), L = X - 204, R = L + 255 - 1;
+    for (let y = 10; y <= 29; y++) for (let x = L; x <= R; x++) d.set([...col, 255], (y * w + x) * 4);
+    cs.push({ slot, k, top: 10, bottom: 29, high: 8, low: 31, sure: true });
+  }
+  const paint = new Paint({ w, h, d }, { bg, vivid: [up, dn], gray: [] }, {
+    band: { y0: 4, y1: 35, others: [] },
+    cs,
+    grid: { p, x0, bw },
+    pair: [up, dn],
+    drop: null,
+  });
+  assert.equal(paint.bw, 255, 'phải xét và chọn đúng bề rộng thật 255 cột thay vì bỏ qua do col[-1] tạo NaN');
+  assert.equal(paint.left(0), x0 - 204, 'mép trái nến 0 phải khớp đúng cột thân thật (X - 204)');
+});
+
+test('Paint.#volume(): không đọc tràn L + 2 sang cột 0 hàng kế khi bw = 3 và nến chạm mép phải (L = w - 2)', () => {
+  const bg = [20, 24, 32], up = [20, 200, 120], dn = [220, 60, 80];
+  // Pha đúng 50% mực xanh lá trên nền tối (ink ≈ 0.5, nằm trong (0.15, 0.85)).
+  const paleUp = [20, 112, 76];
+  // p = 4, bw = 3 => q = 0.5 - 3/2 = -1, left(slot) = floor(x0 + slot*4 - 1).
+  // Chọn x0 = 2, last = 7, w = 31 => left(7) = 29 = w - 2 => L + bw - 2 = 30 < w nhưng L + 2 = 31 === w (tràn sang cột 0 hàng kế!).
+  const p = 4, bw = 3, x0 = 2, w = 31, h = 80;
+  const d = new Uint8ClampedArray(w * h * 4);
+  for (let i = 0; i < w * h; i++) d.set([...bg, 255], i * 4);
+  const cs = [];
+  for (let slot = 0; slot <= 6; slot++) {
+    const k = slot % 2 === 0 ? 1 : 2, col = k === 1 ? up : dn;
+    const L = Math.floor(x0 + slot * p - 1), top = 26 + (slot % 2) * 4, bottom = top + 20;
+    for (let y = top; y <= bottom; y++) for (let x = L; x < L + bw; x++) d.set([...col, 255], (y * w + x) * 4);
+    for (let y = top - 4; y <= bottom + 4; y++) d.set([...col, 255], (y * w + L + 1) * 4);
+    cs.push({ slot, k, top, bottom, high: top - 4, low: bottom + 4, sure: true });
+  }
+  // Nến cuối bị mép phải cắt tại slot = 7 (L = 29, L + 1 = 30). Không có cột khối lượng ở bất kỳ nến nào nằm trong ảnh.
+  cs.push({ slot: 7, k: 1, top: 26, bottom: 46, high: 22, low: 50, sure: false });
+  // Vẽ mực xanh nhạt trên cột cuối cùng (x = 30 = L + 1) và cột đầu tiên hàng kế (x = 0).
+  for (let y = 12; y <= 60; y++) d.set([...paleUp, 255], (y * w + 30) * 4);
+  for (let y = 13; y <= 61; y++) d.set([...paleUp, 255], (y * w + 0) * 4);
+
+  const paint = new Paint({ w, h, d }, { bg, vivid: [up, dn], gray: [] }, {
+    band: { y0: 16, y1: 58, others: [] },
+    cs,
+    grid: { p, x0, bw },
+    pair: [up, dn],
+    drop: null,
+  });
+  assert.equal(paint.bw, 3, 'điều kiện đầu vào: bề rộng thân phải giữ đúng bw = 3');
+  assert.equal(paint.left(7), w - 2, 'điều kiện biên: nến slot 7 phải có L = w - 2 để L + 2 === w');
+  assert.deepEqual(paint.pale[1], [], 'cấm đọc tràn L + 2 sang cột 0 hàng kế để sinh mức cột khối lượng ảo');
+});
+
+test('readChart(): người dùng đã tự chỉ màu thì không bị columns(cs) loại bỏ do sai ưu tiên toán tử ở dòng 226', () => {
+  const bg = [20, 24, 32], up = [30, 200, 120], dn = [220, 60, 80];
+  const w = 220, h = 150, data = new Uint8ClampedArray(w * h * 4);
+  for (let i = 0; i < w * h; i++) data.set([...bg, 255], i * 4);
+  // 8 nến: 4 nến tăng (k = 1) có cùng đáy hỗ trợ phẳng y = 110 và chiều cao đa dạng (IQR > 6);
+  // 4 nến giảm (k = 2) có đáy khác nhau để qua được candleBand() và chạm đúng columns(cs) tại reader.js:226.
+  const bars = [
+    { k: 1, top: 96, bot: 108, high: 90, low: 110 },
+    { k: 2, top: 92, bot: 114, high: 88, low: 118 },
+    { k: 1, top: 76, bot: 108, high: 66, low: 110 },
+    { k: 2, top: 72, bot: 110, high: 68, low: 122 },
+    { k: 1, top: 58, bot: 108, high: 48, low: 110 },
+    { k: 2, top: 60, bot: 104, high: 54, low: 116 },
+    { k: 1, top: 88, bot: 108, high: 82, low: 110 },
+    { k: 2, top: 86, bot: 116, high: 80, low: 128 },
+  ];
+  bars.forEach((b, i) => {
+    const L = 30 + i * 20, col = b.k === 1 ? up : dn;
+    for (let y = b.top; y <= b.bot; y++) for (let x = L; x < L + 11; x++) data.set([...col, 255], (y * w + x) * 4);
+    for (let y = b.high; y <= b.low; y++) data.set([...col, 255], (y * w + L + 5) * 4);
+  });
+  const img = { width: w, height: h, data };
+  // Không tự chỉ màu: bộ bảo vệ chống cột khối lượng vẫn phải từ chối.
+  assert.throws(() => readChart(img), ReadError, 'không tự chỉ màu thì columns() vẫn phải chặn dãy chung đáy phẳng');
+  // Đã tự chỉ màu: phải tôn trọng lựa chọn của người dùng, không được rơi vào nhánh columns(cs).
+  const got = readChart(img, null, [up, dn]);
+  assert.equal(got.candles.length, 8, 'tự chỉ màu phải đọc đủ 8 nến thay vì bị columns() loại bỏ');
+});
+
+
+

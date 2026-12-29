@@ -223,7 +223,7 @@ function read(v, colors, at, uncut) {
       // Bản đọc thô còn sai vài nến nên có khi hiểu ngược màu tăng, màu giảm. Đo kỹ rồi thì hỏi lại: hiểu theo chiều nào thì nến nối liền nhau hơn.
       if (!colors && !got.bare && continuity(got.cs, other) < continuity(got.cs, r.up) - 1) { r.up = other; got = fit(v, found, r); }
       const { cs, bare, ev } = got, [head] = cs; if (!head || cs.length < 3 || head.x > at || slices(cs, r.grid.bw)) continue; // cây đầu đã đứng sau chỗ trục giá bắt đầu thì cả dãy là số trên trục
-      const no = !colors && boxes(cs, bare) ? cs : columns(cs); if (no) { bars.push(no); continue; } // người dùng đã tự chỉ màu thì chắc chắn là nến
+      const no = colors ? null : boxes(cs, bare) ? cs : columns(cs); if (no) { bars.push(no); continue; } // người dùng đã tự chỉ màu thì chắc chắn là nến
       const tints = new Set([...r.pair, ...r.edges ?? []].map(String)).size, sum = cs.reduce((s, c) => s + c.score, 0) * (1 - 0.025 * tints);
       seen.push({ r, cs, bare, ev, sum, clear: cs.filter(c => c.sure).length / cs.length, joined: joined(cs, r.up, height(cs)) });
     }

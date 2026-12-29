@@ -11,7 +11,7 @@ const BASELINE = 'Đi theo số đông 20 đoạn chỉ đạt 51% trên 5.941 m
 /** @typedef {'advice' | 'search' | 'matches' | 'candle' | 'patterns' | 'structure' | 'recent' | 'trust' | 'wick' | 'volatility' | 'trend' | 'greeting' | 'method' | 'followup' | 'overview'} ScanIntent */
 /** @type {readonly (readonly [ScanIntent, RegExp])[]} */
 const RULES = [
-  ['advice', /\b(?:mua|ban|long|short|tp|sl|entry)\b|vao lenh|du doan|du bao|tin hieu|chot loi|cat lo|nen lam gi/],
+  ['advice', /\b(?:mua|long|short|tp|sl|entry)\b|(?<!chao\s)\bban\b(?!\s+(?:la ai|lam duoc|giup duoc|co the|oi|thay|doc|xem|phan tich))|vao lenh|du doan|du bao|tin hieu|chot loi|cat lo|nen lam gi/],
   ['search', /(?:chay |tim|quet|doi chieu|so sanh).*(?:20|lich su|kho|ngay|giong)/],
   ['matches', /\b20\b|lich su|giong|thong ke|doi chieu|ket qua|sau do/],
   ['recent', /\d+\s*(?:nen|cay)\s*cuoi|gan day|nua sau|dong luong|xung luc/],

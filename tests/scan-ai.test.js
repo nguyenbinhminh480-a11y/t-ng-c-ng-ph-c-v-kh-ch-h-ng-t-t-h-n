@@ -422,3 +422,19 @@ test('ui/scan-chat: màn chào trống chuẩn ChatGPT, hỏi kèm ảnh, kích 
     URL.revokeObjectURL = prevRevoke;
   }
 });
+
+test('core/scan-ai: không nhầm "bạn" (chào hỏi/hỏi danh tính) thành "bán" (advice)', () => {
+  for (const q of ['Bạn là ai?', 'Bạn làm được gì?', 'Chào bạn', 'Xin chào bạn!', 'Bạn giúp được gì?']) {
+    assert.equal(detectScanIntent(q, true), 'greeting', `phải nhận greeting cho: ${q}`);
+    assert.equal(detectScanIntent(q, false), 'greeting', `phải nhận greeting khi chưa có ảnh cho: ${q}`);
+  }
+  const greet = reasonScan(null, 'Bạn là ai?');
+  assert.equal(greet.intent, 'greeting');
+  assert.match(greet.answer, /Gửi hoặc dán ảnh biểu đồ/);
+  for (const q of ['Bây giờ có nên bán không?', 'Tín hiệu bán ở đâu?', 'Chào bạn, giờ có nên bán không?']) {
+    assert.equal(detectScanIntent(q, true), 'advice', `vẫn phải chặn advice cho: ${q}`);
+  }
+  assert.equal(detectScanIntent('Bạn thấy râu nến thế nào?', true), 'wick');
+  assert.equal(detectScanIntent('Bạn có thể phân tích mẫu hình không?', true), 'patterns');
+});
+
