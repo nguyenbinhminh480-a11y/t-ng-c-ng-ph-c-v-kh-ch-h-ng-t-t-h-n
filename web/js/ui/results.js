@@ -80,7 +80,7 @@ export class Results {
       signal?.removeEventListener('abort', quit);
       if (this.#stop === stop) {
         this.#stop = null;
-        this.#latest = this.found;
+        if (stop.signal.aborted || this.found?.sample === found.sample) this.#latest = this.found;
       }
     }
   }

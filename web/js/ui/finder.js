@@ -35,7 +35,7 @@ export class Finder {
   }
 
   start() { closePopovers(); this.#stopped = false; this.armed = true; return this.find(true); }
-  stop() { this.#stopped = true; this.armed = false; this.#stop?.abort(); }
+  stop() { this.#stopped = true; this.armed = false; this.#round++; this.#stop?.abort(); }
 
   reload() { this.#autoBox.checked = this.#prefs.get('auto', v => typeof v === 'boolean', true); }
 
