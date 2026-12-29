@@ -117,3 +117,18 @@ export const holdPointer = (el, id) => {
 };
 /** @type {Record<string, readonly [number, number]>} */
 export const WAY = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+
+/** Chuyển cảnh mượt bằng View Transitions API gốc; tự lùi về đồng bộ khi tắt hiệu ứng hoặc chưa hỗ trợ.
+ * @param {() => void} run */
+export function viewTransition(run) {
+  if (typeof document === 'undefined' || typeof document.startViewTransition !== 'function'
+    || globalThis.matchMedia?.('(prefers-reduced-motion:reduce)').matches) {
+    run();
+    return;
+  }
+  try {
+    document.startViewTransition(run);
+  } catch {
+    run();
+  }
+}

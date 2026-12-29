@@ -297,6 +297,64 @@ interface EngineRunMeta {
   readonly featureDims: number;
 }
 
+interface ScanMatchSummary {
+  readonly totalScanned: number;
+  readonly hitCount: number;
+  readonly bestScore: number;
+  readonly medianScore: number;
+  readonly aheadBars: number;
+  readonly upCount: number;
+  readonly downCount: number;
+  readonly flatCount: number;
+  readonly medianChangePct: number | null;
+  readonly topPair: string;
+}
+
+interface ScanSnapshot {
+  readonly candles: readonly ReadChartCandle[];
+  readonly span: readonly [number, number];
+  readonly warnings?: readonly string[] | undefined;
+  readonly note?: string | null | undefined;
+  readonly error?: string | null | undefined;
+  readonly matches?: ScanMatchSummary | null | undefined;
+}
+
+interface ScanReasoningStep {
+  readonly title: string;
+  readonly detail: string;
+}
+
+interface ScanMetric {
+  readonly label: string;
+  readonly value: string;
+}
+
+interface ScanHistoryItem {
+  readonly role: 'user' | 'ai';
+  readonly text: string;
+}
+
+interface ScanReply {
+  readonly intent: string;
+  readonly engineId: string;
+  readonly steps: readonly ScanReasoningStep[];
+  readonly answer: string;
+  readonly metrics: readonly ScanMetric[];
+  readonly suggestions: readonly string[];
+  readonly disclaimer: string;
+}
+
+interface ScanEngineLike {
+  readonly id: string;
+  readonly capabilities: Pick<EngineCapabilities, 'featureDims'>;
+  extractFeatures(px: PriceSeries, meta?: ContextMeta | null, idle?: Uint8Array | readonly number[] | null): FeatureVector;
+}
+
+interface ScanAdvisor {
+  readonly engine: ScanEngineLike;
+  reason(snapshot: ScanSnapshot | null, question?: string, history?: readonly ScanHistoryItem[]): ScanReply;
+}
+
 interface KernelLike {
   unpack(words: Int32Array): CandleBlock;
   hold(block: CandleBlock, tail?: CandleTail | null): CandleBlock;
@@ -955,7 +1013,17 @@ type SearchTarget = { store: StoreLike; tf: string };
 type StandFn = (store: StoreLike, tf: string, first: number, size: number) => ContextStand;
 type SearchFn = (list: SearchTarget[], pool: WorkerPoolLike, sample: PriceSeries, onProgress: (done: number, total: number) => void, signal?: AbortSignal | null, opts?: SearchOptions) => Promise<SearchResult>;
 type SignSpec = [string | ((tf: string) => string), string | null, (v: SignalValue, closed: number) => string];
-type PhotoSourceLike = SampleSourceLike & { blank: boolean; filled: boolean; err: unknown; show(): void; quit(): boolean; open?(blob: Blob, note?: string | null): Promise<void>; clear?(): void; destroy?(): void };
+type PhotoSourceLike = SampleSourceLike & {
+  blank: boolean;
+  filled: boolean;
+  err: unknown;
+  show(): void;
+  quit(): boolean;
+  open?(blob: Blob, note?: string | null): Promise<void>;
+  setMatches?(found: DisplayedFound | null, total?: number): void;
+  clear?(): void;
+  destroy?(): void;
+};
 type PhotoSampleCtor = new (pool: WorkerPoolLike, callbacks: { onChange: (err: unknown, fresh: boolean) => void; onSpan: () => void; onWait: () => void }) => PhotoSourceLike;
 interface MatchScreenOpts {
   pool: WorkerPoolLike;
@@ -987,6 +1055,7 @@ interface FinderOpts {
   ahead: () => number;
   free: () => number;
   onIdle: () => void;
+  onFound?: (total: number) => void;
 }
 
 interface CandleDocSnapshot {

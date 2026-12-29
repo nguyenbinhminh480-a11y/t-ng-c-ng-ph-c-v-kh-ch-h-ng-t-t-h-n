@@ -5,7 +5,7 @@
 // @reflex Đảm bảo chặn trên luôn >= điểm thật | Canh: tests/context.test.js
 // @scar SCAR-SCORE-03 | Đau: mẫu 1–5 nến kịch trần 99.9% vô ích | Bẫy: bỏ 13 tín hiệu
 // @reflex Giữ đủ hình dáng + 13 tín hiệu bối cảnh | Canh: tests/context.test.js
-import { OHLC, assertSlice } from './candles.js';
+import { OHLC, assertSlice, sane } from './candles.js';
 import { aim, misses } from './context.js';
 import { banned, bodies, clashes, looks } from './shape.js';
 
@@ -200,3 +200,52 @@ function form(q, px, i, cut) {
   if (q.fine) sum -= q.fine * clashes(ban, px, i, (sum - cut) / q.fine);
   return Math.min(1, weight && sum > 0 ? sum * (1 - weight + weight * fit(q, px, i)) : sum);
 }
+
+const FEAT_EPS = 1e-12;
+const MAX_IDLE_RATIO = 0.25;
+export const ENGINE_SCHEMA_VERSION = 1;
+export const DEFAULT_ENGINE_ID = 'ohlc-hybrid-v1';
+export const FEATURE_VECTOR_DIMS = 6;
+/** @param {number} v */
+const finite = v => (Number.isFinite(v) ? v : 0);
+
+/** Vector đặc trưng 6 chiều bất biến tỷ lệ, không nhìn trước.
+ * Khi truyền thêm mảng cờ `idle`, gắn tỷ lệ nến lặng `idleRatio` và cờ `tooIdle` (>25% nến lặng).
+ * @param {PriceSeries} px @param {ContextMeta | null} [meta] @param {Uint8Array | readonly number[] | null} [idle] @returns {FeatureVector} */
+export function extractFeatures(px, meta = null, idle = null) {
+  const n = px.length / STRIDE;
+  if (!Number.isInteger(n) || n < MIN_LEN) throw new RangeError(`Mẫu đặc trưng cần ít nhất ${MIN_LEN} nến`);
+  if (idle !== null && idle.length !== n) throw new RangeError(`Độ dài cờ nến lặng (${idle.length}) không khớp số nến (${n})`);
+  const requireRealPrice = Boolean(meta && Number.isFinite(meta.amp) && meta.amp > 0);
+  let sumRange = 0, sumBody = 0, sumUp = 0, sumLow = 0, sumPath = 0, lastRange = 0, idleCount = 0;
+  for (let bar = 0, i = 0; bar < n; bar++, i += STRIDE) {
+    const o = px[i + OPEN] ?? 0, h = px[i + HIGH] ?? 0, l = px[i + LOW] ?? 0, c = px[i + CLOSE] ?? 0;
+    const top = o > c ? o : c, bot = o > c ? c : o;
+    if (
+      !Number.isFinite(o) || !Number.isFinite(h) || !Number.isFinite(l) || !Number.isFinite(c)
+      || h < top || l > bot
+      || (requireRealPrice && !sane(o, h, l, c))
+    ) {
+      throw new RangeError('Dữ liệu nến không hợp lệ để trích xuất đặc trưng');
+    }
+    if (idle && idle[bar]) idleCount++;
+    const r = h - l, body = c - o;
+    sumRange += r; lastRange = r; sumPath += Math.abs(body);
+    if (r > FEAT_EPS) { sumBody += body / r; sumUp += (h - top) / r; sumLow += (bot - l) / r; }
+  }
+  const meanRange = sumRange / n, netMove = (px[px.length - 1] ?? 0) - (px[OPEN] ?? 0);
+  const values = Float64Array.of(
+    meanRange > FEAT_EPS ? finite(netMove / (n * meanRange)) : 0,
+    finite(sumBody / n),
+    finite(sumUp / n),
+    finite(sumLow / n),
+    sumPath > FEAT_EPS ? finite(Math.abs(netMove) / sumPath) : 0,
+    meta && Number.isFinite(meta.rel) && meta.rel > 0 ? meta.rel : (meanRange > FEAT_EPS ? finite(lastRange / meanRange) : 0),
+  );
+  let normSq = 0;
+  for (let i = 0; i < FEATURE_VECTOR_DIMS; i++) normSq += (values[i] ?? 0) ** 2;
+  const idleRatio = idleCount / n;
+  const tooIdle = idleCount > Math.floor(n * MAX_IDLE_RATIO);
+  return Object.freeze({ schema: ENGINE_SCHEMA_VERSION, bars: n, values, normL2: Math.sqrt(normSq), idleRatio, tooIdle });
+}
+

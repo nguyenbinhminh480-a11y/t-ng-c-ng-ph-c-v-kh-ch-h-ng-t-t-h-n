@@ -3,6 +3,8 @@ import { $, chips, onChip, put } from './dom.js';
 import { summarizeSpan } from './format.js';
 import { Photo } from './photo.js';
 import { bindPopover } from './popover.js';
+import { ScanChat } from './scan-chat.js';
+import { summarizeFoundForScan } from '../core/scan-ai.js';
 import { DISPOSE, Scope } from '../core/scope.js';
 import { CTX_LEN, MIN_LEN, contextMeta } from '../core/score.js';
 
@@ -14,6 +16,7 @@ export class PhotoSample {
   /** @type {string | null} */ #note = null; // câu ghi kèm ảnh sắp đọc
   #was = 0; // số nến ở lần đổi trước
   #openSeq = 0; // thế hệ open để cô lập ghi chú
+  /** @type {ScanMatchSummary | null} */ #matches = null;
   /** @type {[number, number]} */ span = [0, -1]; // đoạn mẫu, tính cả hai đầu
   /** @type {unknown} */ err = null; // lỗi của lần đọc gần nhất
 
@@ -21,6 +24,8 @@ export class PhotoSample {
    * @param {WorkerPoolLike} pool @param {{ onChange: (err: unknown, fresh: boolean) => void, onSpan: () => void, onWait: () => void }} callbacks */
   constructor(pool, { onChange, onSpan, onWait }) {
     this.onChange = onChange; this.onSpan = onSpan;
+    this.chat = new ScanChat({ onPickImage: () => $('file').click() });
+    this.#scope.add(() => this.chat.destroy());
     this.photo = new Photo(
       pool,
       (err, fresh) => this.#took(err, fresh),
@@ -69,6 +74,10 @@ export class PhotoSample {
   async open(blob, note = null) {
     const seq = ++this.#openSeq;
     this.#note = note;
+    this.#matches = null;
+    const fileName = 'name' in blob && typeof blob.name === 'string' && blob.name.trim() ? blob.name.trim() : '';
+    const caption = note ? 'Ảnh mẫu biểu đồ' : fileName ? `Ảnh đã gửi: ${fileName}` : 'Ảnh biểu đồ vừa gửi';
+    this.chat.onImageSent(blob, caption);
     try {
       await this.photo.open(blob);
     } finally {
@@ -77,9 +86,19 @@ export class PhotoSample {
   }
   show() { this.photo.draw(); }
   quit() { return this.photo.quit(); }
+
+  /** Nhận kết quả 20 đoạn giống mới tìm được để không gian AI tóm lược thống kê.
+   * @param {DisplayedFound | null} found @param {number} [total] */
+  setMatches(found, total = 0) {
+    this.#matches = summarizeFoundForScan(found, total);
+    this.chat.updateSnapshot(this.#snapshot(this.err), { autoReply: Boolean(this.#matches) });
+  }
+
   clear() {
     this.#openSeq++;
+    this.#matches = null;
     this.photo.clear();
+    this.chat.clear();
     this.span = [0, -1];
     this.err = null;
     this.#was = 0;
@@ -135,9 +154,24 @@ export class PhotoSample {
       });
     }
     // Đoạn mẫu đang chạm nến cuối thì vẫn chạm nến cuối sau khi thêm hay xoá nến.
-    if (n) this.#cut(fresh ? 0 : a, fresh || b >= n || b === this.#was - 1 ? n - 1 : b);
+    if (fresh) this.#matches = null;
+    if (n) this.#cut(fresh ? 0 : a, fresh || b >= n || b === this.#was - 1 ? n - 1 : b, false);
     this.#was = n;
+    this.chat.updateSnapshot(this.#snapshot(err), { autoReply: fresh || Boolean(err) });
     this.onChange(err, fresh);
+  }
+
+  /** @param {unknown} err @returns {ScanSnapshot} */
+  #snapshot(err) {
+    const error = err instanceof Error ? err.message : err ? String(err) : null;
+    return {
+      candles: this.photo.candles,
+      span: this.span,
+      warnings: this.photo.warnings,
+      note: this.#note,
+      error,
+      matches: this.#matches,
+    };
   }
 
   // Sang nến đoán kế tiếp, hết thì quay lại từ đầu: viền cam nhỏ trên ảnh thì không phải ai cũng thấy.
@@ -155,8 +189,8 @@ export class PhotoSample {
     $('editor').scrollIntoView({ block: 'nearest' });
   }
 
-  /** @param {number} a @param {number} b */
-  #cut(a, b) {
+  /** @param {number} a @param {number} b @param {boolean} [notifyChat] */
+  #cut(a, b, notifyChat = true) {
     const n = this.count;
     b = Math.min(n - 1, Math.max(b, MIN_LEN - 1));
     a = Math.max(0, Math.min(a, b - MIN_LEN + 1));
@@ -171,6 +205,7 @@ export class PhotoSample {
     const items = [[n, 'Cả ảnh'], ...[60, 40, 20, 10].filter(k => k < n).map(k => /** @type {ChipItem} */ ([k, `${k} cuối`]))];
     chips($('lasts'), 'last', items, k => b === n - 1 && b - a + 1 === Number(k));
     this.photo.setSpan(a, b);
+    if (notifyChat) this.chat.updateSnapshot(this.#snapshot(this.err), { autoReply: false });
     this.onSpan();
   }
 }

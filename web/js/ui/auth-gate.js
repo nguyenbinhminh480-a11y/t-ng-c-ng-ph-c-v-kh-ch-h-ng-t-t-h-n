@@ -1,7 +1,7 @@
 // Cổng đăng nhập bắt buộc, chống tự động hoá/sửa lén DOM và bảng điều khiển bảo mật phiên.
 import { DISPOSE, Scope } from '../core/scope.js';
 import { formatWait } from '../service/auth.js';
-import { $, attr, hide, put } from './dom.js';
+import { $, attr, hide, put, viewTransition } from './dom.js';
 import { bindPopover, closePopovers } from './popover.js';
 
 const ACTIVITY_THROTTLE_MS = 5000;
@@ -219,13 +219,17 @@ export class AuthGate {
     attr(toggleBtn, 'aria-pressed', false);
     attr(toggleBtn, 'aria-label', 'Hiện mật khẩu');
     put(toggleBtn, 'Hiện');
-    hide($('view-match'), true);
-    hide($('auth-gate'), false);
-    hide($('auth-msg'), !msg);
-    if (msg) put($('auth-msg'), msg);
-    this.#syncLockCountdown();
-    this.#pop?.close(false);
-    /** @type {HTMLInputElement} */ ($('auth-user')).focus();
+    const apply = () => {
+      hide($('view-match'), true);
+      hide($('auth-gate'), false);
+      hide($('auth-msg'), !msg);
+      if (msg) put($('auth-msg'), msg);
+      this.#syncLockCountdown();
+      this.#pop?.close(false);
+      /** @type {HTMLInputElement} */ ($('auth-user')).focus();
+    };
+    if (msg) viewTransition(apply);
+    else apply();
   }
 
   /** @param {string} [warning] */
@@ -241,9 +245,11 @@ export class AuthGate {
     attr(passIn, 'aria-invalid', false);
     hide($('auth-err'), true);
     hide($('auth-msg'), true);
-    hide($('auth-gate'), true);
-    hide($('view-match'), false);
     put($('sec-user'), this.#auth.username);
+    viewTransition(() => {
+      hide($('auth-gate'), true);
+      hide($('view-match'), false);
+    });
     this.#onUnlock();
     if (warning) {
       const box = document.getElementById('error');
