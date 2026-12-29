@@ -11,7 +11,8 @@ pub const CTX: usize = 14;
 pub const LEAD: usize = 16;
 pub const CAP: i32 = (1 << 22) - 1;
 pub const NEAR: f32 = 1e-4;
-pub const KIND_LEN: usize = 240;
+pub const LEVELS: usize = 120;
+pub const KIND_LEN: usize = 2 * LEVELS;
 pub const RUN_STRIDE: usize = 2 * TOP + 16;
 
 /// Mục bảng ký hiệu rANS: giá trị tối thiểu và số bit lẻ.
@@ -123,12 +124,23 @@ impl FftSize {
     }
 }
 
-/// Quy đổi đại lượng không âm sang bậc ngữ cảnh rANS (khớp `level()` trong `codec.js`).
+/// Quy đổi đại lượng không âm sang bậc ngữ cảnh rANS trong `[0, LEVELS)` (khớp `level()` trong `codec.js`).
+///
+/// Mọi đầu vào `u32` (kể cả giá trị `>= 0x8000_0000` khi chuyển từ số âm của tệp nến hỏng)
+/// đều bị chặn trần tại `LEVELS - 1` để không bao giờ đọc lấn nhóm bảng `map`:
+///
+/// ```
+/// use minhno1_kernel::types::{LEVELS, rank};
+/// assert_eq!(rank(0), 0);
+/// assert_eq!(rank(i32::MAX.cast_unsigned()), LEVELS - 1);
+/// assert_eq!(rank(u32::MAX), LEVELS - 1);
+/// ```
 #[must_use]
 pub const fn rank(value: u32) -> usize {
     let clamped = value | 4;
     let shift = 29_u32.saturating_sub(clamped.leading_zeros());
-    ((shift << 2) + (value >> shift)) as usize
+    let level = ((shift << 2) + (value >> shift)) as usize;
+    if level < LEVELS { level } else { LEVELS - 1 }
 }
 
 /// Chặn bụi sai số tổng dồn (khớp `dust()` trong `web/js/core/match.js`).
@@ -245,12 +257,47 @@ mod tests {
 
     #[test]
     fn rank_matches_codec_level_invariants() {
+        assert_eq!(LEVELS, 120);
+        assert_eq!(KIND_LEN, 2 * LEVELS);
         assert_eq!(rank(0), 0);
         assert_eq!(rank(4), 4);
         assert_eq!(rank(7), 7);
         assert_eq!(rank(8), 8);
         assert_eq!(rank(15), 11);
         assert_eq!(rank(16), 12);
+        assert_eq!(rank(0x4000_0000), 116);
+        assert_eq!(rank(0x7fff_ffff), LEVELS - 1);
+    }
+
+    #[test]
+    fn rank_stays_within_levels_for_full_u32_domain() {
+        let mut prev = 0;
+        for bit in 0..32_u32 {
+            let base = 1_u32 << bit;
+            for value in [base.saturating_sub(1), base, base.saturating_add(1)] {
+                let level = rank(value);
+                assert!(
+                    level < LEVELS,
+                    "rank(0x{value:08x}) = {level} vượt biên LEVELS={LEVELS}"
+                );
+                assert!(
+                    level >= prev || value < base,
+                    "rank phải đơn điệu không giảm tại 0x{value:08x}"
+                );
+            }
+            prev = rank(base);
+        }
+        for value in [
+            0x8000_0000_u32,
+            0xa000_0000_u32,
+            0xc000_0000_u32,
+            0xe000_0000_u32,
+            (-1_i32).cast_unsigned(),
+            i32::MIN.cast_unsigned(),
+            u32::MAX,
+        ] {
+            assert_eq!(rank(value), LEVELS - 1);
+        }
     }
 
     #[test]

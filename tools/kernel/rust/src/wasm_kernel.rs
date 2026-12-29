@@ -12,7 +12,7 @@ use core::cell::UnsafeCell;
 use core::ptr::{null, null_mut};
 
 use crate::types::{
-    Aim, Aligned, CAP, COLS, CTX, FEW, FftSize, KIND_LEN, Kind, LEAD, MARKED, NEAR, PIECE,
+    Aim, Aligned, CAP, COLS, CTX, FEW, FftSize, KIND_LEN, Kind, LEAD, LEVELS, MARKED, NEAR, PIECE,
     RUN_STRIDE, SHAPE_COLS, SlotId, TOP, f32_to_i32_trunc, rank,
 };
 
@@ -1388,7 +1388,9 @@ pub extern "C" fn within(count: i32, room: *mut i32, out: *mut i32, sign: i32) {
     unsafe {
         let meta = &mut *META.get();
         let kind_ptr = (*BUF.get()).kind[if is_signed { 1 } else { 2 }].as_ptr();
-        let map = meta.map_ptr.add(if is_signed { 120 } else { 240 });
+        let map = meta
+            .map_ptr
+            .add(if is_signed { LEVELS } else { 2 * LEVELS });
         let mut rans_x = meta.rans_state;
         let mut bit_pos = meta.bit_pos;
         let mut word = meta.word_ptr;
@@ -1436,7 +1438,7 @@ pub extern "C" fn gaps(
     unsafe {
         let meta = &mut *META.get();
         let kind_ptr = (*BUF.get()).kind[2].as_ptr();
-        let map = meta.map_ptr.add(360);
+        let map = meta.map_ptr.add(3 * LEVELS);
         let mut rans_x = meta.rans_state;
         let mut bit_pos = meta.bit_pos;
         let mut word = meta.word_ptr;
@@ -1446,7 +1448,7 @@ pub extern "C" fn gaps(
         let mut edge_val = meta.edge_sign;
 
         for idx in start..stop {
-            let ctx = rank(mean_val.cast_unsigned()) + i32_to_usize(edge_val & 1) * 120;
+            let ctx = rank(mean_val.cast_unsigned()) + i32_to_usize(edge_val & 1) * LEVELS;
             let sym = decode_symbol(tables, map, ctx, &mut rans_x, &mut word);
             let k = *kind_ptr.add(sym);
             let base_a = k.least >> 1;
