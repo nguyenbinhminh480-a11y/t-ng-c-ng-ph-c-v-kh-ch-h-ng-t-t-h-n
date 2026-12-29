@@ -264,7 +264,7 @@ export class Store {
   async sessions(ms, signal) {
     const short = () => this.count(EIGHT) < this.slot(EIGHT, ms);
     try {
-      if (short()) await until(this.refresh(EIGHT, 9000).catch(() => {}), signal);
+      if (short()) await until(this.recall(EIGHT), signal); if (short()) await until(this.refresh(EIGHT, 9000).catch(() => {}), signal);
       if (short()) return null;
       return { start: this.timeOf(EIGHT, 0), px: (await this.range(EIGHT, 0, this.count(EIGHT), signal)).px };
     } catch (e) {

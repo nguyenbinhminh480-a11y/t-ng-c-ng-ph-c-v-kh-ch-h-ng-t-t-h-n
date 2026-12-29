@@ -100,7 +100,7 @@ export class PhotoSample {
     this.chat.onImageSent(blob, caption);
     try {
       await this.photo.open(blob);
-    } finally {
+    } catch (err) { if (seq === this.#openSeq) this.chat.updateSnapshot(this.#snapshot(this.filled ? this.err : err), { autoReply: !this.filled }); throw err; } finally {
       if (seq === this.#openSeq) this.#note = null;
     }
   }

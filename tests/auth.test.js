@@ -2289,3 +2289,51 @@ test('Pha 1.2: prefs mặc định fail-closed, AuthService cảnh báo bản m�
   }
 });
 
+test('wipeLocalData xoá sạch thư mục khối nến OPFS nen-blocks và chịu lỗi an toàn khi trình duyệt không có OPFS', async () => {
+  const prevNavDesc = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  /** @type {Array<{ name: string, recursive: boolean }>} */
+  const removed = [];
+  const setNavigator = value => Object.defineProperty(globalThis, 'navigator', {
+    value,
+    configurable: true,
+    writable: true,
+  });
+
+  try {
+    setNavigator({
+      storage: {
+        async getDirectory() {
+          return {
+            async removeEntry(name, opts) {
+              removed.push({ name, recursive: Boolean(opts?.recursive) });
+            },
+          };
+        },
+      },
+    });
+    await wipeLocalData();
+    assert.deepEqual(
+      removed,
+      [{ name: 'nen-blocks', recursive: true }],
+      'wipeLocalData phải xoá đệ quy thư mục OPFS nen-blocks chứa các khối nến đã tải',
+    );
+
+    // Khi thư mục chưa tồn tại (NotFoundError) hoặc không hỗ trợ OPFS -> vẫn hoàn tất êm ái không ném lỗi.
+    setNavigator({
+      storage: {
+        async getDirectory() {
+          return {
+            async removeEntry() { throw new DOMException('Not found', 'NotFoundError'); },
+          };
+        },
+      },
+    });
+    await wipeLocalData();
+
+    setNavigator({});
+    await wipeLocalData();
+  } finally {
+    if (prevNavDesc) Object.defineProperty(globalThis, 'navigator', prevNavDesc);
+    else delete globalThis.navigator;
+  }
+});

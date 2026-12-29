@@ -35,8 +35,9 @@ const norm = s => s.normalize('NFD').replaceAll(/[\u0300-\u036f]/g, '').replaceA
 const f2 = v => (Number.isFinite(v) ? v.toFixed(2) : '0.00');
 /** @param {number} v */
 const pc = v => `${Math.round(v * 100)}%`;
+const FLAT_PCT = 0.005;
 /** @param {number} v */
-const sPct = v => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(2)}%`;
+const sPct = v => (!Number.isFinite(v) || Math.abs(v) < FLAT_PCT ? '0.00%' : `${v > 0 ? '+' : '−'}${Math.abs(v).toFixed(2)}%`);
 /** @param {readonly number[]} list */
 const med = list => {
   const s = [...list].sort((a, b) => a - b), m = s.length >> 1, hi = s[m] ?? 0;
@@ -72,9 +73,9 @@ export function summarizeFoundForScan(found, totalScanned = 0) {
     scores.push(h.score);
     if (!aheadBars && h.ahead > 0) aheadBars = h.ahead;
     const ch = h.then?.change;
-    if (ch !== undefined) {
-      changes.push(ch * 100);
-      if (ch > 0.0005) upCount++; else if (ch < -0.0005) downCount++; else flatCount++;
+    if (typeof ch === 'number' && Number.isFinite(ch)) {
+      changes.push(ch);
+      if (ch >= FLAT_PCT) upCount++; else if (ch <= -FLAT_PCT) downCount++; else flatCount++;
     }
   }
   const top = hits[0];
@@ -233,7 +234,7 @@ export function reasonScan(snap, question = '', history = [], engine = ENGINE) {
     answer = `Cấu trúc ${tag}: ${st.struct}, giá đóng tại ${st.closePct}% biên độ ảnh.`;
     bullets = [`Đỉnh cao nhất #${st.hiP}, đáy thấp nhất #${st.loP}.`, `Dốc ${f2(drift)}, hiệu suất đi thẳng ${pc(eff)}.`];
   } else if (intent === 'recent') {
-    const req = Number(qNorm.match(/(\d+)\s*nen\s*cuoi/)?.[1] ?? 0);
+    const req = Number(qNorm.match(/(\d+)\s*(?:nen|cay)\s*cuoi/)?.[1] ?? 0);
     const k = Math.max(1, Math.min(n, req > 0 ? req : Math.min(10, Math.max(3, n >> 2))));
     const tail = inspectSlice(slice.slice(n - k), b - k + 1);
     answer = `${k} nến cuối (#${b - k + 2}–#${b + 1}): ${tail.bull}T/${tail.bear}G/${tail.doji}D, biên TB ${f2(st.avgR > 1e-12 ? tail.avgR / st.avgR : 1)}× toàn đoạn.`;

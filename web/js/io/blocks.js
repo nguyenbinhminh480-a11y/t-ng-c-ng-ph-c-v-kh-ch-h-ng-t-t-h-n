@@ -126,7 +126,7 @@ async function writeOpfs(dir, name, buf) {
         access.truncate(0);
         const written = access.write(buf, { at: 0 });
         if (written !== buf.byteLength) {
-          await dir.removeEntry(name).catch(() => {});
+          access.close(); await dir.removeEntry(name).catch(() => {});
           return 'full';
         }
         access.flush();

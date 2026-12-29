@@ -196,6 +196,7 @@ export class Feed {
       const head = store.slot(tf, headRow.t);
       if (head <= 0) break;
       const from = Math.max(0, head - (this.keep - this.rows.length));
+      if (head > store.count(tf)) { await store.recall(tf); if (signal?.aborted) break; }
       if (head > store.count(tf) && refresh) {
         await store.refresh(tf).catch(e => {
           if (slowed(e)) onRateLimit?.();

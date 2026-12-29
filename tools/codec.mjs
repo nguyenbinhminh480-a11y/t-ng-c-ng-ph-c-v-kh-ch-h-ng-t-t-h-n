@@ -159,7 +159,10 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   /** @param {...ArrayBufferView} parts */
   const out = (...parts) => { for (const p of parts) for (let b = new Uint8Array(p.buffer, p.byteOffset, p.byteLength); b.length;) b = b.subarray(writeSync(1, b)); };
   if (process.argv[2] === 'pack') {
-    const raw = new Uint8Array(input), [n = 0] = new Uint32Array(raw.buffer, 0, 1);
+    const raw = new Uint8Array(input);
+    if (raw.byteLength < 4) throw new Error('dữ liệu đầu vào bị cắt cụt phần đầu');
+    const [n = 0] = new Uint32Array(raw.buffer, 0, 1);
+    if (n === 0 || raw.byteLength !== 4 + 17 * n) throw new Error(`kích thước dữ liệu đầu vào không khớp (${raw.byteLength} != ${4 + 17 * n})`);
     out(encode({ n, px: new Int32Array(raw.buffer, 4, 4 * n), idle: raw.subarray(4 + 16 * n) }));
   } else if (process.argv[2] === 'unpack') { const { n, px, idle } = decode(input); out(Uint32Array.of(n), Int32Array.from(px), idle); } else { console.error('dùng: node tools/codec.mjs pack|unpack'); process.exit(2); }
 }

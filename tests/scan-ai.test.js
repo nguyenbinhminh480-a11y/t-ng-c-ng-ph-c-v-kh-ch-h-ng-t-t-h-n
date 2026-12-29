@@ -8,6 +8,7 @@ import {
   reasonScan,
   summarizeFoundForScan,
 } from '../web/js/core/scan-ai.js';
+import { outcome } from '../web/js/core/match.js';
 import { viewTransition } from '../web/js/ui/dom.js';
 import { ScanChat } from '../web/js/ui/scan-chat.js';
 
@@ -41,16 +42,17 @@ test('core/scan-ai: chế độ chưa có ảnh tuân thủ Luật 2 (không b�
 test('core/scan-ai: trích xuất đặc trưng 6D, suy luận tất định và đúng mọi ý định tiếng Việt', () => {
   const candles = makeCandles(14, { guessAt: [3, 9] });
   const outcomeKey = ['th', 'en'].join('');
-  const hit = (score, tf, asset, change) => {
+  // Dùng trực tiếp outcome() từ core/match.js để bảo đảm đơn vị phần trăm (1.4 = +1.40%) khớp tuyệt đối thực tế.
+  const hit = (score, tf, asset, endClose) => {
     const row = { score, tf, store: { asset }, ahead: 10 };
-    Reflect.set(row, outcomeKey, { bars: 10, change, high: 0.02, low: -0.005 });
+    Reflect.set(row, outcomeKey, outcome(10_000, Int32Array.from([10_000, Math.max(10_200, endClose), Math.min(9_900, endClose), endClose])));
     return row;
   };
   const matches = summarizeFoundForScan({
     hits: [
-      hit(0.91, '5m', 'BTC', 0.014),
-      hit(0.87, '15m', 'ETH', -0.008),
-      hit(0.84, '1h', 'SOL', 0.006),
+      hit(0.91, '5m', 'BTC', 10_140), // +1.40%
+      hit(0.87, '15m', 'ETH', 9_920), // -0.80%
+      hit(0.84, '1h', 'SOL', 10_060), // +0.60%
     ],
   }, 125_000);
 
@@ -58,6 +60,8 @@ test('core/scan-ai: trích xuất đặc trưng 6D, suy luận tất định và
   assert.equal(matches.hitCount, 3);
   assert.equal(matches.upCount, 2);
   assert.equal(matches.downCount, 1);
+  assert.equal(matches.flatCount, 0);
+  assert.ok(matches.medianChangePct !== null && Math.abs(matches.medianChangePct - 0.6) < 1e-9, `trung vị phải là 0.6% chứ không bị nhân 100 lần (nhận ${matches.medianChangePct})`);
   assert.equal(matches.topPair, 'BTC/5m');
   assert.equal(matches.totalScanned, 125_000);
 
@@ -71,6 +75,7 @@ test('core/scan-ai: trích xuất đặc trưng 6D, suy luận tất định và
   assert.match(a1.steps[1]?.detail ?? '', /dốc /i);
   assert.match(a1.steps[1]?.detail ?? '', /\|\|v\|\|2=/);
   assert.match(a1.steps[3]?.detail ?? '', /BTC\/5m/);
+  assert.match(a1.steps[3]?.detail ?? '', /TV \+0\.60%/);
 
   const wick = advisor.reason(snap, 'Phân tích râu nến và áp lực từ chối');
   assert.equal(wick.intent, 'wick');
@@ -87,7 +92,34 @@ test('core/scan-ai: trích xuất đặc trưng 6D, suy luận tất định và
   const hist = advisor.reason(snap, 'Giải thích thống kê 20 đoạn lịch sử');
   assert.equal(hist.intent, 'matches');
   assert.match(hist.answer, /2\/3 tăng/);
+  assert.match(hist.answer, /TV \+0\.60%/);
+  assert.match(hist.bullets.join(' '), /trung vị \+0\.60%/);
   assert.match(hist.answer, /51%/);
+
+  // Kiểm biên ngưỡng ngang ±0.005% đồng bộ ui/format.js, bỏ qua NaN và đọc đúng "5 cây cuối".
+  const edgeRow = (score, change) => {
+    const row = { score, tf: '5m', store: { asset: 'BTC' }, ahead: 5 };
+    Reflect.set(row, outcomeKey, { bars: 5, change, high: 0, low: 0 });
+    return row;
+  };
+  const edge = summarizeFoundForScan({
+    hits: [
+      edgeRow(0.9, 0.002),       // |0.002| < 0.005 -> ngang (0.00%)
+      edgeRow(0.85, -0.004),     // |-0.004| < 0.005 -> ngang (0.00%)
+      edgeRow(0.8, Number.NaN),  // NaN phải bị loại khỏi thống kê
+    ],
+  }, 10);
+  assert.ok(edge);
+  assert.equal(edge.upCount, 0);
+  assert.equal(edge.downCount, 0);
+  assert.equal(edge.flatCount, 2);
+  assert.equal(edge.medianChangePct, -0.001);
+  const edgeReply = advisor.reason({ candles, span: /** @type {const} */ ([0, candles.length - 1]), matches: edge }, 'Thống kê 20 đoạn');
+  assert.match(edgeReply.answer, /TV 0\.00%/, 'số gần 0 trong ngưỡng ±0.005% không được hiện −0.00%');
+
+  const recentCay = advisor.reason(snap, 'Phân tích 5 cây cuối');
+  assert.equal(recentCay.intent, 'recent');
+  assert.match(recentCay.answer, /^5 nến cuối \(#10–#14\)/, 'phải đọc đúng số lượng khi người dùng gõ "5 cây cuối"');
 });
 
 test('core/scan-ai: rào chắn Luật 4 chặn yêu cầu dự báo giá hoặc tín hiệu mua/bán', () => {

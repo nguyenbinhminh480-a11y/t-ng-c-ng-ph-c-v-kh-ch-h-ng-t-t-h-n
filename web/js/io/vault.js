@@ -96,6 +96,20 @@ export function clearLockState() {
   try { localStorage.removeItem(LOCK_STORAGE_KEY); } catch { /* bỏ qua */ }
 }
 
+const OPFS_DIR = 'nen-blocks';
+
+async function wipeOpfsBlocks() {
+  try {
+    const st = /** @type {{ getDirectory?: () => Promise<{ removeEntry(name: string, opts?: { recursive?: boolean }): Promise<void> }> } | undefined} */ (globalThis.navigator?.storage);
+    if (typeof st?.getDirectory !== 'function') return false;
+    const root = await st.getDirectory();
+    await root.removeEntry(OPFS_DIR, { recursive: true });
+    return true;
+  } catch {
+    return false; // không hỗ trợ OPFS, chưa có thư mục hoặc trình duyệt chặn
+  }
+}
+
 export async function wipeLocalData() {
   try {
     /** @type {string[]} */
@@ -118,5 +132,6 @@ export async function wipeLocalData() {
       } catch { clearTimeout(timer); resolve(undefined); }
     }),
     typeof caches !== 'undefined' ? caches.delete('nen').catch(() => false) : Promise.resolve(false),
+    wipeOpfsBlocks(),
   ]);
 }

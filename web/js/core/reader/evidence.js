@@ -143,7 +143,7 @@ export class Evidence {
       if (i >= floor && B > 0) { W = 0; B = -1; } // cột khối lượng đặc màu
       if (veil?.on[i]) W = behind ? 0 : sure(/** @type {number} */ (veil.ink[i])); // nét đứt che râu; màu của nét đã học trên nền trống nên có cột khối lượng thì không biết
       if (B > 0 && cracks.length && cracks.every(x => paint.solid(at + x, k) > 0.7)) W = B = 0; // mực kín cả hai khe thì là nhãn, logo hay mảng màu, không phải thân nến
-      if (line[i] && !(paint.p - bw >= 2 && gap[i * w + L - 1] && gap[i * w + L + bw])) { if (W > 0) W = 0; if (B > 0) B = 0; } // hai bên cây trống thì vạch ngang không đi qua cây này
+      if (line[i] && !(paint.p - bw >= 2 && L > 0 && L + bw < w && gap[i * w + L - 1] && gap[i * w + L + bw])) { if (W > 0) W = 0; if (B > 0) B = 0; } // hai bên cây trống thì vạch ngang không đi qua cây này
       const b = BODY * B; po += -W - b; pw += W - b - IDLE; pb += hollow ? b - W : W + b; // nến rỗng thì ruột phải trống
       out[i + 1] = po; wick[i + 1] = pw; body[i + 1] = pb;
       if (hollow) { full[i + 1] = /** @type {number} */ (full[i]) + W + b; ring[i + 1] = /** @type {number} */ (ring[i]) + (W > 0 && B > 0 ? 2 * W : 0); } // hàng này là viền trên, viền dưới, kín mực như nến đặc

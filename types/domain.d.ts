@@ -386,6 +386,7 @@ interface SearchHit extends ScanHit {
   tf: string;
 }
 
+/** Diễn biến sau đoạn khớp; change, high và low tính theo điểm phần trăm (%, ví dụ 1.4 nghĩa là +1.40%). */
 interface OutcomeSummary {
   bars: number;
   change: number;

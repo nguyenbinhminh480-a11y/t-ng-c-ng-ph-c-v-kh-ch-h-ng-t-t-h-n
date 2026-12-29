@@ -368,3 +368,64 @@ test('stop() khi Pool đang chạy dự phòng trên luồng chính (#alone) ph�
   }
 });
 
+test('worker không dọn bộ nhớ đệm khi việc thứ hai kết thúc sớm trong lúc việc đầu vẫn đang chạy song song', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const prevSelf = globalThis.self;
+  const prevFetch = globalThis.fetch;
+  const prevCaches = globalThis.caches;
+  const { fftCacheBytes, plan } = await import('../web/js/core/fft.js');
+
+  /** @type {Array<Record<string, unknown>>} */
+  const posted = [];
+  /** @type {{ onmessage: ((ev: { data: unknown }) => Promise<void>) | null, postMessage: (msg: Record<string, unknown>) => void }} */
+  const fakeSelf = {
+    onmessage: null,
+    postMessage(msg) { posted.push(msg); },
+  };
+  globalThis.self = /** @type {Window & typeof globalThis} */ (/** @type {unknown} */ (fakeSelf));
+  globalThis.caches = undefined;
+
+  /** @type {(() => void) | null} */
+  let releaseFetch = null;
+  globalThis.fetch = /** @type {typeof fetch} */ (() => new Promise(resolve => {
+    releaseFetch = () => resolve(new Response('', { status: 404 }));
+  }));
+
+  try {
+    await import('../web/js/worker.js');
+    assert.equal(typeof fakeSelf.onmessage, 'function', 'worker.js phải gắn self.onmessage');
+
+    // Nạp sẵn kế hoạch FFT để quan sát chính xác thời điểm clearJobCache() chạy.
+    plan(1024);
+    assert.ok(fftCacheBytes() > 0, 'bộ nhớ đệm FFT phải khác 0 trước khi chạy tác vụ');
+
+    // Tác vụ 1 ('cut'): đang treo chờ tải khối qua fetch().
+    const slowJob = fakeSelf.onmessage({
+      data: { id: 1, op: 'cut', args: [{ url: 'https://example.test/btc.bin', hash: '0'.repeat(16), n: 10 }, [[0, 1]]] },
+    });
+    while (!releaseFetch) await rest();
+
+    // Tác vụ 2 ('unknown'): kết thúc ngay trong lúc tác vụ 1 còn đang chạy song song (deep = 2).
+    await fakeSelf.onmessage({ data: { id: 2, op: 'unknown', args: [] } });
+    assert.equal(posted.some(m => m.id === 2 && typeof m.error === 'string'), true);
+
+    // Tua vượt 30s nhàn rỗi của worker: vì tác vụ 1 chưa xong nên KHÔNG được xoá bộ nhớ đệm.
+    t.mock.timers.tick(35_000);
+    await settle();
+    assert.ok(fftCacheBytes() > 0, 'không được dọn bộ nhớ đệm khi vẫn còn tác vụ đang chạy trong worker');
+
+    // Kết thúc tác vụ 1 -> lúc này active về 0, qua 30s nhàn rỗi mới được dọn sạch bộ nhớ đệm.
+    releaseFetch();
+    await slowJob;
+    assert.equal(posted.some(m => m.id === 1), true, 'tác vụ 1 phải hoàn tất trả lời');
+    assert.ok(fftCacheBytes() > 0, 'chưa đủ 30s nhàn rỗi sau khi việc cuối xong thì chưa dọn');
+
+    t.mock.timers.tick(30_000);
+    await settle();
+    assert.equal(fftCacheBytes(), 0, 'sau 30s nhàn rỗi kể từ lúc hết hẳn tác vụ phải giải phóng sạch bộ nhớ đệm');
+  } finally {
+    globalThis.self = prevSelf;
+    globalThis.fetch = prevFetch;
+    globalThis.caches = prevCaches;
+  }
+});

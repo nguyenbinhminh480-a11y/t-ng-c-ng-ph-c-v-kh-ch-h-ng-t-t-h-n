@@ -276,7 +276,7 @@ export class Paint {
     const { w, y0, rows, w0, p, x0 } = this, least = dark * Math.min(this.body[1].l2, this.wick[1].l2, this.body[2].l2, this.wick[2].l2), blur = this.crisp[1] ? 0 : 0.6;
     /** @type {Veil | null} */ let veil = null;
     for (let slot = Math.ceil(-x0 / p), most = 3; slot * p + x0 < w; slot++) {
-      const x = this.left(slot) + w0; if (x < 0) continue;
+      const x = this.left(slot) + w0; if (x < 0 || x >= w) continue;
       let from = -1, was = 0, long = 0, step = 0, n = 0, one = 0; // nét này bắt đầu ở hàng from; nét trước ở hàng was, dài long hàng, cách nét trước nữa step hàng; đã có n nét đều nhau kể từ hàng one
       for (let y = 0; y <= h; y++) {
         if (y < h && this.far(y * w + x) >= least) { if (from < 0) from = y; continue; }

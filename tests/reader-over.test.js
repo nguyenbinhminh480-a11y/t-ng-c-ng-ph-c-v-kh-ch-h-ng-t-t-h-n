@@ -2,6 +2,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readChart, ReadError } from '../web/js/core/reader.js';
+import { Paint } from '../web/js/core/reader/paint.js';
+import { Evidence } from '../web/js/core/reader/evidence.js';
 import { dice, drawChart, market, phone } from './draw-chart.js';
 import { ASH, BLACK, GREEN, INK, LIME, RED, SILVER, WHITE, exact, same, zoom } from './read-chart.js';
 
@@ -159,5 +161,99 @@ test('nến có viền: đường lưới dọc nằm dưới cột khối lư�
       exact(zoom(market(20, dice(seed)), m), { pitch, body, pen, dark: sky === BLACK, ground: [sky, sky], look, volume: { gap: -60 * m, tall: 120 * m, sheer, wide: 2, up: inks[0], down: inks[1] } }, `${say}, nhịp ${pitch}, dãy ${seed}, cột ${sheer}`, ({ width, height, data }, truth) => {
         for (const at of [4, 11, 17]) for (let y = 0, x0 = Math.round(truth[at].x - pen / 2); y < height; y++) for (let x = x0; x < x0 + pen; x++) { const q = 4 * (y * width + x), hit = swap.find(([a]) => a.every((v, j) => Math.abs(data[q + j] - v) <= 1)); if (hit) data.set(hit[1], q); }
       });
+  }
+});
+
+test('Paint.#cross(): bỏ qua ô lưới có cột râu x >= w để không cuộn sang cột 0 hàng kế làm nhận nhầm hoặc ghi đè con trỏ thật', () => {
+  const bg = [20, 24, 32], up = [30, 200, 120], dn = [220, 60, 80], dash = [160, 165, 175];
+  // p = 14, bw = 8 (q = -3.5, w0 = 4 => left(slot) + w0 = floor(x0 + slot*p + 0.5)).
+  // Chọn x0 = 19.6, w = 188 => với slot = 12: x0 + 12*14 = 187.6 < 188 (vẫn lọt vòng lặp #cross),
+  // nhưng left(12) + w0 = floor(187.6 - 3.5) + 4 = 184 + 4 = 188 === w (tràn sang cột 0 hàng y + 1!).
+  const w = 188, h = 190;
+  const makeImage = withRealCrosshair => {
+    const d = new Uint8ClampedArray(w * h * 4);
+    for (let i = 0; i < w * h; i++) d.set([...bg, 255], i * 4);
+    const cs = [];
+    for (let slot = 0; slot < 10; slot++) {
+      const k = slot % 2 === 0 ? 1 : 2, col = k === 1 ? up : dn;
+      const left = Math.floor(19.6 + slot * 14 - 3.5), top = 36 + (slot % 3) * 8, bottom = top + 24;
+      for (let y = top; y <= bottom; y++) for (let x = left; x < left + 8; x++) d.set([...col, 255], (y * w + x) * 4);
+      // Vẽ râu đúng tại cột left + 4 (w0 = 4) để Paint.#width() chốt w0 = 4.
+      for (let y = top - 8; y <= bottom + 8; y++) d.set([...col, 255], (y * w + left + 4) * 4);
+      cs.push({ slot, k, top, bottom, high: top - 8, low: bottom + 8, sure: true });
+    }
+    // Vạch đứt nét ở mép trái ảnh (cột x = 0): ~26 nét dài 3 hàng, bước 7 hàng.
+    for (let y = 2; y < h - 4; y++) if (y % 7 < 3) d.set([...dash, 255], (y * w + 0) * 4);
+    // Nếu bật, vẽ thêm con trỏ dọc thật trên nến slot = 3 (cột left(3) + 4 = 62): 10 nét dài 4 hàng, bước 10 hàng (ít nét hơn mép trái).
+    if (withRealCrosshair) {
+      const cx = Math.floor(19.6 + 3 * 14 - 3.5) + 4;
+      for (let y = 76; y < 176; y++) if ((y - 76) % 10 < 4) d.set([...dash, 255], (y * w + cx) * 4);
+    }
+    return new Paint({ w, h, d }, { bg, vivid: [up, dn], gray: [dash] }, {
+      band: { y0: 28, y1: 88, others: [] },
+      cs,
+      grid: { p: 14, x0: 19.6, bw: 8 },
+      pair: [up, dn],
+      drop: null,
+    });
+  };
+
+  // Ca 1: Không có con trỏ nào trên nến; vạch đứt ở cột 0 không được cuộn thành veil của ô slot = 12 ngoài mép phải.
+  const pNoCross = makeImage(false);
+  assert.equal(pNoCross.left(12) + pNoCross.w0, w, 'điều kiện biên: cột râu của slot 12 phải rơi đúng x === w');
+  assert.equal(pNoCross.veil, null, 'không có con trỏ trên nến thì veil phải là null, không được đọc tràn từ x === w sang cột 0');
+
+  // Ca 2: Có con trỏ thật trên nến slot = 3; vạch đứt ở cột 0 không được ghi đè veil sang slot = 12 ngoài mép phải.
+  const pWithCross = makeImage(true);
+  assert.ok(pWithCross.veil !== null, 'phải nhận được con trỏ thật trên nến slot 3');
+  assert.equal(pWithCross.veil.slot, 3, 'veil phải giữ đúng slot 3, cấm bị ghi đè bởi slot 12 ngoài mép phải');
+});
+
+test('Evidence.#weigh(): không đọc tràn hàng mảng gap khi nến nằm sát mép trái/phải gặp vạch ngang', () => {
+  const bg = [20, 24, 32], up = [30, 200, 120], dn = [220, 60, 80], faint = [50, 90, 70];
+  // p = 14, bw = 8 (q = -3.5) => left(slot) = floor(x0 + slot * 14 - 3.5).
+  // Đặt x0 = 3.5 => left(0) = 0 (mép trái), left(7) = 98, và chọn w = 106 => left(7) + bw = 106 === w (mép phải).
+  const w = 106, h = 110, p = 14, bw = 8, x0 = 3.5, rowY = 50;
+  const d = new Uint8ClampedArray(w * h * 4);
+  for (let i = 0; i < w * h; i++) d.set([...bg, 255], i * 4);
+  const cs = [];
+  for (let slot = 1; slot <= 6; slot++) {
+    const k = slot % 2 === 1 ? 1 : 2, col = k === 1 ? up : dn;
+    const left = Math.floor(x0 + slot * p - 3.5), top = 34 + (slot % 2) * 8, bottom = top + 24;
+    for (let y = top; y <= bottom; y++) for (let x = left; x < left + bw; x++) d.set([...col, 255], (y * w + x) * 4);
+    for (let y = top - 6; y <= bottom + 6; y++) d.set([...col, 255], (y * w + left + 4) * 4);
+    cs.push({ slot, k, top, bottom, high: top - 6, low: bottom + 6, sure: true });
+  }
+  // Vạch giá mờ chạy qua các khe giữa nến ở hàng rowY để Paint.#lines() bật line[i] = 1.
+  for (let x = 0; x < w; x++) d.set([...faint, 255], (rowY * w + x) * 4);
+  // Nến sát mép trái (slot = 0, L = 0): có mực nến tăng trên hàng rowY, bên phải (x = bw) là nền trống.
+  for (let x = 0; x < bw; x++) d.set([...up, 255], (rowY * w + x) * 4);
+  for (let x = bw; x < bw + 4; x++) d.set([...bg, 255], (rowY * w + x) * 4);
+  // Nến sát mép phải (slot = 7, L + bw = w): có mực nến tăng trên hàng rowY, bên trái (x = L - 1) là nền trống.
+  const rightL = Math.floor(x0 + 7 * p - 3.5);
+  for (let x = rightL; x < w; x++) d.set([...up, 255], (rowY * w + x) * 4);
+  for (let x = rightL - 4; x < rightL; x++) d.set([...bg, 255], (rowY * w + x) * 4);
+
+  const paint = new Paint({ w, h, d }, { bg, vivid: [up, dn], gray: [] }, {
+    band: { y0: 26, y1: 82, others: [] },
+    cs,
+    grid: { p, x0, bw },
+    pair: [up, dn],
+    drop: null,
+  });
+  const i = rowY - paint.y0;
+  assert.equal(paint.line[i], 1, 'điều kiện đầu vào: hàng rowY phải được nhận là vạch ngang');
+  assert.equal(paint.left(0), 0, 'điều kiện biên trái: L === 0');
+  assert.equal(paint.left(7) + paint.bw, w, 'điều kiện biên phải: L + bw === w');
+  assert.ok(paint.gap[i * w + paint.bw] > 0 && paint.gap[(i - 1) * w + w - 1] > 0, 'mép trái: cột phải và cuối hàng trên là nền trống');
+  assert.ok(paint.gap[i * w + rightL - 1] > 0 && paint.gap[(i + 1) * w] > 0, 'mép phải: cột trái và đầu hàng dưới là nền trống');
+
+  const ev = new Evidence(paint);
+  for (const [slot, label] of /** @type {const} */ ([[0, 'mép trái'], [7, 'mép phải']])) {
+    const k = ev.weigh(slot, paint.left(slot), 1)[1];
+    const dOut = /** @type {number} */ (k.out[i + 1]) - /** @type {number} */ (k.out[i]);
+    const dBody = /** @type {number} */ (k.body[i + 1]) - /** @type {number} */ (k.body[i]);
+    assert.equal(dOut, 0, `${label}: hàng vạch ngang phải xoá điểm dương W và B (out delta = 0)`);
+    assert.equal(dBody, 0, `${label}: hàng vạch ngang phải xoá điểm dương W và B (body delta = 0)`);
   }
 });

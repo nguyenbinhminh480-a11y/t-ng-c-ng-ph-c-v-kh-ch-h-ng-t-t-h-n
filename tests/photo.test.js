@@ -1190,4 +1190,122 @@ test('PhotoSample.clear() dọn sạch DOM màn ảnh khi khoá/xoá phiên: ẩ
   }
 });
 
+test('PhotoSample.open() khi giải mã ảnh lỗi: gỡ dòng chờ Đang đọc trong ScanChat, cập nhật #scan-ai-status và không làm hỏng ảnh cũ', async () => {
+  const els = new Map();
+  const makeNode = tag => {
+    const el = {
+      tagName: tag.toUpperCase(),
+      id: '', hidden: false, disabled: false, checked: true, value: '1', max: '1',
+      className: '', style: {}, dataset: {}, scrollTop: 0, scrollHeight: 100,
+      clientWidth: 600, clientHeight: 300, width: 600, height: 300,
+      parentElement: { clientWidth: 600 },
+      parent: null, children: [], text: '', attrs: new Map(),
+      classList: { toggle() {}, add() {}, remove() {} },
+      get textContent() {
+        return this.children.length ? this.children.map(c => (typeof c === 'string' ? c : c.textContent)).join('') : this.text;
+      },
+      set textContent(v) { this.children = []; this.text = String(v); },
+      getAttribute(k) { return this.attrs.get(k) ?? null; },
+      setAttribute(k, v) {
+        const s = String(v);
+        this.attrs.set(k, s);
+        if (k === 'id') { this.id = s; els.set(s, this); }
+      },
+      removeAttribute(k) { this.attrs.delete(k); },
+      append(...nodes) {
+        for (const n of nodes) {
+          if (n && typeof n === 'object') n.parent = this;
+          this.children.push(n);
+        }
+      },
+      replaceChildren(...nodes) { this.children = []; this.text = ''; this.append(...nodes); },
+      remove() {
+        if (!this.parent) return;
+        this.parent.children = this.parent.children.filter(c => c !== this);
+        this.parent = null;
+      },
+      addEventListener() {}, removeEventListener() {}, scrollIntoView() {}, focus() {}, matches() { return false; },
+      contains() { return false; }, querySelectorAll() { return []; },
+      getBoundingClientRect() { return { left: 0, top: 0, right: 600, bottom: 300, width: 600, height: 300 }; },
+      getContext() {
+        return {
+          setTransform() {}, fillRect() {}, drawImage() {}, clearRect() {},
+          beginPath() {}, rect() {}, fill() {}, strokeRect() {}, moveTo() {},
+          lineTo() {}, stroke() {}, setLineDash() {}, measureText() { return { width: 20 }; },
+          fillText() {},
+        };
+      },
+    };
+    return el;
+  };
+  const getEl = id => {
+    if (!els.has(id)) { const el = makeNode('div'); el.setAttribute('id', id); }
+    return els.get(id);
+  };
+  const prev = {
+    document: globalThis.document,
+    ResizeObserver: globalThis.ResizeObserver,
+    createImageBitmap: globalThis.createImageBitmap,
+    devicePixelRatio: globalThis.devicePixelRatio,
+    addEventListener: globalThis.addEventListener,
+  };
+  globalThis.devicePixelRatio = 1;
+  globalThis.addEventListener = () => {};
+  globalThis.ResizeObserver = class { observe() {} disconnect() {} };
+  globalThis.document = {
+    addEventListener() {},
+    getElementById: getEl,
+    createElement(tag) {
+      if (tag !== 'canvas') return makeNode(tag);
+      return {
+        width: 0, height: 0,
+        getContext() {
+          return {
+            imageSmoothingQuality: 'low', fillStyle: '', fillRect() {}, drawImage() {},
+            getImageData(_x, _y, w, h) { return { data: new Uint8ClampedArray(w * h * 4) }; },
+          };
+        },
+      };
+    },
+  };
+
+  try {
+    const pool = {
+      async run() {
+        return {
+          candles: Array.from({ length: 10 }, (_, i) => ({ x: 10 + i * 10, o: -10, h: -20, l: -5, c: -15 })),
+          pitch: 10, width: 6,
+          colors: { up: [0, 192, 135], down: [246, 70, 93] },
+          warnings: [],
+        };
+      },
+      stop() {},
+    };
+    const sample = new PhotoSample(pool, { onChange() {}, onSpan() {}, onWait() {} });
+    const log = () => getEl('scan-ai-log').textContent;
+    const status = () => getEl('scan-ai-status').textContent;
+
+    // Ca 1: Tệp đầu tiên hỏng/không hỗ trợ -> phải gỡ dòng chờ, chuyển trạng thái sang 'Cần ảnh rõ' và trả lời lý do lỗi trong chat.
+    globalThis.createImageBitmap = async blob => (blob.bad ? null : fakeBitmap(200, 120));
+    await assert.rejects(() => sample.open({ name: 'corrupt.heic', bad: true }), /Không mở được tệp này/);
+    assert.doesNotMatch(log(), /Đang đọc nến từ ảnh/, 'không được treo dòng chờ Đang đọc nến từ ảnh khi giải mã lỗi');
+    assert.equal(status(), 'Cần ảnh rõ', 'trạng thái #scan-ai-status không được kẹt ở Đang đọc…');
+    assert.match(log(), /Chưa đọc được nến: Không mở được tệp này/, 'chat phải phản hồi rõ lỗi giải mã cho người dùng');
+
+    // Ca 2: Đã có ảnh 10 nến hợp lệ, thả thêm tệp lỗi -> gỡ dòng chờ và khôi phục trạng thái '10 nến' mà không bịa phản hồi mới.
+    await sample.open({ name: 'ok.png' });
+    assert.equal(status(), '10 nến');
+    const logBeforeBad = log();
+    await assert.rejects(() => sample.open({ name: 'broken.png', bad: true }), /Không mở được tệp này/);
+    assert.doesNotMatch(log(), /Đang đọc nến từ ảnh/, 'ca đã có ảnh cũ vẫn phải gỡ dòng chờ sau khi tệp mới lỗi');
+    assert.equal(status(), '10 nến', 'phải khôi phục đúng trạng thái ảnh cũ đang mở');
+    assert.equal(log().slice(logBeforeBad.length).includes('Suy luận'), false, 'không được in nhầm câu trả lời của ảnh cũ cho tệp vừa lỗi');
+  } finally {
+    for (const [k, v] of Object.entries(prev)) {
+      if (v === undefined) delete globalThis[k];
+      else globalThis[k] = v;
+    }
+  }
+});
+
 

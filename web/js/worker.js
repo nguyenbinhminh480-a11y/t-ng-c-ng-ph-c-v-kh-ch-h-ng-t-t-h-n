@@ -5,6 +5,7 @@ import { clearJobCache, gifts, run } from './service/jobs.js';
 const IDLE_CLEANUP_MS = 30_000;
 /** @type {ReturnType<typeof setTimeout> | null} */
 let idleTimer = null;
+let active = 0;
 
 const bumpIdleCleanup = () => {
   if (idleTimer !== null) {
@@ -14,16 +15,18 @@ const bumpIdleCleanup = () => {
 };
 
 const scheduleIdleCleanup = () => {
+  if (active > 0) return;
   bumpIdleCleanup();
   idleTimer = setTimeout(() => {
     idleTimer = null;
-    clearJobCache();
+    if (active === 0) clearJobCache();
   }, IDLE_CLEANUP_MS);
 };
 
 self.onmessage = async ({ data }) => {
   const req = /** @type {WorkerMessage} */ (data);
   if (req.call) { self.postMessage({ call: true }); return; } // trang gọi hỏi xem worker còn sống không
+  active++;
   bumpIdleCleanup();
   try {
     const ok = await run(req);
@@ -39,6 +42,7 @@ self.onmessage = async ({ data }) => {
       userFacing: isUserFacing(e),
     });
   } finally {
-    scheduleIdleCleanup();
+    active = Math.max(0, active - 1);
+    if (active === 0) scheduleIdleCleanup();
   }
 };

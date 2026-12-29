@@ -118,5 +118,62 @@ test('số byte phải tải kể cả tệp phiên 8 giờ, và đã có trên 
   assert.deepEqual(asked.filter(u => /bin/.test(u)), []);
 });
 
+test('mở lại trang khi IndexedDB đã có đuôi phiên 8 giờ: không hỏi thừa Binance, không treo 9 giây khi mạng 8h đứt, và dừng ngay nếu bị huỷ', async () => {
+  const old = 1500, some = Object.fromEntries(FRAMES.map(tf => { const m = coarser(ROWS.slice(0, old), START, [tf])[tf]; return [tf, m]; }));
+  const e = edition(ROWS.slice(0, old), { block: 300, overlap: 140, more: some });
+  const s1 = await visit(e), at = N - 1, sample1 = sampleAt(s1, '1h', at, 5), before = START + (at - 4) * HOUR;
+  sea = new FakeBinance(menu, () => START + N * HOUR + 5000);
+  for (const tf of Object.keys(ALL)) sea.paint[`BTC/${tf}`] = { from: 0, px: flat(ALL[tf].rows).map(v => v / 100) };
+  await search([{ store: s1, tf: '1h' }], pool, sample1.px, () => {}, undefined, { ...sample1, before });
+  await new Promise(ok => setTimeout(ok, 20)); // chờ ghi ngầm đuôi 8h xuống IndexedDB
+  assert.ok(boxes.tail.has('BTC/8h'), 'lượt đầu phải đã cất đuôi 8h xuống IndexedDB');
+
+  // Ca 1: Mở lại tab mới (giữ nguyên IndexedDB boxes.tail, chưa nạp 8h vào RAM), tìm khung 1h -> cấm hỏi thừa Binance interval=8h.
+  asked = [];
+  const s2 = (await Store.open(new URL(s1.base))).BTC;
+  assert.equal(s2.count('8h'), some['8h'].rows.length, 'tab mới mở chưa nạp đuôi 8h vào RAM');
+  const sample2 = sampleAt(s2, '1h', at, 5);
+  const { hits, facts } = await search([{ store: s2, tf: '1h' }], pool, sample2.px, () => {}, undefined, { ...sample2, before });
+  assert.deepEqual(asked.filter(u => /interval=8h/.test(u)), [], 'IndexedDB đã đủ phiên 8h thì cấm hỏi thừa Binance');
+  assert.notEqual(facts.day, null); assert.notEqual(facts.session, null);
+  agree(hits, truth(sample2, sample2.want, ['1h'], before), sample2, sample2.want, 'phiên 8h lấy từ IndexedDB');
+
+  // Ca 2: Mạng Binance interval=8h treo hẳn (blackhole) -> sessions() vẫn trả ngay lập tức từ IndexedDB, không chờ timeout 9 giây.
+  asked = [];
+  const s3 = (await Store.open(new URL(s1.base))).BTC;
+  const prevFetch = globalThis.fetch;
+  let hung8h = 0;
+  try {
+    globalThis.fetch = async (u, init) => {
+      const url = new URL(u);
+      if (url.hostname === 'data-api.binance.vision' && /interval=8h/.test(url.search)) {
+        hung8h++;
+        return new Promise(() => {});
+      }
+      return prevFetch(u, init);
+    };
+    const t0 = performance.now();
+    const got = await Promise.race([
+      s3.sessions(START + at * HOUR),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('Store.sessions() bị treo vì gọi mạng 8h thay vì đọc IndexedDB')), 400)),
+    ]);
+    assert.ok(got && got.px.length > 0, 'phải trả đầy đủ phiên 8h từ IndexedDB');
+    assert.equal(hung8h, 0, 'không được gửi yêu cầu interval=8h ra mạng');
+    assert.ok(performance.now() - t0 < 400, 'phải trả tức thì từ IndexedDB');
+  } finally {
+    globalThis.fetch = prevFetch;
+  }
+
+  // Ca 3: Huỷ AbortSignal giữa lúc đang recall('8h') -> ném đúng lỗi huỷ và không gọi tiếp refresh().
+  const s4 = (await Store.open(new URL(s1.base))).BTC;
+  const ac = new AbortController();
+  const reason = new DOMException('Đã huỷ', 'AbortError');
+  let refreshed = 0;
+  s4.recall = async () => { ac.abort(reason); };
+  s4.refresh = async () => { refreshed++; };
+  await assert.rejects(s4.sessions(START + at * HOUR, ac.signal), err => err === reason);
+  assert.equal(refreshed, 0, 'đã huỷ trong lúc recall() thì không được gọi tiếp refresh()');
+});
+
 // Tải hỏng thì trang chờ một giây rồi thử lại; bài kiểm khỏi chờ.
 function mockWait() { const real = globalThis.setTimeout; globalThis.setTimeout = (f, ms, ...a) => real(f, ms === 1000 ? 0 : ms, ...a); }
