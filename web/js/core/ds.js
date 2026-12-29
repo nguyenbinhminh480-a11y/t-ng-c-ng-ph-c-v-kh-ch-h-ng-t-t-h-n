@@ -1,12 +1,15 @@
 // Cấu trúc dữ liệu thuần hàm: Deque O(1), TopKHeap O(log K), SpacingFilter O(1), JobGraph DAG O(V+E).
 
-/** Hàng đợi hai đầu dùng bộ đệm vòng (lũy thừa của 2): thêm/rút hai đầu O(1). @template T */
+const MIN_DEQUE_CAP = 16;
+
+/** Hàng đợi hai đầu dùng bộ đệm vòng (lũy thừa của 2): thêm/rút hai đầu O(1), tự thu nhỏ khi thưa có độ trễ tránh rung. @template T */
 export class Deque {
-  /** @type {Array<T | undefined>} */ #buf = new Array(16);
+  /** @type {Array<T | undefined>} */ #buf = new Array(MIN_DEQUE_CAP);
   #head = 0;
   #size = 0;
 
   get length() { return this.#size; }
+  get capacity() { return this.#buf.length; }
 
   /** @param {T} item */
   pushBack(item) {
@@ -30,6 +33,7 @@ export class Deque {
     this.#buf[this.#head] = undefined;
     this.#head = (this.#head + 1) & (this.#buf.length - 1);
     this.#size--;
+    this.#maybeShrink();
     return item;
   }
 
@@ -40,6 +44,7 @@ export class Deque {
     const item = this.#buf[tail];
     this.#buf[tail] = undefined;
     this.#size--;
+    this.#maybeShrink();
     return item;
   }
 
@@ -47,7 +52,7 @@ export class Deque {
   peekFront() { return this.#size ? this.#buf[this.#head] : undefined; }
 
   clear() {
-    this.#buf = new Array(16);
+    this.#buf = new Array(MIN_DEQUE_CAP);
     this.#head = 0;
     this.#size = 0;
   }
@@ -72,10 +77,20 @@ export class Deque {
   }
 
   #grow() {
-    const oldCap = this.#buf.length;
-    const mask = oldCap - 1;
+    this.#resize(this.#buf.length * 2);
+  }
+
+  #maybeShrink() {
+    if (this.#buf.length > MIN_DEQUE_CAP && this.#size <= (this.#buf.length >> 2)) {
+      this.#resize(Math.max(MIN_DEQUE_CAP, this.#buf.length >> 1));
+    }
+  }
+
+  /** @param {number} nextCap */
+  #resize(nextCap) {
+    const mask = this.#buf.length - 1;
     /** @type {Array<T | undefined>} */
-    const next = new Array(oldCap * 2);
+    const next = new Array(nextCap);
     for (let i = 0; i < this.#size; i++) {
       next[i] = this.#buf[(this.#head + i) & mask];
     }
@@ -153,14 +168,21 @@ export class TopKHeap {
   }
 }
 
-/** Băm ô không gian bề rộng minGap: mỗi ô giữ tối đa 1 vị trí nên lọc không chồng lấn trong O(1). */
+/** Băm ô không gian bề rộng minGap: mỗi ô giữ tối đa 1 vị trí nên lọc không chồng lấn trong O(1).
+ * Dùng WeakMap cho kho dạng đối tượng (GC tự thu hồi) và Map cho khoá nguyên thuỷ. */
 export class SpacingFilter {
   /** @type {number} */ #gap;
-  /** @type {Map<unknown, Map<string, Map<number, number>>>} */ #groups = new Map();
+  /** @type {WeakMap<object, Map<string, Map<number, number>>>} */ #objGroups = new WeakMap();
+  /** @type {Map<unknown, Map<string, Map<number, number>>>} */ #primGroups = new Map();
 
   /** @param {number} minGap */
   constructor(minGap) {
     this.#gap = minGap > 0 ? minGap : 0;
+  }
+
+  /** @param {unknown} store @returns {boolean} */
+  static #isObjectKey(store) {
+    return (typeof store === 'object' && store !== null) || typeof store === 'function';
   }
 
   /** @param {unknown} store @param {string | undefined} tf @param {number} index */
@@ -168,10 +190,20 @@ export class SpacingFilter {
     if (!Number.isFinite(index)) return false;
     if (!this.#gap) return true;
     const tfKey = tf ?? '';
-    let byTf = this.#groups.get(store);
-    if (!byTf) {
-      byTf = new Map();
-      this.#groups.set(store, byTf);
+    let byTf;
+    if (SpacingFilter.#isObjectKey(store)) {
+      const obj = /** @type {object} */ (store);
+      byTf = this.#objGroups.get(obj);
+      if (!byTf) {
+        byTf = new Map();
+        this.#objGroups.set(obj, byTf);
+      }
+    } else {
+      byTf = this.#primGroups.get(store);
+      if (!byTf) {
+        byTf = new Map();
+        this.#primGroups.set(store, byTf);
+      }
     }
     let buckets = byTf.get(tfKey);
     if (!buckets) {
@@ -185,6 +217,18 @@ export class SpacingFilter {
     }
     buckets.set(cell, index);
     return true;
+  }
+
+  /** Gỡ toàn bộ ô đã giữ của một store cụ thể. @param {unknown} store */
+  unregister(store) {
+    if (SpacingFilter.#isObjectKey(store)) this.#objGroups.delete(/** @type {object} */ (store));
+    else this.#primGroups.delete(store);
+  }
+
+  /** Xoá sạch trạng thái đã giữ. */
+  clear() {
+    this.#objGroups = new WeakMap();
+    this.#primGroups.clear();
   }
 }
 
@@ -215,6 +259,8 @@ export class JobGraph {
     return linked;
   }
 
+  get pendingSize() { return this.#pending.size; }
+
   /** Hỏi partFor theo đúng thứ tự các nút đã được thêm vào root. @param {TJob} root @param {(node: TNode) => TPart | undefined} partFor @returns {Array<{ node: TNode, parts: TPart[] }>} */
   complete(root, partFor) {
     const list = this.#edges.get(root);
@@ -233,5 +279,26 @@ export class JobGraph {
     }
     this.#edges.delete(root);
     return ready;
+  }
+
+  /** Khi một nút gốc hỏng, giải phóng dây chuyền toàn bộ nút phụ thuộc đang chờ trong #pending để tránh rò rỉ bộ nhớ.
+   * @param {TJob} root @returns {TNode[]} danh sách nút phụ thuộc đã bị huỷ */
+  fail(root) {
+    const list = this.#edges.get(root);
+    this.#edges.delete(root);
+    if (!list) return [];
+    /** @type {TNode[]} */
+    const dropped = [];
+    for (const { node } of list) {
+      if (this.#pending.delete(node)) dropped.push(node);
+    }
+    return dropped;
+  }
+
+  /** Huỷ toàn bộ đồ thị phụ thuộc đang treo. */
+  abort() {
+    this.#roots.clear();
+    this.#edges.clear();
+    this.#pending.clear();
   }
 }

@@ -8,7 +8,7 @@ on:
         description: 'URL HTTPS cần kiểm định TLS 1.3 + X25519MLKEM768 + chuỗi CA (để trống dùng URL vừa triển khai)'
         required: false
         default: ''
-permissions: { contents: read }
+permissions: {}
 concurrency: { group: pages, cancel-in-progress: false }
 jobs:
   live: # chủ repo đã bật Pages chưa, và nếu là lượt chạy theo lịch thì trang đang đăng bản nào
@@ -28,17 +28,19 @@ jobs:
           done
   check: # nhánh chính luôn được kiểm, dù có đăng trang hay không. Bản đang đăng thì đã qua kiểm rồi
     needs: live
+    permissions: { contents: read }
     if: github.event_name != 'schedule' || (needs.live.outputs.yes && !needs.live.outputs.ref)
     uses: ./.github/workflows/check.yml
   build: # chạy mã và tải gói từ ngoài, nên không có quyền ghi gì
     needs: [live, check]
+    permissions: { contents: read }
     if: ${{ !cancelled() && needs.live.outputs.yes && (needs.check.result == 'success' || needs.live.outputs.ref) }} # một việc bị bỏ qua thì mọi việc sau nó cũng bị bỏ qua, trừ khi tự hỏi trạng thái như ở đây
     runs-on: ubuntu-latest
     timeout-minutes: 20
     outputs: { version: '${{ steps.s.outputs.version }}' }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with: { ref: '${{ needs.live.outputs.ref || github.sha }}' }
+        with: { ref: '${{ needs.live.outputs.ref || github.sha }}', persist-credentials: false }
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with: { node-version: 24, cache: npm }
       - run: npm ci --ignore-scripts
@@ -52,7 +54,7 @@ jobs:
       - name: Nối nến mới rồi so với sàn (hỏng thì trang tự lấy nến mới khi mở)
         continue-on-error: ${{ github.event_name != 'schedule' }} # vừa đổi mã thì vẫn đăng, với kho đang có. Tới lịch thì chỉ có việc này, nên hỏng là phải đỏ để chủ trang nhận thư
         run: |
-          pip install -r tools/requirements.txt
+          pip install --require-hashes -r tools/requirements.txt
           python3 tools/build.py update && node --test tests/data.test.js && python3 tools/verify.py || { git checkout -- web/data; git clean -fdxq web/data; node tools/assets.mjs candles --force; exit 1; }
       - id: s
         name: Đóng gói sản xuất và đóng dấu bản (esbuild + CSP + mã băm từng tệp)
@@ -81,19 +83,19 @@ jobs:
   after: # xem trang vừa đăng từ ngoài, như trình duyệt của người dùng
     name: kiểm trang đã đăng
     needs: [live, build, deploy]
+    permissions: { contents: read }
     if: ${{ !cancelled() && needs.deploy.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with: { ref: '${{ needs.live.outputs.ref || github.sha }}' }
+        with: { ref: '${{ needs.live.outputs.ref || github.sha }}', persist-credentials: false }
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with: { node-version: 24 }
       - name: Đúng bản vừa dựng, đủ mọi tệp, còn chính sách kết nối, kho nến đọc được
         env: { URL: '${{ needs.deploy.outputs.url }}', VERSION: '${{ needs.build.outputs.version }}' }
         run: node tools/after.mjs "$URL" "$VERSION"
       - name: Kiểm định TLS 1.3, X25519MLKEM768 và chuỗi CA sau triển khai
-        continue-on-error: ${{ vars.TLS_STRICT_DEPLOY != 'true' }}
         env:
           TLS_TARGET: ${{ inputs.tls_target || vars.PRODUCTION_URL || needs.deploy.outputs.url }}
         run: |

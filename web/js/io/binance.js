@@ -77,7 +77,7 @@ const number = raw => {
 };
 /** Đổi chuỗi thập phân sang số nguyên 10^-digits không qua nhân float (tránh 1.005 * 100 === 100.49999999999999).
  * @param {unknown} raw @param {number} digits */
-function scaled(raw, digits) {
+export function scaled(raw, digits) {
   let text;
   if (typeof raw === 'string') text = raw;
   else if (typeof raw === 'number' && Number.isFinite(raw) && raw >= 0 && !/e/i.test(String(raw))) text = String(raw);

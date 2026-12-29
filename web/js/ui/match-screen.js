@@ -1,5 +1,6 @@
 // Màn hình chính: ghép nguồn mẫu (trực tiếp hoặc ảnh), phạm vi tìm, bộ điều phối lượt tìm và danh sách kết quả.
 import { UserError } from '../core/candles.js';
+import { clearScratchCaches } from '../core/match.js';
 import { DISPOSE, Scope as LifeScope } from '../core/scope.js';
 import { Feeds, Live } from '../service/live.js';
 import { Pool } from '../service/pool.js';
@@ -99,7 +100,7 @@ export class MatchScreen {
   pause() {
     this.locked = true; ++this.#beatSeq; ++this.#photoLoadSeq;
     clearTimeout(this.#calmTimer); this.#calmTimer = undefined;
-    closePopovers(); clear(); this.finder.forget(); this.photo.clear?.();
+    closePopovers(); clear(); this.finder.forget(); this.photo.clear?.(); clearScratchCaches();
   }
 
   resume() {

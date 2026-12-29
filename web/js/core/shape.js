@@ -1,6 +1,6 @@
 // Dáng của từng cây nến trong một đoạn: thân đặc, doji, nhấn chìm, nằm trong, búa, sao băng.
 // Mọi phép so dùng phép nhân nguyên (không làm tròn) theo biên độ trung bình của chính đoạn đó.
-import { OHLC } from './candles.js';
+import { OHLC, assertSlice } from './candles.js';
 
 const { OPEN, HIGH, LOW, CLOSE, STRIDE } = OHLC;
 export const TINY = 1;
@@ -77,6 +77,7 @@ function lookCandle(px, j, len, rangeSum, isFirst, mask = ~0) {
 /** Tổng biên độ (cao - thấp) của n nến tính từ chỉ số i.
  * @param {PriceSeries} px @param {number} i @param {number} n @returns {number} */
 function sumRanges(px, i, n) {
+  assertSlice(px, STRIDE * i, STRIDE * n);
   let total = 0;
   for (let j = STRIDE * i, end = j + STRIDE * n; j < end; j += STRIDE) {
     total += /** @type {number} */ (px[j + HIGH]) - /** @type {number} */ (px[j + LOW]);

@@ -7,7 +7,9 @@
 // @reflex Đối chiếu đủ 8 byte đầu SHA-256 từng tệp với MANIFEST | Canh: tests/publish.test.js
 // Không đụng tới nến (io/blocks.js lo) và không đụng tới sàn. tools/stamp.mjs điền lúc đăng: FILES là đường dẫn -> mã băm của nội dung,
 // CSP là chính sách kết nối của trang.
+/*! @inject:manifest:start */
 const FILES = {}, CSP = '';
+/*! @inject:manifest:end */
 /** @type {ServiceWorkerGlobalScope} */
 const sw = /** @type {ServiceWorkerGlobalScope} */ (/** @type {unknown} */ (self));
 /** @type {Record<string, string>} */

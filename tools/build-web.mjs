@@ -11,13 +11,15 @@ import path from 'node:path';
 import { brotliCompressSync, constants as zlibConstants, gzipSync } from 'node:zlib';
 import * as esbuild from 'esbuild';
 import { validateAuthHexPair } from './make-auth.mjs';
-import { stamp } from './stamp.mjs';
+import { parseCssAssets, parseHtmlAssets, scanJsSecurity } from './sast.mjs';
+import { SW_ANCHOR_END, SW_ANCHOR_START, stamp } from './stamp.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const WEB_DIR = path.join(ROOT, 'web');
 const AUTH_CORE_FILE = path.join(WEB_DIR, 'js/core/auth.js');
 const DEFAULT_OUT = path.join(ROOT, 'dist');
-const SW_MARKER = "const FILES = {}, CSP = '';";
+const SW_DEFAULT_STMT = "const FILES = {}, CSP = '';";
+const SW_DEFAULT_BLOCK = `${SW_ANCHOR_START}\n${SW_DEFAULT_STMT}\n${SW_ANCHOR_END}`;
 
 export const BUILD_TARGET = /** @type {const} */ (['es2024', 'chrome120', 'safari17.4', 'firefox128']);
 const CSS_TARGET = /** @type {const} */ (['chrome120', 'safari17.4', 'firefox128']);
@@ -25,9 +27,6 @@ const TSCONFIG_RAW = Object.freeze({ compilerOptions: { target: 'ES2024', useDef
 const LAZY_ONLY_PATTERN = /(?:^|\/)(?:core\/reader\/|ui\/(?:photo|editor))/;
 const WORKER_UI_PATTERN = /(?:^|\/)web\/js\/ui\//;
 const FORBIDDEN_INPUT_PATTERN = /(?:^|\/)node_modules\/|^node:/;
-const FORBIDDEN_JS_SINK = /\b(?:innerHTML|outerHTML|insertAdjacentHTML|createContextualFragment|document\.writeln?|document\.cookie|XMLHttpRequest|WebSocket|EventSource|sendBeacon|WebTransport|RTCPeerConnection|importScripts)\b|\beval\s*\(|\b(?:new\s+)?Function\s*\(|\bset(?:Timeout|Interval)\s*\(\s*['"`]|javascript:/;
-const WORKER_DOM_SINK = /\b(?:document|window|localStorage|sessionStorage)\b/;
-const FORBIDDEN_CSS_SINK = /\bexpression\s*\(|javascript:|@import\s+(?:url\s*\(\s*)?['"]?https?:/i;
 const ALLOWED_HOSTS = new Set(['data-api.binance.vision', 'www.w3.org']);
 
 /** @param {string} p */
@@ -142,47 +141,54 @@ function collectReachableGraph(metafile, entryKey, includeDynamic = false) {
   return [...visited];
 }
 
-/** Quét an toàn SAST trên toàn bộ tệp JS xuất ra: cấm XSS/eval/mạng bị cấm, cấm rò rỉ sourceMappingURL và chỉ cho phép host trắng.
+/** Quét an toàn SAST mức lexer + gấp hằng chuỗi trên toàn bộ tệp JS xuất ra: cấm XSS/eval/mạng bị cấm, cấm import động ngoài vùng cho phép, cấm rò rỉ sourceMappingURL và chỉ cho phép host trắng.
  * @param {string} outDir @param {string[]} jsFiles */
 async function assertEmittedJsSafety(outDir, jsFiles) {
   await Promise.all(jsFiles.map(async rel => {
     const code = await readFile(path.join(outDir, rel), 'utf8');
-    const sink = code.match(FORBIDDEN_JS_SINK);
-    if (sink) throw new Error(`Tệp sản xuất ${rel} chứa hàm nguy hiểm: ${sink[0]}`);
+    // Chỉ nhánh thử lại photo-sample trong match-screen chunk được dùng import(url.href) cùng gốc
+    const violations = scanJsSecurity(code, {
+      worker: rel === 'js/worker.js',
+      allowDynamicImport: rel.startsWith('js/chunks/match-screen-'),
+      allowedHosts: ALLOWED_HOSTS,
+    });
+    if (violations.length) {
+      throw new Error(`Tệp sản xuất ${rel} vi phạm SAST:\n- ${violations.join('\n- ')}`);
+    }
     if (code.includes('sourceMappingURL=')) {
       throw new Error(`Tệp sản xuất ${rel} rò rỉ liên kết sourceMappingURL nội tuyến`);
-    }
-    for (const match of code.matchAll(/https?:\/\/([\w.-]+)/g)) {
-      const host = match[1];
-      if (!host || !ALLOWED_HOSTS.has(host)) {
-        throw new Error(`Tệp sản xuất ${rel} chứa địa chỉ ngoài danh sách trắng: ${match[0]}`);
-      }
     }
   }));
 }
 
-/** Xác minh gói dist/js/worker.js sau khi đóng gói hoàn toàn không đụng tới DOM/Storage của trang.
+/** Xác minh gói dist/js/worker.js sau khi đóng gói hoàn toàn không đụng tới DOM/Storage của trang (kể cả qua ghép chuỗi/const).
  * @param {string} outDir */
 async function assertEmittedWorkerIsolation(outDir) {
   const code = await readFile(path.join(outDir, 'js/worker.js'), 'utf8');
-  const hit = code.match(WORKER_DOM_SINK);
-  if (hit) {
-    throw new Error(`Gói dist/js/worker.js rò rỉ tham chiếu môi trường trang: ${hit[0]}`);
+  const hits = scanJsSecurity(code, { worker: true, allowedHosts: ALLOWED_HOSTS });
+  if (hits.length) {
+    throw new Error(`Gói dist/js/worker.js rò rỉ tham chiếu môi trường trang: ${hits.join('; ')}`);
   }
 }
 
-/** Xác minh dist/sw.js giữ đúng hợp đồng mốc FILES/CSP trước và sau khi đóng dấu.
+/** Xác minh dist/sw.js giữ đúng cặp điểm neo @inject:manifest:start/end và hợp đồng FILES/CSP trước và sau khi đóng dấu.
  * @param {string} outDir @param {boolean} stamped */
 async function assertEmittedSwContract(outDir, stamped) {
   const sw = await readFile(path.join(outDir, 'sw.js'), 'utf8');
+  const startIdx = sw.indexOf(SW_ANCHOR_START);
+  const endIdx = sw.indexOf(SW_ANCHOR_END);
+  if (startIdx === -1 || endIdx <= startIdx) {
+    throw new Error(`dist/sw.js thiếu cặp điểm neo "${SW_ANCHOR_START}" ... "${SW_ANCHOR_END}"`);
+  }
+  const block = sw.slice(startIdx + SW_ANCHOR_START.length, endIdx).trim();
   if (!stamped) {
-    if (!sw.startsWith(SW_MARKER)) {
-      throw new Error(`dist/sw.js không bắt đầu bằng mốc "${SW_MARKER}" cho tools/stamp.mjs`);
+    if (block !== SW_DEFAULT_STMT) {
+      throw new Error(`dist/sw.js trước khi đóng dấu phải giữ khai báo "${SW_DEFAULT_STMT}" trong khối neo`);
     }
     return;
   }
-  if (sw.includes(SW_MARKER) || !/^const FILES = \{.+\}, CSP = ".+";/.test(sw)) {
-    throw new Error('dist/sw.js đã đóng dấu nhưng thiếu bảng FILES hoặc chuỗi CSP hợp lệ');
+  if (block === SW_DEFAULT_STMT || !/^const FILES = \{.+\}, CSP = ".+";$/.test(block)) {
+    throw new Error('dist/sw.js đã đóng dấu nhưng thiếu bảng FILES hoặc chuỗi CSP hợp lệ trong khối neo');
   }
 }
 
@@ -212,49 +218,50 @@ async function assertEmittedManifestSafety(outDir, fileSet) {
   }
 }
 
-/** Quét an toàn SAST cho dist/index.html: cấm inline script/handler và xác minh mọi tài nguyên/preload đều tồn tại trong dist/.
+/** Quét an toàn SAST cho dist/index.html (bỏ qua chú thích <!-- -->, hỗ trợ nháy đơn/kép/không nháy): cấm inline script/handler và xác minh mọi tài nguyên/preload đều tồn tại trong dist/.
  * @param {string} outDir @param {string} html @param {Set<string>} fileSet */
 function assertEmittedHtmlSafety(outDir, html, fileSet) {
-  if (/<script(?![^>]*\bsrc=)[^>]*>/i.test(html)) {
+  const parsed = parseHtmlAssets(html);
+  if (parsed.inlineScript) {
     throw new Error('dist/index.html chứa thẻ <script> nội tuyến không có src');
   }
-  if (/\son[a-z]+\s*=/i.test(html)) {
-    throw new Error('dist/index.html chứa thuộc tính sự kiện nội tuyến on*=');
+  if (parsed.inlineHandler) {
+    throw new Error(`dist/index.html chứa thuộc tính sự kiện nội tuyến ${parsed.inlineHandler}=`);
   }
-  if (/javascript:/i.test(html)) {
+  if (parsed.hasJavascriptUrl) {
     throw new Error('dist/index.html chứa liên kết javascript:');
   }
-  for (const [, ref] of html.matchAll(/(?:src|href)="(?!data:|#|https?:)([^"]+)"/g)) {
-    const clean = (ref ?? '').split(/[?#]/)[0] ?? '';
+  for (const ref of parsed.refs) {
+    const clean = ref.split(/[?#]/)[0] ?? '';
     if (!clean || clean.startsWith('/') || !fileSet.has(clean)) {
       throw new Error(`dist/index.html tham chiếu tệp không tồn tại trong ${outDir}: ${ref}`);
     }
   }
-  const nextList = html.match(/data-next="([^"]*)"/)?.[1]?.split(' ').filter(Boolean) ?? [];
-  for (const item of nextList) {
+  for (const item of parsed.dataNext) {
     if (!fileSet.has(`js/${item}.js`)) {
       throw new Error(`dist/index.html data-next trỏ tới tệp không tồn tại: js/${item}.js`);
     }
   }
-  const photoAttr = html.match(/data-photo="([^"]+)"/)?.[1] ?? '';
-  const photoRel = path.posix.normalize(path.posix.join('js', photoAttr));
-  if (!photoAttr || !fileSet.has(photoRel)) {
+  const photoRel = parsed.dataPhoto ? path.posix.normalize(path.posix.join('js', parsed.dataPhoto)) : '';
+  if (!parsed.dataPhoto || !fileSet.has(photoRel)) {
     throw new Error(`dist/index.html data-photo trỏ tới tệp không tồn tại: ${photoRel}`);
   }
 }
 
-/** Quét an toàn SAST cho dist/style.css: cấm expression/javascript/@import ngoài, rò rỉ sourceMappingURL và kiểm tra url() có thật.
+/** Quét an toàn SAST cho dist/style.css (bỏ qua chú thích /* ... * /, hỗ trợ mọi kiểu nháy url()): cấm expression/javascript/@import ngoài, rò rỉ sourceMappingURL và kiểm tra url() có thật.
  * @param {string} outDir @param {Set<string>} fileSet */
 async function assertEmittedCssSafety(outDir, fileSet) {
   const css = await readFile(path.join(outDir, 'style.css'), 'utf8');
-  const sink = css.match(FORBIDDEN_CSS_SINK);
-  if (sink) throw new Error(`dist/style.css chứa quy tắc nguy hiểm: ${sink[0]}`);
   if (css.includes('sourceMappingURL=')) {
     throw new Error('dist/style.css rò rỉ liên kết sourceMappingURL nội tuyến');
   }
-  for (const [, raw] of css.matchAll(/url\(([^)]+)\)/g)) {
-    const clean = (raw ?? '').trim().replaceAll(/^['"]|['"]$/g, '').split(/[?#]/)[0] ?? '';
-    if (!clean || clean.startsWith('data:')) continue;
+  const parsed = parseCssAssets(css);
+  if (parsed.violations.length) {
+    throw new Error(`dist/style.css vi phạm SAST: ${parsed.violations.join('; ')}`);
+  }
+  for (const raw of parsed.urls) {
+    const clean = raw.split(/[?#]/)[0] ?? '';
+    if (!clean) continue;
     if (clean.startsWith('/') || !fileSet.has(clean)) {
       throw new Error(`dist/style.css tham chiếu tài nguyên không tồn tại: ${clean}`);
     }
@@ -506,10 +513,12 @@ export async function buildWeb(options = {}) {
     readFile(path.join(WEB_DIR, 'sw.js'), 'utf8'),
     readFile(path.join(WEB_DIR, 'index.html'), 'utf8'),
   ]);
-  if (swSource.split(SW_MARKER).length !== 2) {
-    throw new Error(`web/sw.js phải có đúng một mốc "${SW_MARKER}"`);
+  const startIdx = swSource.indexOf(SW_ANCHOR_START);
+  const endIdx = swSource.indexOf(SW_ANCHOR_END);
+  if (swSource.split(SW_ANCHOR_START).length !== 2 || swSource.split(SW_ANCHOR_END).length !== 2 || endIdx <= startIdx) {
+    throw new Error(`web/sw.js phải có đúng một cặp điểm neo "${SW_ANCHOR_START}" ... "${SW_ANCHOR_END}"`);
   }
-  const swBody = swSource.replace(SW_MARKER, '');
+  const swBody = swSource.slice(0, startIdx) + swSource.slice(endIdx + SW_ANCHOR_END.length);
 
   // Chạy song song toàn bộ 5 mục đóng gói độc lập và chép tài nguyên tĩnh
   const [mainResult, workerResult, , , cssResult] = await Promise.all([
@@ -536,12 +545,12 @@ export async function buildWeb(options = {}) {
       outfile: path.join(outDir, 'js/guard.js'),
       format: 'iife',
     }),
-    // 4. Service worker: nén tối đa nhưng giữ nguyên mốc khai báo FILES/CSP cho tools/stamp.mjs
+    // 4. Service worker: nén tối đa nhưng giữ nguyên cặp điểm neo @inject:manifest cho tools/stamp.mjs
     buildJs('sw', {
       stdin: { contents: swBody, resolveDir: WEB_DIR, sourcefile: 'sw.js', loader: 'js' },
       outfile: path.join(outDir, 'sw.js'),
       format: 'iife',
-      banner: { js: SW_MARKER },
+      banner: { js: SW_DEFAULT_BLOCK },
     }),
     // 5. CSS nén gọn UTF-8 kèm source map tách rời
     esbuild.build({

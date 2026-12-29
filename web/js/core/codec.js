@@ -8,7 +8,8 @@
 import { MOST, UserError, sane } from './candles.js';
 const clz = Math.clz32;
 export const HEAD = 6, SLOTS = 1024, LOW = 32768, LEVELS = 120, CAP = 2 ** 22 - 1, GROUPS = 5;
-const MAX_CANDLES = 1 << 22; // chặn header giả đặt n hàng tỉ gây tràn RAM trước khi giải mã
+const MAX_CANDLES = 1 << 22; // trần khung header thô ở check() (giữ tương thích bài kiểm bom entropy ở tests/kernel.test.js)
+export const MAX_DECODE_CANDLES = 1 << 19; // trần thực tế khi giải mã 1 khối (524.288 > 262.144 + 600), chặn bom cấp phát RAM lớn
 /** @returns {never} */
 const bad = () => { throw new UserError('Tệp nến bị hỏng'); };
 /** @param {number} v */
@@ -75,7 +76,7 @@ export function decode(buf, hash) { const words = check(buf, hash); if (!words) 
 /** @param {I32} words @returns {CodecHeader} */
 export function header(words) {
   const n = words[2] ?? 0, first = words[3] ?? 0, state = words[4] ?? 0, bits = words[5] ?? 0;
-  if (!(n > 0 && n <= MAX_CANDLES && first >= 1 && first <= MOST && state >= LOW && bits >= 0 && HEAD + loose(bits) < words.length)) bad();
+  if (!(n > 0 && n <= MAX_DECODE_CANDLES && first >= 1 && first <= MOST && state >= LOW && bits >= 0 && HEAD + loose(bits) < words.length)) bad();
   const { buffer, byteLength: size } = words, at = words.byteOffset + 4 * HEAD, R = new Uint32Array(buffer, at, loose(bits)), W = new Uint16Array(buffer, at + 4 * R.length, size / 2 - 2 * (HEAD + R.length));
   const S = Int32Array.of(state, 0, 0);
 
@@ -153,9 +154,33 @@ export function header(words) {
   return { n, first, bits, R, W, T, map, steps, runs, live, S };
 }
 
+/** Số bit lỏng tối thiểu cho mỗi nến ở nhóm bảng g (để chặn bom giải nén trước khi cấp phát TypedArray).
+ * @param {I32} T @param {I32} map @param {U8} L @param {number} fromG @param {number} toG */
+function minBitsFor(T, map, L, fromG, toG) {
+  let least = 32;
+  for (let i = fromG * LEVELS; i < toG * LEVELS; i++) {
+    const baseAt = map[i] ?? -1;
+    if (baseAt < 0) continue;
+    for (let s = 0; s < SLOTS; s++) {
+      const b = L[(T[baseAt + s] ?? 0) & 255] ?? 0;
+      if (b < least) least = b;
+      if (least === 0) return 0;
+    }
+  }
+  return least === 32 ? 0 : least;
+}
+
 /** @param {I32} words */
 export function unpack(words) {
-  const file = header(words), { n, bits, R, W, T, map, steps, live, S } = file, room = new Int32Array(live), body = new Int32Array(live), up = new Int32Array(live);
+  const file = header(words), { n, bits, R, W, T, map, steps, live, S } = file;
+  if (live > 0) {
+    const minNeed = minBitsFor(T, map, ONE[1], 0, 1)
+      + minBitsFor(T, map, SIGN[1], 1, 2)
+      + minBitsFor(T, map, PAIR[1], 2, 3)
+      + minBitsFor(T, map, PAIR[1], 3, 5);
+    if (live * minNeed > bits - (S[2] ?? 0)) bad();
+  }
+  const room = new Int32Array(live), body = new Int32Array(live), up = new Int32Array(live);
   /** @param {number} g */
   const group = g => map.subarray(g * LEVELS);
   ranges(T, ONE[0], ONE[1], group(0), W, R, S, room, bits);
@@ -221,6 +246,7 @@ const gaps = (T, V, L, map, W, R, S, body, up, down, from, to, open, unit, px, E
   const lim = Math.floor(MOST / unit);
   let x = S[0] ?? 0, p = S[1] ?? 0, at = S[2] ?? 0, mean = E[0], edge = E[1], close = open;
   for (let i = from, j = 4 * from; i < to; i++, j += 4) {
+    if (mean < 0) bad();
     const k = 29 - clz(mean | 4), e = T[(map[(k << 2) + (mean >> k) + Math.imul(edge & 1, LEVELS)] ?? 0) + (x & 1023)] ?? 0;
     x = Math.imul(e >>> 20, x >>> 10) + (e >>> 8 & 4095) | 0; const z = x - 32768 >> 31; x = x << (z & 16) | (W[p] ?? 0) & z; p = p - z | 0;
     const v = V[e & 255] ?? 0, l = L[e & 255] ?? 0, w = at >>> 5, a = v >> 1, g = a + (((R[w] ?? 0) >>> at | (R[w + 1] ?? 0) << 1 << ~at) & (1 << l) - 1) | 0; at += l;

@@ -242,6 +242,15 @@
         "import/no-nodejs-modules": "error",
         "import/no-absolute-path": "error",
         "import/no-default-export": "error",
+        "no-restricted-globals": [
+          "error",
+          { "name": "XMLHttpRequest", "message": "Cấm XMLHttpRequest; chỉ dùng fetch tới Binance/chính trang." },
+          { "name": "WebSocket", "message": "Cấm WebSocket (Luật 1)." },
+          { "name": "EventSource", "message": "Cấm EventSource (Luật 1)." },
+          { "name": "WebTransport", "message": "Cấm WebTransport (Luật 1)." },
+          { "name": "RTCPeerConnection", "message": "Cấm RTCPeerConnection (Luật 1)." },
+          { "name": "importScripts", "message": "Cấm importScripts." }
+        ],
         "no-restricted-properties": [
           "error",
           { "property": "innerHTML", "message": "Cấm XSS sink innerHTML; hãy dùng h()/put() trong web/js/ui/dom.js." },
@@ -249,7 +258,8 @@
           { "property": "insertAdjacentHTML", "message": "Cấm XSS sink insertAdjacentHTML; hãy dùng h()/put() trong web/js/ui/dom.js." },
           { "object": "document", "property": "write", "message": "Cấm document.write." },
           { "object": "document", "property": "writeln", "message": "Cấm document.writeln." },
-          { "property": "createContextualFragment", "message": "Cấm createContextualFragment." }
+          { "property": "createContextualFragment", "message": "Cấm createContextualFragment." },
+          { "object": "navigator", "property": "sendBeacon", "message": "Cấm navigator.sendBeacon (Luật 1)." }
         ]
       }
     },

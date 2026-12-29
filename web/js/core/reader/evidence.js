@@ -179,6 +179,7 @@ export class Evidence {
    * @param {1 | 2} k @param {number} at @param {readonly number[]} spine @param {readonly number[]} sides @param {number} pale @returns {number} điểm của râu */
   #over(k, at, spine, sides, pale) {
     const { u, l2 } = this.paint.wick[k];
+    if (!spine.length || !sides.length || !(l2 > 0) || !(pale < 0.98)) return 0;
     /** @param {number | undefined} x */
     const ink = x => dot(this.paint.diff(at + /** @type {number} */ (x)), u);
     return sure((Math.max(...spine.map(ink)) - (ink(sides[0]) + ink(sides[sides.length - 1])) / 2) / (l2 * (1 - pale)));

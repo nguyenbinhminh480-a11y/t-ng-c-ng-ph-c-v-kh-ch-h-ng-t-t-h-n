@@ -5,7 +5,7 @@
 // @reflex Đảm bảo chặn trên luôn >= điểm thật | Canh: tests/context.test.js
 // @scar SCAR-SCORE-03 | Đau: mẫu 1–5 nến kịch trần 99.9% vô ích | Bẫy: bỏ 13 tín hiệu
 // @reflex Giữ đủ hình dáng + 13 tín hiệu bối cảnh | Canh: tests/context.test.js
-import { OHLC } from './candles.js';
+import { OHLC, assertSlice } from './candles.js';
 import { aim, misses } from './context.js';
 import { banned, bodies, clashes, looks } from './shape.js';
 
@@ -93,11 +93,12 @@ export function prepare(px, meta = null, facts = null) {
 
 /** @param {PreparedQuery} q @param {PriceSeries} px @param {number} i */
 function fit({ n, amp, rel }, px, i) {
+  assertSlice(px, STRIDE * i, STRIDE * n);
   let range = 0;
   let mid = 0;
   for (let j = STRIDE * i, e = j + STRIDE * n; j < e; j += STRIDE) {
-    const h = px[j + HIGH] ?? 0;
-    const l = px[j + LOW] ?? 0;
+    const h = /** @type {number} */ (px[j + HIGH]);
+    const l = /** @type {number} */ (px[j + LOW]);
     range += h - l;
     mid += (h + l) / 2;
   }
@@ -112,8 +113,9 @@ function fit({ n, amp, rel }, px, i) {
   }
   if (rel && i > 0) {
     const from = Math.max(0, i - CTX_LEN);
+    assertSlice(px, STRIDE * from, STRIDE * (i - from));
     let near = 0;
-    for (let k = from; k < i; k++) near += (px[STRIDE * k + HIGH] ?? 0) - (px[STRIDE * k + LOW] ?? 0);
+    for (let k = from; k < i; k++) near += /** @type {number} */ (px[STRIDE * k + HIGH]) - /** @type {number} */ (px[STRIDE * k + LOW]);
     if (!(near > 0)) return 0;
     around = like(range / n / (near / (i - from)), rel);
   }
@@ -148,15 +150,16 @@ function form(q, px, i, cut) {
   const { n, path, shape, geo, ban, weight } = q;
   const m = STRIDE * n;
   const base = STRIDE * i;
-  const x0 = px[base] ?? 0;
+  assertSlice(px, base, m);
+  const x0 = /** @type {number} */ (px[base]);
   let s = 0;
   let ss = 0;
   let d = 0;
   for (let j = 0; j < m; j++) {
-    const v = (px[base + j] ?? 0) - x0;
+    const v = /** @type {number} */ (px[base + j]) - x0;
     s += v;
     ss += v * v;
-    d += (path[j] ?? 0) * v;
+    d += /** @type {number} */ (path[j]) * v;
   }
   const spread = ss - s * s / m;
   if (!(spread > 0) || !Number.isFinite(spread)) return -Infinity;
@@ -164,12 +167,12 @@ function form(q, px, i, cut) {
   let e = 0;
   let ee = 0;
   for (let j = base, k = 0; k < 3 * n; j += STRIDE, k += 3) {
-    const o = px[j + OPEN] ?? 0;
-    const c = px[j + CLOSE] ?? 0;
+    const o = /** @type {number} */ (px[j + OPEN]);
+    const c = /** @type {number} */ (px[j + CLOSE]);
     const body = c - o;
-    const up = (px[j + HIGH] ?? 0) - (body > 0 ? c : o);
-    const down = (body > 0 ? o : c) - (px[j + LOW] ?? 0);
-    e += (shape[k] ?? 0) * body + (shape[k + 1] ?? 0) * up + (shape[k + 2] ?? 0) * down;
+    const up = /** @type {number} */ (px[j + HIGH]) - (body > 0 ? c : o);
+    const down = (body > 0 ? o : c) - /** @type {number} */ (px[j + LOW]);
+    e += /** @type {number} */ (shape[k]) * body + /** @type {number} */ (shape[k + 1]) * up + /** @type {number} */ (shape[k + 2]) * down;
     ee += body * body + up * up + down * down;
   }
   const line = d / Math.sqrt(spread);
@@ -178,9 +181,9 @@ function form(q, px, i, cut) {
   let sum = 0.5 * line + 0.5 * shapeScore;
   if (geo) {
     const o = x0;
-    const h = px[base + HIGH] ?? 0;
-    const l = px[base + LOW] ?? 0;
-    const c = px[base + CLOSE] ?? 0;
+    const h = /** @type {number} */ (px[base + HIGH]);
+    const l = /** @type {number} */ (px[base + LOW]);
+    const c = /** @type {number} */ (px[base + CLOSE]);
     const top = o > c ? o : c;
     const bot = o > c ? c : o;
     const r = h - l;

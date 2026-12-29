@@ -38,7 +38,7 @@ test('lịch hằng ngày làm mới nến trên đúng bản đang đăng, nên
   assert.deepEqual(play('schedule', { live: on, check: red }), { ...all('skipped'), check: 'failure' });
   assert.deepEqual(play('schedule', {}), all('skipped'), 'chưa bật Pages thì tới lịch cũng không làm gì');
   assert.deepEqual(play('schedule', { live: { outputs: { yes: '1', ref: sha } }, build: red }), { live: 'success', check: 'skipped', build: 'failure', deploy: 'skipped', after: 'skipped' }, 'nối nến hỏng thì trang giữ nguyên');
-  for (const { name, body } of jobs) for (const [step] of body.matchAll(/uses: actions\/checkout@.*(?:\n {8}.*)*/g)) assert.match(step, /with: \{ ref: '\$\{\{ needs\.live\.outputs\.ref \|\| github\.sha \}\}' \}/, `${name}: phải lấy đúng bản đang đăng`);
+  for (const { name, body } of jobs) for (const [step] of body.matchAll(/uses: actions\/checkout@.*(?:\n {8}.*)*/g)) assert.match(step, /with: \{ ref: '\$\{\{ needs\.live\.outputs\.ref \|\| github\.sha \}\}', persist-credentials: false \}/, `${name}: phải lấy đúng bản đang đăng và tắt persist-credentials`);
 });
 
 test('nối nến hỏng: tới lịch thì lượt chạy phải đỏ để chủ trang nhận thư, còn vừa đổi mã thì vẫn đăng mã mới với kho đang có', () => {

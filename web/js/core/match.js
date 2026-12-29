@@ -5,9 +5,9 @@
 // @reflex Chỉ gửi đoạn biên thực sự có thể đổi hạng | Canh: tests/match.test.js
 // @scar SCAR-MATCH-03 | Đau: ôm 39 MB nến kèm kết quả thừa | Bẫy: giữ nến cho mọi ứng viên
 // @reflex Chỉ giữ nến cho đoạn còn cơ hội lọt top | Canh: tests/match.test.js
-import { OHLC } from './candles.js';
+import { OHLC, assertSlice } from './candles.js';
 import { SpacingFilter, TopKHeap } from './ds.js';
-import { plan, sizeFor } from './fft.js';
+import { clearFftPlans, plan, sizeFor } from './fft.js';
 import { score, share } from './score.js';
 
 const { OPEN, HIGH, LOW, CLOSE, STRIDE } = OHLC;
@@ -32,16 +32,54 @@ function createRoom(size) {
   return { Or, Hi, Lr, Ci, Tr, Ti, Zr, Zi, SUM, SQ, EN, RANGE, QUIET: new Int32Array(size + 1), BODY: new Float64Array(size) };
 }
 
-/** @type {Map<number, ScratchRoom>} */
+/** Ngân sách RAM tối đa cho bộ đệm nháp FFT (16 MiB). */
+export const MAX_ROOM_BYTES = 16 * 1024 * 1024;
+/** @type {Map<number, { room: ScratchRoom, bytes: number }>} */
 const rooms = new Map();
+let roomBytes = 0;
+
+/** @param {ScratchRoom} r */
+const bytesOfRoom = r => (
+  r.Or.byteLength + r.Hi.byteLength + r.Lr.byteLength + r.Ci.byteLength
+  + r.Tr.byteLength + r.Ti.byteLength + r.Zr.byteLength + r.Zi.byteLength
+  + r.SUM.byteLength + r.SQ.byteLength + r.EN.byteLength + r.RANGE.byteLength
+  + r.QUIET.byteLength + r.BODY.byteLength
+);
+
+/** Giải phóng toàn bộ bộ đệm nháp FFT và kế hoạch FFT (gọi khi khoá phiên hoặc worker nhàn rỗi). */
+export function clearScratchCaches() {
+  rooms.clear();
+  roomBytes = 0;
+  clearFftPlans();
+}
+
+/** Dung lượng byte hiện giữ bởi bộ đệm nháp rooms. */
+export function scratchCacheBytes() {
+  return roomBytes;
+}
+
 /** @param {number} size */
 const roomOf = size => {
-  let r = rooms.get(size);
-  if (!r) {
-    r = createRoom(size);
-    rooms.set(size, r);
+  const hit = rooms.get(size);
+  if (hit) {
+    rooms.delete(size);
+    rooms.set(size, hit);
+    return hit.room;
   }
-  return r;
+  const room = createRoom(size);
+  const bytes = bytesOfRoom(room);
+  if (bytes <= MAX_ROOM_BYTES) {
+    while (roomBytes + bytes > MAX_ROOM_BYTES && rooms.size > 0) {
+      const oldestKey = rooms.keys().next().value;
+      if (oldestKey === undefined) break;
+      const oldest = rooms.get(oldestKey);
+      rooms.delete(oldestKey);
+      if (oldest) roomBytes -= oldest.bytes;
+    }
+    rooms.set(size, { room, bytes });
+    roomBytes += bytes;
+  }
+  return room;
 };
 
 /** Phổ của từng mẫu: quét khối nào cũng cần, mà cả lượt tìm chỉ có một mẫu. @type {WeakMap<PreparedQuery, MixedSpectrum>} */
@@ -83,12 +121,14 @@ function spectrum(q, { size, forward }) {
 
 /** @param {CandleBlock} block @param {number} from @param {number} len @param {ScratchRoom} R */
 function fill({ px, idle }, from, len, { Or, Hi, Lr, Ci, Tr, Ti, SUM, SQ, EN, RANGE, QUIET, BODY }) {
-  const ref = px[STRIDE * from] ?? 0;
+  assertSlice(px, STRIDE * from, STRIDE * len);
+  assertSlice(idle, from, len);
+  const ref = len > 0 ? /** @type {number} */ (px[STRIDE * from]) : 0;
   for (let k = 0, j = STRIDE * from; k < len; k++, j += STRIDE) {
-    const o = (px[j + OPEN] ?? 0) - ref;
-    const h = (px[j + HIGH] ?? 0) - ref;
-    const l = (px[j + LOW] ?? 0) - ref;
-    const c = (px[j + CLOSE] ?? 0) - ref;
+    const o = /** @type {number} */ (px[j + OPEN]) - ref;
+    const h = /** @type {number} */ (px[j + HIGH]) - ref;
+    const l = /** @type {number} */ (px[j + LOW]) - ref;
+    const c = /** @type {number} */ (px[j + CLOSE]) - ref;
     const top = o > c ? o : c;
     const body = c - o;
     const up = h - top;
@@ -99,11 +139,11 @@ function fill({ px, idle }, from, len, { Or, Hi, Lr, Ci, Tr, Ti, SUM, SQ, EN, RA
     Ci[k] = c;
     Tr[k] = top;
     BODY[k] = body;
-    SUM[k + 1] = (SUM[k] ?? 0) + (o + h + l + c);
-    SQ[k + 1] = (SQ[k] ?? 0) + (o * o + h * h + l * l + c * c);
-    EN[k + 1] = (EN[k] ?? 0) + (body * body + up * up + down * down);
-    RANGE[k + 1] = (RANGE[k] ?? 0) + (h - l);
-    QUIET[k + 1] = (QUIET[k] ?? 0) + (idle[from + k] ?? 0);
+    SUM[k + 1] = /** @type {number} */ (SUM[k]) + (o + h + l + c);
+    SQ[k + 1] = /** @type {number} */ (SQ[k]) + (o * o + h * h + l * l + c * c);
+    EN[k + 1] = /** @type {number} */ (EN[k]) + (body * body + up * up + down * down);
+    RANGE[k + 1] = /** @type {number} */ (RANGE[k]) + (h - l);
+    QUIET[k + 1] = /** @type {number} */ (QUIET[k]) + /** @type {number} */ (idle[from + k]);
   }
   for (const a of [Or, Hi, Lr, Ci, Tr]) a.fill(0, len);
   Ti.fill(0);
@@ -298,14 +338,17 @@ export function scan(q, block, starts, keep = 40, floor = 0, edges, begin = 0, o
 /** @param {{ px: PriceSeries, n: number }} block @param {number} starts @param {number} ahead @returns {[number, number]} */
 export function rises({ px, n }, starts, ahead) {
   if (!Number.isInteger(ahead) || ahead <= 0) return [0, 0];
+  const count = Math.min(starts, n - ahead);
+  if (count <= 0) return [0, 0];
+  assertSlice(px, 0, STRIDE * (count + ahead));
   let up = 0;
   let down = 0;
-  const end = STRIDE * Math.min(starts, n - ahead);
+  const end = STRIDE * count;
   for (let a = CLOSE, b = CLOSE + STRIDE * ahead; a < end; a += STRIDE, b += STRIDE) {
-    // Giá dưới 2^30 nên hiệu nằm gọn trong 32 bit: đếm bằng bit dấu, khỏi rẽ nhánh.
-    const move = (px[b] ?? 0) - (px[a] ?? 0);
-    up += -move >>> 31;
-    down += move >>> 31;
+    // So sánh đại số trực tiếp để đúng cả với số thực (0 < move < 1) lẫn biên vượt 32 bit.
+    const move = /** @type {number} */ (px[b]) - /** @type {number} */ (px[a]);
+    if (move > 0) up++;
+    else if (move < 0) down++;
   }
   return [up, down];
 }

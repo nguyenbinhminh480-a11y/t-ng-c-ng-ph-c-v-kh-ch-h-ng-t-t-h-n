@@ -44,7 +44,7 @@ export function ink(names) {
     const raw = missing.map(n => root.getPropertyValue(n).trim() || pal[n] || '');
     if (raw.every(v => PLAIN.test(v))) {
       for (let i = 0; i < missing.length; i++) inkCache.set(/** @type {string} */ (missing[i]), /** @type {string} */ (raw[i]));
-    } else {
+    } else if (document.body) {
       const probes = missing.map((n, i) => {
         if (PLAIN.test(raw[i] ?? '')) return null;
         const node = document.createElement('i');
@@ -60,6 +60,11 @@ export function ink(names) {
         inkCache.set(name, resolved);
       }
       for (const node of live) node.remove();
+    } else {
+      for (let i = 0; i < missing.length; i++) {
+        const name = /** @type {string} */ (missing[i]);
+        inkCache.set(name, raw[i] || pal[name] || '#f5f5f7');
+      }
     }
   }
   return names.map(n => inkCache.get(n) ?? '#f5f5f7');

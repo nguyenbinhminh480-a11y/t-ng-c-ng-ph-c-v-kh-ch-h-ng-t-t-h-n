@@ -1,0 +1,39 @@
+# Bảo vệ các tệp chân lý, chốt chặn bất biến, chuỗi công cụ và cấu hình cả 4 AI Agent.
+# Mọi thay đổi trên những đường dẫn này yêu cầu chủ sở hữu phê duyệt tường minh.
+
+# 1. Nguồn ngữ cảnh 1 lõi & lớp vỏ đồng bộ cho cả 4 AI Agent (Claude Code, Cursor, Codex CLI, Antigravity)
+/AGENTS.md @nguyenbinhminh480-a11y
+**/AGENTS.md @nguyenbinhminh480-a11y
+/CLAUDE.md @nguyenbinhminh480-a11y
+/GEMINI.md @nguyenbinhminh480-a11y
+/.claude/ @nguyenbinhminh480-a11y
+/.cursor/ @nguyenbinhminh480-a11y
+/.codex/ @nguyenbinhminh480-a11y
+/.agent/ @nguyenbinhminh480-a11y
+/.agents/ @nguyenbinhminh480-a11y
+/tools/sync-agents.mjs @nguyenbinhminh480-a11y
+
+# 2. Chốt chặn bất biến, lời giải chuẩn và mốc định lượng (Luật 3 & Luật 6)
+/tests/moc.json @nguyenbinhminh480-a11y
+/tests/oracle.js @nguyenbinhminh480-a11y
+/tests/rules.test.js @nguyenbinhminh480-a11y
+/tests/toolchain.test.js @nguyenbinhminh480-a11y
+/docs/bao-mat.md @nguyenbinhminh480-a11y
+/docs/bai-hoc/ @nguyenbinhminh480-a11y
+
+# 3. Chuỗi cung ứng, kiểm kiểu, linter, SAST, hook và quy trình CI
+/.github/ @nguyenbinhminh480-a11y
+/.githooks/ @nguyenbinhminh480-a11y
+/.oxlintrc.json @nguyenbinhminh480-a11y
+/ruff.toml @nguyenbinhminh480-a11y
+/tsconfig*.json @nguyenbinhminh480-a11y
+/package.json @nguyenbinhminh480-a11y
+/package-lock.json @nguyenbinhminh480-a11y
+/tools/sast.mjs @nguyenbinhminh480-a11y
+/tools/build-web.mjs @nguyenbinhminh480-a11y
+/tools/check.mjs @nguyenbinhminh480-a11y
+/tools/hooks/ @nguyenbinhminh480-a11y
+/tools/kernel/ @nguyenbinhminh480-a11y
+/tools/requirements*.txt @nguyenbinhminh480-a11y
+/tools/vendor.json @nguyenbinhminh480-a11y
+/tools/assets.json @nguyenbinhminh480-a11y

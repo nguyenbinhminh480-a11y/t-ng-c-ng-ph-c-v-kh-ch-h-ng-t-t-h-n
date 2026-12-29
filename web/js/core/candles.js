@@ -60,6 +60,14 @@ export const sane = (o, h, l, c) => l > 0 && h <= MOST && h >= o && h >= c && l 
 /** @param {number} o @param {number} h @param {number} l @param {number} c @param {number} prev */
 export const isFlatCandle = (o, h, l, c, prev) => o === h && h === l && l === c && (!(prev > 0) || o === prev);
 
+/** Kiểm biên lát cắt [base, base + len) đúng một lần trước vòng lặp nóng (fail-closed thay cho ?? 0 che lỗi vượt biên).
+ * @param {ArrayLike<number>} arr @param {number} base @param {number} len */
+export function assertSlice(arr, base, len) {
+  if (!Number.isInteger(base) || !Number.isInteger(len) || base < 0 || len < 0 || base + len > arr.length) {
+    throw new RangeError(`Lát cắt [${base}, ${base + len}) vượt kích thước mảng ${arr.length}`);
+  }
+}
+
 /** @param {CandleBlock} block @param {CandleTail} tail @returns {CandleBlock} */
 export function join(block, tail) {
   const n = block.n + tail.idle.length;

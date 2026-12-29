@@ -14,9 +14,14 @@ export class View {
    * Gọi mỗi lần vẽ, vì dãy có thể vừa dài ra hay màn hình vừa xoay. Kết quả: step điểm một ô, từ ô left, thấy được vis ô.
    * @param {{ from?: number, to: number, width: number, show?: number, pin?: number }} opts */
   lay({ from = 0, to, width, show = to - from, pin = to }) {
-    this.#show = Math.min(show, to - from);
-    const least = width / (to - from), fair = width / this.#show;
-    Object.assign(this, { from, to, width, pin, least, most: Math.max(WIDEST, least) });
+    const safeFrom = Number.isFinite(from) ? from : 0;
+    const safeTo = Number.isFinite(to) && to > safeFrom ? to : safeFrom + 1;
+    const span = safeTo - safeFrom;
+    const safeWidth = Number.isFinite(width) && width > 0 ? width : 1;
+    const safePin = Number.isFinite(pin) ? pin : safeTo;
+    this.#show = Number.isFinite(show) && show > 0 ? Math.min(show, span) : span;
+    const least = safeWidth / span, fair = safeWidth / this.#show;
+    Object.assign(this, { from: safeFrom, to: safeTo, width: safeWidth, pin: safePin, least, most: Math.max(WIDEST, least) });
     this.step = clamp(this.#step || (fair >= CLEAR ? fair : EASY), least, this.most);
     this.left = this.#within(this.#left ?? this.#own);
     return this;

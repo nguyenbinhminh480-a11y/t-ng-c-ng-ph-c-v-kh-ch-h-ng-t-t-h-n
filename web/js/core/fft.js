@@ -2,11 +2,27 @@
 // forward trả kết quả theo thứ tự đảo chữ số và inverse nhận đúng thứ tự đó, nên không tốn bước xếp lại.
 // inverse chưa chia cho size.
 const SIZE = 1024;
-/** @typedef {{ size: number, mirror: Int32Array, forward: (re: Float64Array, im: Float64Array) => void, inverse: (re: Float64Array, im: Float64Array) => void }} FftPlan */
+/** @typedef {{ size: number, bytes: number, mirror: Int32Array, forward: (re: Float64Array, im: Float64Array) => void, inverse: (re: Float64Array, im: Float64Array) => void }} FftPlan */
 /** @type {Map<number, FftPlan>} */
 const PLANS = new Map();
-
 const MAX_SIZE = 1 << 30;
+/** Ngân sách RAM tối đa cho bộ nhớ đệm kế hoạch FFT (8 MiB). */
+export const MAX_PLAN_BYTES = 8 * 1024 * 1024;
+let planBytes = 0;
+
+/** @param {number} size */
+const isPowerOfFour = size => Number.isInteger(size) && size >= 4 && size <= MAX_SIZE && (size & (size - 1)) === 0 && (size & 0x55555555) !== 0;
+
+/** Giải phóng toàn bộ bộ nhớ đệm kế hoạch FFT. */
+export function clearFftPlans() {
+  PLANS.clear();
+  planBytes = 0;
+}
+
+/** Dung lượng byte hiện giữ bởi bộ nhớ đệm kế hoạch FFT. */
+export function fftCacheBytes() {
+  return planBytes;
+}
 
 /** @param {number} n @returns {number} */
 export function sizeFor(n) {
@@ -21,8 +37,13 @@ export function sizeFor(n) {
 
 /** @param {number} size @returns {FftPlan} */
 export function plan(size) {
+  if (!isPowerOfFour(size)) throw new RangeError(`Kích thước FFT phải là lũy thừa của 4 (nhận ${size})`);
   let cached = PLANS.get(size);
-  if (cached) return cached;
+  if (cached) {
+    PLANS.delete(size);
+    PLANS.set(size, cached);
+    return cached;
+  }
   const cos = new Float64Array(size), sin = new Float64Array(size), mirror = new Int32Array(size);
   for (let k = 0; k < size; k++) { cos[k] = Math.cos(2 * Math.PI * k / size); sin[k] = Math.sin(2 * Math.PI * k / size); }
   /** @param {number} k @returns {number} */
@@ -80,7 +101,18 @@ export function plan(size) {
     }
   };
 
-  cached = { size, mirror, forward, inverse };
-  PLANS.set(size, cached);
+  const bytes = cos.byteLength + sin.byteLength + mirror.byteLength;
+  cached = { size, bytes, mirror, forward, inverse };
+  if (bytes <= MAX_PLAN_BYTES) {
+    while (planBytes + bytes > MAX_PLAN_BYTES && PLANS.size > 0) {
+      const oldestKey = PLANS.keys().next().value;
+      if (oldestKey === undefined) break;
+      const oldest = PLANS.get(oldestKey);
+      PLANS.delete(oldestKey);
+      if (oldest) planBytes -= oldest.bytes;
+    }
+    PLANS.set(size, cached);
+    planBytes += bytes;
+  }
   return cached;
 }

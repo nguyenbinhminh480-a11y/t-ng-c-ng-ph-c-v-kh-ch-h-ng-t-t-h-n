@@ -27,6 +27,27 @@ export async function shell(dir) {
   const all = await readdir(dir, { recursive: true, withFileTypes: true });
   return all.filter(e => e.isFile()).map(e => path.relative(dir, path.join(e.parentPath, e.name)).split(path.sep).join('/')).filter(f => !/^data\/|^sw\.js$|LICENSE$|\.map$|(^|\/)AGENTS\.md$/.test(f)).sort();
 }
+export const SW_ANCHOR_START = '/*! @inject:manifest:start */';
+export const SW_ANCHOR_END = '/*! @inject:manifest:end */';
+
+/** Thay thế khối neo manifest trong sw.js với kiểm tra chặt đúng 1 cặp điểm neo.
+ * @param {string} swSource @param {string} innerStatement @returns {string} */
+export function replaceSwManifest(swSource, innerStatement) {
+  const startParts = swSource.split(SW_ANCHOR_START);
+  const endParts = swSource.split(SW_ANCHOR_END);
+  if (startParts.length !== 2 || endParts.length !== 2) {
+    throw new Error(`sw.js phải có đúng một cặp điểm neo "${SW_ANCHOR_START}" ... "${SW_ANCHOR_END}"`);
+  }
+  const startIdx = swSource.indexOf(SW_ANCHOR_START);
+  const endIdx = swSource.indexOf(SW_ANCHOR_END);
+  if (endIdx <= startIdx) {
+    throw new Error('Điểm neo @inject:manifest:end trong sw.js đứng trước @inject:manifest:start');
+  }
+  const before = swSource.slice(0, startIdx);
+  const after = swSource.slice(endIdx + SW_ANCHOR_END.length);
+  return `${before}${SW_ANCHOR_START}\n${innerStatement}\n${SW_ANCHOR_END}${after}`;
+}
+
 /** -> số hiệu của bản, tính từ nội dung: không tệp nào đổi thì số hiệu không đổi, dù đăng lại bao nhiêu lần để thêm nến.
  * @param {string} dir @returns {Promise<string>} */
 export async function stamp(dir) {
@@ -39,7 +60,11 @@ export async function stamp(dir) {
   const version = hash(JSON.stringify([CSP, list, await readFile(at('sw.js'), 'utf8')])).slice(0, 8);
   const html = put(lock(await readFile(at('index.html'), 'utf8')), '<html lang="vi">', `<html lang="vi" data-version="${version}">`);
   await writeFile(at('index.html'), html); list['index.html'] = hash(html);
-  await writeFile(at('sw.js'), put(await readFile(at('sw.js'), 'utf8'), "const FILES = {}, CSP = '';", `const FILES = ${JSON.stringify(list)}, CSP = ${JSON.stringify(CSP)};`));
+  const nextSw = replaceSwManifest(
+    await readFile(at('sw.js'), 'utf8'),
+    `const FILES = ${JSON.stringify(list)}, CSP = ${JSON.stringify(CSP)};`,
+  );
+  await writeFile(at('sw.js'), nextSw);
   return version;
 }
 

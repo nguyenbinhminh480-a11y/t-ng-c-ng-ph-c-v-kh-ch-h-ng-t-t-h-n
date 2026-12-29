@@ -8,7 +8,7 @@ import { availableParallelism } from 'node:os';
 import path from 'node:path';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
-const PIP = 'pip install -r tools/requirements.txt', NPM = 'npm ci', PW = 'npm run browser';
+const PIP = 'pip install --require-hashes -r tools/requirements.txt', NPM = 'npm ci', PW = 'npm run browser';
 /** @typedef {{ what: string, run: [string, ...string[]], proof: RegExp, need: string, heavy?: boolean }} CheckStep */
 /** tên: việc gì, lệnh, dấu hiệu trong kết quả chứng tỏ đã chạy thật, cách cài khi thiếu. Bước nặng dùng hết các nhân nên chạy lần lượt.
  * @type {Record<string, CheckStep>} */
@@ -17,6 +17,7 @@ const STEPS = {
   oxlint: { what: 'soát mã JavaScript', run: ['node', 'node_modules/oxlint/bin/oxlint', '--deny-warnings', '--report-unused-disable-directives-severity=error', '--format', 'default', 'web/js', 'web/sw.js', 'tests', 'tools'], proof: /Found 0 warnings and 0 errors[\s\S]*?on [1-9]\d* files/, need: NPM },
   tsc: { what: 'kiểm kiểu TypeScript nghiêm ngặt', run: ['node', 'tools/typecheck.mjs'], proof: /TypeScript nghiêm ngặt: đạt (\d+\/\d+) cấu hình/, need: NPM, heavy: true },
   bundle: { what: 'đóng gói bản sản xuất esbuild', run: ['node', 'tools/build-web.mjs'], proof: /Đóng gói sản xuất đạt: (\d+) tệp/, need: NPM, heavy: true },
+  'kernel-audit': { what: 'kiểm định SAST nhân C WASM', run: ['node', 'tools/kernel/build.mjs', '--audit'], proof: /SAST C đạt:/, need: NPM },
   js: { what: 'kiểm thử JavaScript', run: ['node', '--test', '--test-timeout=60000', `--test-concurrency=${availableParallelism()}`, '--test-reporter=spec', 'tests/*.test.js'], proof: /pass ([1-9]\d*)/, need: '' },
   py: { what: 'kiểm thử Python', run: ['python3', '-m', 'unittest', 'tests/test_build.py'], proof: /Ran ([1-9]\d*) test/, need: PIP },
   pyopt: { what: 'kiểm thử Python (-O)', run: ['python3', '-O', '-m', 'unittest', 'tests/test_build.py'], proof: /Ran ([1-9]\d*) test/, need: PIP },

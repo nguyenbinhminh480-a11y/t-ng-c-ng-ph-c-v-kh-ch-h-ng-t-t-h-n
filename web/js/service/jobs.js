@@ -6,18 +6,54 @@ import { place } from '../core/context.js';
 import { resolveEngine } from '../core/engine.js';
 import { fold, weave } from '../core/frame.js';
 import { kernel } from '../core/kernel.js';
-import { LEFT, RIGHT, rises } from '../core/match.js';
+import { LEFT, RIGHT, clearScratchCaches, rises } from '../core/match.js';
 
 const MAX_INLINE_NEAR_BARS = 600;
 
-/** @type {{ engineId: string, sample: PriceSeries, rest: string, query: PreparedQuery } | undefined} */
+/** @param {ContextMeta | null} a @param {ContextMeta | null} b */
+function sameMeta(a, b) {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return a.amp === b.amp && a.rel === b.rel;
+}
+
+/** @param {SignalValue | null | undefined} a @param {SignalValue | null | undefined} b */
+function sameSignal(a, b) {
+  if (a === b) return true;
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false;
+  const recA = /** @type {Record<string, unknown>} */ (/** @type {unknown} */ (a));
+  const recB = /** @type {Record<string, unknown>} */ (/** @type {unknown} */ (b));
+  const keysA = Object.keys(recA);
+  if (keysA.length !== Object.keys(recB).length) return false;
+  for (const k of keysA) if (recA[k] !== recB[k]) return false;
+  return true;
+}
+
+/** @param {ContextFacts | null} a @param {ContextFacts | null} b */
+function sameFacts(a, b) {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  const keysA = Object.keys(a);
+  if (keysA.length !== Object.keys(b).length) return false;
+  for (const k of keysA) if (!sameSignal(a[k], b[k])) return false;
+  return true;
+}
+
+/** @type {{ engineId: string, sample: PriceSeries, meta: ContextMeta | null, facts: ContextFacts | null, query: PreparedQuery } | undefined} */
 let last;
+
+/** Xoá bộ nhớ đệm truy vấn gần nhất và các bộ đệm nháp FFT/rooms khi worker nhàn rỗi. */
+export function clearJobCache() {
+  last = undefined;
+  clearScratchCaches();
+}
+
 /** @param {AnalysisEngineSpec} engine @param {PriceSeries} sample @param {ContextMeta | null} meta @param {ContextFacts | null} facts */
 function ready(engine, sample, meta, facts) {
-  const rest = JSON.stringify([meta, facts]);
   const was = last?.sample;
-  if (!last || last.engineId !== engine.id || !was || last.rest !== rest || was.length !== sample.length || !was.every((v, k) => v === sample[k])) {
-    last = { engineId: engine.id, sample, rest, query: engine.prepare(sample, meta, facts) };
+  const sameSample = was === sample || (Boolean(was) && was?.length === sample.length && was.every((v, k) => v === sample[k]));
+  if (!last || last.engineId !== engine.id || !sameSample || !sameMeta(last.meta, meta) || !sameFacts(last.facts, facts)) {
+    last = { engineId: engine.id, sample, meta, facts, query: engine.prepare(sample, meta, facts) };
   }
   return last.query;
 }
@@ -134,7 +170,9 @@ async function readPhoto([img, crop, colors]) {
 export function run(req) {
   if (req.op === 'read') return readPhoto(req.args);
   if (req.op === 'cut') return cutBlock(req.args);
-  return scanBlock(req.args[0]);
+  if (req.op === 'scan') return scanBlock(req.args[0]);
+  const unknownOp = /** @type {{ op?: unknown }} */ (req).op;
+  throw new RangeError(`Tác vụ worker không hợp lệ: ${String(unknownOp)}`);
 }
 
 /** @param {{ folds?: Record<string, FoldRun>, runs?: FoldRun[], cuts?: CandleTail[], hits?: ScanHit[] }} res @returns {Transferable[]} */

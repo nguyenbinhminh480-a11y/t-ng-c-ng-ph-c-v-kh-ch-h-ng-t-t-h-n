@@ -1,7 +1,7 @@
 // Dịch scan.c sang WebAssembly rồi ghi vào web/js/core/kernel-code.js. Chỉ cần chạy khi sửa scan.c; trang không có bước dựng nào.
 //     node tools/kernel/build.mjs            dịch và ghi. Cần clang 18 và lld: apt install clang-18 lld-18
 //     node tools/kernel/build.mjs --check    dịch lại rồi so từng byte với bản đang có, để biết mã máy trong repo đúng là từ mã nguồn này
-//     node tools/kernel/build.mjs --audit    kiểm định SAST mã nguồn C (không cần clang), chặn pragma né cảnh báo và hàm C không an toàn
+//     node tools/kernel/build.mjs --audit    kiểm định SAST mã nguồn C bằng lexer C thực (không cần clang), chặn pragma né cảnh báo, macro nối token ## và hàm C không an toàn
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
@@ -33,20 +33,224 @@ export const FLAGS = /** @type {const} */ ([
   '-Wl,-z,stack-size=16384',
 ]);
 
-const FORBIDDEN_C_BYPASS = /#\s*pragma\s+(?:clang|GCC)\s+diagnostic\s+ignored\b|\b(?:NOLINT(?:NEXTLINE|BEGIN|END)?|cppcheck-suppress)\b/;
-const FORBIDDEN_C_SINK = /\b(?:gets|strcpy|strcat|sprintf|vsprintf|scanf|sscanf|malloc|calloc|realloc|free|alloca|system|popen|execl|execlp|execle|execv|execvp|execve|__asm__|asm)\s*\(/;
+const FORBIDDEN_C_FUNCS = new Set([
+  'gets',
+  'strcpy',
+  'strcat',
+  'sprintf',
+  'vsprintf',
+  'scanf',
+  'sscanf',
+  'malloc',
+  'calloc',
+  'realloc',
+  'free',
+  'alloca',
+  'system',
+  'popen',
+  'execl',
+  'execlp',
+  'execle',
+  'execv',
+  'execvp',
+  'execve',
+  '__asm__',
+  'asm',
+]);
 
-/** Kiểm định SAST mã nguồn C của nhân WASM freestanding trước khi dịch: cấm né cảnh báo và cấm hàm C không an toàn.
+const FORBIDDEN_C_COMMENT_BYPASS = /\b(?:NOLINT(?:NEXTLINE|BEGIN|END)?|cppcheck-suppress)\b/;
+const FORBIDDEN_C_PRAGMA_RE = /^#\s*pragma\s+(?:clang|GCC)\s+diagnostic\s+ignored\b/;
+
+/** @typedef {{ type: 'id' | 'str' | 'char' | 'comment' | 'pp' | 'punct', value: string }} CToken */
+
+/** Bộ tách từ vựng C11/C23 thực:
+ * - Pha 2 dịch C: nối dòng `\\\r?\n` trước khi tách token.
+ * - Phân biệt chuẩn chuỗi `"..."` (escape `\"`, `\\`), hằng ký tự `'...'`, chú thích `//` & `/* ... * /`, và chỉ thị tiền xử lý `#...`.
+ * @param {string} src @returns {CToken[]} */
+export function lexC(src) {
+  // Nối dòng theo C translation phase 2
+  const joined = src.replaceAll(/\\\r?\n/g, '');
+  /** @type {CToken[]} */
+  const tokens = [];
+  let i = 0;
+  const len = joined.length;
+  let lineStart = true;
+
+  while (i < len) {
+    const c = joined[i] ?? '';
+    if (c === '\n' || c === '\r') {
+      lineStart = true;
+      i++;
+      continue;
+    }
+    if (c === ' ' || c === '\t' || c === '\f' || c === '\v') {
+      i++;
+      continue;
+    }
+    // Chú thích //
+    if (c === '/' && joined[i + 1] === '/') {
+      const start = i;
+      i += 2;
+      while (i < len && joined[i] !== '\n') i++;
+      tokens.push({ type: 'comment', value: joined.slice(start, i) });
+      continue;
+    }
+    // Chú thích /* ... */
+    if (c === '/' && joined[i + 1] === '*') {
+      const start = i;
+      i += 2;
+      while (i < len && !(joined[i] === '*' && joined[i + 1] === '/')) i++;
+      i = Math.min(len, i + 2);
+      tokens.push({ type: 'comment', value: joined.slice(start, i) });
+      continue;
+    }
+    // Chỉ thị tiền xử lý ở đầu dòng (#pragma, #define, ...)
+    if (c === '#' && lineStart) {
+      const start = i;
+      let raw = '';
+      while (i < len && joined[i] !== '\n') {
+        if (joined[i] === '"' || joined[i] === "'") {
+          const q = joined[i];
+          raw += joined[i++];
+          while (i < len && joined[i] !== '\n') {
+            if (joined[i] === '\\' && i + 1 < len) { raw += joined.slice(i, i + 2); i += 2; continue; }
+            const ch = joined[i++];
+            raw += ch;
+            if (ch === q) break;
+          }
+          continue;
+        }
+        if (joined[i] === '/' && joined[i + 1] === '/') {
+          const cStart = i;
+          while (i < len && joined[i] !== '\n') i++;
+          tokens.push({ type: 'comment', value: joined.slice(cStart, i) });
+          break;
+        }
+        if (joined[i] === '/' && joined[i + 1] === '*') {
+          const cStart = i;
+          i += 2;
+          while (i < len && !(joined[i] === '*' && joined[i + 1] === '/')) i++;
+          i = Math.min(len, i + 2);
+          tokens.push({ type: 'comment', value: joined.slice(cStart, i) });
+          raw += ' ';
+          continue;
+        }
+        raw += joined[i++];
+      }
+      tokens.push({ type: 'pp', value: raw.trim() || joined.slice(start, i).trim() });
+      lineStart = false;
+      continue;
+    }
+    lineStart = false;
+    // Chuỗi ký tự "..." (tôn trọng \" và \\)
+    if (c === '"') {
+      const start = i;
+      i++;
+      while (i < len && joined[i] !== '"') {
+        if (joined[i] === '\\' && i + 1 < len) i += 2;
+        else i++;
+      }
+      if (i < len) i++;
+      tokens.push({ type: 'str', value: joined.slice(start, i) });
+      continue;
+    }
+    // Hằng ký tự '...'
+    if (c === "'") {
+      const start = i;
+      i++;
+      while (i < len && joined[i] !== "'") {
+        if (joined[i] === '\\' && i + 1 < len) i += 2;
+        else i++;
+      }
+      if (i < len) i++;
+      tokens.push({ type: 'char', value: joined.slice(start, i) });
+      continue;
+    }
+    // Định danh
+    if (/[A-Za-z_]/.test(c)) {
+      const start = i;
+      i++;
+      while (i < len && /\w/.test(joined[i] ?? '')) i++;
+      tokens.push({ type: 'id', value: joined.slice(start, i) });
+      continue;
+    }
+    // Toán tử nối token ## (nếu xuất hiện ngoài chỉ thị)
+    if (c === '#' && joined[i + 1] === '#') {
+      tokens.push({ type: 'punct', value: '##' });
+      i += 2;
+      continue;
+    }
+    tokens.push({ type: 'punct', value: c });
+    i++;
+  }
+  return tokens;
+}
+
+/** Kiểm định SAST mã nguồn C của nhân WASM freestanding bằng lexer C thực:
+ * - Chặn chỉ thị né cảnh báo (#pragma clang/GCC diagnostic ignored, NOLINT, cppcheck-suppress).
+ * - Chặn macro nối token `##` hoặc `#define` đánh tráo hàm C bị cấm.
+ * - Chặn lời gọi hàm C không an toàn (không báo giả khi nằm trong chuỗi `"malloc("` hay chú thích, không mất mã sau `"//"`).
  * @param {string} src */
 export function auditKernelSource(src) {
-  const bypass = src.match(FORBIDDEN_C_BYPASS);
-  if (bypass) {
-    throw new Error(`scan.c chứa chỉ thị né kiểm tra C bị cấm: ${bypass[0]}`);
+  const tokens = lexC(src);
+  /** @type {Set<string>} */
+  const forbiddenAliases = new Set(FORBIDDEN_C_FUNCS);
+  /** @type {CToken[]} */
+  const codeTokens = [];
+
+  for (const tok of tokens) {
+    if (tok.type === 'comment') {
+      const bypass = tok.value.match(FORBIDDEN_C_COMMENT_BYPASS);
+      if (bypass) {
+        throw new Error(`scan.c chứa chỉ thị né kiểm tra C bị cấm: ${bypass[0]}`);
+      }
+      continue;
+    }
+    if (tok.type === 'pp') {
+      if (FORBIDDEN_C_PRAGMA_RE.test(tok.value)) {
+        throw new Error(`scan.c chứa chỉ thị né kiểm tra C bị cấm: ${tok.value}`);
+      }
+      if (/^#\s*define\b/.test(tok.value)) {
+        const defBody = tok.value.replace(/^#\s*define\s+/, '');
+        const nameMatch = defBody.match(/^([A-Za-z_]\w*)(?:\([^)]*\))?\s*(.*)$/);
+        const macroName = nameMatch?.[1] ?? '';
+        const rhs = nameMatch?.[2] ?? '';
+        // Chặn toán tử nối token ## trong #define (thủ thuật ghép tên hàm cấm như mal##loc)
+        if (rhs.includes('##')) {
+          const pasted = rhs.replaceAll(/\s*##\s*/g, '');
+          for (const bad of FORBIDDEN_C_FUNCS) {
+            if (pasted.includes(bad)) {
+              throw new Error(`scan.c dùng toán tử tiền xử lý ## để ghép hàm C bị cấm (${bad}): ${tok.value}`);
+            }
+          }
+          throw new Error(`scan.c cấm dùng toán tử nối token ## trong #define nhân freestanding: ${tok.value}`);
+        }
+        // Chặn #define đánh tráo sang hàm bị cấm (vd: #define ALLOC malloc)
+        const rhsTokens = lexC(rhs).filter(t => t.type === 'id');
+        for (const rt of rhsTokens) {
+          if (forbiddenAliases.has(rt.value)) {
+            if (macroName) forbiddenAliases.add(macroName);
+            throw new Error(`scan.c dùng #define đánh tráo hàm C không an toàn (${rt.value}): ${tok.value}`);
+          }
+        }
+      }
+      continue;
+    }
+    codeTokens.push(tok);
   }
-  const stripped = src.replaceAll(/\/\*[^]*?\*\/|\/\/.*$/gm, '');
-  const sink = stripped.match(FORBIDDEN_C_SINK);
-  if (sink) {
-    throw new Error(`scan.c chứa lời gọi C không an toàn bị cấm trong nhân freestanding: ${sink[0]}`);
+
+  for (let i = 0; i < codeTokens.length; i++) {
+    const tok = codeTokens[i];
+    if (!tok) continue;
+    if (tok.type === 'punct' && tok.value === '##') {
+      throw new Error('scan.c chứa toán tử nối token ## bị cấm');
+    }
+    if (tok.type === 'id' && forbiddenAliases.has(tok.value)) {
+      const next = codeTokens[i + 1];
+      if (next?.type === 'punct' && next.value === '(') {
+        throw new Error(`scan.c chứa lời gọi C không an toàn bị cấm trong nhân freestanding: ${tok.value}(`);
+      }
+    }
   }
 }
 

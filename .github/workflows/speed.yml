@@ -1,0 +1,26 @@
+# Đo tốc độ thực thi CPU định kỳ hằng tuần để phát hiện thoái lui hiệu năng sớm (không chặn PR).
+name: Đo tốc độ định kỳ
+on:
+  schedule: [{ cron: '17 4 * * 1' }]
+  workflow_dispatch:
+permissions: {}
+concurrency: { group: 'speed-${{ github.ref }}', cancel-in-progress: true }
+jobs:
+  speed:
+    name: Đo tốc độ quét và nhân WASM
+    runs-on: ubuntu-latest
+    permissions: { contents: read }
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with: { node-version: 24, cache: npm }
+      - run: npm ci --ignore-scripts
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: .cache/assets
+          key: assets-candles-${{ hashFiles('tools/assets.json') }}
+      - run: node tools/assets.mjs candles
+      - run: npm run browser
+      - run: node tests/bench/speed.cjs

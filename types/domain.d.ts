@@ -242,12 +242,15 @@ interface FeatureVector {
   readonly bars: number;
   readonly values: Float64Array;
   readonly normL2: number;
+  readonly idleRatio: number;
+  readonly tooIdle: boolean;
 }
 
 interface EngineCapabilities {
   readonly wasm: boolean;
   readonly contextSignals: number;
   readonly featureDims: number;
+  readonly async?: boolean;
 }
 
 interface AnalysisEngineSpec {
@@ -255,10 +258,24 @@ interface AnalysisEngineSpec {
   readonly version: string;
   readonly schema: number;
   readonly capabilities: EngineCapabilities;
-  extractFeatures(px: PriceSeries, meta?: ContextMeta | null): FeatureVector;
+  extractFeatures(px: PriceSeries, meta?: ContextMeta | null, idle?: Uint8Array | readonly number[] | null): FeatureVector;
   prepare(px: PriceSeries, meta?: ContextMeta | null, facts?: ContextFacts | null): PreparedQuery;
   scan(q: PreparedQuery, block: CandleBlock, starts: number, keep?: number, floor?: number, edges?: ScanHit[] | null, begin?: number, open?: number): ScanHit[];
   score(q: PreparedQuery, px: PriceSeries, i: number, cut?: number, where?: ContextPlace | null, left?: number): number;
+  leadBars(q: PreparedQuery, hasAround: boolean): number;
+  explainMisses(q: PreparedQuery, px: PriceSeries, endIndex: number, where: ContextPlace | null | undefined): string[] | undefined;
+}
+
+/** Hợp đồng bất đồng bộ tùy chọn cho động cơ AI suy luận ngoài luồng/WebGPU (không gắn Promise vào đường đồng bộ). */
+interface AsyncAnalysisEngineSpec {
+  readonly id: string;
+  readonly version: string;
+  readonly schema: number;
+  readonly capabilities: EngineCapabilities & { readonly async: true };
+  extractFeatures(px: PriceSeries, meta?: ContextMeta | null, idle?: Uint8Array | readonly number[] | null, signal?: AbortSignal): Promise<FeatureVector>;
+  prepare(px: PriceSeries, meta?: ContextMeta | null, facts?: ContextFacts | null, signal?: AbortSignal): Promise<PreparedQuery>;
+  scan(q: PreparedQuery, block: CandleBlock, starts: number, keep?: number, floor?: number, edges?: ScanHit[] | null, begin?: number, open?: number, signal?: AbortSignal): Promise<ScanHit[]>;
+  score(q: PreparedQuery, px: PriceSeries, i: number, cut?: number, where?: ContextPlace | null, left?: number, signal?: AbortSignal): Promise<number>;
   leadBars(q: PreparedQuery, hasAround: boolean): number;
   explainMisses(q: PreparedQuery, px: PriceSeries, endIndex: number, where: ContextPlace | null | undefined): string[] | undefined;
 }

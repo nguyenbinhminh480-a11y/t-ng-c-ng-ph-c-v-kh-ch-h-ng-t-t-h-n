@@ -8,7 +8,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { assertDistBudgets, buildWeb, BUILD_TARGET, formatBudgetSummaryMarkdown } from '../tools/build-web.mjs';
 import { auditKernelSource, FLAGS as KERNEL_FLAGS, SOURCE as KERNEL_SOURCE } from '../tools/kernel/build.mjs';
-import { CSP, stamp } from '../tools/stamp.mjs';
+import { parseCssAssets, parseHtmlAssets, scanJsSecurity } from '../tools/sast.mjs';
+import { CSP, replaceSwManifest, stamp, SW_ANCHOR_END, SW_ANCHOR_START } from '../tools/stamp.mjs';
 import { PROJECTS } from '../tools/typecheck.mjs';
 import { ReadError } from '../web/js/core/reader.js';
 
@@ -231,10 +232,19 @@ test('nhân C WebAssembly SIMD (tools/kernel/scan.c) khóa chuẩn gnu17, cờ c
   ]) {
     assert.throws(() => auditKernelSource(badBypass), /né kiểm tra C bị cấm/);
   }
-  for (const badSink of ['void f(void) { malloc(16); }', 'void f(char *a) { strcpy(a, "x"); }', 'void f(void) { system("id"); }', 'void f(void) { __asm__("nop"); }']) {
-    assert.throws(() => auditKernelSource(badSink), /lời gọi C không an toàn/);
+  for (const badSink of [
+    'void f(void) { malloc(16); }',
+    'void f(char *a) { strcpy(a, "x"); }',
+    'void f(void) { system("id"); }',
+    'void f(void) { __asm__("nop"); }',
+    'void f(void) { const char *s = "//"; malloc(16); }',
+    'void f(void) { mal\\\nloc(16); }',
+    '#define ALLOC malloc\nvoid f(void) { ALLOC(16); }',
+    '#define JOIN(a, b) a##b\nvoid f(void) { JOIN(mal, loc)(16); }',
+  ]) {
+    assert.throws(() => auditKernelSource(badSink), /lời gọi C không an toàn|đánh tráo hàm C không an toàn|nối token ##/, badSink);
   }
-  assert.doesNotThrow(() => auditKernelSource('// comment mentions malloc(16) and system("x")\nint ok(void) { return 0; }'));
+  assert.doesNotThrow(() => auditKernelSource('// comment mentions malloc(16) and system("x")\nconst char *s = "malloc(16) // not code";\nint ok(void) { return 0; }'));
 
   const checkYml = readFileSync(at('.github/workflows/check.yml'), 'utf8');
   assert.match(checkYml, /^ {2}push: \{ branches-ignore: \[main\] \}$/m, 'check.yml phải chạy trên mọi push nhánh phụ (nhánh main đã chạy qua pages.yml)');
@@ -309,7 +319,10 @@ test('bản đóng gói esbuild tất định từng byte, UTF-8 gọn, tách g�
     }
     const swMap = JSON.parse(readFileSync(path.join(dirA, 'sw.js.map'), 'utf8'));
     assert.ok(swMap.sources.every(s => s.endsWith('/web/sw.js') && !s.includes('/web/web/')), `sw.js.map sai đường dẫn nguồn: ${swMap.sources.join(', ')}`);
-    assert.ok(readFileSync(path.join(dirA, 'sw.js'), 'utf8').startsWith("const FILES = {}, CSP = '';"), 'dist/sw.js trước khi đóng dấu phải giữ mốc FILES/CSP');
+    const swRaw = readFileSync(path.join(dirA, 'sw.js'), 'utf8');
+    assert.ok(swRaw.includes(SW_ANCHOR_START) && swRaw.includes(SW_ANCHOR_END), 'dist/sw.js trước khi đóng dấu phải giữ đủ cặp neo @inject:manifest');
+    assert.ok(swRaw.includes("const FILES = {}, CSP = '';"), 'dist/sw.js trước khi đóng dấu phải giữ mốc FILES/CSP');
+    assert.throws(() => replaceSwManifest('const FILES = {};', 'const FILES = {a:1};'), /phải có đúng một cặp điểm neo/);
     assert.doesNotMatch(readFileSync(path.join(dirA, 'js/worker.js'), 'utf8'), /\b(?:document|window|localStorage|sessionStorage)\b/, 'dist/js/worker.js không được chứa tham chiếu DOM/Storage');
     assert.match(readFileSync(at('tests/e2e.cjs'), 'utf8'), /publishDist\(/, 'tests/e2e.cjs phải chạy kiểm thử E2E trên bản đóng gói dist/');
 
@@ -560,5 +573,47 @@ test('buildWeb bơm AUTH_SALT_HEX và AUTH_VERIFIER_HEX từ env vào dist/ và 
     rmSync(tmpBase, { recursive: true, force: true });
   }
 });
+
+test('sàn SAST nội bộ (tools/sast.mjs) bắt vượt rào gấp hằng chuỗi JS và trích tài nguyên HTML/CSS bỏ qua chú thích', () => {
+  const bypasses = [
+    "window['ev' + 'al']('1')",
+    ['globalThis[`ev$', "{'al'}`]('1')"].join(''),
+    "const k = 'inner' + 'HTML'; el[k] = 'x';",
+    "const g = 'local' + 'Storage'; window[g];",
+    "new Function('return 1')()",
+    "Function('return 1')()",
+    "Reflect.get(globalThis, 'ev' + 'al')('1')",
+    "setTimeout('alert(1)', 0)",
+    "const u = './x.js'; import(u);",
+  ];
+  for (const snippet of bypasses) {
+    const v = scanJsSecurity(snippet, { worker: snippet.includes('local') });
+    assert.ok(v.length > 0, `SAST phải bắt mẫu vượt rào: ${snippet}`);
+  }
+  assert.deepEqual(scanJsSecurity("const x = 'https://data-api.binance.vision/api/v3/time'; const fn = () => 1; setTimeout(fn, 10);"), []);
+
+  const html = parseHtmlAssets(`
+    <!-- <script src="evil.js"></script><a href="javascript:alert(1)"></a> -->
+    <link rel='stylesheet' href='style.css'>
+    <script type=module src=js/main.js></script>
+    <img src="https://evil.example/a.png">
+  `);
+  assert.deepEqual(html.refs, ['style.css', 'js/main.js', 'https://evil.example/a.png']);
+  assert.equal(html.inlineScript, false);
+  assert.equal(html.inlineHandler, null);
+  assert.equal(html.hasJavascriptUrl, false);
+  const badHtml = parseHtmlAssets('<div onclick="evil()"><a href="javascript:void(0)">x</a></div>');
+  assert.equal(badHtml.inlineHandler, 'onclick');
+  assert.equal(badHtml.hasJavascriptUrl, true);
+
+  const css = parseCssAssets(`
+    /* background: url(fake.png); width: expression(1); */
+    @font-face { src: url('vendor/fonts/inter-400.woff2'), url("vendor/fonts/inter-500.woff2"), url(vendor/fonts/inter-600.woff2); }
+  `);
+  assert.deepEqual(css.urls, ['vendor/fonts/inter-400.woff2', 'vendor/fonts/inter-500.woff2', 'vendor/fonts/inter-600.woff2']);
+  assert.deepEqual(css.violations, []);
+  assert.ok(parseCssAssets('body { width: expression(alert(1)); }').violations.length > 0);
+});
+
 
 

@@ -1,5 +1,5 @@
 // Khung thời gian: ánh xạ chỉ số <-> mốc giờ và gộp dãy nến khung nhỏ thành khung lớn.
-import { OHLC } from './candles.js';
+import { OHLC, MOST, assertSlice } from './candles.js';
 
 const { OPEN, HIGH, LOW, CLOSE, STRIDE } = OHLC;
 const DAY_MS = 864e5;
@@ -38,6 +38,8 @@ export const nests = (fineGrid, coarseGrid) => (
  * @param {FoldRun & { kernel?: KernelLike | null | undefined }} run @param {FrameGrid} fromGrid @param {FrameGrid} toGrid @returns {FoldRun} */
 export function fold({ first, px, idle, kernel }, fromGrid, toGrid) {
   const count = idle.length;
+  if (count <= 0) throw new RangeError('Dãy nến gộp khung không được rỗng');
+  assertSlice(px, 0, STRIDE * count);
   const firstCoarse = slot(toGrid, timeOf(fromGrid, first));
   const coarseCount = slot(toGrid, timeOf(fromGrid, first + count - 1)) - firstCoarse + 1;
   const many = toGrid.step / fromGrid.step;
@@ -53,22 +55,34 @@ export function fold({ first, px, idle, kernel }, fromGrid, toGrid) {
     // Giá mở là của giao dịch đầu tiên, nên bỏ những nến không giao dịch đứng trước nó; đứng sau thì chúng không đổi gì.
     while (i < end - 1 && idle[i]) i++;
     let j = STRIDE * i;
+    const o0 = /** @type {number} */ (px[j + OPEN]);
     let high = /** @type {number} */ (px[j + HIGH]);
     let low = /** @type {number} */ (px[j + LOW]);
+    const c0 = /** @type {number} */ (px[j + CLOSE]);
+    if (!(o0 >= 1 && o0 <= MOST && high >= 1 && high <= MOST && low >= 1 && low <= MOST && c0 >= 1 && c0 <= MOST)) {
+      throw new RangeError('Giá nến vượt biên số nguyên 32 bit [1, MOST]');
+    }
     const dst = STRIDE * k;
-    outPx[dst + OPEN] = /** @type {number} */ (px[j + OPEN]);
+    outPx[dst + OPEN] = o0;
     outIdle[k] = /** @type {number} */ (idle[i]);
     // Lấy số lớn, số nhỏ mà không rẽ nhánh: máy đoán sai nhánh thì tốn gấp ba.
     for (i = end; j < STRIDE * (end - 1);) {
       j += STRIDE;
-      const up = /** @type {number} */ (px[j + HIGH]) - high;
-      const down = /** @type {number} */ (px[j + LOW]) - low;
+      const hj = /** @type {number} */ (px[j + HIGH]);
+      const lj = /** @type {number} */ (px[j + LOW]);
+      if (!(hj >= 1 && hj <= MOST && lj >= 1 && lj <= MOST)) {
+        throw new RangeError('Giá nến vượt biên số nguyên 32 bit [1, MOST]');
+      }
+      const up = hj - high;
+      const down = lj - low;
       high += up & ~(up >> 31);
       low += down & (down >> 31);
     }
     outPx[dst + HIGH] = high;
     outPx[dst + LOW] = low;
-    outPx[dst + CLOSE] = /** @type {number} */ (px[j + CLOSE]);
+    const cl = /** @type {number} */ (px[j + CLOSE]);
+    if (!(cl >= 1 && cl <= MOST)) throw new RangeError('Giá nến vượt biên số nguyên 32 bit [1, MOST]');
+    outPx[dst + CLOSE] = cl;
   }
   return { first: firstCoarse, px: outPx, idle: outIdle };
 }
