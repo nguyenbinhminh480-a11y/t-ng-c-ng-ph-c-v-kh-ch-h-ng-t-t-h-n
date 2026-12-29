@@ -1,36 +1,24 @@
 //! Lát cắt gộp khung thời gian (`fold`) bằng SIMD128 tất định.
 use core::arch::wasm32::{i32x4_max, i32x4_min, i32x4_replace_lane, i32x4_shuffle};
 
-use crate::simd::{i32_to_usize, load_v128, store_v128};
+use crate::simd::{fold_groups, i32_to_usize, load_v128, store_v128};
 use crate::state::META;
 
-pub(crate) fn fold_impl(
-    head: i32,
-    many: i32,
-    mut count: i32,
-    mut out: *mut i32,
-    mut quiet: *mut u8,
-) {
-    if count <= 0 || head <= 0 || many <= 0 {
-        return;
-    }
+pub(crate) fn fold_impl(head: i32, many: i32, count: i32, mut out: *mut i32, mut quiet: *mut u8) {
     // SAFETY: Single-threaded WASM module; `kernel.js` allocates `out` and `quiet`.
     unsafe {
         let meta = &*META.get();
         let px_base = meta.px;
         let idle_base = meta.idle;
         let total = meta.total;
-        if total <= 0 {
-            return;
-        }
+        let groups = fold_groups(total, head, many, count);
         let mut idx = 0_i32;
         let mut next = head;
-        while count > 0 {
-            if idx >= total {
+        for _ in 0..groups {
+            let end = next.min(total);
+            if idx >= end {
                 break;
             }
-            count -= 1;
-            let end = next.min(total);
             while idx < end - 1 && *idle_base.add(i32_to_usize(idx)) != 0 {
                 idx += 1;
             }

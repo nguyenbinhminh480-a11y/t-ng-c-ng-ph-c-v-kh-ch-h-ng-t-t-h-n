@@ -954,4 +954,140 @@ test('edition.keep() tự hồi phục lịch kiểm tra bản mới khi đồng
   }
 });
 
+test('edition.keep() trên tab mở lần đầu: kiểm tra bản mới khi quay lại tab sau 65 giây, báo onFresh khi có bản v2 sau khi v1 đã hoạt động, và swap() nạp lại ngay khi bản v2 kích hoạt', async t => {
+  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout'] });
+  const prevDoc = globalThis.document;
+  const prevNavDesc = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  const prevHist = globalThis.history;
+  const prevLocDesc = Object.getOwnPropertyDescriptor(globalThis, 'location');
+  const prevAdd = globalThis.addEventListener;
+  const prevRemove = globalThis.removeEventListener;
+  const prevBC = globalThis.BroadcastChannel;
+  const origDateNow = Date.now;
+
+  let fakeNow = 1_900_000_000_000;
+  Date.now = () => fakeNow;
+
+  const docHandlers = {};
+  const winHandlers = {};
+  const regHandlers = {};
+  const makeWorker = state => {
+    const map = new Map();
+    return {
+      state,
+      addEventListener(k, fn) { (map.get(k) ?? map.set(k, new Set()).get(k)).add(fn); },
+      removeEventListener(k, fn) { map.get(k)?.delete(fn); },
+      emit(k) { for (const fn of Array.from(map.get(k) ?? [])) fn(); },
+      postMessage(what, ports) {
+        if (what === 'đổi') {
+          ports[0].postMessage(true);
+          queueMicrotask(() => {
+            this.state = 'activated';
+            this.emit('statechange');
+          });
+        }
+      },
+    };
+  };
+
+  const v1 = makeWorker('installing');
+  let updates = 0;
+  let unregisters = 0;
+  let freshCount = 0;
+  let reloads = 0;
+  const reg = {
+    installing: v1,
+    waiting: null,
+    active: null,
+    addEventListener(ev, fn) { regHandlers[ev] = fn; },
+    removeEventListener(ev) { delete regHandlers[ev]; },
+    update: async () => { updates++; },
+    unregister: async () => { unregisters++; return true; },
+  };
+
+  globalThis.BroadcastChannel = class { postMessage() {} close() {} };
+  globalThis.document = {
+    hidden: false,
+    documentElement: { dataset: { version: 'first123' } },
+    addEventListener(k, fn) { docHandlers[k] = fn; },
+    removeEventListener(k) { delete docHandlers[k]; },
+  };
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: {
+      serviceWorker: {
+        controller: null,
+        addEventListener() {},
+        register: async () => reg,
+        getRegistration: async () => reg,
+      },
+    },
+  });
+  globalThis.history = { state: null, replaceState() {} };
+  Object.defineProperty(globalThis, 'location', {
+    configurable: true,
+    value: { reload() { reloads++; } },
+  });
+  globalThis.addEventListener = (k, fn) => { winHandlers[k] = fn; };
+  globalThis.removeEventListener = k => { delete winHandlers[k]; };
+
+  try {
+    const edition = await import(`../web/js/io/edition.js?firstvisit=${Date.now()}`);
+    const stopKeep = await edition.keep(() => { freshCount++; });
+
+    // 1. Lần mở đầu: v1 đang cài đặt rồi kích hoạt — không gọi update ngay và không báo bản mới giả cho v1.
+    assert.equal(updates, 0, 'lần mở đầu chưa hỏi update ngay');
+    v1.state = 'activated';
+    reg.installing = null;
+    reg.active = v1;
+    v1.emit('statechange');
+    await Promise.resolve();
+    assert.equal(freshCount, 0, 'bản v1 tự cài lần đầu không được hiện thông báo Có bản mới');
+
+    // 2. Quay lại tab sau 10 giây: vẫn hãm; sau 65 giây (< 1 giờ): phải hỏi reg.update() ngay.
+    fakeNow += 10_000;
+    docHandlers.visibilitychange?.();
+    assert.equal(updates, 0, 'mới qua 10 giây thì vẫn hãm trên visibilitychange');
+
+    fakeNow += 55_000;
+    docHandlers.visibilitychange?.();
+    assert.equal(updates, 1, 'quay lại tab sau 65 giây phải gọi reg.update() thay vì đợi đủ 1 giờ');
+
+    // Có mạng lại sau thêm 60 giây cũng phải kiểm tra bản mới ngay.
+    fakeNow += 60_000;
+    winHandlers.online?.();
+    assert.equal(updates, 2, 'vừa có mạng lại sau 60 giây phải gọi reg.update()');
+
+    // 3. Bản v2 tới qua updatefound khi v1 đã active -> phải gọi onFresh() đúng 1 lần dù tab mở lần đầu (was === false).
+    const v2 = makeWorker('installing');
+    reg.installing = v2;
+    regHandlers.updatefound?.();
+    regHandlers.updatefound?.();
+    v2.state = 'installed';
+    reg.installing = null;
+    reg.waiting = v2;
+    v2.emit('statechange');
+    await Promise.resolve();
+    await Promise.resolve();
+    assert.equal(freshCount, 1, 'tab mở lần đầu vẫn phải báo Có bản mới đúng 1 lần khi bản v2 cài xong');
+
+    // 4. Bấm Dùng ngay (swap) trên tab !was: khi v2 kích hoạt thì reload ngay, không unregister và không giữ timer TURN.
+    await edition.swap();
+    assert.equal(reloads, 1, 'khi v2 đã kích hoạt thì tab !was phải nạp lại ngay');
+    assert.equal(unregisters, 0, 'không được gỡ bỏ SW mới vừa kích hoạt xong');
+
+    stopKeep();
+  } finally {
+    Date.now = origDateNow;
+    globalThis.document = prevDoc;
+    if (prevNavDesc) Object.defineProperty(globalThis, 'navigator', prevNavDesc); else delete globalThis.navigator;
+    globalThis.history = prevHist;
+    if (prevLocDesc) Object.defineProperty(globalThis, 'location', prevLocDesc); else delete globalThis.location;
+    globalThis.addEventListener = prevAdd;
+    globalThis.removeEventListener = prevRemove;
+    if (prevBC === undefined) delete globalThis.BroadcastChannel; else globalThis.BroadcastChannel = prevBC;
+  }
+});
+
+
 

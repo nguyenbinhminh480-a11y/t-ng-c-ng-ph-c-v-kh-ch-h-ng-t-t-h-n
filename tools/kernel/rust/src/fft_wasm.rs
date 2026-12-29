@@ -3,7 +3,7 @@
 use core::arch::wasm32::{f32x4_add, f32x4_mul, f32x4_sub};
 
 use crate::simd::{load_v128, store_v128, turn4};
-use crate::types::TOP;
+use crate::types::{FftSize, TOP};
 
 #[inline]
 unsafe fn butterfly_forward_stage(
@@ -76,7 +76,8 @@ unsafe fn butterfly_forward_stage(
     }
 }
 
-pub(crate) unsafe fn fft_forward(re: *mut f32, im: *mut f32, tw_base: *const f32, fft_n: usize) {
+pub(crate) unsafe fn fft_forward(re: *mut f32, im: *mut f32, tw_base: *const f32, fft: FftSize) {
+    let fft_n = fft.points();
     // SAFETY: `tw_base` points to `BUF.tw` of size `2 * TOP`; `fft_n` is `1024` or `4096`.
     let mut tw = unsafe { tw_base.add(2 * (TOP - fft_n)) };
     let mut quarter = fft_n / 4;
@@ -195,7 +196,8 @@ unsafe fn butterfly_inverse_stage(
     }
 }
 
-pub(crate) unsafe fn fft_inverse(re: *mut f32, im: *mut f32, tw_base: *const f32, fft_n: usize) {
+pub(crate) unsafe fn fft_inverse(re: *mut f32, im: *mut f32, tw_base: *const f32, fft: FftSize) {
+    let fft_n = fft.points();
     let mut base = 0;
     while base < fft_n {
         // SAFETY: `base + 16 <= fft_n`.

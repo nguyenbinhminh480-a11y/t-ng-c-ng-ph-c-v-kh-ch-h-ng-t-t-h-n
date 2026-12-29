@@ -1,12 +1,15 @@
 // Bản của trang. Service worker (sw.js) giữ trọn một bản trên máy; ở đây là việc bật nó, hỏi xem có bản mới chưa, và đổi sang bản mới.
+// @scar SCAR-SW-04 | Đau: tab mở lần đầu giữ was=false và onWake bị hãm 1 giờ nên không báo Có bản mới | Bẫy: khoá tell() theo was và dùng chung ngưỡng EVERY cho onWake
+// @reflex Dùng (was || reg.active) cho tell(), tách ngưỡng WAKE=60s cho onWake và đợi next kích hoạt ở turn(next) | Canh: tests/ui.test.js
 // Chỉ có ở trang đã đóng dấu lúc đăng (tools/stamp.mjs). Chạy thử trong repo hay trên claude.ai thì mọi hàm ở đây không làm gì.
 import { late, pull } from './net.js';
 import { hidden, onWake } from './page.js';
 import { hear, say as shout } from './tabs.js';
 import { script } from './trust.js';
 
-const EVERY = 36e5;
-const TURN = 3000; // trang mở suốt ngày thì mỗi giờ hỏi lại một lần
+const EVERY = 36e5; // trang mở suốt ngày thì mỗi giờ hỏi lại một lần
+const WAKE = 6e4; // quay lại tab hoặc vừa có mạng lại thì chỉ hãm tối đa 1 phút giữa hai lần hỏi
+const TURN = 3000;
 export const version = globalThis.document?.documentElement.dataset['version'];
 const sw = version ? navigator.serviceWorker : undefined;
 const was = !!sw?.controller; // was: trang này được mở từ bản giữ trên máy
@@ -14,11 +17,13 @@ const TWICE = 'nạp lần nữa';
 const twice = !!sw && !was && history.state === TWICE;
 let turned = false;
 if (twice) history.replaceState(null, '');
-if (was && sw) { // đổi bản thì tab nào cũng nạp lại, vì mã của hai bản không được trộn với nhau
-  sw.addEventListener('controllerchange', () => {
-    turned = true;
-    location.reload();
-  });
+if (sw) { // đổi bản thì tab nào cũng nạp lại, vì mã của hai bản không được trộn với nhau
+  if (was) {
+    sw.addEventListener('controllerchange', () => {
+      turned = true;
+      location.reload();
+    });
+  }
   hear('bản', () => leave());
 }
 
@@ -54,10 +59,22 @@ function say(w, what, ms = 2000) {
   return late(reply, ms).catch(() => false).finally(() => port1.close());
 }
 
-// Bản chờ đã nhận lời lên thay. Thường chưa tới 1 giây sau là có controllerchange. Nhưng nếu đúng lúc đó trang còn đang xin tệp thì Chrome để
-// bản cũ làm tiếp, có khi tới vài phút. Quá TURN thì bỏ hẳn bản cũ. Mất mạng thì để yên, trang cũ vẫn chạy.
-async function turn() {
-  await new Promise(ok => { setTimeout(ok, TURN); });
+// Bản chờ đã nhận lời lên thay. Thường chưa tới 1 giây sau là có controllerchange (hoặc bản mới kích hoạt trên tab mở lần đầu).
+// Nhưng nếu đúng lúc đó trang còn đang xin tệp thì Chrome để bản cũ làm tiếp, có khi tới vài phút. Quá TURN thì bỏ hẳn bản cũ. Mất mạng thì để yên, trang cũ vẫn chạy.
+/** @param {ServiceWorker | null} [next] */
+async function turn(next) {
+  await new Promise(ok => {
+    const wait = setTimeout(ok, TURN);
+    if (!was && next) {
+      void (async () => {
+        if (!await past(next, 'installed', 'activating') || turned) return;
+        turned = true;
+        clearTimeout(wait);
+        location.reload();
+        ok(undefined);
+      })();
+    }
+  });
   if (turned) return;
   const swUrl = new URL('sw.js', globalThis.document?.baseURI ?? new URL('../../', import.meta.url));
   try {
@@ -79,7 +96,7 @@ function leave() {
 // Lúc trang vừa mở: lần trước đã tải xong một bản mới, mà không có tab nào khác đang chạy bản cũ, thì đổi luôn.
 export async function settle() {
   const next = was ? (await entry())?.waiting : undefined;
-  if (next && await say(next, 'đổi nếu một mình')) await turn();
+  if (next && await say(next, 'đổi nếu một mình')) await turn(next);
 }
 
 /** Bật việc giữ bản trên máy. onFresh(): vừa tải xong trọn một bản mới, chờ người dùng đồng ý.
@@ -93,26 +110,32 @@ export async function keep(onFresh) {
     location.reload();
     return () => {};
   }
+  let active = true;
+  /** @type {ServiceWorker | null} */
+  let notified = null;
   /** @param {ServiceWorker | null} w */
   const tell = async w => {
-    if (was && w && await done(w)) onFresh();
+    if (!(was || reg.active) || !w || w === reg.active || w === notified) return;
+    if (!await done(w) || !active || w === notified) return;
+    notified = w;
+    onFresh();
   };
   void tell(reg.installing ?? reg.waiting);
   const onUpdateFound = () => void tell(reg.installing);
   reg.addEventListener('updatefound', onUpdateFound);
   let last = was ? 0 : Date.now();
-  const look = () => {
+  /** @param {number} gap */
+  const look = gap => {
     const now = Date.now();
     if (now < last) last = now;
-    if (!hidden() && now - last > EVERY) {
+    if (!hidden() && now - last >= gap) {
       last = now;
       reg.update().catch(() => {}); // mất mạng thì lần sau hỏi lại
     }
   };
-  look();
-  const offWake = onWake(look);
-  const timer = setInterval(look, 6e4);
-  let active = true;
+  look(EVERY);
+  const offWake = onWake(() => look(WAKE));
+  const timer = setInterval(() => look(EVERY), 6e4);
   return () => {
     if (!active) return;
     active = false;
@@ -124,7 +147,7 @@ export async function keep(onFresh) {
 
 export async function swap() {
   const next = (await entry())?.waiting;
-  if (next && await say(next, 'đổi', 10000)) await turn();
+  if (next && await say(next, 'đổi', 10000)) await turn(next);
   else location.reload();
 }
 
@@ -136,7 +159,7 @@ export async function rescue() {
     await reg.update();
     const next = reg.installing ?? reg.waiting;
     if (!next || !await done(next) || !await say(next, 'đổi')) return false;
-    void turn();
+    void turn(next);
     return true;
   })(), 20000).catch(() => false);
 }

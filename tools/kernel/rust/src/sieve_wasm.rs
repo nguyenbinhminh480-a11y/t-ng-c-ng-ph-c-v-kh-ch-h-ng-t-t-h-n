@@ -20,7 +20,7 @@ unsafe fn weigh_shape(half: usize, win: usize, mut most: f32, cut: f32) -> f32 {
     // SAFETY: Single-threaded WASM linear memory owned by kernel.
     let (meta, buf) = unsafe { (&*META.get(), &*BUF.get()) };
     let sample_n = meta.sample_len;
-    let sample_u = i32_to_usize(sample_n);
+    let sample_u = i32_to_usize(sample_n).min(MARKED);
     let r_off = run_offset(half, meta.fft.points());
     // SAFETY: `r_off + win + sample_u < RUN_STRIDE`.
     let avg_range = unsafe {
@@ -274,8 +274,10 @@ pub(crate) fn sieve_impl(mut from: i32, last: i32, cut: f64) -> i32 {
         if meta.sample_len <= usize_to_i32(FEW) {
             return brief_scan(from, limit, cut_f32);
         }
-        let fft_n = meta.fft.points();
-        let Some(step) = meta.fft.step_for(meta.sample_len) else {
+        let fft = meta.fft;
+        let fft_n = fft.points();
+        let fft_i32 = fft.points_i32();
+        let Some(step) = fft.step_for(meta.sample_len) else {
             buf.next = from;
             return 0;
         };
@@ -290,7 +292,7 @@ pub(crate) fn sieve_impl(mut from: i32, last: i32, cut: f64) -> i32 {
             for half in 0..2 {
                 let start = from.saturating_add(usize_to_i32(half).saturating_mul(step));
                 let half_end = (limit - start).min(step);
-                let half_len = (meta.total - start).min(usize_to_i32(fft_n));
+                let half_len = (meta.total - start).min(fft_i32);
                 at[half] = start;
                 if half_end <= 0 {
                     ends[half] = 0;
@@ -312,7 +314,7 @@ pub(crate) fn sieve_impl(mut from: i32, last: i32, cut: f64) -> i32 {
             for col in 0..COLS {
                 let re = buf.x.0.as_mut_ptr().add(col_offset(col, 0, fft_n));
                 let im = buf.x.0.as_mut_ptr().add(col_offset(col, 1, fft_n));
-                fft_forward(re, im, tw_ptr, fft_n);
+                fft_forward(re, im, tw_ptr, fft);
             }
 
             let zero = f32x4_splat(0.0);
@@ -354,8 +356,8 @@ pub(crate) fn sieve_impl(mut from: i32, last: i32, cut: f64) -> i32 {
                 freq += 4;
             }
 
-            fft_inverse(path_re, path_im, tw_ptr, fft_n);
-            fft_inverse(shape_re, shape_im, tw_ptr, fft_n);
+            fft_inverse(path_re, path_im, tw_ptr, fft);
+            fft_inverse(shape_re, shape_im, tw_ptr, fft);
 
             for half in 0..2 {
                 if live[half] {
