@@ -1069,6 +1069,35 @@ class TestRustAgentGate(unittest.TestCase):
         self.assertEqual(len(rows), 2)
         self.assertEqual([r["metric"] for r in regs], ["fft_1024"])
 
+    def test_detect_unsafe_modified_files_for_miri_required(self):
+        safe_src = (
+            "#![forbid(unsafe_code)]\n"
+            "// cấm unsafe trong tầng lõi\n"
+            "/* block /* unsafe */ comment */\n"
+            'pub const TAG: &str = "unsafe";\n'
+            'pub const RAW: &str = r#"unsafe"#;\n'
+            "#[cfg(test)]\n"
+            "mod tests {\n"
+            "    fn ok() { let x = 1; let _ = unsafe { *(&raw const x) }; }\n"
+            "}\n"
+        )
+        unsafe_src = "pub fn read_one(p: *const i32) -> i32 {\n    // SAFETY: valid\n    unsafe { *p }\n}\n"
+        self.assertFalse(rust_agent_gate.has_non_test_unsafe(safe_src))
+        self.assertTrue(rust_agent_gate.has_non_test_unsafe(unsafe_src))
+        scratch = rust_agent_gate.resolve_scratch_root()
+        with tempfile.TemporaryDirectory(prefix="gate-unsafe-", dir=scratch) as td:
+            root = pathlib.Path(td)
+            (root / "src").mkdir()
+            (root / "tests").mkdir()
+            (root / "src" / "types.rs").write_text(safe_src, encoding="utf-8")
+            (root / "src" / "fold.rs").write_text(unsafe_src, encoding="utf-8")
+            (root / "tests" / "ffi.rs").write_text(unsafe_src, encoding="utf-8")
+            found = rust_agent_gate.detect_unsafe_modified_files(
+                root,
+                ["src/types.rs", "src/fold.rs", "tests/ffi.rs"],
+            )
+        self.assertEqual(found, ["src/fold.rs"])
+
 
 if __name__ == "__main__":
     unittest.main()

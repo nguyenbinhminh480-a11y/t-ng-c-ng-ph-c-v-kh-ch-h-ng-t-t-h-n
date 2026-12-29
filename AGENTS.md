@@ -24,11 +24,11 @@ Luôn giao tiếp, viết chú thích mã, văn bản giao diện và thông đi
 
 ## Kỷ luật công cụ & bảo mật
 
-- **0 đường tắt né kiểm tra** trong `web/`, `tools/`, `types/`, `tests/`: cấm `as any`, `@ts-ignore`, `@ts-expect-error`, `@ts-nocheck`, `eslint-disable`, `oxlint-disable`, `# noqa`, `# type: ignore`, `# nosec`, `#pragma ... diagnostic ignored`, `NOLINT`, `cppcheck-suppress`, `#[allow(...)]` và `catch {}` nuốt lỗi im lặng (`tests/toolchain.test.js`).
-- **Kiểm kiểu TS 7 trên 6 môi trường:** `tsconfig.core.json`, `tsconfig.io.json`, `tsconfig.service.json`, `tsconfig.json`, `tsconfig.worker.json`, `tsconfig.tools.json` (`npm run typecheck`).
+- **0 đường tắt né kiểm tra** toàn kho: cấm `as any`, `@ts-ignore`, `@ts-expect-error`, `@ts-nocheck`, `eslint-disable`, `oxlint-disable`, `# noqa`, `# type: ignore`, `# nosec`, `#pragma ... diagnostic ignored`, `NOLINT`, `cppcheck-suppress`, `#[allow(...)]` và `catch {}` nuốt lỗi im lặng (`tests/toolchain.test.js`).
+- **Kiểm kiểu TS 7 (6 môi trường):** `tsconfig.{core,io,service,worker,tools}.json` và `tsconfig.json` (`npm run typecheck`).
 - **Ngữ cảnh 1 nguồn & cổng đa Agent:** mọi sửa đổi quy tắc chỉ sửa tại 7 tệp `AGENTS.md` rồi chạy `node tools/sync-agents.mjs`; không sửa tay `.claude/rules/`, `.cursor/rules/`, `.agent/rules/`.
-- **SAST 0 cảnh báo:** `.oxlintrc.json`, `ruff.toml`, và `node tools/kernel/build.mjs --audit` cho `tools/kernel/scan.c`.
-- **Xác thực & bí mật:** không đưa tài khoản/mật khẩu thật vào mã công khai; bản sản xuất bơm `AUTH_SALT_HEX` và `AUTH_VERIFIER_HEX` qua GitHub Actions Secrets trong `.github/workflows/pages.yml` (sinh ngoại tuyến bằng `node tools/make-auth.mjs`).
+- **SAST 0 cảnh báo:** `.oxlintrc.json`, `ruff.toml`, `kernel/build.mjs --audit`, `kernel/rust-build.mjs --audit`.
+- **Xác thực & bí mật:** cấm bí mật thật trong mã; sản xuất bơm `AUTH_SALT_HEX`/`AUTH_VERIFIER_HEX` qua Secrets `.github/workflows/pages.yml` (`node tools/make-auth.mjs`).
 - **Khóa gói duy nhất:** dùng `package-lock.json` (`npm ci --ignore-scripts`), không giữ `bun.lock`/`yarn.lock`.
 - **Cấm `/tmp` và ảnh kiểm định trong kho:** tệp tạm/worktree/ảnh chụp ghi tại `$HOME/.cache/minhno1-scratch/` rồi xoá; ưu tiên ARIA Snapshot; chỉ giữ 13 ảnh danh sách trắng.
 - **Không đặt mã nguồn/test/rule trong `.agents/teamwork/`**; không chạy `gcloud` khi chưa kết nối.
@@ -39,6 +39,6 @@ Luôn giao tiếp, viết chú thích mã, văn bản giao diện và thông đi
 2. Hai lần sửa liền không cải thiện thì lùi lại xem tận mắt ca hỏng; lần thứ ba dừng và báo người dùng.
 3. Ghi lại bẫy mới (kèm tên bài canh) hoặc hướng không hiệu quả (kèm số đo) vào chuyên đề tương ứng trong `docs/bai-hoc/`.
 4. Trước khi kết luận xong, chạy kiểm tra đầy đủ:
-   - Toàn phần: `npm run check` (khi có đủ Playwright + Python)
-   - Theo lớp: `node tools/sync-agents.mjs --check`, `npm run lint`, `npm run build`, `npm test`, hoặc `node tools/check.mjs ruff oxlint tsc bundle js py pyopt`.
+   - Toàn phần: `npm run check` (Playwright + Python); theo lớp: `node tools/sync-agents.mjs --check`, `npm run lint`, `npm run build`, `npm test`, `node tools/check.mjs ruff oxlint tsc bundle js py pyopt`.
+   - Rust (`minhno1-kernel`): **Self-Discover Fix & Small Improve** qua `tools/kernel/justfile` (`agent-p1`/`p3`/`miri`/`bench`/`abort`) và skill `bao-tri-rust-2024`.
 

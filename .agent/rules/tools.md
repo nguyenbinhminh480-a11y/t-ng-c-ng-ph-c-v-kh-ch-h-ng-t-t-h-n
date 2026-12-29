@@ -22,7 +22,7 @@ Kịch bản Node.js (`.mjs`), Python (`.py`) và nhân C/Rust WASM (`tools/kern
 - `sync-agents.mjs`: 1 nguồn từ 7 `AGENTS.md`, có `--check`, cấm chú thích HTML.
 - `hooks/`: 4 lõi (`gates`, `image-guard`, `bash-guard`, `file-check`), 8 cổng + chặn ảnh/MCP, `< 200 ms`.
 - `kernel/scan.c`: `-std=gnu17 -Wall -Wextra -Werror`, đạt `kernel/build.mjs --audit`.
-- `kernel/rust/`: Edition 2024, 0 crate/Relaxed SIMD; cổng v4 `rust_agent_gate.py`/`justfile` (Ticket `fix+improve`, skill `bao-tri-rust-2024`).
+- `kernel/rust/`: Edition 2024, 0 crate/Relaxed SIMD; cổng v4 `rust_agent_gate.py`/`justfile` (Self-Discover 1-Shot, skill `bao-tri-rust-2024`).
 
 ## Bẫy hay gặp
 - `stamp.mjs` phải loại trừ `AGENTS.md` và `.map` khỏi `FILES`.
