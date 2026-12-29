@@ -395,6 +395,28 @@ test('nhân Rust Edition 2024 (tools/kernel/rust/) đạt SAST 0 đường tắt
   assert.throws(() => assertNoRelaxedSimdWasm(fakePanic), /chuỗi panic Rust/);
 });
 
+test('load_chunk() với khúc lẻ % 4 và nửa sau rỗng (chunk_len = 0) trên cả FFT 1024 lẫn 4096 khớp tuyệt đối JS', () => {
+  const cases = [
+    [20, [24, 25, 26, 27, 1020, 1025]],
+    [210, [212, 213, 214, 215, 3900]],
+  ];
+  for (const [sampleLen, blockLens] of cases) {
+    for (const n of blockLens) {
+      const px = new Int32Array(4 * n), idle = new Uint8Array(n);
+      for (let i = 0, p = 100_000; i < n; i++) {
+        const step = ((i * 37) % 19) - 9, o = p + step, c = o + (((i * 13) % 23) - 11);
+        const h = Math.max(o, c) + (i % 7) + 2, l = Math.min(o, c) - (i % 5) - 2;
+        px.set([o, h, l, c], 4 * i);
+        p = c;
+      }
+      const q = prepare(Array.from(px.subarray(4 * 2, 4 * (2 + sampleLen))));
+      const plain = { n, px, idle };
+      const held = wasm.hold(plain);
+      assert.deepEqual(scan(q, held, n, 20), scan(q, plain, n, 20), `sample=${sampleLen}, block=${n}`);
+    }
+  }
+});
+
 
 
 

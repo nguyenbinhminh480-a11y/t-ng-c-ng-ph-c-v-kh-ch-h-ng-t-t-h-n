@@ -122,6 +122,24 @@ impl FftSize {
             Self::Large => 12.0 * 1e-6,
         }
     }
+
+    /// Ranh giới pha nạp nến thật (bội của 4, trong `0..=self.points()`) cho `load_chunk`.
+    ///
+    /// Mọi `k < active_quad_end` đều ứng với ít nhất một nến thật (`k < chunk_len`);
+    /// từ `active_quad_end..self.points()` chỉ đệm `0` và tuyệt đối không cộng con trỏ `px`:
+    ///
+    /// ```
+    /// use minhno1_kernel::types::FftSize;
+    /// assert_eq!(FftSize::Large.active_quad_end(0), 0);
+    /// assert_eq!(FftSize::Small.active_quad_end(5), 8);
+    /// assert_eq!(FftSize::Small.active_quad_end(2000), 1024);
+    /// ```
+    #[must_use]
+    pub const fn active_quad_end(self, chunk_len: usize) -> usize {
+        let limit = self.points();
+        let bounded = if chunk_len < limit { chunk_len } else { limit };
+        bounded.next_multiple_of(4)
+    }
 }
 
 /// Quy đổi đại lượng không âm sang bậc ngữ cảnh rANS trong `[0, LEVELS)` (khớp `level()` trong `codec.js`).
@@ -253,6 +271,32 @@ mod tests {
         assert_eq!(FftSize::from_raw(2048), None);
         assert_eq!(FftSize::Small.points(), 1024);
         assert_eq!(FftSize::Large.points(), 4096);
+    }
+
+    #[test]
+    fn fft_size_active_quad_end_bounds_px_access() {
+        for fft in [FftSize::Small, FftSize::Large] {
+            let n = fft.points();
+            assert_eq!(fft.active_quad_end(0), 0);
+            assert_eq!(fft.active_quad_end(1), 4);
+            assert_eq!(fft.active_quad_end(2), 4);
+            assert_eq!(fft.active_quad_end(3), 4);
+            assert_eq!(fft.active_quad_end(4), 4);
+            assert_eq!(fft.active_quad_end(5), 8);
+            assert_eq!(fft.active_quad_end(n - 1), n);
+            assert_eq!(fft.active_quad_end(n), n);
+            assert_eq!(fft.active_quad_end(n + 1), n);
+            assert_eq!(fft.active_quad_end(usize::MAX), n);
+            for chunk_len in [0, 1, 2, 3, 4, 5, 7, 13, 255, 1023, 1024, 4095, 4096, 9999] {
+                let active_end = fft.active_quad_end(chunk_len);
+                assert_eq!(active_end % 4, 0);
+                assert!(active_end <= n);
+                if active_end > 0 {
+                    assert!(active_end - 4 < chunk_len.min(n));
+                }
+                assert!(active_end >= chunk_len.min(n));
+            }
+        }
     }
 
     #[test]

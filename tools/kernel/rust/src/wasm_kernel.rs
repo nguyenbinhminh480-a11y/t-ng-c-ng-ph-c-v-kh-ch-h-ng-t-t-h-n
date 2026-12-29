@@ -68,8 +68,7 @@ struct KernelMeta {
     sample_len: i32,
     max_idle: i32,
     fine: f32,
-    fft_n: usize,
-    eps: f32,
+    fft: FftSize,
     rans_state: u32,
     bit_pos: u32,
     word_ptr: *const u16,
@@ -120,8 +119,7 @@ static META: WasmCell<KernelMeta> = WasmCell::new(KernelMeta {
     sample_len: 0,
     max_idle: 0,
     fine: 0.0,
-    fft_n: 1024,
-    eps: 10.0 * 1e-6,
+    fft: FftSize::Small,
     rans_state: 0,
     bit_pos: 0,
     word_ptr: null(),
@@ -618,11 +616,12 @@ unsafe fn mean_close(px_start: *const i32, chunk_len: i32) -> v128 {
 unsafe fn load_chunk(half: usize, from: i32, chunk_len: i32, end: i32) -> bool {
     // SAFETY: Single-threaded WASM linear memory owned by kernel.
     let (meta, buf) = unsafe { (&*META.get(), &mut *BUF.get()) };
-    let fft_n = meta.fft_n;
+    let fft_n = meta.fft.points();
     let chunk_u = i32_to_usize(chunk_len);
     let from_u = i32_to_usize(from);
-    // SAFETY: `from_u + chunk_len <= total` within linear memory buffer `px`.
+    // SAFETY: `from_u + chunk_u <= total` trong bộ đệm `px` (khi `chunk_u == 0`, `from_u < total` hoặc `0`).
     let px_start = unsafe { meta.px.add(4 * from_u) };
+    // SAFETY: `px_start` trỏ vào ít nhất `chunk_len` nến hợp lệ; với `chunk_len == 0` vòng đọc chạy 0 lần.
     let ref_vec = unsafe { mean_close(px_start, chunk_len) };
 
     let zero_f64 = f64x2_splat(0.0);
@@ -640,6 +639,7 @@ unsafe fn load_chunk(half: usize, from: i32, chunk_len: i32, end: i32) -> bool {
         // SAFETY: `col_offset(col, half, fft_n) + fft_n <= 2 * COLS * TOP`.
         *slot_ptr = unsafe { buf.x.0.as_mut_ptr().add(col_offset(col, half, fft_n)) };
     }
+    // SAFETY: `r_off < RUN_STRIDE`.
     let quiet_ptr = unsafe { buf.quiet.as_mut_ptr().add(r_off) };
     // SAFETY: `r_off < RUN_STRIDE`.
     unsafe {
@@ -650,20 +650,12 @@ unsafe fn load_chunk(half: usize, from: i32, chunk_len: i32, end: i32) -> bool {
         *quiet_ptr = 0;
     }
 
-    let mut px_cur = px_start;
+    let active_end = meta.fft.active_quad_end(chunk_u);
     let mut k = 0;
-    while k < fft_n {
-        if k >= chunk_u {
-            for col_ptr in x_ptrs {
-                // SAFETY: `k + 4 <= fft_n`.
-                unsafe { store_v128(col_ptr.add(k), zero_f64) };
-            }
-            k += 4;
-            px_cur = unsafe { px_cur.add(16) };
-            continue;
-        }
-        // SAFETY: `px` includes 4-candle trailing padding allocated by `kernel.js`.
-        let (mut open, mut high, mut low, mut close) = unsafe { load_four_candles(px_cur) };
+    while k < active_end {
+        // SAFETY: `k < chunk_u` nên `from_u + k < total`; `px` có sẵn 4 nến đệm đuôi từ `kernel.js`.
+        let (mut open, mut high, mut low, mut close) =
+            unsafe { load_four_candles(px_start.add(4 * k)) };
         if k + 4 > chunk_u {
             let rem = usize_to_i32(chunk_u - k);
             let mask = i32x4_lt(i32x4(0, 1, 2, 3), i32x4_splat(rem));
@@ -686,7 +678,7 @@ unsafe fn load_chunk(half: usize, from: i32, chunk_len: i32, end: i32) -> bool {
             f32x4_convert_i32x4(down),
         ];
         for ((&col_ptr, col_v), en_v) in x_ptrs.iter().zip(cols_f32).zip(energy.iter_mut()) {
-            // SAFETY: `k + 4 <= fft_n`.
+            // SAFETY: `k + 4 <= active_end <= fft_n`.
             unsafe { store_v128(col_ptr.add(k), col_v) };
             *en_v = f32x4_add(*en_v, f32x4_mul(col_v, col_v));
         }
@@ -706,7 +698,13 @@ unsafe fn load_chunk(half: usize, from: i32, chunk_len: i32, end: i32) -> bool {
                 [body, up, down],
                 &mut acc,
             );
-            px_cur = px_cur.add(16);
+        }
+        k += 4;
+    }
+    while k < fft_n {
+        for col_ptr in x_ptrs {
+            // SAFETY: `k + 4 <= fft_n`; pha đệm 0 không chạm `px_start`.
+            unsafe { store_v128(col_ptr.add(k), zero_f64) };
         }
         k += 4;
     }
@@ -757,7 +755,7 @@ unsafe fn weigh_shape(half: usize, win: usize, mut most: f32, cut: f32) -> f32 {
     let (meta, buf) = unsafe { (&*META.get(), &*BUF.get()) };
     let sample_n = meta.sample_len;
     let sample_u = i32_to_usize(sample_n);
-    let r_off = run_offset(half, meta.fft_n);
+    let r_off = run_offset(half, meta.fft.points());
     // SAFETY: `r_off + win + sample_u < RUN_STRIDE`.
     let avg_range = unsafe {
         let rng = buf.range.0.as_ptr().add(r_off);
@@ -851,7 +849,7 @@ unsafe fn emit_pick_lanes(
     // SAFETY: Single-threaded WASM linear memory owned by kernel.
     let (meta, buf) = unsafe { (&*META.get(), &mut *BUF.get()) };
     let sample_u = i32_to_usize(meta.sample_len);
-    let r_off = run_offset(half, meta.fft_n);
+    let r_off = run_offset(half, meta.fft.points());
     let quiet_ptr = unsafe { buf.quiet.as_ptr().add(r_off) };
     let at_ptr = buf.at.as_mut_ptr();
     let most_ptr = buf.most.as_mut_ptr();
@@ -903,7 +901,7 @@ unsafe fn pick_candidates(
     let sample_u = i32_to_usize(sample_n);
     let chunk_u = i32_to_usize(chunk_len);
     let end_u = i32_to_usize(end);
-    let fft_n = meta.fft_n;
+    let fft_n = meta.fft.points();
 
     let mut norm_p = 0.0_f32;
     for (&n_v, &m_v) in buf.norm.iter().zip(buf.mp.iter()) {
@@ -923,8 +921,9 @@ unsafe fn pick_candidates(
     let path_corr = unsafe { buf.zp.0.as_ptr().add(col_offset(0, half, fft_n)) };
     let shape_corr = unsafe { buf.zs.0.as_ptr().add(col_offset(0, half, fft_n)) };
 
-    let ep = f32x4_splat(meta.eps * norm_p * 1.01);
-    let es = f32x4_splat(meta.eps * norm_s * 1.01);
+    let eps = meta.fft.eps();
+    let ep = f32x4_splat(eps * norm_p * 1.01);
+    let es = f32x4_splat(eps * norm_s * 1.01);
     let inv_4n = f64x2_splat(1.0 / f64::from(4 * sample_n));
     let half5 = f32x4_splat(0.5);
     let low_cut = f32x4_splat(cut);
@@ -1298,8 +1297,7 @@ pub extern "C" fn sample(len: i32, quiet: i32, cost: f32, size: i32) {
         meta.sample_len = len;
         meta.max_idle = quiet;
         meta.fine = cost;
-        meta.fft_n = fft.points();
-        meta.eps = fft.eps();
+        meta.fft = fft;
     }
 }
 
@@ -1532,7 +1530,7 @@ pub extern "C" fn sieve(mut from: i32, last: i32, cut: f64) -> i32 {
         if meta.sample_len <= usize_to_i32(FEW) {
             return brief_scan(from, last, cut_f32);
         }
-        let fft_n = meta.fft_n;
+        let fft_n = meta.fft.points();
         let step = usize_to_i32(fft_n) - meta.sample_len + 1;
         let mut got = 0_usize;
 
