@@ -264,7 +264,7 @@ pub(crate) unsafe fn brief_scan(mut from: i32, last: i32, cut: f32) -> i32 {
             }
             win += 4;
         }
-        from += usize_to_i32(PIECE);
+        from = from.saturating_add(usize_to_i32(PIECE));
     }
     buf.next = from;
     usize_to_i32(got)

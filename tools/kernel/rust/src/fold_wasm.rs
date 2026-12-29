@@ -26,6 +26,9 @@ pub(crate) fn fold_impl(
         let mut idx = 0_i32;
         let mut next = head;
         while count > 0 {
+            if idx >= total {
+                break;
+            }
             count -= 1;
             let end = next.min(total);
             while idx < end - 1 && *idle_base.add(i32_to_usize(idx)) != 0 {
@@ -50,7 +53,7 @@ pub(crate) fn fold_impl(
             let hi_lo = i32x4_shuffle::<1, 1, 6, 6>(top, low);
             let merged = i32x4_shuffle::<0, 1, 2, 7>(hi_lo, cur);
             store_v128(out, i32x4_replace_lane::<0>(merged, open_val));
-            next += many;
+            next = next.saturating_add(many);
             out = out.add(4);
         }
     }
