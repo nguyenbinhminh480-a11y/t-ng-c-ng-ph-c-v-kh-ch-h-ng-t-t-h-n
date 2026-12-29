@@ -14,7 +14,7 @@ use crate::simd::{
     u32_to_usize, usize_to_i32,
 };
 use crate::state::{BUF, META};
-use crate::types::{COLS, FEW, f32_to_i32_trunc};
+use crate::types::{COLS, FEW, MARKED, sieve_window_limit, weigh_bad_limit};
 
 unsafe fn weigh_shape(half: usize, win: usize, mut most: f32, cut: f32) -> f32 {
     // SAFETY: Single-threaded WASM linear memory owned by kernel.
@@ -30,12 +30,7 @@ unsafe fn weigh_shape(half: usize, win: usize, mut most: f32, cut: f32) -> f32 {
     // SAFETY: `r_off + win + sample_u <= RUN_STRIDE`.
     let body_ptr = unsafe { buf.body.0.as_ptr().add(r_off + win) };
     let fine = meta.fine;
-    let sample_f32 = demote_f64(f64::from(sample_n));
-    let enough = if most - cut < fine * sample_f32 {
-        f32_to_i32_trunc((most - cut) / fine) + 1
-    } else {
-        sample_n + 1
-    };
+    let enough = weigh_bad_limit(most, cut, fine, sample_n);
 
     let wide = f32x4_splat(avg_range * 1.000_001);
     let tight = f32x4_splat(avg_range * 0.999_999);
@@ -135,7 +130,7 @@ unsafe fn emit_pick_lanes(
         }
         // SAFETY: `lane` comes from `trailing_zeros()` of a 4-bit mask so `lane < 4`.
         let mut score = unsafe { *four.as_ptr().add(lane) };
-        if meta.fine > 0.0 && score < 9.0 {
+        if meta.fine > 0.0 && sample_u <= MARKED && score < 9.0 {
             // SAFETY: `idx < end_u` and `sample_u <= MARKED`.
             score = unsafe { weigh_shape(half, idx, score, cut) };
             if score < -8.0 {
@@ -271,26 +266,30 @@ pub(crate) fn sieve_impl(mut from: i32, last: i32, cut: f64) -> i32 {
     // SAFETY: Single-threaded WASM module; sample/block state initialized by `kernel.js`.
     unsafe {
         let (meta, buf) = (&*META.get(), &mut *BUF.get());
-        if from < 0 || last <= from || meta.sample_len <= 0 || meta.total < meta.sample_len {
+        let limit = sieve_window_limit(meta.total, meta.sample_len, last);
+        if from < 0 || limit <= from {
             buf.next = from;
             return 0;
         }
         if meta.sample_len <= usize_to_i32(FEW) {
-            return brief_scan(from, last, cut_f32);
+            return brief_scan(from, limit, cut_f32);
         }
         let fft_n = meta.fft.points();
-        let step = usize_to_i32(fft_n) - meta.sample_len + 1;
+        let Some(step) = meta.fft.step_for(meta.sample_len) else {
+            buf.next = from;
+            return 0;
+        };
         let mut got = 0_usize;
 
-        while from < last && got == 0 {
+        while from < limit && got == 0 {
             buf.norm = [0.0; COLS];
             let mut at = [0_i32; 2];
             let mut chunk_lens = [0_i32; 2];
             let mut ends = [0_i32; 2];
             let mut live = [false; 2];
             for half in 0..2 {
-                let start = from + usize_to_i32(half) * step;
-                let half_end = (last - start).min(step);
+                let start = from.saturating_add(usize_to_i32(half).saturating_mul(step));
+                let half_end = (limit - start).min(step);
                 let half_len = (meta.total - start).min(usize_to_i32(fft_n));
                 at[half] = start;
                 if half_end <= 0 {
@@ -304,7 +303,7 @@ pub(crate) fn sieve_impl(mut from: i32, last: i32, cut: f64) -> i32 {
                 let active = load_chunk(half, safe_start, chunk_lens[half], ends[half]);
                 live[half] = ends[half] > 0 && active;
             }
-            from += 2 * step;
+            from = from.saturating_add(step.saturating_mul(2));
             if !live[0] && !live[1] {
                 continue;
             }

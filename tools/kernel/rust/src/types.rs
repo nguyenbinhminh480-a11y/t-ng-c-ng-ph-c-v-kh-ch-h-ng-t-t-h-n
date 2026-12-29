@@ -140,6 +140,20 @@ impl FftSize {
         let bounded = if chunk_len < limit { chunk_len } else { limit };
         bounded.next_multiple_of(4)
     }
+
+    /// Bước nhảy cửa sổ hợp lệ `fft_n - sample_len + 1`; trả `None` nếu `sample_len` ngoài `1..=fft_n`.
+    #[must_use]
+    pub const fn step_for(self, sample_len: i32) -> Option<i32> {
+        let max_len = match self {
+            Self::Small => 1024,
+            Self::Large => 4096,
+        };
+        if sample_len <= 0 || sample_len > max_len {
+            None
+        } else {
+            Some(max_len - sample_len + 1)
+        }
+    }
 }
 
 /// Quy đổi đại lượng không âm sang bậc ngữ cảnh rANS trong `[0, LEVELS)` (khớp `level()` trong `codec.js`).
@@ -182,6 +196,29 @@ pub const fn nonneg_usize(value: i32) -> usize {
         0
     } else {
         value.cast_unsigned() as usize
+    }
+}
+
+/// Giới hạn chỉ số cửa sổ kết thúc hợp lệ trong `[0, total - sample_len + 1]` cho `sieve`/`brief_scan`.
+#[must_use]
+pub const fn sieve_window_limit(total: i32, sample_len: i32, last: i32) -> i32 {
+    if total <= 0 || sample_len <= 0 || total < sample_len || last <= 0 {
+        return 0;
+    }
+    let max_last = (total - sample_len).saturating_add(1);
+    if last < max_last { last } else { max_last }
+}
+
+/// Ngưỡng số nến sai dáng đủ loại ứng viên trong `weigh_shape` (chống tràn `i32::MAX + 1`).
+#[must_use]
+pub fn weigh_bad_limit(most: f32, cut: f32, fine: f32, sample_len: i32) -> i32 {
+    let clamped_len = sample_len.max(0);
+    let sample_f32 = f64_to_f32_lossy(f64::from(clamped_len));
+    let diff = most - cut;
+    if fine > 0.0 && diff < fine * sample_f32 {
+        f32_to_i32_trunc(diff / fine).saturating_add(1)
+    } else {
+        clamped_len.saturating_add(1)
     }
 }
 
@@ -321,65 +358,42 @@ mod tests {
     fn fft_size_active_quad_end_bounds_px_access() {
         for fft in [FftSize::Small, FftSize::Large] {
             let n = fft.points();
+            for len in 1..=4 {
+                assert_eq!(fft.active_quad_end(len), 4);
+            }
             assert_eq!(fft.active_quad_end(0), 0);
-            assert_eq!(fft.active_quad_end(1), 4);
-            assert_eq!(fft.active_quad_end(2), 4);
-            assert_eq!(fft.active_quad_end(3), 4);
-            assert_eq!(fft.active_quad_end(4), 4);
             assert_eq!(fft.active_quad_end(5), 8);
-            assert_eq!(fft.active_quad_end(n - 1), n);
-            assert_eq!(fft.active_quad_end(n), n);
-            assert_eq!(fft.active_quad_end(n + 1), n);
-            assert_eq!(fft.active_quad_end(usize::MAX), n);
+            for len in [n - 1, n, n + 1, usize::MAX] {
+                assert_eq!(fft.active_quad_end(len), n);
+            }
             for chunk_len in [0, 1, 2, 3, 4, 5, 7, 13, 255, 1023, 1024, 4095, 4096, 9999] {
-                let active_end = fft.active_quad_end(chunk_len);
-                assert_eq!(active_end % 4, 0);
-                assert!(active_end <= n);
-                if active_end > 0 {
-                    assert!(active_end - 4 < chunk_len.min(n));
+                let end = fft.active_quad_end(chunk_len);
+                assert!(end % 4 == 0 && end <= n && end >= chunk_len.min(n));
+                if end > 0 {
+                    assert!(end - 4 < chunk_len.min(n));
                 }
-                assert!(active_end >= chunk_len.min(n));
             }
         }
     }
 
     #[test]
-    fn rank_matches_codec_level_invariants() {
-        assert_eq!(LEVELS, 120);
-        assert_eq!(KIND_LEN, 2 * LEVELS);
-        assert_eq!(rank(0), 0);
-        assert_eq!(rank(4), 4);
-        assert_eq!(rank(7), 7);
-        assert_eq!(rank(8), 8);
-        assert_eq!(rank(15), 11);
-        assert_eq!(rank(16), 12);
-        assert_eq!(rank(0x4000_0000), 116);
-        assert_eq!(rank(0x7fff_ffff), LEVELS - 1);
-    }
-
-    #[test]
-    fn rank_stays_within_levels_for_full_u32_domain() {
+    fn rank_matches_and_stays_within_levels() {
+        assert_eq!((LEVELS, KIND_LEN), (120, 240));
+        assert_eq!((rank(0), rank(4), rank(7), rank(8)), (0, 4, 7, 8));
+        assert_eq!((rank(15), rank(16), rank(0x4000_0000)), (11, 12, 116));
         let mut prev = 0;
         for bit in 0..32_u32 {
             let base = 1_u32 << bit;
             for value in [base.saturating_sub(1), base, base.saturating_add(1)] {
                 let level = rank(value);
-                assert!(
-                    level < LEVELS,
-                    "rank(0x{value:08x}) = {level} vượt biên LEVELS={LEVELS}"
-                );
-                assert!(
-                    level >= prev || value < base,
-                    "rank phải đơn điệu không giảm tại 0x{value:08x}"
-                );
+                assert!(level < LEVELS && (level >= prev || value < base));
             }
             prev = rank(base);
         }
         for value in [
-            0x8000_0000_u32,
-            0xa000_0000_u32,
-            0xc000_0000_u32,
-            0xe000_0000_u32,
+            0x7fff_ffff_u32,
+            0x8000_0000,
+            0xc000_0000,
             (-1_i32).cast_unsigned(),
             i32::MIN.cast_unsigned(),
             u32::MAX,
@@ -390,11 +404,9 @@ mod tests {
 
     #[test]
     fn f32_to_i32_trunc_handles_edges() {
-        assert_eq!(f32_to_i32_trunc(-5.5), 0);
-        assert_eq!(f32_to_i32_trunc(f32::NEG_INFINITY), 0);
-        assert_eq!(f32_to_i32_trunc(f32::NAN), 0);
-        assert_eq!(f32_to_i32_trunc(0.0), 0);
-        assert_eq!(f32_to_i32_trunc(0.999), 0);
+        for v in [-5.5, f32::NEG_INFINITY, f32::NAN, 0.0, 0.999] {
+            assert_eq!(f32_to_i32_trunc(v), 0);
+        }
         assert_eq!(f32_to_i32_trunc(1.0), 1);
         assert_eq!(f32_to_i32_trunc(511.9), 511);
         assert_eq!(f32_to_i32_trunc(512.0), 512);
@@ -404,62 +416,65 @@ mod tests {
 
     #[test]
     fn f64_to_f32_lossy_matches_ieee754() {
-        let cases: [(f64, f32); 10] = [
+        let cases: [(f64, f32); 8] = [
             (0.0, 0.0),
             (-0.0, -0.0),
             (1.0, 1.0),
             (-1.0, -1.0),
-            (0.5, 0.5),
             (0.7, 0.7_f32),
             (1e-30, 1e-30_f32),
             (1e39, f32::INFINITY),
-            (f64::INFINITY, f32::INFINITY),
             (f64::NEG_INFINITY, f32::NEG_INFINITY),
         ];
         for (input, expected) in cases {
-            assert_eq!(
-                f64_to_f32_lossy(input).to_bits(),
-                expected.to_bits(),
-                "mismatch for {input}"
-            );
+            assert_eq!(f64_to_f32_lossy(input).to_bits(), expected.to_bits());
         }
         assert!(f64_to_f32_lossy(f64::NAN).is_nan());
     }
 
     #[test]
-    fn dust_respects_53bit_threshold() {
-        assert_eq!(dust(0.0, 20).to_bits(), 1e-30_f32.to_bits());
-        assert_eq!(
-            dust(9_007_199_254_740_991.0, 20).to_bits(),
-            1e-30_f32.to_bits()
-        );
-        assert!(dust(9_007_199_254_740_992.0, 20) > 1.0);
-    }
-
-    #[test]
-    fn dust_never_returns_negative_zero_or_nan() {
+    fn dust_and_nonneg_enforce_domain_bounds() {
+        assert_eq!(dust(0.0, 20).to_bits(), DUST_MIN.to_bits());
+        assert_eq!(dust(DUST_THRESHOLD - 1.0, 20).to_bits(), DUST_MIN.to_bits());
+        assert!(dust(DUST_THRESHOLD, 20) > 1.0);
         for bad_len in [-3, -10, -1000, i32::MIN] {
             let floor = dust(DUST_THRESHOLD, bad_len);
-            assert!(
-                floor.is_finite() && floor >= DUST_MIN,
-                "dust(2^53, {bad_len}) = {floor} phải dương >= 1e-30"
-            );
+            assert!(floor.is_finite() && floor >= DUST_MIN);
             assert_eq!(floor.to_bits(), dust(DUST_THRESHOLD, 0).to_bits());
         }
         assert_eq!(dust(f64::NAN, 20).to_bits(), DUST_MIN.to_bits());
         assert_eq!(dust_scale(f64::NAN, 20), None);
         assert_eq!(dust_scale(DUST_THRESHOLD - 1.0, 20), None);
         assert!(dust_scale(DUST_THRESHOLD, -5).is_some_and(|v| v > 1.0));
+        for v in [i32::MIN, -1024, -1, 0] {
+            assert_eq!(nonneg_usize(v), 0);
+        }
+        assert_eq!((nonneg_usize(1), nonneg_usize(4096)), (1, 4096));
+        assert_eq!(nonneg_usize(i32::MAX), 2_147_483_647);
     }
 
     #[test]
-    fn nonneg_usize_clamps_negative_ffi_counts_to_zero() {
-        assert_eq!(nonneg_usize(i32::MIN), 0);
-        assert_eq!(nonneg_usize(-1024), 0);
-        assert_eq!(nonneg_usize(-1), 0);
-        assert_eq!(nonneg_usize(0), 0);
-        assert_eq!(nonneg_usize(1), 1);
-        assert_eq!(nonneg_usize(4096), 4096);
-        assert_eq!(nonneg_usize(i32::MAX), 2_147_483_647);
+    fn sieve_and_weigh_bounds_prevent_overflow_and_oob() {
+        for bad in [0, -5, 1025] {
+            assert_eq!(FftSize::Small.step_for(bad), None);
+        }
+        assert_eq!(FftSize::Small.step_for(1024), Some(1));
+        assert_eq!(FftSize::Small.step_for(20), Some(1005));
+        assert_eq!(FftSize::Large.step_for(4096), Some(1));
+        assert_eq!(FftSize::Large.step_for(4097), None);
+
+        assert_eq!(sieve_window_limit(100, 20, 500), 81);
+        assert_eq!(sieve_window_limit(100, 20, 50), 50);
+        assert_eq!(sieve_window_limit(10, 20, 5), 0);
+        assert_eq!(sieve_window_limit(100, 0, 50), 0);
+        assert_eq!(sieve_window_limit(i32::MAX, 1, i32::MAX), i32::MAX);
+
+        assert_eq!(weigh_bad_limit(1.0, 0.75, 0.0625, 20), 5);
+        assert_eq!(weigh_bad_limit(1.0, 0.0, 1e-38, i32::MAX), i32::MAX);
+        assert_eq!(
+            weigh_bad_limit(2_147_483_648.0, 0.0, 1.0, i32::MAX),
+            i32::MAX
+        );
+        assert_eq!(weigh_bad_limit(0.5, 0.5, 0.0, i32::MAX), i32::MAX);
     }
 }

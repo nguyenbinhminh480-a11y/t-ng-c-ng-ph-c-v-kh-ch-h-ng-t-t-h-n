@@ -32,6 +32,7 @@ BANNED_NON_TEST_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
 )
 
 CFG_TEST_ATTR_RE = re.compile(r"^#\[\s*cfg\s*\(\s*test\s*\)\s*\]$")
+UNSAFE_KEYWORD_RE = re.compile(r"\bunsafe\b")
 SEMVER_RE = re.compile(r"(\d+)\.(\d+)\.(\d+)")
 RUSTC_VER_RE = re.compile(r"rustc\s+(\S+)\s+\((\S+)\s+(\d{4}-\d{2}-\d{2})\)")
 BENCH_RUST_BUILD_RE = re.compile(
@@ -488,6 +489,79 @@ def check_non_test_escape_hatches(
     return hits
 
 
+def has_non_test_unsafe(text: str) -> bool:
+    """Kiểm tra mã sản xuất Rust (ngoài `#[cfg(test)]`, chú thích và chuỗi) có dùng từ khóa `unsafe` không."""
+    cfg_ranges = find_cfg_test_line_ranges(text)
+    n = len(text)
+    pos = 0
+    line = 1
+    out: list[str] = []
+    while pos < n:
+        ch = text[pos]
+        if ch == "\n":
+            out.append("\n")
+            line += 1
+            pos += 1
+            continue
+        if ch == "/" and pos + 1 < n and text[pos + 1] == "/":
+            nl = text.find("\n", pos + 2)
+            if nl == -1:
+                break
+            out.append("\n")
+            line += 1
+            pos = nl + 1
+            continue
+        if ch == "/" and pos + 1 < n and text[pos + 1] == "*":
+            pos, line = _skip_rust_block_comment(text, pos, line)
+            out.append(" ")
+            continue
+        raw_res = _skip_rust_raw_string(text, pos, line)
+        if raw_res is not None:
+            pos, line = raw_res
+            out.append(" ")
+            continue
+        if ch in ("b", "c") and pos + 1 < n and text[pos + 1] == '"':
+            pos, line = _skip_rust_normal_string(text, pos + 1, line)
+            out.append(" ")
+            continue
+        if ch == '"':
+            pos, line = _skip_rust_normal_string(text, pos, line)
+            out.append(" ")
+            continue
+        if ch == "b" and pos + 1 < n and text[pos + 1] == "'":
+            ch_res = _skip_rust_char_literal(text, pos + 1, line)
+            if ch_res is not None:
+                pos, line = ch_res
+                out.append(" ")
+                continue
+        if ch == "'":
+            ch_res = _skip_rust_char_literal(text, pos, line)
+            if ch_res is not None:
+                pos, line = ch_res
+                out.append(" ")
+                continue
+        if not line_in_ranges(line, cfg_ranges):
+            out.append(ch)
+        pos += 1
+    return bool(UNSAFE_KEYWORD_RE.search("".join(out)))
+
+
+def detect_unsafe_modified_files(root: Path, modified_rs: list[str]) -> list[str]:
+    """Liệt kê các tệp `.rs` sản xuất bị sửa có chứa mã `unsafe` (loại trừ `tests/` và `benches/`)."""
+    found: list[str] = []
+    for rel in modified_rs:
+        parts = Path(rel).parts
+        if "tests" in parts or "benches" in parts:
+            continue
+        full = root / rel
+        if not full.is_file():
+            continue
+        text = full.read_text(encoding="utf-8", errors="ignore")
+        if has_non_test_unsafe(text):
+            found.append(rel)
+    return found
+
+
 def parse_bench_metrics(stdout: str) -> dict[str, dict[str, Any]]:
     """Trích xuất chỉ số benchmark có cấu trúc từ `rust-build.mjs --bench`, `cargo bench` hoặc Criterion."""
     metrics: dict[str, dict[str, Any]] = {}
@@ -784,6 +858,7 @@ def cmd_phase1(args: argparse.Namespace) -> None:
             "baseline_warnings": len(warnings),
             "default_feat_baseline": default_feat_baseline,
             "dirty_in_pkg": len(dirty_in_pkg),
+            "pre_existing_dirty": dirty_paths,
             "tools": tools,
         },
         0,
@@ -1039,8 +1114,11 @@ def cmd_phase3(args: argparse.Namespace) -> None:
     escape_hits = check_non_test_escape_hatches(root, modified_rs, untracked_set)
     if escape_hits:
         failures.append({"gate": "escape-hatches", "hits": escape_hits})
+    unsafe_files = detect_unsafe_modified_files(root, modified_rs)
     report["escape_hatch_hits"] = len(escape_hits)
     report["cargo_lock_clean"] = not lock_modified
+    report["miri_required"] = bool(unsafe_files)
+    report["unsafe_modified_files"] = unsafe_files
 
     if failures:
         emit({"status": "FAIL", "phase": 3, "report": report, "failures": failures}, 1)
