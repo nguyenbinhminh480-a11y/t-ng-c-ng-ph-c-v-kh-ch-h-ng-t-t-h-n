@@ -5,6 +5,7 @@ import path from 'node:path';
 import { checkBashCommand } from './bash-guard.mjs';
 import { checkEditedFile } from './file-check.mjs';
 import { ROOT, checkFileEdit, toRelPath } from './gates.mjs';
+import { checkImagePathPolicy } from './image-guard.mjs';
 import { evaluateStopGate } from './stop-gate.mjs';
 
 /** @param {string} event @param {Record<string, unknown>} input @param {{ rootDir?: string, checks?: Array<{ label: string, run: () => string | null }> }} [opts] */
@@ -13,7 +14,7 @@ export function evaluateCursorEvent(event, input, opts = {}) {
 
   if (event === 'beforeShellExecution') {
     const cmd = String(input['command'] ?? '');
-    const res = checkBashCommand(cmd);
+    const res = checkBashCommand(cmd, { rootDir });
     if (!res.ok) {
       return {
         permission: 'deny',
@@ -28,6 +29,13 @@ export function evaluateCursorEvent(event, input, opts = {}) {
     const filePath = String(input['file_path'] ?? input['path'] ?? '');
     if (!filePath) return { status: 'ok' };
     const rel = toRelPath(filePath, rootDir);
+    const imgCheck = checkImagePathPolicy(rel);
+    if (!imgCheck.ok) {
+      return {
+        status: 'error',
+        followup_message: `Phát hiện vi phạm Cổng 8 sau khi sửa ${rel}:\n${imgCheck.violations.join('\n')}`,
+      };
+    }
     const abs = path.join(rootDir, rel);
     const content = typeof input['content'] === 'string'
       ? input['content']

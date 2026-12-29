@@ -5,6 +5,12 @@
       "Read(./.env.*)",
       "Edit(./web/vendor/fonts/LICENSE)",
       "Write(./web/vendor/fonts/LICENSE)",
+      "Edit(./public/**)",
+      "Write(./public/**)",
+      "Edit(./screenshots/**)",
+      "Write(./screenshots/**)",
+      "Edit(./playwright-report/**)",
+      "Write(./playwright-report/**)",
       "Bash(git commit --no-verify*)",
       "Bash(git push --force*)",
       "Bash(git push -f*)"
@@ -27,6 +33,15 @@
           {
             "type": "command",
             "command": "node tools/hooks/pre-bash.mjs"
+          }
+        ]
+      },
+      {
+        "matcher": "^mcp__playwright__.*$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node tools/hooks/pre-mcp.mjs"
           }
         ]
       }

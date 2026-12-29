@@ -1,7 +1,8 @@
 // Lõi cổng kiểm duyệt dùng chung cho Claude Code, Cursor và Git pre-commit (< 200 ms, đồng bộ).
-// Canh 7 cổng bất biến + khoá tệp sinh tự động + trích xuất thẻ @scar cho 13 tệp trọng yếu.
+// Canh 8 cổng bất biến + khoá tệp sinh tự động + trích xuất thẻ @scar cho 13 tệp trọng yếu.
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
+import { checkImagePathPolicy } from './image-guard.mjs';
 
 export const ROOT = path.resolve(import.meta.dirname, '../..');
 
@@ -309,7 +310,7 @@ export function checkFileEdit(opts) {
     if (rel.startsWith('tools/') && /\.(?:[cm]?js)$/.test(rel)) {
       const stripped = content.replaceAll(/\/\*[^]*?\*\/|\/\/.*$/gm, '');
       const sink = stripped.match(TOOLS_SINK_RE);
-      if (sink) violations.push(`Cổng 1 (${rel}): cấm dùng exec/execSync trong tools/ ("${sink[0]}").`);
+      if (sink) violations.push(`Cổng 1 (${rel}): cấm gọi shell không an toàn trong tools/ ("${sink[0]}"), chỉ dùng execFile/execFileSync.`);
     }
   }
 
@@ -359,6 +360,12 @@ export function checkFileEdit(opts) {
   if (rel === 'tests/auth.test.js') {
     const allowRelax = opts.allowTestRelax ?? process.env['ALLOW_TEST_RELAX'] === '1';
     violations.push(...checkAuthTest(content, diskContent, allowRelax));
+  }
+
+  // Cổng 8: chặn tệp ảnh ngoài danh sách trắng cố định (4 ảnh web/ + 9 ảnh tests/fixtures/) và thư mục rác ảnh
+  const imgPolicy = checkImagePathPolicy(rel);
+  if (!imgPolicy.ok) {
+    violations.push(...imgPolicy.violations);
   }
 
   const scarContext = extractScarContext(rel, diskContent ?? content);

@@ -1,5 +1,6 @@
 // Lõi chặn lệnh shell lách luật dùng chung cho Claude Code và Cursor (< 50 ms).
-// Chặn ghi đè tệp bất biến bằng shell, dùng /tmp, --no-verify, --force và cài gói tự phát.
+// Chặn ghi đè tệp bất biến bằng shell, dùng /tmp, --no-verify, --force, cài gói tự phát và xả ảnh vào kho.
+import { checkBashImageLeak } from './image-guard.mjs';
 
 const PROTECTED_TARGETS = [
   'tests/moc.json',
@@ -21,8 +22,9 @@ const UNMANAGED_INSTALL_RE = /\b(?:npm\s+(?:install|i|add)\b|yarn\s+add\b|pnpm\s
 
 /** Kiểm tra một câu lệnh shell trước khi thực thi.
  * @param {string} command
+ * @param {{ rootDir?: string, homeDir?: string }} [opts]
  * @returns {{ ok: boolean, violations: string[] }} */
-export function checkBashCommand(command) {
+export function checkBashCommand(command, opts = {}) {
   /** @type {string[]} */
   const violations = [];
   const cmd = String(command ?? '').trim();
@@ -50,6 +52,11 @@ export function checkBashCommand(command) {
         violations.push(`Cấm dùng lệnh shell chỉnh/ghi đè tệp được bảo vệ "${target}".`);
       }
     }
+  }
+
+  const imgLeak = checkBashImageLeak(cmd, opts);
+  if (!imgLeak.ok) {
+    violations.push(...imgLeak.violations);
   }
 
   return { ok: violations.length === 0, violations };

@@ -21,7 +21,7 @@ Canh giữ bất biến kiến trúc, thuật toán, mật mã, vòng đời tà
 - `tests/auth.test.js`: giải mã vòng tròn AES-256-GCM, cấm `.includes()` trên ciphertext (`SCAR-AUTH-01`).
 - Không dùng `performance.now()` chốt ngưỡng tuyệt đối dễ đỏ oan trên máy bận.
 - Đọc chữ E2E bằng `textContent`, tránh `innerText` trên vùng `content-visibility`.
-- Cấm dùng `/tmp`; tạo thư mục tạm ngoài repo và dọn trong `finally`.
+- Cấm `/tmp` & ảnh thừa trong kho: ảnh tạm ghi ở `$HOME/.cache/minhno1-scratch/` rồi xoá; dùng ARIA Snapshot & Trace khi lỗi.
 
 ## Bẫy hay gặp
 - Mọi mục dưới `## Đã sai, giờ có bài canh` và mọi thẻ `@scar` phải trỏ tới bài kiểm đang tồn tại.

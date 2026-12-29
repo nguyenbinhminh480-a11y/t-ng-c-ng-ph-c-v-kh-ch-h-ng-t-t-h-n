@@ -12,8 +12,39 @@ Thumbs.db
 node_modules/
 __pycache__/
 test-results/
+playwright-report/
+public/
+screenshots/
 dist/
 web/data/*/*.bin
 tests/bench/anh/
 tests/bench/khac/
 
+# Khóa mặc định toàn bộ phần mở rộng ảnh trên toàn kho (Default-Deny)
+*.png
+*.jpg
+*.jpeg
+*.webp
+*.gif
+*.bmp
+*.ico
+*.avif
+*.tif
+*.tiff
+*.heic
+*.heif
+
+# Danh sách trắng cố định: 4 ảnh giao diện sản xuất web/ + 9 ảnh hồi quy tests/fixtures/
+!web/sample.webp
+!web/icons/icon-180.png
+!web/icons/icon-192.png
+!web/icons/icon-512.png
+!tests/fixtures/1.png
+!tests/fixtures/13.png
+!tests/fixtures/24.png
+!tests/fixtures/31.png
+!tests/fixtures/44.png
+!tests/fixtures/5-37.png
+!tests/fixtures/53.png
+!tests/fixtures/59.png
+!tests/fixtures/77.png

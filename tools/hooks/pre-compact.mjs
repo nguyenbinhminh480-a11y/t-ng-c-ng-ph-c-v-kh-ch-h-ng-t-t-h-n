@@ -8,6 +8,7 @@ const COMPACT_CONTEXT = [
   '- Ngữ cảnh 1 nguồn: chỉ sửa 7 tệp AGENTS.md rồi chạy node tools/sync-agents.mjs; cấm sửa tay .claude/rules/, .cursor/rules/, .agent/rules/.',
   '- Tra sổ bài học theo chuyên đề tại docs/bai-hoc/INDEX.md và đọc thẻ @scar ở 15 dòng đầu các tệp trọng yếu.',
   '- Cấm tuyệt đối đường tắt né kiểm tra, cấm /tmp, cấm sửa web/vendor/fonts/LICENSE, cấm .includes() trên ciphertext AES-GCM.',
+  '- Cấm sinh/lưu ảnh kiểm định vào kho (chỉ giữ danh sách trắng 4 ảnh web/ + 9 ảnh tests/fixtures/): ảnh tạm ghi ở $HOME/.cache/minhno1-scratch/ rồi xoá; ưu tiên Playwright ARIA Snapshot.',
   '- Trước khi chốt: chạy node tools/sync-agents.mjs --check, node tools/typecheck.mjs (6/6), node tools/check.mjs oxlint tsc bundle và npm test.',
 ].join('\n');
 

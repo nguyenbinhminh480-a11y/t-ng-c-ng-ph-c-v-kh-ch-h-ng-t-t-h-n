@@ -5,6 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { ROOT, applyEditPatch, checkFileEdit, toRelPath } from './gates.mjs';
+import { checkImagePathPolicy } from './image-guard.mjs';
 
 /** Đọc JSON từ stdin (hoặc trả {} nếu rỗng). */
 function readStdinJson() {
@@ -44,6 +45,16 @@ export function evaluatePreEdit(input, opts = {}) {
   if (!filePath) return null;
 
   const rel = toRelPath(filePath, rootDir);
+  const imgCheck = checkImagePathPolicy(rel);
+  if (!imgCheck.ok) {
+    return {
+      hookSpecificOutput: {
+        hookEventName: 'PreToolUse',
+        permissionDecision: 'deny',
+        permissionDecisionReason: imgCheck.violations.join('\n'),
+      },
+    };
+  }
   const abs = path.join(rootDir, rel);
   const diskContent = existsSync(abs) ? readFileSync(abs, 'utf8') : null;
   const patched = applyEditPatch(diskContent, toolName, toolInput);

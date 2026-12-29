@@ -1,11 +1,12 @@
 // Logic Git pre-commit dùng chung (được .githooks/pre-commit gọi):
-// Quét các tệp staged qua 7 cổng bất biến (gates.mjs), file-check.mjs và sync-agents.mjs --check.
+// Quét các tệp staged qua 8 cổng bất biến (gates.mjs), magic bytes ảnh (image-guard.mjs), file-check.mjs và sync-agents.mjs --check.
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { syncAgents } from '../sync-agents.mjs';
 import { checkEditedFile } from './file-check.mjs';
 import { ROOT, checkFileEdit, isGeneratedRuleFile } from './gates.mjs';
+import { ALLOWED_TRACKED_IMAGES, checkImageBlobPolicy, normalizeRel } from './image-guard.mjs';
 
 /** Lấy danh sách tệp staged trong Git.
  * @param {string} rootDir @returns {string[]} */
@@ -18,9 +19,28 @@ function getStagedFiles(rootDir) {
   return out.split('\n').map(s => s.trim()).filter(Boolean);
 }
 
+/** Đọc nội dung nhị phân của tệp từ Git index (khi commit thật) hoặc từ đĩa (khi chạy kiểm thử đơn vị).
+ * @param {string} rootDir @param {string} rel @param {boolean} fromGitIndex @returns {Buffer | null} */
+function readStagedBuffer(rootDir, rel, fromGitIndex) {
+  if (fromGitIndex) {
+    try {
+      return execFileSync('git', ['show', `:${rel}`], {
+        cwd: rootDir,
+        maxBuffer: 64 * 1024 * 1024,
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+    } catch {
+      // Lùi về đọc trên đĩa nếu không đọc được blob từ index
+    }
+  }
+  const abs = path.join(rootDir, rel);
+  return existsSync(abs) ? readFileSync(abs) : null;
+}
+
 /** @param {{ rootDir?: string, stagedFiles?: readonly string[], skipSyncCheck?: boolean }} [opts] */
 export async function runPreCommit(opts = {}) {
   const rootDir = opts.rootDir ?? ROOT;
+  const fromGitIndex = !opts.stagedFiles;
   const staged = opts.stagedFiles ? [...opts.stagedFiles] : getStagedFiles(rootDir);
   /** @type {string[]} */
   const errors = [];
@@ -30,13 +50,25 @@ export async function runPreCommit(opts = {}) {
   const touchingAgents = staged.some(f => f === 'AGENTS.md' || f.endsWith('/AGENTS.md'));
 
   for (const rel of staged) {
-    const abs = path.join(rootDir, rel);
-    if (!existsSync(abs)) continue;
-    const content = readFileSync(abs, 'utf8');
+    const norm = normalizeRel(rel);
+    const rawBuf = readStagedBuffer(rootDir, norm, fromGitIndex);
+    if (rawBuf === null) continue;
+
+    // Cổng 8 (Tầng 3): chặn cả git add -f và ảnh đổi đuôi bằng cách đọc trực tiếp magic bytes của blob staged
+    const imgCheck = checkImageBlobPolicy(norm, rawBuf);
+    if (!imgCheck.ok) {
+      errors.push(...imgCheck.violations);
+      continue;
+    }
+    if (ALLOWED_TRACKED_IMAGES.has(norm)) {
+      continue;
+    }
+
+    const content = rawBuf.toString('utf8');
     // Cho phép commit các tệp sinh tự động khi đi kèm AGENTS.md (và sẽ được sync-agents --check xác minh)
-    const allowGeneratedSync = touchingAgents && isGeneratedRuleFile(rel);
+    const allowGeneratedSync = touchingAgents && isGeneratedRuleFile(norm);
     const gate = checkFileEdit({
-      filePath: rel,
+      filePath: norm,
       content,
       rootDir,
       stagedFiles: staged,
@@ -44,7 +76,7 @@ export async function runPreCommit(opts = {}) {
     });
     if (!gate.ok) errors.push(...gate.violations);
 
-    const lint = checkEditedFile(rel, { rootDir });
+    const lint = checkEditedFile(norm, { rootDir });
     if (!lint.ok) errors.push(...lint.errors);
   }
 

@@ -1,6 +1,9 @@
 // Thử toàn bộ thao tác trong trình duyệt thật, khổ máy tính và điện thoại.   node tests/e2e.cjs [thư mục ảnh chụp] [lọc theo tên] [chromium | firefox | webkit]
+const { AsyncLocalStorage } = require('node:async_hooks');
 const { devices, ...engines } = require('playwright'), assert = require('assert/strict'), fs = require('fs'), os = require('os'), path = require('path'), zlib = require('zlib'), { WEB, WHO, Host, publish, publishDist, enter, ran, close } = require('./site.cjs');
 const FX = path.resolve(__dirname, 'fixtures'), OUT = process.argv[2], ENGINE = process.argv[4] || 'chromium';
+const TRACE_DIR = path.resolve(__dirname, '..', 'test-results'), TRACE_ON = process.env.E2E_TRACE !== '0', activeTraces = new AsyncLocalStorage();
+const traceSlug = s => s.replaceAll(/[đĐ]/g, 'd').normalize('NFD').replaceAll(/[\u0300-\u036f]/g, '').replaceAll(/[^a-zA-Z0-9_-]+/g, '-').replaceAll(/^-|-$/g, '').slice(0, 64) || 'case';
 let home; // máy chủ chung của các kịch bản: trang đã đóng dấu như lúc đăng thật
 const MAN = JSON.parse(fs.readFileSync(path.join(WEB, 'data/manifest.json'))).assets, API = 'https://data-api.binance.vision/**', M = 60000;
 // Không bài nào gọi Binance thật: hoặc chặn hẳn, hoặc trả lời bằng sàn giả. Lời gọi nào lọt qua cũng chỉ tới một cổng không ai nghe.
@@ -57,6 +60,24 @@ async function told(site, asset, tf) {
 async function open(br, name, { stranger = false, ...opt }, site, first, host = home, at = '') {
   if (ENGINE === 'firefox') { opt = { ...opt }; delete opt.isMobile; } // Firefox của Playwright không có kiểu điện thoại, chỉ có khổ màn hình và ngón tay
   const ctx = await br.newContext({ locale: 'vi-VN', timezoneId: 'Asia/Ho_Chi_Minh', proxy: NOWHERE, ...opt }), p = await ctx.newPage(); if (!stranger) await ctx.addInitScript(enter, WHO);
+  let tracing = false;
+  if (TRACE_ON) { await ctx.tracing.start({ screenshots: true, snapshots: true }); tracing = true; }
+  const bag = activeTraces.getStore();
+  const traceRec = {
+    ctx,
+    name,
+    async stop(savePath) {
+      if (!tracing) return;
+      tracing = false;
+      if (savePath) {
+        fs.mkdirSync(TRACE_DIR, { recursive: true });
+        await ctx.tracing.stop({ path: savePath });
+      } else {
+        await ctx.tracing.stop();
+      }
+    },
+  };
+  bag?.add(traceRec);
   p.setDefaultTimeout(12000);
   p.errors = [];
   p.on('pageerror', e => p.errors.push(e.message));
@@ -69,7 +90,7 @@ async function open(br, name, { stranger = false, ...opt }, site, first, host = 
   await p.goto(host.url + at);
   if (!first && !stranger) await opened(p);
   p.snap = s => OUT && p.screenshot({ path: `${OUT}/${name}-${s}.png` });
-  p.done = async () => { assert.deepEqual(p.errors, []); await ctx.close(); };
+  p.done = async () => { assert.deepEqual(p.errors, []); bag?.delete(traceRec); await traceRec.stop(); await ctx.close(); };
   p.name = name;
   return p;
 }
@@ -873,6 +894,35 @@ const tests = {
       distHost.close();
     }
   },
+  async 'máy tính: kiểm định cấu trúc giao diện bằng Playwright ARIA Snapshot không phát sinh ảnh'(br) {
+    const p = await open(br, 'aria', { viewport: { width: 1360, height: 860 } }, await market());
+    await says(p, '#lv-state', /Trực tiếp/);
+    const liveAria = await p.locator('#view-match').ariaSnapshot();
+    for (const pat of [
+      /heading "minhno1"/,
+      /region "Mẫu để so"/,
+      /status "Trực tiếp"/,
+      /button "Quét ảnh chart"/,
+      /application "Biểu đồ BTC 5 phút/,
+      /button "Bảo mật và tài khoản"/,
+      /button "Tìm /,
+      /region "Kết quả"/,
+      /list "Các đoạn giống nhất"/,
+    ]) {
+      assert.match(liveAria, pat, `ARIA Snapshot màn trực tiếp thiếu cấu trúc ${pat}:\n${liveAria}`);
+    }
+    await openScan(p);
+    const photoAria = await p.locator('#by-photo').ariaSnapshot();
+    for (const pat of [
+      /button "Quay lại biểu đồ trực tiếp"/,
+      /button "Khoanh"/,
+      /application "Ảnh chart và các nến đọc được/,
+      /region "Không gian phân tích AI"/,
+    ]) {
+      assert.match(photoAria, pat, `ARIA Snapshot màn quét ảnh thiếu cấu trúc ${pat}:\n${photoAria}`);
+    }
+    await p.done();
+  },
 };
 for (const [name, opt] of Object.entries({ 'máy tính': { viewport: { width: 1360, height: 860 } }, 'điện thoại': (({ defaultBrowserType, ...x }) => x)(devices['iPhone 13']) })) for (const [look, colorScheme] of [['sáng', 'light'], ['tối', 'dark']])
   tests[`${name}: mọi màn đạt chuẩn tiếp cận, giao diện ${look}`] = async br => {
@@ -898,8 +948,29 @@ for (const prefs of [{ tfs: '1h' }, { tfs: { a: 1 }, assets: 'BTC' }, { tfs: ['c
   const br = await engines[ENGINE].launch(), queue = Object.entries(tests).filter(([n]) => !only || n.includes(only)), total = queue.length; let bad = 0;
   await Promise.all(Array.from({ length: Math.max(2, os.availableParallelism()) }, async () => {
     for (let next; (next = queue.shift());) {
-      const [name, f] = next, t = Date.now(), took = () => `${((Date.now() - t) / 1000).toFixed(1)} s`;
-      try { await f(br); console.log(`ok ${took()} ${name}`); } catch (e) { bad++; console.log(`HỎNG ${took()} ${name}\n${e.stack.split('\n').filter(l => !/^\s+at .*(?:node_modules|node:)/.test(l)).slice(0, 24).join('\n')}`); }
+      const [name, f] = next, t = Date.now(), took = () => `${((Date.now() - t) / 1000).toFixed(1)} s`, bag = new Set();
+      try {
+        await activeTraces.run(bag, () => f(br));
+        for (const rec of bag) {
+          await rec.stop().catch(err => console.error(`cảnh báo dừng trace ${rec.name}: ${err.message}`));
+          await rec.ctx.close().catch(err => console.error(`cảnh báo đóng context ${rec.name}: ${err.message}`));
+        }
+        console.log(`ok ${took()} ${name}`);
+      } catch (e) {
+        bad++;
+        const saved = [];
+        let idx = 0;
+        for (const rec of bag) {
+          const outFile = path.join(TRACE_DIR, `trace-${traceSlug(name)}-${rec.name}-${++idx}.zip`);
+          await rec.stop(outFile).then(
+            () => saved.push(path.relative(path.resolve(__dirname, '..'), outFile)),
+            err => console.error(`cảnh báo ghi trace ${rec.name}: ${err.message}`),
+          );
+          await rec.ctx.close().catch(err => console.error(`cảnh báo đóng context ${rec.name}: ${err.message}`));
+        }
+        const traceHint = saved.length ? `\n   trace (mở bằng npx playwright show-trace): ${saved.join(', ')}` : '';
+        console.log(`HỎNG ${took()} ${name}${traceHint}\n${e.stack.split('\n').filter(l => !/^\s+at .*(?:node_modules|node:)/.test(l)).slice(0, 24).join('\n')}`);
+      }
     }
   }));
   await br.close(); close(); process.exitCode = bad || !total ? 1 : 0;

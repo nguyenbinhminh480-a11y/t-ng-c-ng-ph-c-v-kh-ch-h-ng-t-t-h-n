@@ -234,3 +234,113 @@ test('Cursor adapter, cấu hình 4 agent và Git hooks (commit-msg + runPreComm
     rmSync(scratch, { recursive: true, force: true });
   }
 });
+
+test('Cổng 8 (Tầng 1 & Tầng 3): chặn ảnh ngoài danh sách trắng ở pre-edit, bash-guard, pre-mcp, cursor-adapter và magic bytes pre-commit', async () => {
+  const { checkImageBlobPolicy, checkImagePathPolicy, detectImageMagic } = await import('../tools/hooks/image-guard.mjs');
+
+  // 1. Nhận diện chính xác chữ ký nhị phân (magic bytes) và không báo nhầm văn bản ASCII
+  const pngHead = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d]);
+  const jpgHead = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
+  const gifHead = Buffer.from('GIF89a\u0001\u0000', 'latin1');
+  const webpHead = Buffer.from([0x52, 0x49, 0x46, 0x46, 0x12, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50]);
+  const avifHead = Buffer.from([0x00, 0x00, 0x00, 0x1c, 0x66, 0x74, 0x79, 0x70, 0x61, 0x76, 0x69, 0x66]);
+  const bmpHead = Buffer.alloc(32, 0);
+  bmpHead[0] = 0x42; bmpHead[1] = 0x4d; bmpHead[10] = 54;
+  assert.equal(detectImageMagic(pngHead), 'PNG');
+  assert.equal(detectImageMagic(jpgHead), 'JPEG');
+  assert.equal(detectImageMagic(gifHead), 'GIF');
+  assert.equal(detectImageMagic(webpHead), 'WEBP');
+  assert.equal(detectImageMagic(avifHead), 'AVIF');
+  assert.equal(detectImageMagic(bmpHead), 'BMP');
+  assert.equal(detectImageMagic(Buffer.from('BM văn bản thường không phải ảnh BMP chút nào', 'utf8')), null);
+  assert.equal(detectImageMagic(Buffer.from('export const x = 1;\n', 'utf8')), null);
+
+  // 2. Đường dẫn ảnh hợp lệ vs vi phạm Cổng 8
+  assert.equal(checkImagePathPolicy('web/sample.webp').ok, true);
+  assert.equal(checkImagePathPolicy('tests/fixtures/5-37.png').ok, true);
+  assert.equal(checkImagePathPolicy('docs/leak.png').ok, false);
+  assert.equal(checkImagePathPolicy('public/assets/aistudio/x.jpeg').ok, false);
+  assert.equal(checkImagePathPolicy('screenshots/check-1.png').ok, false);
+  assert.equal(checkImageBlobPolicy('docs/disguised.dat', pngHead).ok, false);
+
+  // 3. Claude Code PreToolUse pre-edit.mjs chặn tạo ảnh rác < 200ms
+  const editDeny = runHook('tools/hooks/pre-edit.mjs', {
+    tool_name: 'Write',
+    tool_input: { file_path: at('docs/check-ui.png'), content: 'fake' },
+  });
+  assert.equal(editDeny.json?.hookSpecificOutput?.permissionDecision, 'deny');
+  assert.match(editDeny.json?.hookSpecificOutput?.permissionDecisionReason ?? '', /Cổng 8/);
+  assert.ok(editDeny.ms < 200, `độ trễ pre-edit.mjs (Cổng 8) là ${editDeny.ms.toFixed(1)}ms, vượt trần 200ms`);
+
+  // 4. bash-guard.mjs & pre-bash.mjs chặn mọi lệnh ghi/chép/tải/chụp ảnh vào kho (kể cả khi nhắc thư mục scratch)
+  const blockedImgCmds = [
+    'cp $HOME/.cache/minhno1-scratch/a.png ./leak.png',
+    'cp $HOME/.cache/minhno1-scratch/a.png docs/',
+    'mv ~/shot.webp tests/shot.webp',
+    'curl -sSL -o docs/out.png https://example.com/a.png',
+    'npx playwright screenshot http://127.0.0.1:8000 ui-check.png',
+    'node -e "fs.writeFileSync(\'tests/snap.png\', buf)"',
+    'echo test > public/leak.txt',
+  ];
+  for (const cmd of blockedImgCmds) {
+    assert.equal(checkBashCommand(cmd).ok, false, `phải chặn lệnh xả ảnh vào kho: ${cmd}`);
+    const res = runHook('tools/hooks/pre-bash.mjs', { tool_name: 'Bash', tool_input: { command: cmd } });
+    assert.equal(res.json?.hookSpecificOutput?.permissionDecision, 'deny', `pre-bash.mjs phải deny: ${cmd}`);
+  }
+  const allowedImgCmds = [
+    'cp $HOME/.cache/minhno1-scratch/a.png $HOME/.cache/minhno1-scratch/b.png',
+    'npx playwright screenshot http://127.0.0.1:8000 $HOME/.cache/minhno1-scratch/ui.png',
+    'ls -la tests/fixtures/1.png',
+  ];
+  for (const cmd of allowedImgCmds) {
+    assert.equal(checkBashCommand(cmd).ok, true, `không được chặn nhầm lệnh hợp lệ: ${cmd}`);
+  }
+
+  // 5. pre-mcp.mjs chặn MCP Playwright chụp ảnh vào trong kho, cho phép ARIA snapshot & đường dẫn ngoài kho
+  const mcpDenyRel = runHook('tools/hooks/pre-mcp.mjs', {
+    tool_name: 'mcp__playwright__browser_take_screenshot',
+    tool_input: { filename: 'check-1.png' },
+  });
+  assert.equal(mcpDenyRel.json?.hookSpecificOutput?.permissionDecision, 'deny');
+  const mcpDenyAbs = runHook('tools/hooks/pre-mcp.mjs', {
+    tool_name: 'mcp__playwright__browser_take_screenshot',
+    tool_input: { path: at('docs/check-2.png') },
+  });
+  assert.equal(mcpDenyAbs.json?.hookSpecificOutput?.permissionDecision, 'deny');
+  const mcpAllowSnap = runHook('tools/hooks/pre-mcp.mjs', {
+    tool_name: 'mcp__playwright__browser_snapshot',
+    tool_input: {},
+  });
+  assert.equal(mcpAllowSnap.json, null);
+  const mcpAllowScratch = runHook('tools/hooks/pre-mcp.mjs', {
+    tool_name: 'mcp__playwright__browser_take_screenshot',
+    tool_input: { filename: path.join(os.homedir(), '.cache', 'minhno1-scratch', 'ok.png') },
+  });
+  assert.equal(mcpAllowScratch.json, null);
+
+  // 6. Cursor adapter & .claude/settings.json bao phủ Cổng 8
+  const curImgShell = runHook('tools/hooks/cursor-adapter.mjs', { command: 'cp $HOME/.cache/minhno1-scratch/a.png ./leak.png' }, ['beforeShellExecution']);
+  assert.equal(curImgShell.json?.permission, 'deny');
+  const curImgEdit = runHook('tools/hooks/cursor-adapter.mjs', { file_path: at('docs/leak.png') }, ['afterFileEdit']);
+  assert.equal(curImgEdit.json?.status, 'error');
+  const claudeSettings = JSON.parse(readFileSync(at('.claude/settings.json'), 'utf8'));
+  assert.ok(claudeSettings.permissions.deny.includes('Write(./public/**)'));
+  assert.ok(claudeSettings.permissions.deny.includes('Write(./screenshots/**)'));
+  assert.ok(claudeSettings.hooks.PreToolUse.some(h => h.matcher.includes('mcp__playwright')));
+
+  // 7. Git pre-commit (runPreCommit) chặn cả ảnh rác .png lẫn ảnh đổi đuôi .dat qua magic bytes
+  const scratchRepo = path.join(os.homedir(), '.minhno1-scratch', `precommit-img-${process.pid}-${Date.now()}`);
+  mkdirSync(path.join(scratchRepo, 'docs'), { recursive: true });
+  try {
+    writeFileSync(path.join(scratchRepo, 'docs', 'leak.png'), pngHead);
+    writeFileSync(path.join(scratchRepo, 'docs', 'fake.dat'), pngHead);
+    const badPng = await runPreCommit({ rootDir: scratchRepo, stagedFiles: ['docs/leak.png'], skipSyncCheck: true });
+    assert.equal(badPng.ok, false);
+    assert.ok(badPng.errors.some(e => e.includes('Cổng 8')));
+    const badMagic = await runPreCommit({ rootDir: scratchRepo, stagedFiles: ['docs/fake.dat'], skipSyncCheck: true });
+    assert.equal(badMagic.ok, false);
+    assert.ok(badMagic.errors.some(e => e.includes('magic bytes PNG')));
+  } finally {
+    rmSync(scratchRepo, { recursive: true, force: true });
+  }
+});

@@ -21,7 +21,7 @@ Kịch bản Node.js (`.mjs`), Python (`.py`) và nhân C/WASM (`tools/kernel/sc
 ## Bất biến bắt buộc
 - `build-web.mjs`: xuất tất định, SAST đầu ra, bơm `AUTH_SALT_HEX`/`AUTH_VERIFIER_HEX` từ env (kiểm chặt hex), canh 4 trụ cột `tests/moc.json`.
 - `sync-agents.mjs`: nguồn duy nhất từ 7 `AGENTS.md`, có `--check`, cấm sinh chú thích HTML.
-- `hooks/`: 3 lõi dùng chung (`gates.mjs`, `bash-guard.mjs`, `file-check.mjs`), độ trễ `< 200 ms`, chuẩn JSON Claude Code/Cursor.
+- `hooks/`: 4 lõi (`gates.mjs`, `image-guard.mjs`, `bash-guard.mjs`, `file-check.mjs`), 8 cổng bất biến + chặn ảnh/MCP, `< 200 ms`.
 - `kernel/scan.c`: `-std=gnu17 -Wall -Wextra -Werror`, đạt `node tools/kernel/build.mjs --audit`.
 
 ## Bẫy hay gặp

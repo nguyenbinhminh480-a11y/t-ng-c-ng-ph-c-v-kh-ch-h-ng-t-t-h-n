@@ -30,7 +30,7 @@ Luôn giao tiếp, viết chú thích mã, văn bản giao diện và thông đi
 - **SAST 0 cảnh báo:** `.oxlintrc.json`, `ruff.toml`, và `node tools/kernel/build.mjs --audit` cho `tools/kernel/scan.c`.
 - **Xác thực & bí mật:** không đưa tài khoản/mật khẩu thật vào mã công khai; bản sản xuất bơm `AUTH_SALT_HEX` và `AUTH_VERIFIER_HEX` qua GitHub Actions Secrets trong `.github/workflows/pages.yml` (sinh ngoại tuyến bằng `node tools/make-auth.mjs`).
 - **Khóa gói duy nhất:** dùng `package-lock.json` (`npm ci --ignore-scripts`), không giữ `bun.lock`/`yarn.lock`.
-- **Cấm dùng `/tmp`** cho tệp tạm hoặc worktree; dùng thư mục scratch ngoài repo và dọn sạch sau khi xong.
+- **Cấm `/tmp` và ảnh kiểm định trong kho:** tệp tạm/worktree/ảnh chụp ghi tại `$HOME/.cache/minhno1-scratch/` rồi xoá; ưu tiên ARIA Snapshot; chỉ giữ 13 ảnh danh sách trắng.
 - **Không đặt mã nguồn/test/rule trong `.agents/teamwork/`**; không chạy `gcloud` khi chưa kết nối.
 
 ## Quy trình & kiểm tra bắt buộc

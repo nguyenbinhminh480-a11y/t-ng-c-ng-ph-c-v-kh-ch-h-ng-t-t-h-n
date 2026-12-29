@@ -15,9 +15,8 @@ Hiển thị giao diện, điều khiển tương tác và vẽ biểu đồ Can
 - `notice.js`: dùng `UserError` / `userFacing: true`, không regex tiếng Việt.
 
 ## Bẫy hay gặp
-- Giữ `allowEmpty = true` khi kéo thả ảnh trong `intake.js` (`tests/ui.test.js`).
-- Phần tử phủ trên canvas iOS Safari cần `position` và `z-index`.
-- Tra `docs/bai-hoc/ui-a11y.md`.
+- Giữ `allowEmpty = true` khi kéo thả ảnh (`intake.js`); lớp phủ trên canvas iOS Safari cần `position` và `z-index`.
+- Kiểm UI bằng ARIA Snapshot & Canvas trong RAM; cấm lưu ảnh vào kho. Tra `docs/bai-hoc/ui-a11y.md`.
 
 ## Kiểm định
 - `node tools/typecheck.mjs`

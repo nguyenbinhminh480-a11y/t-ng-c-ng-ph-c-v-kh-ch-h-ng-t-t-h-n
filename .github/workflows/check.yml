@@ -39,6 +39,13 @@ jobs:
       - if: ${{ !contains(matrix.steps, 'py') }}
         run: npm run browser
       - run: node tools/check.mjs ${{ matrix.steps }}
+      - if: failure() && matrix.steps == 'web'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: e2e-traces-${{ github.run_id }}
+          path: test-results/
+          if-no-files-found: ignore
+          retention-days: 3
   nguon:
     # Mã máy WebAssembly và phông chữ đã rút gọn là hai thứ mắt người không đọc được, nên dựng lại từ nguồn rồi so từng byte với tệp trong repo.
     name: nguồn gốc
