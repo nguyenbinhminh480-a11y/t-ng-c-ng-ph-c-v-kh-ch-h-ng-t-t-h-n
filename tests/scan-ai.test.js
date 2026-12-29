@@ -272,7 +272,7 @@ test('ui/scan-chat: gửi ảnh, hỏi đáp, mở suy luận và thu hồi sạ
     chat.ask('Phân tích râu nến');
     assert.equal(logEl?.querySelectorAll('details.ai-think[open]').length, 1);
     assert.match(logEl?.textContent ?? '', /Phân tích râu nến/);
-    assert.match(logEl?.textContent ?? '', /râu \d+%/i);
+    assert.match(logEl?.textContent ?? '', /râu trên \d+%/i);
 
     // Khoá phiên (clear) phải thu hồi toàn bộ Object URL đã tạo
     chat.clear();
@@ -280,6 +280,110 @@ test('ui/scan-chat: gửi ảnh, hỏi đáp, mở suy luận và thu hồi sạ
 
     chat.destroy();
     assert.equal(root?.hidden, true);
+  } finally {
+    globalThis.document = prevDoc;
+    URL.createObjectURL = prevCreate;
+    URL.revokeObjectURL = prevRevoke;
+  }
+});
+
+test('core/scan-ai: nhận diện mẫu hình nến, cấu trúc đỉnh đáy, tra cứu từng nến #N, 10 nến cuối và nhớ lịch sử đa lượt', () => {
+  // Tạo dãy nến có đủ Pin bar dưới, Nhấn chìm tăng, Inside bar và Nến đặc Marubozu
+  const candles = [
+    { x: 0, o: 100, h: 104, l: 96, c: 97, guess: false },    // #1 giảm
+    { x: 10, o: 97, h: 98, l: 88, c: 96, guess: false },     // #2 Pin bar rút chân dưới
+    { x: 20, o: 96, h: 97, l: 94, c: 94.5, guess: false },   // #3 giảm nhỏ
+    { x: 30, o: 94, h: 103, l: 93.8, c: 102.8, guess: false }, // #4 Nhấn chìm tăng + Nến đặc
+    { x: 40, o: 102, h: 102.5, l: 98, c: 100, guess: false },  // #5 Inside bar
+    { x: 50, o: 100, h: 112, l: 99.5, c: 111.5, guess: true }, // #6 tăng mạnh (đoán)
+  ];
+  const snap = { candles, span: /** @type {const} */ ([0, 5]) };
+  const advisor = createScanAdvisor();
+
+  const pat = advisor.reason(snap, 'Có mẫu hình nến nào nổi bật không?');
+  assert.equal(pat.intent, 'patterns');
+  assert.match(pat.bullets?.join(' ') ?? '', /Pin bar dưới/);
+  assert.match(pat.bullets?.join(' ') ?? '', /Nhấn chìm tăng/);
+  assert.match(pat.bullets?.join(' ') ?? '', /Inside bar/);
+  assert.match(pat.bullets?.join(' ') ?? '', /Nến đặc/);
+
+  const struct = advisor.reason(snap, 'Cấu trúc đỉnh đáy hiện tại thế nào?');
+  assert.equal(struct.intent, 'structure');
+  assert.match(struct.answer, /nâng đỉnh nâng đáy/);
+  assert.match(struct.bullets?.join(' ') ?? '', /#6/);
+
+  const bar6 = advisor.reason(snap, 'Xem chi tiết nến #6');
+  assert.equal(bar6.intent, 'candle');
+  assert.equal(bar6.action, 'inspect', 'nến cam phải gợi ý mở Chỉnh ảnh');
+  assert.match(bar6.answer, /Nến #6.*nến cam/);
+
+  const recent = advisor.reason(snap, 'Phân tích 3 nến cuối');
+  assert.equal(recent.intent, 'recent');
+  assert.match(recent.answer, /^3 nến cuối \(#4–#6\)/);
+
+  const search = advisor.reason(snap, 'Hãy tìm 20 đoạn giống trong lịch sử ngay');
+  assert.equal(search.intent, 'search');
+  assert.equal(search.action, 'search');
+
+  // Đa lượt (followup): tự chuyển sang khía cạnh chưa đào sâu thay vì lặp lại tổng quan
+  const history = [
+    { role: /** @type {const} */ ('ai'), text: 'ok', intent: 'overview' },
+    { role: /** @type {const} */ ('ai'), text: 'ok', intent: 'structure' },
+  ];
+  const next = advisor.reason(snap, 'Giải thích chi tiết hơn', history);
+  assert.equal(next.intent, 'patterns');
+});
+
+test('ui/scan-chat: màn chào trống chuẩn ChatGPT, hỏi kèm ảnh, kích hoạt tìm/dừng và mở chỉnh ảnh ngay trong chat', () => {
+  const prevDoc = globalThis.document;
+  const prevCreate = URL.createObjectURL;
+  const prevRevoke = URL.revokeObjectURL;
+  let found = 0, stopped = 0, inspected = 0, viewed = 0, reset = 0;
+
+  try {
+    const { doc, byId } = makeMiniDom(true);
+    globalThis.document = /** @type {Document} */ (/** @type {unknown} */ (doc));
+    URL.createObjectURL = () => 'blob:chatgpt-1';
+    URL.revokeObjectURL = () => {};
+
+    const chat = new ScanChat({
+      onFind: () => { found++; },
+      onStop: () => { stopped++; },
+      onInspect: () => { inspected++; },
+      onViewHits: () => { viewed++; },
+      onReset: () => { reset++; },
+    });
+    const logEl = byId.get('scan-ai-log');
+    assert.match(logEl?.textContent ?? '', /Phân tích biểu đồ nến cùng AI/, 'mở mới phải hiện màn chào sạch kiểu ChatGPT');
+
+    // Gõ sẵn câu hỏi trước khi gửi ảnh -> ảnh + câu hỏi đi chung và AI trả lời thẳng câu hỏi đó
+    const input = byId.get('scan-ai-input');
+    input.value = 'Phân tích cấu trúc đỉnh đáy';
+    chat.onImageSent(new Blob([new Uint8Array([1, 2])], { type: 'image/png' }), 'btc.png');
+    assert.equal(input.value, '');
+    assert.doesNotMatch(logEl?.textContent ?? '', /Phân tích biểu đồ nến cùng AI/, 'gửi ảnh phải ẩn màn chào');
+    chat.updateSnapshot({ candles: makeCandles(10), span: [0, 9] }, { autoReply: true });
+    assert.match(logEl?.textContent ?? '', /Cấu trúc 10 nến/);
+
+    // Hỏi đối chiếu -> tự kích hoạt onFind, hiện tiến độ và bấm Dừng gọi onStop
+    chat.ask('Tìm 20 đoạn giống trong lịch sử');
+    assert.equal(found, 1);
+    chat.setSearchState(true, 'Đã so 42%', 0.42);
+    assert.equal(byId.get('scan-ai-prog')?.hidden, false);
+    assert.equal(byId.get('scan-ai-prog-text')?.textContent, 'Đã so 42%');
+    byId.get('scan-ai-stop')?.dispatch('click');
+    assert.equal(stopped, 1);
+    chat.setSearchState(false);
+    assert.equal(byId.get('scan-ai-prog')?.hidden, true);
+
+    // Hỏi về nến cam / chỉnh ảnh -> gọi onInspect
+    chat.updateSnapshot({ candles: makeCandles(10, { guessAt: [2] }), span: [0, 9] }, { autoReply: false });
+    chat.ask('Kiểm tra nến cam');
+    assert.equal(inspected, 1);
+    assert.equal(viewed, 0);
+    assert.equal(reset, 0);
+
+    chat.destroy();
   } finally {
     globalThis.document = prevDoc;
     URL.createObjectURL = prevCreate;

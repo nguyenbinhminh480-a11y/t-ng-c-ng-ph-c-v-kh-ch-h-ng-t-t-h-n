@@ -570,7 +570,6 @@ export async function buildWeb(options = {}) {
     cp(path.join(WEB_DIR, 'icons'), path.join(outDir, 'icons'), { recursive: true }),
     cp(path.join(WEB_DIR, 'vendor'), path.join(outDir, 'vendor'), { recursive: true }),
     cp(path.join(WEB_DIR, 'manifest.webmanifest'), path.join(outDir, 'manifest.webmanifest')),
-    cp(path.join(WEB_DIR, 'sample.webp'), path.join(outDir, 'sample.webp')),
   ]);
   assertZeroWarnings('css', cssResult);
   assertPureBrowserMetafile('css', cssResult.metafile, { allowCssUrlTokens: true });
