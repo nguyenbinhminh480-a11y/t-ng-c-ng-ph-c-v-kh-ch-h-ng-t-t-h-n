@@ -14,7 +14,7 @@ const LIFT = 0.85; // mảng nằm trên nến mà không cây nào cho biết n
 function gapsOf({ w }, cs, pitch) {
   const head = /** @type {LocalCandle} */ (cs[0]).x, tail = /** @type {LocalCandle} */ (cs.at(-1)).x, last = Math.round((tail - head) / pitch), step = last ? (tail - head) / last : pitch;
   const from = -Math.ceil(head / step) - 1, to = Math.ceil((w - head) / step) + 1;
-  return { from, last, gaps: Array.from({ length: to - from + 1 }, (_, i) => Math.max(0, Math.min(w, Math.floor(head + (from + i) * step + step / 2)))), cells: new Map(cs.map(c => [Math.round((c.x - head) / pitch), c])) };
+  return { from, last, gaps: Array.from({ length: to - from + 1 }, (_, i) => Math.max(0, Math.min(w, Math.floor(head + (from + i) * step + step / 2)))), cells: new Map(cs.map(c => [Math.round((c.x - head) / step), c])) };
 }
 
 /** Màu a, tính từ nền, lệch khỏi mọi màu pha giữa nền và những mực nến này bao nhiêu. @param {RgbTuple} a @param {readonly RgbTuple[]} inks */
