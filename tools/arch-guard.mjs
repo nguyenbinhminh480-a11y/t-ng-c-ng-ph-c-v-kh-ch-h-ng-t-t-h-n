@@ -2,6 +2,7 @@
 // Mọi tệp mới bắt buộc nằm dưới trần LOC; tệp cũ trong arch-baseline.json cấm tăng dù chỉ 1 dòng.
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
+import { checkProofGate } from './proof-gate.mjs';
 
 export const ROOT = path.resolve(import.meta.dirname, '..');
 
@@ -337,6 +338,20 @@ export function checkArchGuard(rootDir = ROOT) {
       const msg = `Cổng 9 (Ratchet LOC): mục "${baseRel}" trong tools/arch-baseline.json không còn tồn tại; hãy xoá khỏi baseline.`;
       violations.push(msg);
       issues.push(toIssue('tools/arch-baseline.json', msg));
+    }
+  }
+
+  if (existsSync(path.join(rootDir, 'tools', 'capacity.json'))) {
+    const proof = checkProofGate(rootDir);
+    for (const msg of proof.violations) {
+      violations.push(msg);
+      issues.push({
+        file: msg.includes('tls/cert.mjs') ? 'tools/tls/cert.mjs' : msg.includes('vault.js') ? 'web/js/io/vault.js' : msg.includes('auth.js') ? 'web/js/core/auth.js' : 'tools/capacity.json',
+        line: 1,
+        rule_id: msg.includes('Cổng 11') ? 'CRYPTO_ANTI_DOWNGRADE' : 'PROOF_CARRYING_ESCALATION',
+        what_failed: msg,
+        fix_hint: 'Giữ nguyên bất biến bảo mật/vật lý; nâng năng lực phải kèm MINHNO1_SCALE_TARGET và bằng chứng thực nghiệm.',
+      });
     }
   }
 

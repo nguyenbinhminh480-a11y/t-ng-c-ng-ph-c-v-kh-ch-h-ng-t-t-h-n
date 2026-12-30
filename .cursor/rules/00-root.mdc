@@ -28,12 +28,12 @@ Web **100% tĩnh**: phát triển trực tiếp từ `web/` (`npm run dev`), đ�
 3. **"20 đoạn giống nhất" khớp tuyệt đối** lời giải vét cạn `tests/oracle.js`.
 4. **Thống kê không phải lời khuyên:** không dự báo giá, không phát tín hiệu mua bán.
 5. **Không thêm thư viện runtime, máy chủ hay bước dựng khi phát triển** khi chưa có số đo chứng minh.
-6. **Mốc `tests/moc.json` và `tools/arch-baseline.json` chỉ được tốt lên:** cấm nới trần, cấm bỏ/làm yếu bài kiểm.
+6. **Mốc `tests/moc.json`, `tools/arch-baseline.json` và `tools/capacity.json` (`invariants`) chỉ được tốt lên:** cấm nới trần hay hạ cấp mật mã/TLS; nâng `capacity.*` bắt buộc có `MINHNO1_SCALE_TARGET` + bằng chứng (`tools/proof-gate.mjs`).
 
 ## Kỷ luật công cụ, kích thước & bảo mật
 
 - **0 đường tắt né kiểm tra:** cấm `as any`, `@ts-ignore`, `@ts-expect-error`, `@ts-nocheck`, `eslint-disable`, `oxlint-disable`, `# noqa`, `# type: ignore`, `# nosec`, `NOLINT`, `cppcheck-suppress`, `#[allow(...)]`, `catch {}` nuốt lỗi (`tests/toolchain.test.js`).
-- **Ratchet LOC, Named Exports & Anti-Tampering (`tools/arch-guard.mjs`):** tệp mới `web/js <= 400`, `tools <= 400`, `tests <= 500`, `types <= 300`; cấm phình tệp cũ, cấm `export default` ở `web/js/` & `tools/`, cấm bỏ test hay giảm `assert.*`; hỗ trợ `MINHNO1_SCOPE_FILES` (Cổng 10) và `--format=json`.
+- **11 cổng cơ học (`tools/arch-guard.mjs` + `tools/proof-gate.mjs`):** tệp mới `web/js <= 400`, `tools <= 400`, `tests <= 500`, `types <= 300`; cấm phình tệp cũ, cấm `export default` ở `web/js/` & `tools/`, cấm hạ mật mã/TLS (Cổng 11), cấm tắt/giảm test; hỗ trợ `MINHNO1_SCOPE_FILES` (Cổng 10) và `--format=json`.
 - **Kiểm kiểu TS 7 (6 môi trường):** `tsconfig.{core,io,service,worker,tools}.json` và `tsconfig.json` (`npm run typecheck`); kiểu miền tách gọn tại `types/domains/`.
 - **Ngữ cảnh 1 nguồn:** chỉ sửa tại 7 tệp `AGENTS.md` rồi chạy `node tools/sync-agents.mjs`; cấm sửa tay `.claude/rules/`, `.cursor/rules/`, `.agent/rules/`.
 - **SAST 0 cảnh báo & bí mật:** `.oxlintrc.json`, `ruff.toml`, `tools/kernel/build.mjs --audit`, `tools/kernel/rust-build.mjs --audit`; sản xuất bơm `AUTH_SALT_HEX`/`AUTH_VERIFIER_HEX` qua Secrets `.github/workflows/pages.yml`.

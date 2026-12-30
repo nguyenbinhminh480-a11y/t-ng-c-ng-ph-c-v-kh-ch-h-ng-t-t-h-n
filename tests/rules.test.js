@@ -141,7 +141,7 @@ test('quy trình trên GitHub: mã ngoài ghim đúng bản, quyền tối thi�
     assert.equal((reqText.match(/^\w/gm)).length, (reqText.match(/^\w.*\\\n +--hash=sha256:/gm)).length, `${reqFile}: mọi gói Python phải kèm mã băm SHA-256`);
   }
   const codeowners = text('.github/CODEOWNERS');
-  for (const guard of ['/AGENTS.md', '**/AGENTS.md', '/CLAUDE.md', '/GEMINI.md', '/.claude/', '/.cursor/', '/.codex/', '/.agent/', '/tests/moc.json', '/tests/oracle.js', '/tests/rules.test.js', '/tests/toolchain.test.js', '/tools/sync-agents.mjs', '/tools/arch-guard.mjs', '/tools/arch-baseline.json', '/.github/']) {
+  for (const guard of ['/AGENTS.md', '**/AGENTS.md', '/CLAUDE.md', '/GEMINI.md', '/.claude/', '/.cursor/', '/.codex/', '/.agent/', '/tests/moc.json', '/tests/oracle.js', '/tests/rules.test.js', '/tests/toolchain.test.js', '/tools/sync-agents.mjs', '/tools/arch-guard.mjs', '/tools/arch-baseline.json', '/tools/capacity.json', '/tools/proof-gate.mjs', '/.github/']) {
     assert.ok(codeowners.includes(guard), `.github/CODEOWNERS thiếu quy tắc bảo vệ ${guard}`);
   }
 });

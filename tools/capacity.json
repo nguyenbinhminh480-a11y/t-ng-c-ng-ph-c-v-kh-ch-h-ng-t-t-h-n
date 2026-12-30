@@ -1,0 +1,38 @@
+{
+  "_comment": "Tách đôi bất biến vật lý/bảo mật khóa cứng (invariants) với giới hạn năng lực có thể mở rộng kèm bằng chứng thực nghiệm (capacity + escalations). Cấm nới invariants; nâng capacity bắt buộc đặt MINHNO1_SCALE_TARGET và vượt qua proof_test.",
+  "invariants": {
+    "peak_ram_mb": 100,
+    "boot_shell_gzip_kb": 68,
+    "lazy_chunk_gzip_kb": 35,
+    "chunk_stream_mb": 4,
+    "min_pbkdf2_iterations": 600000,
+    "min_iv_bytes": 12,
+    "max_auth_fails": 5,
+    "min_rsa_bits": 3072,
+    "tls_min_version": "TLSv1.3",
+    "pqc_group": "X25519MLKEM768"
+  },
+  "capacity": {
+    "max_input_file_mb": {
+      "value": 32,
+      "proof_test": "tests/scale-proof.test.js",
+      "max_step_ratio": 4
+    },
+    "max_decode_candles": {
+      "value": 524288,
+      "proof_test": "tests/scale-proof.test.js",
+      "max_step_ratio": 4
+    },
+    "max_background_assets_mb": {
+      "value": 120,
+      "proof_test": "tests/scale-proof.test.js",
+      "max_step_ratio": 4
+    },
+    "max_engines": {
+      "value": 4,
+      "proof_test": "tests/models.test.js",
+      "max_step_ratio": 2
+    }
+  },
+  "escalations": []
+}

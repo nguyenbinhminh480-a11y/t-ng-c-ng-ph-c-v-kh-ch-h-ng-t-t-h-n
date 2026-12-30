@@ -1,5 +1,5 @@
 // Lõi cổng kiểm duyệt dùng chung cho Claude Code, Cursor, Antigravity và Git pre-commit (< 200 ms, đồng bộ).
-// Canh 10 cổng bất biến (gồm Ratchet LOC, Named Exports, Anti-Tampering, Scope Guard) + khoá tệp sinh tự động + thẻ @scar.
+// Canh 11 cổng bất biến (Ratchet LOC, Named Exports, Anti-Tampering, Scope Guard, Proof Escalation, Crypto Anti-Downgrade).
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import {
@@ -10,6 +10,7 @@ import {
   checkTestTampering,
   loadArchBaseline,
 } from '../arch-guard.mjs';
+import { checkCapacityEscalation, checkCryptoAntiDowngrade } from '../proof-gate.mjs';
 import { checkImagePathPolicy } from './image-guard.mjs';
 
 export const ROOT = path.resolve(import.meta.dirname, '../..');
@@ -21,14 +22,14 @@ export const CRITICAL_SCAR_FILES = new Set([
 ]);
 
 export const INVARIANT_GUARD_FILES = new Set([
-  'tests/rules.test.js', 'tests/toolchain.test.js', 'tests/oracle.js',
-  'tests/contracts.test.js', 'tools/arch-guard.mjs', 'tools/arch-baseline.json',
+  'tests/rules.test.js', 'tests/toolchain.test.js', 'tests/oracle.js', 'tests/contracts.test.js',
+  'tools/arch-guard.mjs', 'tools/arch-baseline.json', 'tools/capacity.json', 'tools/proof-gate.mjs',
 ]);
 
 const AUTH_TEST_RE = /^tests\/auth(?:-[\w-]+)?\.test\.js$/;
 const GUARDED_ASSERT_TESTS = new Set([
-  'tests/tls.test.js', 'tests/contracts.test.js', 'tests/rules.test.js',
-  'tests/toolchain.test.js', 'tests/hooks.test.js', 'tests/arch-guard.test.js',
+  'tests/tls.test.js', 'tests/contracts.test.js', 'tests/rules.test.js', 'tests/toolchain.test.js',
+  'tests/hooks.test.js', 'tests/arch-guard.test.js', 'tests/gate-canaries.test.js', 'tests/scale-proof.test.js',
 ]);
 
 export const ROOT_ALLOWLIST = new Set([
@@ -257,6 +258,7 @@ function checkTestIntegrity(rel, content, diskContent, allowRelax) {
  *   allowTestRelax?: boolean,
  *   skipLocCheck?: boolean,
  *   scopeFiles?: string,
+ *   scaleTarget?: string,
  * }} opts
  * @returns {{ ok: boolean, rel: string, violations: string[], scarContext: string }} */
 export function checkFileEdit(opts) {
@@ -306,13 +308,10 @@ export function checkFileEdit(opts) {
     }
   }
 
-  // Cổng 3: chốt tests/moc.json và tools/arch-baseline.json chỉ được tốt lên
-  if (rel === 'tests/moc.json') {
-    violations.push(...checkMocRegression(content, diskContent));
-  }
-  if (rel === 'tools/arch-baseline.json') {
-    violations.push(...checkArchBaselineRegression(content, diskContent));
-  }
+  // Cổng 3: chốt tests/moc.json, tools/arch-baseline.json và tools/capacity.json (Proof-Carrying Escalation)
+  if (rel === 'tests/moc.json') violations.push(...checkMocRegression(content, diskContent));
+  if (rel === 'tools/arch-baseline.json') violations.push(...checkArchBaselineRegression(content, diskContent));
+  if (rel === 'tools/capacity.json') violations.push(...checkCapacityEscalation(content, diskContent, opts.scaleTarget !== undefined ? { rootDir, scaleTarget: opts.scaleTarget } : { rootDir }));
 
   // Cổng 4: chặn sửa đồng thời mã sản xuất và tệp canh bất biến nếu chưa xác nhận
   const allowCoedit = opts.allowInvariantCoedit ?? process.env['ALLOW_INVARIANT_COEDIT'] === '1';
@@ -330,14 +329,10 @@ export function checkFileEdit(opts) {
   }
 
   // Cổng 5: kiểm an toàn web/sw.js
-  if (rel === 'web/sw.js') {
-    violations.push(...checkServiceWorker(content));
-  }
+  if (rel === 'web/sw.js') violations.push(...checkServiceWorker(content));
 
   // Cổng 6: khoá web/vendor/fonts/LICENSE, unicode-range trong web/style.css và tệp sinh tự động
-  if (rel === 'web/vendor/fonts/LICENSE') {
-    violations.push('Cổng 6: cấm sửa tay web/vendor/fonts/LICENSE.');
-  }
+  if (rel === 'web/vendor/fonts/LICENSE') violations.push('Cổng 6: cấm sửa tay web/vendor/fonts/LICENSE.');
   if (rel === 'web/style.css' && /@font-face\b/.test(content)) {
     const blocks = content.match(/@font-face\s*\{[^}]*\}/g) ?? [];
     for (const block of blocks) {
@@ -359,26 +354,23 @@ export function checkFileEdit(opts) {
 
   // Cổng 8: chặn tệp ảnh ngoài danh sách trắng cố định (4 ảnh web/ + 9 ảnh tests/fixtures/) và thư mục rác ảnh
   const imgPolicy = checkImagePathPolicy(rel);
-  if (!imgPolicy.ok) {
-    violations.push(...imgPolicy.violations);
-  }
+  if (!imgPolicy.ok) violations.push(...imgPolicy.violations);
 
   // Cổng 9: cơ chế bánh cóc kích thước tệp (Ratchet LOC) và cấm export default (TC 5)
   if (inCodeTree) {
     violations.push(...checkNamedExports(rel, content));
     if (!opts.skipLocCheck) {
       const baseline = loadArchBaseline(rootDir);
-      if (baseline) {
-        violations.push(...checkSingleFileLoc(rel, content, baseline));
-      }
+      if (baseline) violations.push(...checkSingleFileLoc(rel, content, baseline));
     }
   }
 
   // Cổng 10: Hợp đồng Phạm vi tùy chọn (chặn sửa lan ngoài MINHNO1_SCOPE_FILES khi được kích hoạt)
   const scopeSpec = opts.scopeFiles ?? process.env['MINHNO1_SCOPE_FILES'];
-  if (scopeSpec) {
-    violations.push(...checkScopeContract(rel, scopeSpec));
-  }
+  if (scopeSpec) violations.push(...checkScopeContract(rel, scopeSpec));
+
+  // Cổng 11: Crypto-Agility & Anti-Downgrade (auth.js, vault.js, tls/cert.mjs)
+  violations.push(...checkCryptoAntiDowngrade(rel, content, rootDir));
 
   const scarContext = extractScarContext(rel, diskContent ?? content);
   return { ok: violations.length === 0, rel, violations, scarContext };
