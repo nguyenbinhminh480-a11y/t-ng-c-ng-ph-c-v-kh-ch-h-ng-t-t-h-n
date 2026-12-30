@@ -15,7 +15,7 @@
     "check": "node tools/check.mjs",
     "assets": "node tools/assets.mjs",
     "hooks": "git config core.hooksPath .githooks",
-    "browser": "npm i --no-save --ignore-scripts playwright@1.63.0 && playwright install --with-deps chromium"
+    "browser": "node tools/install-browser.mjs"
   },
   "engines": {
     "node": ">=22"
