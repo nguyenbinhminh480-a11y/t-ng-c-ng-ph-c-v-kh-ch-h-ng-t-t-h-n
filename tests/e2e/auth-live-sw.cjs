@@ -29,7 +29,7 @@ module.exports = {
   },
   async 'máy tính: kho có bản mới trong lúc trang đang mở thì tự đọc lại, không ghi lệch ngày'(br) {
     // Danh mục của bản trước: mỗi dãy ngắn hơn 100 nến (dãy quá ngắn thì bớt ít hơn) và kết thúc sớm hơn đúng chừng ấy, tệp cuối có mã băm khác.
-    const { timeOf } = await import('../web/js/core/frame.js');
+    const { timeOf } = await import('../../web/js/core/frame.js');
     const old = JSON.parse(fs.readFileSync(path.join(WEB, 'data/manifest.json')));
     old.built = 1;
     for (const a of Object.values(old.assets)) {

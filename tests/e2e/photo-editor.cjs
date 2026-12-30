@@ -163,7 +163,7 @@ module.exports = {
     await p.done();
   },
   async 'điện thoại: chart thu nhỏ hết cỡ, nến chỉ còn là vạch: nói rõ giá mở, đóng là đoán, mà vẫn tìm ra đúng đoạn'(br) {
-    const { drawChart } = await import('./draw-chart.js'), { px, at } = await cut('BTC', '4h', '2021-09-03T00:00Z', 95), low = Math.min(...px), k = 600 / (Math.max(...px) - low), v = px.map(x => Math.round((x - low) * k));
+    const { drawChart } = await import('../draw-chart.js'), { px, at } = await cut('BTC', '4h', '2021-09-03T00:00Z', 95), low = Math.min(...px), k = 600 / (Math.max(...px) - low), v = px.map(x => Math.round((x - low) * k));
     const { img } = drawChart(Array.from({ length: 95 }, (_, i) => ({ o: v[4 * i], h: v[4 * i + 1], l: v[4 * i + 2], c: v[4 * i + 3] })), { pitch: 9, body: 3, pen: 3 });
     const { defaultBrowserType, ...iphone } = devices['iPhone 14 Pro Max'], p = await open(br, 'vach', { ...iphone, colorScheme: 'dark' }); await openScan(p, { sample: false });
     await p.setInputFiles('#file', { name: 'vach.png', mimeType: 'image/png', buffer: png(img) }); await openStudio(p); await says(p, '#read-note', /^Giá mở, đóng là đoán: phóng to chart rồi chụp lại$/); assert.equal(await text(p, '#read-count'), '95 nến');
