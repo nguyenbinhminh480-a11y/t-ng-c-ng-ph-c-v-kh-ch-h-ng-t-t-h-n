@@ -67,7 +67,7 @@ export class Shelf {
   /** @param {string} url */
   has(url) { return !!this.#have?.has(url); }
   /** @param {string} url */
-  near(url) { return this.has(url) || this.#got.has(url); }
+  near(url) { return this.#have ? this.#have.has(url) : this.#got.has(url); }
   get used() { return [...this.#have ?? []].reduce((s, u) => s + (this.#sizes.get(u) ?? 0), 0); }
   get able() { return !!this.#have; }
 
