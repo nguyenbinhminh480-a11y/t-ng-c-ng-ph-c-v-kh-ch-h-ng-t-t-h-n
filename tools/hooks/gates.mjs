@@ -242,7 +242,7 @@ function checkServiceWorker(content) {
   const lines = stripped.split('\n');
   for (const line of lines) {
     if (!/\bMANIFEST\s*\[/.test(line)) continue;
-    const safeLine = /\bObject\.hasOwn\s*\(\s*MANIFEST\s*,/.test(line);
+    const safeLine = !/\bMANIFEST\s*\[/.test(line.replaceAll(/!\s*Object\.hasOwn\b|\bObject\.hasOwn\s*\(\s*MANIFEST\s*,\s*([A-Za-z_$]\w*)\s*\)\s*(?:\?|&&)\s*MANIFEST\s*\[\s*\1\s*\]/g, ''));
     if (!safeLine) {
       errors.push('Cổng 5 (web/sw.js): truy cập MANIFEST[...] trực tiếp phải bọc qua Object.hasOwn(MANIFEST, ...) / lookupManifest().');
       break;
@@ -258,7 +258,7 @@ function checkAuthTest(content, diskContent, allowRelax) {
   const errors = [];
   const stripped = content.replaceAll(/\/\*[^]*?\*\/|\/\/.*$/gm, '');
   // Cấm gọi .includes() lên biến ciphertext/packed/sealed/enc/raw (SCAR-AUTH-01)
-  if (/\b(?:cipher|ciphertext|sealed|packed|encrypted|vaultRaw|storedVal|rawCipher)\w*\.includes\s*\(/i.test(stripped)) {
+  if (/\b(?:raw|cipher|ciphertext|ct|blob|sealed|packed|encrypted|vaultRaw|storedVal|rawCipher)\w*\??\.includes\s*\(/i.test(stripped)) {
     errors.push('Cổng 7 (tests/auth.test.js): cấm dùng .includes() trên bản mã AES-GCM (SCAR-AUTH-01); hãy giải mã vòng tròn.');
   }
   if (!allowRelax && diskContent !== null) {
