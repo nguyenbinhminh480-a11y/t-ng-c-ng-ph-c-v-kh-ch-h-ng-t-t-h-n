@@ -3,7 +3,7 @@
 Hiển thị giao diện, điều khiển tương tác và vẽ biểu đồ Canvas 2D.
 
 ## Luật phụ thuộc
-- Được nhập từ `core/`, `io/`, `service/`, `ui/`.
+- Được nhập từ `core/`, `service/`, `ui/`.
 - Cấm: XSS sink (`innerHTML`, `outerHTML`, `insertAdjacentHTML`, `document.write`, `eval`), `fetch`, `localStorage`, `indexedDB`, `caches`, `node:*`.
 - Dựng DOM thuần qua `h()`, `put()`, `chips()`, `track()` trong `web/js/ui/dom.js`.
 
