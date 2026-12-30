@@ -360,7 +360,7 @@ export function scanJsSecurity(code, opts = {}) {
         violations.push(`Phát hiện chuỗi javascript: bị cấm`);
       }
       if (checkHosts) {
-        for (const m of val.matchAll(/https?:\/\/(?:[^\s/?#'"`<>\\]*@)?([\w.-]+)/gi)) {
+        for (const m of val.matchAll(/(?:https?|wss?):\/\/(?:[^\s/?#'"`<>\\]*@)?(\[[^\]]+\]|[\w.-]+)/gi)) {
           const host = m[1]?.toLowerCase();
           if (host && !allowedHosts.has(host)) {
             violations.push(`Phát hiện địa chỉ ngoài danh sách trắng: ${m[0]}`);
@@ -528,7 +528,7 @@ export function parseHtmlAssets(html) {
       if (name === 'src' && value.trim() && !/^\s*(?:data:|#|javascript:)/i.test(value.replaceAll(/[\t\n\r]+/g, ''))) hasSrc = true;
       if ((/^on[a-z]+$/.test(name) || name === 'srcdoc' || name === 'style') && !inlineHandler) inlineHandler = name;
       const urlHead = value.replaceAll(/[\t\n\r]+/g, ''); let k = 0; while (k < urlHead.length && urlHead.charCodeAt(k) <= 0x20) k++; if (/^javascript:/i.test(urlHead.slice(k)) || (name === 'content' && /[;,\s]url\s*=\s*['"]?\s*javascript:/i.test(urlHead))) hasJavascriptUrl = true;
-      if ((name === 'src' || name === 'href' || name === 'action' || name === 'formaction' || name === 'srcset' || name === 'poster' || name === 'ping' || (name === 'data' && tagName === 'object')) && value && !/^\s*(?:data:|#|javascript:)/i.test(value.replaceAll(/[\t\n\r]+/g, ''))) {
+      if ((name === 'src' || name === 'href' || name === 'action' || name === 'formaction' || name === 'srcset' || name === 'poster' || name === 'ping' || (name === 'data' && tagName === 'object')) && value && (name === 'srcset' || name === 'ping' || !/^\s*(?:data:|#|javascript:)/i.test(value.replaceAll(/[\t\n\r]+/g, '')))) {
         refs.push(value);
       }
       if (name === 'data-next') dataNext = value.split(/\s+/).filter(Boolean);
@@ -646,7 +646,7 @@ export function scanAiTextSafety(rel, text, opts = {}) {
   }
 
   // 4. URL ngoài danh sách trắng của dự án
-  for (const m of text.matchAll(/https?:\/\/(?:[^\s/?#'"`<>\\]*@)?([\w.-]+)/gi)) {
+  for (const m of text.matchAll(/(?:https?|wss?):\/\/(?:[^\s/?#'"`<>\\]*@)?(\[[^\]]+\]|[\w.-]+)/gi)) {
     const host = m[1]?.toLowerCase();
     if (host && !allowedHosts.has(host)) {
       violations.push(`${rel}: chứa URL ngoài danh sách trắng (${m[0]})`);
