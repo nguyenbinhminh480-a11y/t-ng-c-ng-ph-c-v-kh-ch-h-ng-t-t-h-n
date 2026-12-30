@@ -190,6 +190,7 @@ export class AuthGate {
       obs.observe(gate, attrOpts);
       obs.observe(main, attrOpts);
       if (document.head) obs.observe(document.head, childOpts);
+      if (document.body) obs.observe(document.body, childOpts);
       if (document.documentElement) obs.observe(document.documentElement, childOpts);
     } catch { /* DOM kiểm thử tối giản */ }
   }

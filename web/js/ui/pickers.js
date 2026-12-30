@@ -13,7 +13,7 @@ class Picker {
       onPick(v);
     });
   }
-  destroy() { this.pop.destroy(); }
+  destroy() { this.list.onclick = null; this.pop.destroy(); }
   /** @param {string} text @param {string} name */
   face(text, name) {
     const v = this.btn.querySelector('.pop-v');

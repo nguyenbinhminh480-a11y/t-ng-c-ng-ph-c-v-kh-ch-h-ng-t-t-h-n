@@ -22,7 +22,7 @@ export function intake(area, { onImage, onWrong }, signal) {
   /** @param {ClipboardEvent} e */
   const onPaste = e => {
     if (area.hidden) return;
-    const f = picture(e.clipboardData?.files);
+    const f = picture(e.clipboardData?.files) ?? Array.from(e.clipboardData?.items ?? []).find(i => i.kind === 'file' && i.type.startsWith('image/'))?.getAsFile();
     if (f) {
       e.preventDefault();
       onImage(f);
