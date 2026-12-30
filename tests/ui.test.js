@@ -1461,5 +1461,64 @@ test('MatchScreen: LiveSample.#grow() hoàn tất nền sau khi chuyển sang ch
   }
 });
 
+test('MatchScreen.show(): chuyển sang nến trực tiếp khi phần đọc ảnh còn đang tải vẫn mở ảnh nền chứ không bỏ rơi', async t => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const stubEl = () => ({
+    hidden: true, disabled: false, value: '', textContent: '', style: {},
+    classList: { toggle() {}, add() {}, remove() {} },
+    addEventListener() {}, removeEventListener() {},
+    setAttribute() {}, getAttribute: () => null, removeAttribute() {},
+    replaceChildren() {}, querySelector: () => null, querySelectorAll: () => [],
+  });
+  const els = new Proxy({}, { get: (o, id) => o[id] ??= stubEl() });
+  const prevDoc = globalThis.document;
+  const prevRO = globalThis.ResizeObserver;
+  const prevAdd = globalThis.addEventListener;
+  globalThis.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
+  globalThis.addEventListener = () => {};
+  globalThis.document = {
+    activeElement: null, hidden: false,
+    getElementById: id => els[id],
+    addEventListener() {}, removeEventListener() {},
+  };
+  try {
+    const { MatchScreen } = await import('../web/js/ui/match-screen.js');
+    const opened = [];
+    /** @type {((v: unknown) => void) | null} */
+    let resolveLoad = null;
+    class FakePhotoSample {
+      blank = true; filled = false; ready = false; err = null; summary = '';
+      show() {}
+      clear() {}
+      quit() { return false; }
+      take() { return null; }
+      async open(blob, note) { this.blank = false; this.filled = true; this.ready = true; opened.push([blob, note]); }
+    }
+    const screen = new MatchScreen({
+      pool: {}, reader: {}, demo: async () => null, free: () => 0, onFollow() {},
+      prefs: { get: (_, __, d) => d, set() {} },
+      loadPhoto: () => new Promise(ok => { resolveLoad = ok; }),
+    });
+
+    const job = screen.show(new Blob(['img-bg']), 'nền');
+    assert.equal(screen.mode, 'photo');
+    assert.equal(els['shot-wait'].hidden, false);
+
+    // Chuyển sang nến trực tiếp trước khi module đọc ảnh tải xong.
+    screen.use('live');
+    assert.equal(screen.mode, 'live');
+    resolveLoad?.({ PhotoSample: FakePhotoSample });
+    await job;
+
+    assert.equal(opened.length, 1, 'ảnh đã chọn phải tiếp tục được mở nền sau khi module tải xong');
+    assert.equal(screen.mode, 'live', 'vẫn giữ nguyên chế độ nến trực tiếp đang xem');
+    assert.equal(screen.photo.ready, true, 'khi quay lại màn ảnh phải đã có sẵn dữ liệu ảnh');
+  } finally {
+    globalThis.document = prevDoc;
+    if (prevRO === undefined) delete globalThis.ResizeObserver; else globalThis.ResizeObserver = prevRO;
+    if (prevAdd === undefined) delete globalThis.addEventListener; else globalThis.addEventListener = prevAdd;
+  }
+});
+
 
 

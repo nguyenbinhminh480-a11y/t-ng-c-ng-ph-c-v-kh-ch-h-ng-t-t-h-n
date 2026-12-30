@@ -294,6 +294,7 @@ const tests = {
       await key('Escape');
     }
     // Tiêu điểm nút Tìm -> Dừng -> Tìm trên màn trực tiếp.
+    await p.waitForSelector('#find:enabled', { state: 'attached' });
     await p.evaluate(() => { window.trail = []; addEventListener('focusin', e => trail.push(e.target.id)); });
     await p.focus('#find'); await key('Enter'); await p.waitForSelector('#find', { state: 'hidden' }); await p.waitForSelector('#find', { state: 'visible' }); assert.deepEqual(await p.evaluate(() => trail), ['find', 'stop', 'find']);
     await openScan(p);

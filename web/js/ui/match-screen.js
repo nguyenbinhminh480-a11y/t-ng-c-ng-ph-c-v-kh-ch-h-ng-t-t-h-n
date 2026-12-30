@@ -214,8 +214,7 @@ export class MatchScreen {
     if (this.locked) return;
     this.use('photo'); closePopovers(); clear();
     try {
-      const load = this.#ensurePhotoLoaded(), seq = this.#photoLoadSeq; await load; if (seq !== this.#photoLoadSeq || this.mode !== 'photo') return;
-      if (this.locked) return;
+      const load = this.#ensurePhotoLoaded(), seq = this.#photoLoadSeq; await load; if (seq !== this.#photoLoadSeq || this.locked) return;
       await this.photo.open?.(blob, note);
     } catch (err) { if (!this.locked && this.mode === 'photo') fail(err, PHOTO_LABEL); }
   }
