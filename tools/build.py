@@ -697,7 +697,7 @@ def main() -> None:
                     continue
                 updates.append((a, tf, meta))
                 print(line, flush=True)
-        if not updates:
+        if failed or not updates:
             sys.exit(f"còn {len(failed)} dãy hỏng: {failed}" if failed else "không có dãy nào được dựng")
         out = _commit_staged(stage_dir, path, updates, old)
     finally:
