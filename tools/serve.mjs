@@ -174,7 +174,7 @@ const isKnown = (header, tag) => (header ?? '').split(',').some(x => x.trim().re
 /** @param {string} [rootDir] @param {{ tls?: Parameters<typeof buildTlsOptions>[0], csp?: boolean | string, rateLimit?: false | Parameters<typeof createRateLimiter>[0], allowFrame?: boolean }} [opts] */
 export function createStaticServer(rootDir = DEFAULT_ROOT, { tls, csp = Boolean(tls), rateLimit = DEFAULT_RATE_LIMIT, allowFrame = false } = {}) {
   const root = path.resolve(rootDir);
-  const cspValue = typeof csp === 'string' ? csp : csp ? HTTP_CSP : '';
+  const cspValue = typeof csp === 'string' ? csp : csp ? (allowFrame ? CSP : HTTP_CSP) : '';
   const checkRate = rateLimit ? createRateLimiter(rateLimit) : null;
   const pack = createPacker();
   /** @type {Promise<string> | null} */

@@ -378,7 +378,7 @@ export function scanJsSecurity(code, opts = {}) {
       if (owner?.type === 'id' && owner.value === 'document' && FORBIDDEN_DOCUMENT_PROPS.has(tok.value)) {
         violations.push(`Phát hiện document.${tok.value}`);
       }
-      if (owner?.type === 'id' && owner.value === 'Reflect' && tok.value === 'get' && next?.value === '(') {
+      if (owner?.type === 'id' && owner.value === 'Reflect' && (tok.value === 'get' || tok.value === 'set' || tok.value === 'defineProperty') && next?.value === '(') {
         // Bỏ qua tham số 1 tới dấu phẩy cùng cấp
         let depth = 1;
         let p = i + 2;
