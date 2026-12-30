@@ -66,7 +66,7 @@ function settle(cs, up, most) {
     const a = cs[i - 1], z = cs[i], end = a?.k === up ? 'top' : 'bottom', start = z?.k === up ? 'bottom' : 'top'; // giá đóng của cây trước, giá mở của cây sau
     if (a && z && Math.abs(a[end] - z[start]) <= 1) {
       const from = Math.max(a.rim[end][0], z.rim[start][0]), to = Math.min(a.rim[end][1], z.rim[start][1]);
-      if (from <= to) { put(a, end, from, to); put(z, start, from, to); }
+      if (from <= to) { put(a, end, from, to); put(z, start, from, to); } else { put(a, end, ...a.rim[end]); put(z, start, ...z.rim[start]); }
       continue;
     }
     if (a) put(a, end, ...a.rim[end]);

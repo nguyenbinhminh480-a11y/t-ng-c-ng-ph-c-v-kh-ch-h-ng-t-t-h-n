@@ -338,7 +338,7 @@ export function checkBashImageLeak(command, opts = {}) {
   for (const seg of segments) {
     // Bỏ tiền tố gán biến ENV=val ở đầu lệnh
     let start = 0;
-    while (start < seg.length && /^[A-Za-z_]\w*=/.test(seg[start] ?? '')) start++;
+    while (start < seg.length && (/^[A-Za-z_]\w*=/.test(seg[start] ?? '') || /^(?:env|command|exec|nohup|nice|sudo|time)$/.test(path.basename(seg[start] ?? '')))) start++;
     const argv = seg.slice(start);
     const bin = path.basename(argv[0] ?? '');
 
@@ -371,7 +371,7 @@ export function checkBashImageLeak(command, opts = {}) {
           i++;
           continue;
         }
-        if (tok.startsWith('-')) continue;
+        if (tok.startsWith('--target-directory=') || (tok.startsWith('-t') && tok.length > 2)) { inspectRepoDestination(tok.startsWith('-t') ? tok.slice(2) : tok.slice(19), rootDir, homeDir, violations, argv.some(isImagePath)); positionals.length = 0; break; } if (tok.startsWith('-')) continue;
         positionals.push(tok);
       }
       if (positionals.length >= 2) {

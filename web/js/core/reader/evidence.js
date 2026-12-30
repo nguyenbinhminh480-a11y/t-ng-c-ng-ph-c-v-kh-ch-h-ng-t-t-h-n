@@ -129,7 +129,7 @@ export class Evidence {
       for (let j = 0; j < spine.length; j++) {
         const x = at + /** @type {number} */ (spine[j]); let a = paint.solid(x, blank ? 1 : k), off = paint.off; if (blank) { const a2 = paint.solid(x, 2); if (a2 > a || (a2 === a && paint.off < off)) { a = a2; off = paint.off; } } const b = paint.stem(x, k);
         let t = Math.max(a, b);
-        if (next && t >= 0) { const was = paint.off; t = Math.min(1, t + Math.max(0, paint.solid(x + next, k), paint.stem(x + next, k))); paint.off = was; }
+        if (next && t >= 0) { const was = paint.off; t = Math.min(1, t + Math.max(0, paint.solid(x + next, blank ? 1 : k), blank ? paint.solid(x + next, 2) : -1, paint.stem(x + next, k))); paint.off = was; }
         if (t < 0) dark = true; else if (t > ink) { ink = t; clean = (a > b ? off : a < b ? paint.off : Math.min(off, paint.off)) < 0.02; }
       }
       for (let j = 0; j < all; j++) { const t = paint.solid(at + /** @type {number} */ (sides[j]), k); if (t >= 0) { n++; sum += t; if (t < least) least = t; if (t > most) most = t; } }
