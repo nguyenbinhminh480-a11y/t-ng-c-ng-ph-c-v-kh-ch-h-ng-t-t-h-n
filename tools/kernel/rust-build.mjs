@@ -14,7 +14,7 @@ export const RUST_SRC_DIR = path.join(RUST_DIR, 'src');
 
 // Ghép động các mẫu đường tắt bị cấm để bản thân tệp SAST không chứa từ khoá cấm nguyên văn.
 const RUST_ALLOW_OR_EXPECT_RE = new RegExp(
-  ['#!?\\[(?:al', 'low|ex', 'pect)\\('].join(''),
+  ['#\\s*!?\\s*\\[\\s*(?:cfg_attr\\s*\\([^\\]]*,\\s*)?(?:al', 'low|ex', 'pect)\\s*\\('].join(''),
 );
 const RUST_PANIC_TRAP_RE = new RegExp(
   [

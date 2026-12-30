@@ -372,13 +372,13 @@ export function scanJsSecurity(code, opts = {}) {
     // Truy cập thuộc tính chấm: obj.innerHTML / document.write / Reflect.get(...)
     if (tok.type === 'id' && prev?.type === 'punct' && (prev.value === '.' || prev.value === '?.')) {
       const owner = tokens[i - 2];
-      if (FORBIDDEN_JS_PROPS.has(tok.value) || FORBIDDEN_GLOBAL_FUNCS.has(tok.value)) {
+      if (FORBIDDEN_JS_PROPS.has(tok.value) || FORBIDDEN_GLOBAL_FUNCS.has(tok.value) || FORBIDDEN_JS_IDENTIFIERS.has(tok.value)) {
         violations.push(`Phát hiện thuộc tính nguy hiểm .${tok.value}`);
       }
       if (owner?.type === 'id' && owner.value === 'document' && FORBIDDEN_DOCUMENT_PROPS.has(tok.value)) {
         violations.push(`Phát hiện document.${tok.value}`);
       }
-      if (owner?.type === 'id' && owner.value === 'Reflect' && (tok.value === 'get' || tok.value === 'set' || tok.value === 'defineProperty') && next?.value === '(') {
+      if (owner?.type === 'id' && ((owner.value === 'Reflect' && (tok.value === 'get' || tok.value === 'set' || tok.value === 'defineProperty' || tok.value === 'getOwnPropertyDescriptor')) || (owner.value === 'Object' && (tok.value === 'defineProperty' || tok.value === 'getOwnPropertyDescriptor'))) && next?.value === '(') {
         // Bỏ qua tham số 1 tới dấu phẩy cùng cấp
         let depth = 1;
         let p = i + 2;
@@ -394,7 +394,7 @@ export function scanJsSecurity(code, opts = {}) {
           p++;
         }
       }
-      continue;
+      if (!TIMER_FUNCS.has(tok.value)) continue;
     }
 
     // Truy cập thuộc tính ngoặc vuông: obj['ev' + 'al'], el[`inner${'HTML'}`], window[k]
@@ -526,9 +526,9 @@ export function parseHtmlAssets(html) {
 
     for (const { name, value } of attrs) {
       if (name === 'src' && value.trim() && !/^\s*(?:data:|#|javascript:)/i.test(value.replaceAll(/[\t\n\r]+/g, ''))) hasSrc = true;
-      if (/^on[a-z]+$/.test(name) && !inlineHandler) inlineHandler = name;
+      if ((/^on[a-z]+$/.test(name) || name === 'srcdoc' || name === 'style') && !inlineHandler) inlineHandler = name;
       const urlHead = value.replaceAll(/[\t\n\r]+/g, ''); let k = 0; while (k < urlHead.length && urlHead.charCodeAt(k) <= 0x20) k++; if (/^javascript:/i.test(urlHead.slice(k))) hasJavascriptUrl = true;
-      if ((name === 'src' || name === 'href') && value && !/^\s*(?:data:|#|javascript:)/i.test(value.replaceAll(/[\t\n\r]+/g, ''))) {
+      if ((name === 'src' || name === 'href' || name === 'action' || name === 'formaction' || name === 'srcset' || name === 'poster' || name === 'ping' || (name === 'data' && tagName === 'object')) && value && !/^\s*(?:data:|#|javascript:)/i.test(value.replaceAll(/[\t\n\r]+/g, ''))) {
         refs.push(value);
       }
       if (name === 'data-next') dataNext = value.split(/\s+/).filter(Boolean);
@@ -580,7 +580,7 @@ export function parseCssAssets(css) {
 
   if (/\bexpression\s*\(/i.test(clean)) violations.push('CSS chứa expression(...) bị cấm');
   if (/javascript:/i.test(clean.replaceAll(/[\t\n\r]+/g, ''))) violations.push('CSS chứa javascript: bị cấm');
-  if (/@import\s*(?:url\s*\(\s*)?['"]?(?:https?:)?\/\//i.test(clean)) violations.push('CSS chứa @import ngoài mạng bị cấm');
+  if (/@import(?:\s|['"(]|url\s*\()/i.test(clean)) violations.push('CSS chứa @import bị cấm');
 
   let idx = 0;
   while (idx < clean.length) {

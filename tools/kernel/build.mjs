@@ -55,7 +55,7 @@ const FORBIDDEN_C_FUNCS = new Set([
   'execvp',
   'execve',
   '__asm__',
-  'asm',
+  'asm', '_Pragma',
 ]);
 
 const FORBIDDEN_C_COMMENT_BYPASS = new RegExp(['\\b(?:NO', 'LINT(?:NEXTLINE|BEGIN|END)?|cppcheck-suppress)\\b'].join(''));

@@ -367,7 +367,7 @@ export function checkBashImageLeak(command, opts = {}) {
         if (tok === '>' || tok === '>>') { i++; continue; }
         if (tok === '-t' || tok === '--target-directory') {
           const targetDir = argv[i + 1] ?? '';
-          if (targetDir) positionals.push(targetDir);
+          if (targetDir) { inspectRepoDestination(targetDir, rootDir, homeDir, violations, argv.some(isImagePath)); positionals.length = 0; break; }
           i++;
           continue;
         }

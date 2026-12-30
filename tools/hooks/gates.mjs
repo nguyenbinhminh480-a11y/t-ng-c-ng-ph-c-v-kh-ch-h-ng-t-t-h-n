@@ -83,7 +83,7 @@ const BYPASS_ALL_RE = new RegExp(
 
 const RUST_BYPASS_RE = new RegExp(
   [
-    ['#!?\\[(?:al', 'low|ex', 'pect)\\('].join(''),
+    ['#\\s*!?\\s*\\[\\s*(?:cfg_attr\\s*\\([^\\]]*,\\s*)?(?:al', 'low|ex', 'pect)\\s*\\('].join(''),
     ['\\.(?:un', 'wrap|ex', 'pect)\\s*\\('].join(''),
     ['\\b(?:pa', 'nic|to', 'do|unim', 'plemented|unreach', 'able)!\\s*\\('].join(''),
   ].join('|'),

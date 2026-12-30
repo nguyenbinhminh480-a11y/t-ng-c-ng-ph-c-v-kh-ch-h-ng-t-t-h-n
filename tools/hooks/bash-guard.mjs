@@ -16,7 +16,7 @@ const PROTECTED_TARGETS = [
 
 const SHELL_MUTATORS_RE = /\b(?:sed\s+-i|perl\s+-[a-z]*i|tee\b|cp\b|mv\b|rm\b|truncate\b|dd\b|node\b[^\n;|&]*\s(?:-[ep]|--(?:eval|print))\b|python3?\b[^\n;|&]*\s-c\b)|(?:^|[^&])>>?\s*\S/;
 const TMP_PATH_RE = /(?:^|[\s"'=:(])\/tmp(?:\/|$|[\s"':;)])/;
-const GIT_NO_VERIFY_RE = /\bgit\s+commit\b[^\n]*(?:--no-verify\b|(?:\s|^)-n(?:\s|$))/;
+const GIT_NO_VERIFY_RE = /\bgit\b[^\n;|&]*(?:\bcommit\b[^\n;|&]*(?:--no-verify\b|\s-[aAsSvq]*n[aAsSvqm]*(?:\s|$))|core\.hooks[Pp]ath\b)/;
 const GIT_FORCE_PUSH_RE = /\bgit\s+push\b[^\n]*(?:--force\b|(?:\s|^)-f(?:\s|$))/;
 const UNMANAGED_INSTALL_RE = /\b(?:npm\s+(?:install|i|add)\b|yarn\s+add\b|pnpm\s+add\b|bun\s+(?:add|install)\b|pip3?\s+install\b)/;
 
