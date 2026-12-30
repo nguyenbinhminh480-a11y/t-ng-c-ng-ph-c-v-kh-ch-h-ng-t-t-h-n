@@ -251,3 +251,65 @@ class UnitsAndUpdate(unittest.TestCase):
             build._commit_staged(alt_stage, alt_mpath, [("ETH", "1h", alt_meta)], {})
             self.assertTrue((alt_root / alt_meta["blocks"][0]["file"]).exists())
             self.assertTrue(alt_mpath.exists())
+
+    def test_update_derives_higher_tfs_from_base_without_extra_api_calls(self):
+        """build.main() chế độ update chỉ gọi API cho khung nền 1m/5m/1h và tự gộp khung dẫn xuất trong RAM, bảo toàn seam."""
+        at = int(build.slot("6h", build.SWITCH - 1))
+        start_1h = build.slot_time("6h", at - 9)
+        h1_ohlc, h1_idle = random_candles(240, seed=41)
+        h1_idle[175] = True
+        h1_ohlc, h1_idle = hush(h1_ohlc, h1_idle)
+        t_1h = start_1h + np.arange(len(h1_ohlc), dtype=np.int64) * build.GRID["1h"][0]
+
+        def fold_full(tf: str, n_base: int, seam_bar: list[int] | None = None) -> dict:
+            s, o, q = build.resample(tf, t_1h[:n_base], h1_ohlc[:n_base], h1_idle[:n_base], at=start_1h)
+            oo, ii, _ = build.densify(s, o, q)
+            sw = 10 if tf == "6h" else 0
+            if seam_bar is not None and sw:
+                oo = oo.copy()
+                ii = ii.copy()
+                oo[sw - 1] = seam_bar
+                ii[sw - 1] = False
+            return build.write("BTC", tf, start_1h, oo, ii, sw)
+
+        seam_bar = [5_000_000, 5_100_000, 4_900_000, 5_050_000]
+        old_1h = build.write("BTC", "1h", start_1h, h1_ohlc[:120], h1_idle[:120], 0)
+        old_2h = fold_full("2h", 120)
+        old_6h = fold_full("6h", 120, seam_bar=seam_bar)
+        old_1d = fold_full("1d", 120)
+        mpath = self.root / "manifest.json"
+        mpath.write_text(json.dumps({
+            "format": build.FORMAT,
+            "block": build.BLOCK,
+            "overlap": build.OVERLAP,
+            "assets": {"BTC": {"digits": 2, "tf": {"1h": old_1h, "2h": old_2h, "6h": old_6h, "1d": old_1d}}},
+        }))
+
+        api_calls: list[tuple[str, str]] = []
+
+        def fake_api(asset: str, tf: str, start_ms: int, stop=None, until=None):
+            _ = (stop, until)
+            api_calls.append((asset, tf))
+            self.assertEqual(tf, "1h", f"không được gọi API cho khung dẫn xuất {tf}")
+            mask = t_1h >= start_ms
+            return t_1h[mask], h1_ohlc[mask], h1_idle[mask]
+
+        with (
+            mock.patch.object(build, "api_klines", side_effect=fake_api),
+            mock.patch.object(build, "ASSETS", {"BTC": 2}),
+            mock.patch.object(build.sys, "argv", ["build.py", "update", "BTC", "1h", "2h", "6h", "1d"]),
+            mock.patch.object(build.time, "time", return_value=(int(t_1h[-1]) + build.GRID["1h"][0] + 2 * build.MIN) / 1000),
+            self.assertRaises(SystemExit) as cm,
+        ):
+            build.main()
+        self.assertEqual(cm.exception.code, 0)
+        self.assertEqual(api_calls, [("BTC", "1h")])
+        got_tf = json.loads(mpath.read_text())["assets"]["BTC"]["tf"]
+        self.assertEqual(got_tf["1h"]["count"], 240)
+        for tf, want in (
+            ("2h", fold_full("2h", 240)),
+            ("6h", fold_full("6h", 240, seam_bar=seam_bar)),
+            ("1d", fold_full("1d", 240)),
+        ):
+            self.assertEqual(got_tf[tf], want, tf)
+

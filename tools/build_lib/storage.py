@@ -11,7 +11,7 @@ import codec
 import numpy as np
 from fetch import ASSETS, save
 
-from build_lib.sources import densify
+from build_lib.sources import densify, resample
 from build_lib.validate import GRID, MOST, _check_seam, slot, slot_time
 
 if TYPE_CHECKING:
@@ -131,6 +131,7 @@ def update_series(
     api_fn: Callable[..., tuple[NDArray[np.int64], NDArray[np.int64], NDArray[np.bool_]]],
     read_fn: Callable[[Sequence[dict[str, Any]]], tuple[NDArray[np.int64], NDArray[np.bool_]]],
     write_fn: Callable[..., dict[str, Any]],
+    tail_out: dict[str, Any] | None = None,
 ) -> tuple[str, str, dict[str, Any], str]:
     if manifest is not None:
         for key, want in (("format", fmt), ("block", block_size), ("overlap", overlap)):
@@ -189,7 +190,77 @@ def update_series(
     flags = np.r_[np.zeros(pad, bool), idle]
     new = write_fn(asset, tf, at, full, flags, switch, last, meta["blocks"], seam=kept_seam, stage=stage, store_blocks=True)
     new["idle"] = meta["idle"] + added_idle
+    if tail_out is not None:
+        tail_out["pad"] = pad
+        tail_out["ohlc"] = ohlc
+        tail_out["idle"] = idle
     return asset, tf, new, f"{asset} {tf}: +{len(t)} nến"
+
+
+def update_derived_from_base(
+    asset: str,
+    tf: str,
+    meta: dict[str, Any],
+    base_meta: dict[str, Any],
+    base_pad: int,
+    base_ohlc: NDArray[np.int64],
+    base_idle: NDArray[np.bool_],
+    *,
+    derived_from_map: Mapping[str, str],
+    switch_ms: int,
+) -> tuple[str, str, dict[str, Any], str] | None:
+    """Gộp phần nến mới của khung dẫn xuất trực tiếp từ đuôi khung nền vừa cập nhật (0 lời gọi API)."""
+    derived_from = meta.get("derivedFrom")
+    if derived_from is None or derived_from != derived_from_map.get(tf) or meta.get("blocks"):
+        raise ValueError(f"{asset} {tf}: metadata derivedFrom không hợp lệ ({derived_from!r})")
+    at = meta["start"]
+    first = int(slot(tf, at, at))
+    switch = meta["binanceFrom"]
+    expect_seam = bool(switch and slot_time(tf, first + switch, at) != switch_ms)
+    has_seam = "seam" in meta
+    kept_seam = meta.get("seam")
+    if expect_seam:
+        if not has_seam or kept_seam is None:
+            raise ValueError(f"{asset} {tf}: thiếu metadata seam tại {switch}")
+        kept_seam = _check_seam(kept_seam, f"{asset} {tf}")
+    elif has_seam:
+        raise ValueError(f"{asset} {tf}: có metadata seam không mong đợi")
+
+    base_step = GRID[derived_from][0]
+    tail_start_ms = base_meta["start"] + base_pad * base_step
+    old_end = meta["end"]
+    if old_end < tail_start_ms:
+        return None
+    next_slot = int(slot(tf, old_end, at))
+    cand_slot = int(slot(tf, base_meta["end"], at))
+    if slot_time(tf, cand_slot, at) > base_meta["end"]:
+        cand_slot -= 1
+    added = max(0, cand_slot - next_slot)
+    if added > 0:
+        cutoff_ms = slot_time(tf, cand_slot, at)
+        idx0 = (old_end - tail_start_ms) // base_step
+        idx1 = (cutoff_ms - tail_start_ms) // base_step
+        if idx0 < 0 or idx1 > len(base_ohlc) or idx1 <= idx0:
+            return None
+        slice_t = tail_start_ms + np.arange(idx0, idx1, dtype=np.int64) * base_step
+        s, out, quiet = resample(tf, slice_t, base_ohlc[idx0:idx1], base_idle[idx0:idx1], at=at)
+        prev = next_slot - 1
+        anchor = np.full((1, 4), meta["close"], np.int64)
+        o2, i2, _ = densify(np.r_[prev, s], np.concatenate([anchor, out]), np.r_[False, quiet])
+        new_count = meta["count"] + len(o2) - 1
+        new_close = int(o2[-1, 3])
+        new_idle = meta["idle"] + int(i2[1:].sum())
+    else:
+        new_count = meta["count"]
+        new_close = meta["close"]
+        new_idle = meta["idle"]
+    seam_entry = {"seam": kept_seam} if kept_seam is not None else {}
+    new: dict[str, Any] = {
+        "start": at, "step": GRID[tf][0], "count": new_count, "binanceFrom": switch,
+        "end": slot_time(tf, first + new_count, at), "close": new_close, "idle": new_idle,
+        **seam_entry, "derivedFrom": derived_from, "blocks": [],
+    }
+    return asset, tf, new, f"{asset} {tf}: +{added} nến (gộp từ {derived_from})"
 
 
 def commit_staged(

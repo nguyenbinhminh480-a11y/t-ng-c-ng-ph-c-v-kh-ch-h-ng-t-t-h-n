@@ -31,6 +31,7 @@ from build_lib.storage import (
     commit_staged,
     load_manifest_file,
     read_blocks,
+    update_derived_from_base,
     update_series,
     write_series,
 )
@@ -175,12 +176,14 @@ def update(
     until: float | None = None,
     manifest: dict[str, Any] | None = None,
     stage: pathlib.Path | None = None,
+    tail_out: dict[str, Any] | None = None,
 ) -> tuple[str, str, dict[str, Any], str]:
     return update_series(
         asset, tf, meta, until, manifest, stage,
         fmt=FORMAT, block_size=BLOCK, overlap=OVERLAP,
         derived_from_map=DERIVED_FROM, switch_ms=SWITCH,
         api_fn=api_klines, read_fn=read, write_fn=write,
+        tail_out=tail_out,
     )
 
 
@@ -191,6 +194,87 @@ def _commit_staged(
     old: dict[str, Any],
 ) -> dict[str, Any]:
     return commit_staged(stage_dir, manifest_path, updates, old, fmt=FORMAT, block_size=BLOCK, overlap=OVERLAP, save_fn=save)
+
+
+def _run_update_jobs(
+    names: Sequence[str],
+    tfs: Sequence[str],
+    old: dict[str, Any],
+    now: float,
+    manifest: dict[str, Any] | None,
+    stage_dir: pathlib.Path,
+) -> tuple[list[tuple[str, str, dict[str, Any]]], list[tuple[str, str]]]:
+    err_types = (OSError, ValueError, RuntimeError, KeyError, TypeError, zipfile.BadZipFile, csv.Error)
+    base_tfs = [tf for tf in tfs if tf in STORED_TFS]
+    derived_tfs = [tf for tf in tfs if tf not in STORED_TFS]
+    failed: list[tuple[str, str]] = []
+    updates: list[tuple[str, str, dict[str, Any]]] = []
+    base_tails: dict[tuple[str, str], tuple[dict[str, Any], dict[str, Any]]] = {}
+
+    if base_tfs:
+        tails: dict[tuple[str, str], dict[str, Any]] = {(a, tf): {} for tf in base_tfs for a in names}
+        workers = min(15, max(1, len(tails)))
+        with cf.ThreadPoolExecutor(workers) as ex:
+            jobs = {
+                ex.submit(update, a, tf, old[a]["tf"][tf], now, manifest, stage_dir, tails[a, tf]): (a, tf)
+                for tf in base_tfs
+                for a in names
+            }
+            for j in cf.as_completed(jobs):
+                try:
+                    a, tf, meta, line = j.result()
+                except err_types as e:
+                    failed.append(jobs[j])
+                    print("HỎNG", *jobs[j], repr(e), flush=True)
+                    continue
+                updates.append((a, tf, meta))
+                if "ohlc" in tails[a, tf]:
+                    base_tails[a, tf] = (meta, tails[a, tf])
+                print(line, flush=True)
+
+    fallback_derived: list[tuple[str, str]] = []
+    for tf in derived_tfs:
+        base_tf = DERIVED_FROM.get(tf)
+        for a in names:
+            entry = base_tails.get((a, base_tf)) if base_tf is not None else None
+            if entry is None:
+                fallback_derived.append((a, tf))
+                continue
+            base_meta, tail = entry
+            try:
+                folded = update_derived_from_base(
+                    a, tf, old[a]["tf"][tf], base_meta, tail["pad"], tail["ohlc"], tail["idle"],
+                    derived_from_map=DERIVED_FROM, switch_ms=SWITCH,
+                )
+            except err_types as e:
+                failed.append((a, tf))
+                print("HỎNG", a, tf, repr(e), flush=True)
+                continue
+            if folded is None:
+                fallback_derived.append((a, tf))
+                continue
+            _, _, meta, line = folded
+            updates.append((a, tf, meta))
+            print(line, flush=True)
+
+    if fallback_derived:
+        workers = min(15, max(1, len(fallback_derived)))
+        with cf.ThreadPoolExecutor(workers) as ex:
+            jobs = {
+                ex.submit(update, a, tf, old[a]["tf"][tf], now, manifest, stage_dir): (a, tf)
+                for a, tf in fallback_derived
+            }
+            for j in cf.as_completed(jobs):
+                try:
+                    a, tf, meta, line = j.result()
+                except err_types as e:
+                    failed.append(jobs[j])
+                    print("HỎNG", *jobs[j], repr(e), flush=True)
+                    continue
+                updates.append((a, tf, meta))
+                print(line, flush=True)
+
+    return updates, failed
 
 
 def main() -> None:
@@ -211,23 +295,20 @@ def main() -> None:
     updates: list[tuple[str, str, dict[str, Any]]] = []
     now = time.time() * 1000
     try:
-        with cf.ProcessPoolExecutor(4) as ex:
-            jobs = {
-                ex.submit(update, a, tf, old[a]["tf"][tf], now, manifest, stage_dir)
-                if updating
-                else ex.submit(build, a, tf, now, stage_dir): (a, tf)
-                for tf in tfs
-                for a in names
-            }
-            for j in cf.as_completed(jobs):
-                try:
-                    a, tf, meta, line = j.result()
-                except (OSError, ValueError, RuntimeError, KeyError, TypeError, zipfile.BadZipFile, csv.Error) as e:
-                    failed.append(jobs[j])
-                    print("HỎNG", *jobs[j], repr(e), flush=True)
-                    continue
-                updates.append((a, tf, meta))
-                print(line, flush=True)
+        if updating:
+            updates, failed = _run_update_jobs(names, tfs, old, now, manifest, stage_dir)
+        else:
+            with cf.ProcessPoolExecutor(4) as ex:
+                jobs = {ex.submit(build, a, tf, now, stage_dir): (a, tf) for tf in tfs for a in names}
+                for j in cf.as_completed(jobs):
+                    try:
+                        a, tf, meta, line = j.result()
+                    except (OSError, ValueError, RuntimeError, KeyError, TypeError, zipfile.BadZipFile, csv.Error) as e:
+                        failed.append(jobs[j])
+                        print("HỎNG", *jobs[j], repr(e), flush=True)
+                        continue
+                    updates.append((a, tf, meta))
+                    print(line, flush=True)
         if failed or not updates:
             sys.exit(f"còn {len(failed)} dãy hỏng: {failed}" if failed else "không có dãy nào được dựng")
         out = _commit_staged(stage_dir, path, updates, old)
