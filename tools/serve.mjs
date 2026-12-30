@@ -60,6 +60,7 @@ function securityHeaders(req, cspValue, allowFrame = false) {
     'x-robots-tag': 'noindex, nofollow, noarchive, noai, noimageai',
     'cross-origin-opener-policy': 'same-origin',
     'cross-origin-resource-policy': 'same-origin',
+    'origin-agent-cluster': '?1',
     'x-permitted-cross-domain-policies': 'none',
   };
   if (!allowFrame) headers['x-frame-options'] = 'DENY';

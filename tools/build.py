@@ -158,7 +158,7 @@ def _norm_open_close(open_raw: int, close_raw: int, label: str) -> tuple[int, in
             raise ValueError(f"{label}: mốc micro giây không chia hết cho 1000: {open_raw}")
         if close_raw <= US_THRESHOLD:
             raise ValueError(f"{label}: lệch đơn vị open_time (us) và close_time (ms): {open_raw}, {close_raw}")
-    elif close_raw > 10 * US_THRESHOLD:
+    elif close_raw > US_THRESHOLD:
         raise ValueError(f"{label}: lệch đơn vị open_time (ms) và close_time (us): {open_raw}, {close_raw}")
     if close_raw <= open_raw:
         raise ValueError(f"{label}: close_time ({close_raw}) phải lớn hơn open_time ({open_raw})")
@@ -255,7 +255,7 @@ def api_klines(
                 raise ValueError(f"{label}: API trả nến không tiến ({parsed[0][0]}..{last_t}, cần >= {at})")
             kept_page = [r for r in parsed if stop is None or r[0] < stop]
             rows.extend(kept_page)
-            raw_rows.extend([r[:7] for r in page if stop is None or r[0] < stop])
+            raw_rows.extend([r[:7] for r, p in zip(page, parsed, strict=True) if stop is None or p[0] < stop])
             if len(page) < 1000 or (stop is not None and last_t >= stop):
                 break
             at = last_t + 1

@@ -16,7 +16,7 @@ function blank({ bg, up, down }) {
   const inks = [up, down].map(c => minus(c, bg)); let best = bg, most = -1;
   for (let i = 0; i < 8; i++) {
     const c = /** @type {RgbTuple} */ ([i & 1 ? 255 : 0, i & 2 ? 255 : 0, i & 4 ? 255 : 0]), z = minus(c, bg);
-    const far = Math.min(...inks.map(u => { const l = len2(u), t = dot(z, u) / l; return len2([z[0] - t * u[0], z[1] - t * u[1], z[2] - t * u[2]]) / l; }));
+    const far = Math.min(...inks.map(u => { const l = len2(u); if (!l) return Infinity; const t = dot(z, u) / l; return len2([z[0] - t * u[0], z[1] - t * u[1], z[2] - t * u[2]]) / l; }));
     if (far > most) { most = far; best = c; }
   }
   return best;

@@ -288,7 +288,8 @@
         "unicorn/prefer-set-has": "error",
         "unicorn/prefer-single-call": "error",
         "jsdoc/require-yields": "error",
-        "promise/always-return": "error"
+        "promise/always-return": "error",
+        "promise/catch-or-return": "error"
       }
     },
     {

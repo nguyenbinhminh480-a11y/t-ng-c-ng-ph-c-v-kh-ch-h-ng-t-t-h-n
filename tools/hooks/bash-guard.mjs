@@ -14,7 +14,7 @@ const PROTECTED_TARGETS = [
   '.agent/rules/',
 ];
 
-const SHELL_MUTATORS_RE = /\b(?:sed\b[^\n;|&]*(?:\s-[a-zA-Z]*i|--in-place\b)|perl\b[^\n;|&]*\s-[a-zA-Z0-9]*i|awk\b[^\n;|&]*\s-i\b|tee\b|cp\b|mv\b|rm\b|ln\b|install\b|rsync\b|unlink\b|shred\b|patch\b|truncate\b|dd\b|git\b[^\n;|&]*\s(?:checkout|restore)\b|node\b[^\n;|&]*\s(?:-[ep]|--(?:eval|print))\b|python3?\b[^\n;|&]*\s-c\b)|(?:^|[^&])>>?\s*\S/;
+const SHELL_MUTATORS_RE = /\b(?:sed\b[^\n;|&]*(?:\s-[a-zA-Z]*i|--in-place\b)|perl\b[^\n;|&]*\s-[a-zA-Z0-9]*i|awk\b[^\n;|&]*\s-i\b|tee\b|cp\b|mv\b|rm\b|ln\b|install\b|rsync\b|unlink\b|shred\b|patch\b|truncate\b|dd\b|git\b[^\n;|&]*\s(?:checkout|restore)\b|node\b[^\n;|&]*\s(?:-[ep]|--(?:eval|print))\b|python3?\b[^\n;|&]*(?:\s-c\b|\s*<<|\s+-(?:\s|$))|tar\b[^\n;|&]*\s(?:-[a-zA-Z]*x|--extract\b)|unzip\b)|(?:^|[^&])>>?\s*\S/;
 const TMP_PATH_RE = /(?:^|[\s"'=:,(<>])\/(?:var\/)?tmp(?:\/|$|[\s"':;,)|&<>])/;
 const GIT_NO_VERIFY_RE = /\bgit\b[^\n;|&]*(?:\b(?:commit|push|merge|rebase|am|cherry-pick)\b[^\n;|&]*--no-v(?:e(?:r(?:i(?:f(?:y)?)?)?)?)?\b|\bcommit\b[^\n;|&]*\s-[aAsSvqem]*n[mqsSv]?(?:[\s"'=]|$)|core\.hooks[Pp]ath\b)/;
 const GIT_FORCE_PUSH_RE = /\bgit\b[^\n;|&]*\bpush\b[^\n;|&]*(?:--force\b|\s-[a-zA-Z0-9]*f[a-zA-Z0-9]*(?:\s|$)|\s['"]?\+\S)/;

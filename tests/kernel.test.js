@@ -98,12 +98,12 @@ test('trình duyệt không có WebAssembly thì kernel() trả về null để 
 });
 
 test('lỗi thiếu bộ nhớ tạm thời lúc dựng WebAssembly không khoá vĩnh viễn đường nhanh; lỗi CompileError thì thôi thử lại', async t => {
-  const realInstantiate = WebAssembly.instantiate;
+  const realInstantiate = WebAssembly.instantiateStreaming;
   let calls = 0;
 
   // 1) Lỗi RangeError (hết bộ nhớ tạm thời) ở lần 1 -> trả null cho lượt đó, lần 2 hồi phục dựng lại được nhân thật và giữ nguyên cho lần 3.
   const transientMod = await import('../web/js/core/kernel.js?oom-retry');
-  t.mock.method(WebAssembly, 'instantiate', (...args) => {
+  t.mock.method(WebAssembly, 'instantiateStreaming', (...args) => {
     calls++;
     if (calls === 1) return Promise.reject(new RangeError('WebAssembly.Memory(): could not allocate memory'));
     return Reflect.apply(realInstantiate, WebAssembly, args);
@@ -118,7 +118,7 @@ test('lỗi thiếu bộ nhớ tạm thời lúc dựng WebAssembly không khoá
   t.mock.restoreAll();
   let compileCalls = 0;
   const blockedMod = await import('../web/js/core/kernel.js?compile-blocked');
-  t.mock.method(WebAssembly, 'instantiate', () => {
+  t.mock.method(WebAssembly, 'instantiateStreaming', () => {
     compileCalls++;
     return Promise.reject(new WebAssembly.CompileError('Wasm code generation disallowed by embedder'));
   });
@@ -614,6 +614,13 @@ test('within(sign=0) với room[i] < 0 nhảy sang nhóm 3 không được văng
   // Khởi tạo thực thể Kernel mới để rBuf nằm đúng sát cuối linear memory (không chịu hiệu ứng bộ nhớ đã nới trước đó).
   const fresh = await make();
   assert.throws(() => fresh.unpack(words), /Tệp nến bị hỏng/, 'WASM unpack() phải báo UserError "Tệp nến bị hỏng", không được văng RuntimeError OOB');
+});
+
+test('auditRustKernelSource dung nạp khoảng trắng trong #[ cfg(test) ] nhưng vẫn chặn .unwrap() ở mã sản xuất', () => {
+  const spacedOk = 'pub fn f(x: Option<i32>) -> i32 { x.unwrap_or(0) }\n#[ cfg( test ) ]\nmod t { fn ok() { let _ = Some(1).unwrap(); } }\n';
+  assert.doesNotThrow(() => auditRustKernelSource(spacedOk, 'spaced.rs'));
+  const prodBad = 'pub fn f() { let _ = Some(1).unwrap(); }\n#[ cfg( test ) ]\nmod t { fn ok() {} }\n';
+  assert.throws(() => auditRustKernelSource(prodBad, 'bad.rs'), /\.unwrap\(/);
 });
 
 

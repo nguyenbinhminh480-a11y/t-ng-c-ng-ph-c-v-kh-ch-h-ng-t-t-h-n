@@ -259,7 +259,7 @@ def parse_args(args: Sequence[str]) -> tuple[bool, int, int | None, int, list[st
             if tail < 1:
                 raise ValueError("--tail phải >= 1")
             i += 1
-        elif tok.isdigit():
+        elif tok.isascii() and tok.isdigit():
             seed = int(tok)
         elif tok in ASSETS:
             names.append(tok)

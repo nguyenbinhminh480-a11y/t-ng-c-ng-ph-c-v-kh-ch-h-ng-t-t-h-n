@@ -103,7 +103,7 @@ export const kernel = () => job ??= make().catch((/** @type {unknown} */ e) => {
 });
 export async function make() {
   const packed = new Blob([Uint8Array.from(atob(CODE), c => c.charCodeAt(0))]).stream();
-  const { instance } = await WebAssembly.instantiate(await new Response(packed.pipeThrough(new DecompressionStream('deflate'))).arrayBuffer());
+  const { instance } = await WebAssembly.instantiateStreaming(new Response(packed.pipeThrough(new DecompressionStream('deflate')), { headers: { 'content-type': 'application/wasm' } }));
   if (!isWasm(instance.exports)) throw new Error('Mã máy tăng tốc bị thiếu hàm cần thiết');
   return new Kernel(instance.exports);
 }

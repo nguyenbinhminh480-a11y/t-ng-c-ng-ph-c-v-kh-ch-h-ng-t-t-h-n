@@ -446,4 +446,5 @@ declare namespace WebAssembly {
     readonly instance: Instance;
   }
   function instantiate(bytes: ArrayBuffer | ArrayBufferView): Promise<WebAssemblyInstantiatedSource>;
+  function instantiateStreaming(source: Response): Promise<WebAssemblyInstantiatedSource>;
 }

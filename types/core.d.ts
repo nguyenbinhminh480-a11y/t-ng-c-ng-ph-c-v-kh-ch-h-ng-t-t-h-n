@@ -34,7 +34,7 @@ interface CoreResponse {
 
 declare var Response: {
   prototype: CoreResponse;
-  new (body?: CoreReadableStream): CoreResponse;
+  new (body?: CoreReadableStream, init?: { headers?: Record<string, string> }): CoreResponse;
 };
 
 declare namespace WebAssembly {
@@ -50,6 +50,7 @@ declare namespace WebAssembly {
     readonly instance: Instance;
   }
   function instantiate(bytes: ArrayBuffer | ArrayBufferView): Promise<WebAssemblyInstantiatedSource>;
+  function instantiateStreaming(source: CoreResponse): Promise<WebAssemblyInstantiatedSource>;
 }
 
 // Các kiểu danh nghĩa chỉ để types/domain.d.ts tự nhất quán trong phạm vi core (không có giá trị runtime).

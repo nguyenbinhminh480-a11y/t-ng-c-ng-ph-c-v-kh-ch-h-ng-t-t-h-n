@@ -187,13 +187,17 @@ test('bash-guard.mjs và pre-bash.mjs chặn sed -i tests/moc.json, /tmp, --no-v
     'git push --force origin main',
     'npm install lodash',
     'pip install requests',
+    "python3 - <<'EOF'\nopen('tests/moc.json','w').write('{}')\nEOF",
+    'cat patch.py | python3 - tests/moc.json',
+    'tar -xf payload.tar tests/moc.json',
+    'unzip payload.zip tests/moc.json',
   ];
   for (const cmd of blocked) {
     assert.equal(checkBashCommand(cmd).ok, false, `phải chặn lệnh nguy hiểm: ${cmd}`);
     const res = runHook('tools/hooks/pre-bash.mjs', { tool_name: 'Bash', tool_input: { command: cmd } });
     assert.equal(res.json?.hookSpecificOutput?.permissionDecision, 'deny', `pre-bash.mjs phải deny: ${cmd}`);
   }
-  for (const okCmd of ['npm run check', 'npm ci --ignore-scripts', 'node tools/typecheck.mjs']) {
+  for (const okCmd of ['npm run check', 'npm ci --ignore-scripts', 'node tools/typecheck.mjs', 'python3 -m unittest tests/test_build.py']) {
     assert.equal(checkBashCommand(okCmd).ok, true, `không được chặn nhầm lệnh hợp lệ: ${okCmd}`);
   }
 });
@@ -448,6 +452,15 @@ test('Antigravity hooks (.agents/hooks.json & antigravity-adapter.mjs): chặn 8
   }
   const goodRust = checkFileEdit({ filePath: 'tools/kernel/rust/src/types.rs', content: okRust, diskContent: '' });
   assert.equal(goodRust.ok, true, goodRust.violations.join('\n'));
+  const spacedRust = 'pub fn f(x: Option<i32>) -> i32 { x.unwrap_or(0) }\n#[ cfg( test ) ]\nmod t { #[test] fn ok() { let _ = Some(1).unwrap(); } }\n';
+  assert.equal(checkFileEdit({ filePath: 'tools/kernel/rust/src/types.rs', content: spacedRust, diskContent: '' }).ok, true);
+  // Cổng 7: xoá assert.* nằm trong chú thích/chuỗi của tests/auth.test.js không được chặn oan
+  const g7CommentClean = checkFileEdit({
+    filePath: 'tests/auth.test.js',
+    diskContent: '// assert.equal(1, 2);\nconst note = "assert.ok(false)";\nassert.equal(1, 1);\n',
+    content: 'assert.equal(1, 1);\n',
+  });
+  assert.equal(g7CommentClean.ok, true, g7CommentClean.violations.join('\n'));
 });
 
 

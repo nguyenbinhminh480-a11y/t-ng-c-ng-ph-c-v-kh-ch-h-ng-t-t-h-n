@@ -160,7 +160,7 @@ function promptLine(prompt, hidden = false) {
       const text = chunk.toString('utf8');
       for (const ch of text) {
         const code = ch.charCodeAt(0);
-        if (code === 3) {
+        if (code === 3 || code === 4) {
           cleanup();
           stdout.write('\n');
           reject(new Error('Đã huỷ thao tác nhập.'));

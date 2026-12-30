@@ -138,7 +138,7 @@ export class Paint {
       const u = minus(/** @type {RgbTuple} */ (pair[c.k - 1]), this.bg), l2 = len2(u), e = this.edge[c.k], X = Math.floor(x0 + c.slot * p), step = Math.max(1, Math.floor((c.bottom - c.top) / 24)), col = new Float64Array(2 * J + 1); let n = 0;
       for (let y = c.top + 1; y < c.bottom - 1; y += step, n++) for (let j = Math.max(-J, -X); j <= J && X + j < w; j++) {
         const q = this.diff(y * w + X + j);
-        col[j + J] = /** @type {number} */ (col[j + J]) + Math.max(unit(dot(q, u) / l2), e ? unit(dot(q, e.u) / e.l2) : 0);
+        col[j + J] = /** @type {number} */ (col[j + J]) + Math.max(l2 ? unit(dot(q, u) / l2) : 0, e?.l2 ? unit(dot(q, e.u) / e.l2) : 0);
       }
       cols.push({ shift: x0 + c.slot * p - X, col: col.map(v => v / n) });
     }
