@@ -183,7 +183,7 @@ export class MatchScreen {
     try {
       const { PhotoSample } = await this.#loadPhoto(this.#loadAttempt++);
       if (this.locked || this.#life.disposed || seq !== this.#photoLoadSeq) {
-        this.#loadingPhoto = null;
+        if (seq === this.#photoLoadSeq) this.#loadingPhoto = null;
         return;
       }
       const inst = new PhotoSample(this.reader, {

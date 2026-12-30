@@ -1170,3 +1170,79 @@ test('MatchScreen.pause() khi phần đọc ảnh chưa tải xong: mở khoá v
     if (prevAdd === undefined) delete globalThis.addEventListener; else globalThis.addEventListener = prevAdd;
   }
 });
+
+test('MatchScreen: promise tải ảnh cũ về muộn không được xoá #loadingPhoto của lượt mới hay tạo đè PhotoSample', async t => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const stubEl = () => ({
+    hidden: true, disabled: false, value: '', textContent: '', style: {},
+    classList: { toggle() {}, add() {}, remove() {} },
+    addEventListener() {}, removeEventListener() {},
+    setAttribute() {}, getAttribute: () => null, removeAttribute() {},
+    replaceChildren() {}, querySelector: () => null, querySelectorAll: () => [],
+  });
+  const els = new Proxy({}, { get: (o, id) => o[id] ??= stubEl() });
+  const prevDoc = globalThis.document;
+  const prevRO = globalThis.ResizeObserver;
+  const prevAdd = globalThis.addEventListener;
+  globalThis.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
+  globalThis.addEventListener = () => {};
+  globalThis.document = {
+    activeElement: null, hidden: false,
+    getElementById: id => els[id],
+    addEventListener() {}, removeEventListener() {},
+  };
+  try {
+    const { MatchScreen } = await import('../web/js/ui/match-screen.js');
+    let loads = 0, constructed = 0;
+    const opened = [];
+    /** @type {Array<(v: unknown) => void>} */
+    const resolvers = [];
+    class FakePhotoSample {
+      blank = true; filled = false; ready = false; err = null; summary = '';
+      constructor() { constructed++; }
+      show() {}
+      clear() {}
+      quit() { return false; }
+      take() { return null; }
+      async open(blob, note) { this.blank = false; this.filled = true; this.ready = true; opened.push([blob, note]); }
+    }
+    const screen = new MatchScreen({
+      pool: {}, reader: {}, demo: async () => null, free: () => 0, onFollow() {},
+      prefs: { get: (_, __, d) => d, set() {} },
+      loadPhoto: () => {
+        loads++;
+        return new Promise(ok => { resolvers.push(ok); });
+      },
+    });
+
+    // Lượt 1 treo, pause()+resume() rồi lượt 2 hoàn tất trước; sau đó lượt 1 mới resolve muộn.
+    els['src-photo'].onclick();
+    screen.pause();
+    screen.resume();
+    const job2 = screen.show(new Blob(['img-a']), 'a');
+    resolvers[1]?.({ PhotoSample: FakePhotoSample });
+    await job2;
+    const activePhoto = screen.photo;
+    assert.equal(loads, 2);
+    assert.equal(constructed, 1);
+
+    // Lượt 1 về muộn không được xoá #loadingPhoto của lượt 2.
+    resolvers[0]?.({ PhotoSample: FakePhotoSample });
+    await Promise.resolve();
+    await Promise.resolve();
+
+    // Lần thả ảnh kế tiếp phải tái dùng đúng activePhoto, không nhập lại module hay dựng PhotoSample thứ hai.
+    const job3 = screen.show(new Blob(['img-b']), 'b');
+    resolvers[2]?.({ PhotoSample: FakePhotoSample });
+    await job3;
+    assert.equal(loads, 2, 'lượt 1 về muộn không được làm lần thả ảnh tiếp theo gọi loadPhoto lần 3');
+    assert.equal(constructed, 1, 'không được dựng đè và làm rò rỉ PhotoSample cũ');
+    assert.equal(screen.photo, activePhoto, 'phải giữ nguyên instance PhotoSample đã mount ở lượt 2');
+    assert.equal(opened.length, 2);
+  } finally {
+    globalThis.document = prevDoc;
+    if (prevRO === undefined) delete globalThis.ResizeObserver; else globalThis.ResizeObserver = prevRO;
+    if (prevAdd === undefined) delete globalThis.addEventListener; else globalThis.addEventListener = prevAdd;
+  }
+});
+
