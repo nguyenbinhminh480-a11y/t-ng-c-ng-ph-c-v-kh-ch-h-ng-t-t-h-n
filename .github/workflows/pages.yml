@@ -22,7 +22,7 @@ jobs:
           if gh api "repos/$GITHUB_REPOSITORY/pages" --silent; then echo yes=1 >> "$GITHUB_OUTPUT"; else exit 0; fi
           [ "$GITHUB_EVENT_NAME" = schedule ] || exit 0
           # Tới lịch thì chỉ nến là mới, còn mã giữ đúng bản đang đăng: nhánh chính có đang hỏng thì nến trên trang vẫn mới.
-          for run in $(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/pages.yml/runs?branch=main&per_page=100" -q '.workflow_runs[] | select(.event != "schedule") | .id'); do
+          for run in $(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/pages.yml/runs?branch=main&per_page=100" --paginate -q '.workflow_runs[] | select(.event != "schedule") | .id'); do
             sha=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs" -q '.jobs[] | select(.name == "deploy" and .conclusion == "success") | .head_sha')
             if [ -n "$sha" ]; then echo "ref=$sha" >> "$GITHUB_OUTPUT"; break; fi
           done
