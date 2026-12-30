@@ -295,7 +295,7 @@ export class ScanChat {
     if (!navigator.clipboard?.writeText) return;
     try {
       await navigator.clipboard.writeText(text);
-      put(btn, 'Đã chép');
+      if (!this.#log?.contains(btn)) return; put(btn, 'Đã chép');
       const id = setTimeout(() => { this.#timers.delete(id); put(btn, 'Sao chép'); }, 1600);
       this.#timers.add(id);
     } catch { /* trình duyệt từ chối quyền bảng tạm */ }

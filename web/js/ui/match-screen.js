@@ -101,7 +101,7 @@ export class MatchScreen {
   [DISPOSE]() { this.destroy(); }
 
   pause() {
-    this.locked = true; ++this.#beatSeq; ++this.#photoLoadSeq;
+    this.locked = true; ++this.#beatSeq; ++this.#photoLoadSeq; if (this.photo === UNOPENED_PHOTO) this.#loadingPhoto = null;
     clearTimeout(this.#calmTimer); this.#calmTimer = undefined;
     closePopovers(); clear(); this.finder.forget(); this.photo.clear?.(); clearScratchCaches();
   }

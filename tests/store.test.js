@@ -1558,4 +1558,41 @@ test('OPFS: ghi thiếu byte khi chạm hạn mức phải đóng SyncAccessHand
   }
 });
 
+test('Store.load(): khi hết chỗ (kept=full) phải truyền [url] sang Shelf.note() để dọn khối lạnh thay vì khoá cờ full mà không giải phóng byte nào', async () => {
+  const { Shelf } = await import('../web/js/service/shelf.js');
+  const rows = candles(600, 6e6), e = edition(rows, { block: 500, overlap: 20 });
+  const t = e.manifest.assets.BTC.tf;
+  t['1m'] = { ...t['1h'], step: 60_000, end: START + t['1h'].count * 60_000, blocks: t['1h'].blocks.map((b, k) => ({ ...b, file: `btc/1m-0${k}.bin` })) };
+  for (const k of Object.keys(e.files)) e.files[k.replace('1h', '1m')] = e.files[k];
+  serve(e); shelf.clear(); boxes.tail?.clear(); disk.quota = Infinity; asked = []; visits++; how = body => new Response(body);
+  sea = new FakeBinance(e.manifest, () => START + rows.length * HOUR); sea.status = 500;
+  const s = (await Store.open(new URL(`http://kho-evict-${name++}.test/data/`), ['1h', '1m'])).BTC;
+  const u1mCold = s.url('1m', 0);
+  const u1hNeed = s.url('1h', 0);
+  const sizes = new Map([
+    [u1mCold, t['1m'].blocks[0].bytes],
+    [u1hNeed, t['1h'].blocks[0].bytes],
+  ]);
+  const realShelf = new Shelf(s.base);
+  try {
+    shelf.set(u1mCold, Buffer.alloc(sizes.get(u1mCold)));
+    await realShelf.look(sizes);
+    assert.equal(realShelf.has(u1mCold), true, 'ban đầu khối 1m lạnh đang nằm trên kệ');
+    assert.equal(realShelf.has(u1hNeed), false, 'khối 1h cần tải chưa có trên kệ');
+
+    s.shelf = realShelf;
+    s.open = async () => ({ kept: 'full', runs: [{ first: 0, px: Int32Array.from(flat(rows, 0, 10)), idle: new Uint8Array(10) }] });
+    await s.load('1h', 0, 0, 10);
+    await new Promise(ok => setImmediate(ok));
+    await new Promise(ok => setTimeout(ok, 10));
+
+    assert.equal(realShelf.full, true, 'cờ full vẫn phải bật để báo máy hết chỗ (SCAR-STORE-03)');
+    assert.equal(realShelf.has(u1mCold), false, 'phải dọn khối 1m lạnh để nhường chỗ cho khối 1h vừa gặp kept=full');
+    assert.equal(shelf.has(u1mCold), false, 'khối 1m lạnh phải thực sự bị xoá khỏi Cache Storage');
+  } finally {
+    realShelf.destroy();
+    shelf.clear();
+  }
+});
+
 

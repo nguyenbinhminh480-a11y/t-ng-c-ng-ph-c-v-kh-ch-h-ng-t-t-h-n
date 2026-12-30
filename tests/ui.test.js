@@ -1089,5 +1089,84 @@ test('edition.keep() trên tab mở lần đầu: kiểm tra bản mới khi qua
   }
 });
 
+test('MatchScreen.pause() khi phần đọc ảnh chưa tải xong: mở khoá và thả ảnh phải tải lại ngay, không đánh rơi ảnh im lặng', async t => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const stubEl = () => ({
+    hidden: true, disabled: false, value: '', textContent: '', style: {},
+    classList: { toggle() {}, add() {}, remove() {} },
+    addEventListener() {}, removeEventListener() {},
+    setAttribute() {}, getAttribute: () => null, removeAttribute() {},
+    replaceChildren() {}, querySelector: () => null, querySelectorAll: () => [],
+  });
+  const els = new Proxy({}, { get: (o, id) => o[id] ??= stubEl() });
+  const prevDoc = globalThis.document;
+  const prevRO = globalThis.ResizeObserver;
+  const prevAdd = globalThis.addEventListener;
+  globalThis.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
+  globalThis.addEventListener = () => {};
+  globalThis.document = {
+    activeElement: null, hidden: false,
+    getElementById: id => els[id],
+    addEventListener() {}, removeEventListener() {},
+  };
+  try {
+    const { MatchScreen } = await import('../web/js/ui/match-screen.js');
+    let loads = 0, constructed = 0;
+    const opened = [];
+    /** @type {Array<(v: unknown) => void>} */
+    const resolvers = [];
+    class FakePhotoSample {
+      blank = true; filled = false; ready = false; err = null; summary = '';
+      constructor() { constructed++; }
+      show() {}
+      clear() {}
+      quit() { return false; }
+      take() { return null; }
+      async open(blob, note) { this.blank = false; this.filled = true; this.ready = true; opened.push([blob, note]); }
+    }
+    const screen = new MatchScreen({
+      pool: {}, reader: {}, demo: async () => null, free: () => 0, onFollow() {},
+      prefs: { get: (_, __, d) => d, set() {} },
+      loadPhoto: () => {
+        loads++;
+        return new Promise(ok => { resolvers.push(ok); });
+      },
+    });
 
+    // Bắt đầu tải phần đọc ảnh, sau đó khoá phiên rồi mở khoá trước khi lượt tải 1 xong.
+    els['src-photo'].onclick();
+    assert.equal(loads, 1);
+    screen.pause();
+    screen.resume();
 
+    // Thả ảnh ngay khi phiên vừa mở lại: không được chờ/tái dùng promise đã bị huỷ ở lượt 1.
+    const dropJob = screen.show(new Blob(['img-1']), 'test');
+    assert.equal(loads, 2, 'sau khi pause()+resume() lúc chưa nạp xong phải khởi tạo lượt tải phần đọc ảnh mới');
+    resolvers[1]?.({ PhotoSample: FakePhotoSample });
+    await dropJob;
+    resolvers[0]?.({ PhotoSample: FakePhotoSample });
+    await Promise.resolve();
+    assert.equal(constructed, 1, 'phải dựng PhotoSample cho lượt tải hợp lệ sau mở khoá');
+    assert.equal(opened.length, 1, 'ảnh người dùng thả sau khi mở khoá không được bị đánh rơi im lặng');
+
+    // Khi PhotoSample đã nạp xong, pause()+resume() rồi mở ảnh mới không được tải lại module.
+    const screen2 = new MatchScreen({
+      pool: {}, reader: {}, demo: async () => null, free: () => 0, onFollow() {},
+      prefs: { get: (_, __, d) => d, set() {} },
+      loadPhoto: () => {
+        loads++;
+        return Promise.resolve({ PhotoSample: FakePhotoSample });
+      },
+    });
+    const before = loads;
+    await screen2.show(new Blob(['a']));
+    screen2.pause();
+    screen2.resume();
+    await screen2.show(new Blob(['b']));
+    assert.equal(loads, before + 1, 'đã có PhotoSample thì pause()+resume() không được tải lại module');
+  } finally {
+    globalThis.document = prevDoc;
+    if (prevRO === undefined) delete globalThis.ResizeObserver; else globalThis.ResizeObserver = prevRO;
+    if (prevAdd === undefined) delete globalThis.addEventListener; else globalThis.addEventListener = prevAdd;
+  }
+});

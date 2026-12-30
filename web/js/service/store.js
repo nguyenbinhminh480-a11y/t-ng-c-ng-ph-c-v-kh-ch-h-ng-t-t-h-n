@@ -214,7 +214,7 @@ export class Store {
       });
       entry = { spans, job };
       this.#asks.set(url, entry);
-      job.then(x => this.shelf?.note(url, x.kept), () => {});
+      job.then(x => this.shelf?.note(url, x.kept, x.kept === 'full' ? (this.tf[tf]?.blocks.map((_, k) => this.url(tf, k)) ?? []) : []), () => {});
     }
     const span = { a, z: Math.min(z, n), first: b * this.block + a, ...(into ? { grid: this.#grid(tf), into: this.#grid(into) } : {}) };
     const k = entry.spans.push(span) - 1;

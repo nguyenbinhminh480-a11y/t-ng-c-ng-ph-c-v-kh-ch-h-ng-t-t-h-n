@@ -200,7 +200,7 @@ function makeMiniDom(withRoot = true) {
         this.children.push(n);
       }
     }
-    replaceChildren(...nodes) { this.children = []; this.text = ''; this.append(...nodes); }
+    replaceChildren(...nodes) { for (const c of this.children) if (c instanceof MiniEl) c.parent = null; this.children = []; this.text = ''; this.append(...nodes); }
     remove() {
       if (!this.parent) return;
       this.parent.children = this.parent.children.filter(c => c !== this);
@@ -232,6 +232,14 @@ function makeMiniDom(withRoot = true) {
       };
       walk(this);
       return hits;
+    }
+    contains(target) {
+      let cur = target;
+      while (cur) {
+        if (cur === this) return true;
+        cur = cur.parent;
+      }
+      return false;
     }
   }
 
@@ -437,4 +445,82 @@ test('core/scan-ai: không nhầm "bạn" (chào hỏi/hỏi danh tính) thành 
   assert.equal(detectScanIntent('Bạn thấy râu nến thế nào?', true), 'wick');
   assert.equal(detectScanIntent('Bạn có thể phân tích mẫu hình không?', true), 'patterns');
 });
+
+test('ui/scan-chat: #copy không sửa nút đã gỡ hoặc tạo setTimeout rò rỉ sau khi clear()/destroy()', async () => {
+  const prevDoc = globalThis.document;
+  const prevClip = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+  const prevSetTimeout = globalThis.setTimeout;
+  const prevClearTimeout = globalThis.clearTimeout;
+  /** @type {Array<{ id: number, fn: () => void }>} */
+  const scheduled = [];
+  let nextId = 1;
+  try {
+    const { doc, byId } = makeMiniDom(true);
+    globalThis.document = /** @type {Document} */ (/** @type {unknown} */ (doc));
+    globalThis.setTimeout = /** @type {typeof setTimeout} */ (/** @type {unknown} */ ((fn) => {
+      const id = nextId++;
+      scheduled.push({ id, fn });
+      return id;
+    }));
+    globalThis.clearTimeout = /** @type {typeof clearTimeout} */ (/** @type {unknown} */ (() => {}));
+
+    /** @type {Array<() => void>} */
+    const resolvers = [];
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: () => new Promise(resolve => { resolvers.push(resolve); }) },
+    });
+
+    const findCopyBtn = (node) => {
+      if (!node || typeof node !== 'object') return null;
+      if (node.getAttribute?.('data-ai-act') === 'copy') return node;
+      for (const c of node.children ?? []) {
+        const hit = findCopyBtn(c);
+        if (hit) return hit;
+      }
+      return null;
+    };
+
+    const chat = new ScanChat();
+    chat.updateSnapshot({ candles: makeCandles(10), span: [0, 9] }, { autoReply: true });
+    const btn0 = findCopyBtn(byId.get('scan-ai-log'));
+    assert.ok(btn0, 'phải có nút Sao chép trong phản hồi AI');
+    btn0.onclick();
+    resolvers.shift()?.();
+    await Promise.resolve();
+    await Promise.resolve();
+    assert.equal(btn0.textContent, 'Đã chép', 'nút còn gắn phải đổi sang Đã chép');
+    assert.equal(scheduled.length, 1, 'phải hẹn 1 timer hoàn tác chữ nút');
+    scheduled.pop()?.fn();
+    assert.equal(btn0.textContent, 'Sao chép', 'hết timer phải quay về Sao chép');
+
+    const btn1 = findCopyBtn(byId.get('scan-ai-log'));
+    assert.ok(btn1, 'phải có nút Sao chép trong phản hồi AI');
+    btn1.onclick();
+    chat.clear();
+    resolvers.shift()?.();
+    await Promise.resolve();
+    await Promise.resolve();
+    assert.equal(btn1.textContent, 'Sao chép', 'không được đổi chữ nút đã bị gỡ khi clear()');
+    assert.equal(scheduled.length, 0, 'không được hẹn setTimeout rò rỉ sau khi clear()');
+
+    chat.updateSnapshot({ candles: makeCandles(10), span: [0, 9] }, { autoReply: true });
+    const btn2 = findCopyBtn(byId.get('scan-ai-log'));
+    assert.ok(btn2, 'phải có nút Sao chép mới');
+    btn2.onclick();
+    chat.destroy();
+    resolvers.shift()?.();
+    await Promise.resolve();
+    await Promise.resolve();
+    assert.equal(btn2.textContent, 'Sao chép', 'không được đổi chữ nút sau khi destroy()');
+    assert.equal(scheduled.length, 0, 'không được hẹn setTimeout rò rỉ sau khi destroy()');
+  } finally {
+    globalThis.document = prevDoc;
+    globalThis.setTimeout = prevSetTimeout;
+    globalThis.clearTimeout = prevClearTimeout;
+    if (prevClip) Object.defineProperty(navigator, 'clipboard', prevClip);
+    else Reflect.deleteProperty(navigator, 'clipboard');
+  }
+});
+
 
