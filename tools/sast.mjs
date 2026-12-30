@@ -10,7 +10,7 @@ const FORBIDDEN_JS_PROPS = new Set([
   'createContextualFragment',
   'writeln',
   'cookie',
-  'importScripts',
+  'importScripts', 'setHTMLUnsafe', 'parseHTMLUnsafe', 'srcdoc',
 ]);
 
 const FORBIDDEN_JS_IDENTIFIERS = new Set([
@@ -525,7 +525,7 @@ export function parseHtmlAssets(html) {
     }
 
     for (const { name, value } of attrs) {
-      if (name === 'src') hasSrc = true;
+      if (name === 'src' && value.trim() && !/^\s*(?:data:|#|javascript:)/i.test(value.replaceAll(/[\t\n\r]+/g, ''))) hasSrc = true;
       if (/^on[a-z]+$/.test(name) && !inlineHandler) inlineHandler = name;
       const urlHead = value.replaceAll(/[\t\n\r]+/g, ''); let k = 0; while (k < urlHead.length && urlHead.charCodeAt(k) <= 0x20) k++; if (/^javascript:/i.test(urlHead.slice(k))) hasJavascriptUrl = true;
       if ((name === 'src' || name === 'href') && value && !/^\s*(?:data:|#|javascript:)/i.test(value.replaceAll(/[\t\n\r]+/g, ''))) {

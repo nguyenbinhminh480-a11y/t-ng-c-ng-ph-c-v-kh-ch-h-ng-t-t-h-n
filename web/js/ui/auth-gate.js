@@ -170,7 +170,7 @@ export class AuthGate {
       if (this.#auth.signedIn) return;
       if (!main.hidden) hide(main, true);
       if (gate.hidden) hide(gate, false);
-      if (main.style.display) main.style.display = '';
+      if (main.getAttribute('style')) main.removeAttribute('style');
       if (gate.getAttribute('style')) gate.removeAttribute('style');
       if (main.className !== mainClass) main.className = mainClass;
       if (gate.className !== gateClass) gate.className = gateClass;
