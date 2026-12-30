@@ -135,7 +135,7 @@ async function writeOpfs(dir, name, buf) {
         access.close();
       }
     } catch (e) {
-      await dir.removeEntry(name).catch(() => {});
+      if (!(typeof e === 'object' && e !== null && 'name' in e && /** @type {{ name?: unknown }} */ (e).name === 'NoModificationAllowedError')) await dir.removeEntry(name).catch(() => {});
       return isQuotaError(e) ? 'full' : 'skip';
     }
   }
