@@ -30,6 +30,7 @@ const AUTH_TEST_RE = /^tests\/auth(?:-[\w-]+)?\.test\.js$/;
 const GUARDED_ASSERT_TESTS = new Set([
   'tests/tls.test.js', 'tests/contracts.test.js', 'tests/rules.test.js', 'tests/toolchain.test.js',
   'tests/hooks.test.js', 'tests/arch-guard.test.js', 'tests/gate-canaries.test.js', 'tests/scale-proof.test.js',
+  'tests/conformance.test.js',
 ]);
 
 export const ROOT_ALLOWLIST = new Set([

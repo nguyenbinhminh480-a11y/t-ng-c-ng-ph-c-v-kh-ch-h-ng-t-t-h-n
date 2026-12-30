@@ -8,7 +8,7 @@ concurrency: { group: 'speed-${{ github.ref }}', cancel-in-progress: true }
 jobs:
   speed:
     name: Đo tốc độ quét và nhân WASM
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions: { contents: read }
     timeout-minutes: 20
     steps:
@@ -22,5 +22,9 @@ jobs:
           path: .cache/assets
           key: assets-candles-${{ hashFiles('tools/assets.json') }}
       - run: node tools/assets.mjs candles
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-ubuntu-24.04-${{ hashFiles('package.json') }}
       - run: npm run browser
       - run: node tests/bench/speed.cjs

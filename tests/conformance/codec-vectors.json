@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "description": "Bộ Golden Vectors độc lập ngôn ngữ cho định dạng khối nến nhị phân rANS (FORMAT=2). Mọi bộ mã hoá/giải mã (JS, Python, C WASM, Rust WASM) bắt buộc khớp từng byte và từng giá Int32.",
+  "format": 2,
+  "blocks": [
+    {
+      "name": "mixed_active_and_idle_4_candles",
+      "n": 4,
+      "ohlc": [
+        [10000, 10250, 9900, 10100],
+        [10100, 10100, 10100, 10100],
+        [10100, 10300, 10050, 10220],
+        [10220, 10240, 9950, 9980]
+      ],
+      "idle": [0, 1, 0, 0],
+      "encoded_hex": "33891639f4f3b2020400000010270000c49f010064000000111514012188425f1c86c2150400000000000000677ca150f453084175962088546a36b0f4cf80f0f4cff4ef6ba537586b6027ccf3734f50f33ba74c94a253664dc6fe91b5e6aeca2508757af34ae9e68af50000"
+    }
+  ]
+}

@@ -1,0 +1,67 @@
+{
+  "schema_version": 1,
+  "description": "Bộ Golden Vectors độc lập ngôn ngữ cho miền auth (PBKDF2+HKDF verifier, phong bì AES-256-GCM v1:, state machine khoá đăng nhập, kiểm biên đầu vào). Mọi ngôn ngữ triển khai (JS/Python/Rust/Go) bắt buộc khớp 100%.",
+  "username_cases": [
+    { "input": "  chu-kho  ", "expected": "chu-kho" },
+    { "input": "", "expected": null },
+    { "input": "   ", "expected": null },
+    { "input": "abc\ndef", "expected": null },
+    { "input": "abc\u0000def", "expected": null },
+    { "input": "abc\u007fdef", "expected": null }
+  ],
+  "password_cases": [
+    { "input": "MatKhau!2026", "expected": "MatKhau!2026" },
+    { "input": "", "expected": null },
+    { "input": "pass\u0000word", "expected": null }
+  ],
+  "envelope_cases": [
+    {
+      "iv": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+      "cipher": [10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120, 130, 140, 150, 160, 170, 180],
+      "packed": "v1:AQIDBAUGBwgJCgsM.ChQeKDI8RlBaZG54goyWoKq0"
+    }
+  ],
+  "invalid_envelopes": [
+    "",
+    "plain",
+    "v2:AQIDBAUGBwgJCgsM.ChQeKDI8RlBaZG54goyWoKq0",
+    "v1:AAAA.AAAA",
+    "v1:bad.data",
+    "v1:AQIDBAUGBwgJCgsM"
+  ],
+  "lock_transitions": {
+    "now": 1000000,
+    "steps": [
+      { "attempt": 1, "expected_lock_ms": 0 },
+      { "attempt": 2, "expected_lock_ms": 0 },
+      { "attempt": 3, "expected_lock_ms": 0 },
+      { "attempt": 4, "expected_lock_ms": 0 },
+      { "attempt": 5, "expected_lock_ms": 30000 },
+      { "attempt": 6, "expected_lock_ms": 60000 },
+      { "attempt": 7, "expected_lock_ms": 120000 },
+      { "attempt": 8, "expected_lock_ms": 300000 },
+      { "attempt": 9, "expected_lock_ms": 900000 }
+    ],
+    "clamp_case": {
+      "raw": { "fails": 999, "lockedUntil": 999999999 },
+      "expected_fails": 100,
+      "max_locked_until": 87400000
+    }
+  },
+  "pbkdf2_hkdf_vectors": [
+    {
+      "username": "conformance-user",
+      "password": "MatKhau!Vector#2026",
+      "salt_hex": "00112233445566778899aabbccddeeff",
+      "iterations": 2000,
+      "expected_verifier_hex": "2ee4fd25c4ba393c7985892cff39e854fdae81803ad40c7d0cbff03fa18e171f"
+    },
+    {
+      "username": "alice",
+      "password": "S3cr3t-Pass",
+      "salt_hex": "ffeeddccbbaa99887766554433221100",
+      "iterations": 1000,
+      "expected_verifier_hex": "e42184d4386beb6879f505a07c112a56411f651baa69c25bb62318b2dfb6beb8"
+    }
+  ]
+}

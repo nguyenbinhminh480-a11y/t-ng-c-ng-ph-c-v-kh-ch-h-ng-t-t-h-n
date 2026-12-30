@@ -4,14 +4,17 @@
 name: Safari
 on:
   pull_request:
-  push: { branches: [main] }
+    paths: ['web/**', 'tools/build-web*', 'tools/stamp.mjs', 'tests/safari.mjs', 'package-lock.json']
+  push:
+    branches: [main]
+    paths: ['web/**', 'tools/build-web*', 'tools/stamp.mjs', 'tests/safari.mjs', 'package-lock.json']
   workflow_dispatch:
 permissions: {}
 concurrency: { group: 'safari-${{ github.event.pull_request.number || github.ref }}', cancel-in-progress: true }
 jobs:
   safari:
     name: Safari trên mac và iphone
-    runs-on: macos-latest
+    runs-on: macos-15
     permissions: { contents: read }
     timeout-minutes: 25
     steps:

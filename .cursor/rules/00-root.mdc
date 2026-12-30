@@ -45,6 +45,6 @@ Web **100% tĩnh**: phát triển trực tiếp từ `web/` (`npm run dev`), đ�
 2. Hai lần sửa liền không cải thiện thì lùi lại xem tận mắt ca hỏng; lần thứ ba dừng và báo người dùng.
 3. Ghi bẫy mới (kèm tên bài canh) hoặc hướng thất bại (kèm số đo) vào chuyên đề `docs/bai-hoc/`.
 4. Kiểm định trước khi kết luận:
-   - Nhanh (Tầng 1): `npm run fast` (`oxlint`, `tsc`, `ruff`, `arch-guard`, `sync-agents --check`).
+   - Nhanh (Tầng 1): `npm run fast` (`oxlint`, `tsc`, `ruff`, `arch-guard`, `sync-agents --check`) hoặc `npm run affected` (chỉ chạy đúng test bị ảnh hưởng theo `arch-map`).
    - Đầy đủ: `npm run check`, hoặc theo lớp `npm run arch`, `npm run map`, `npm run lint`, `npm run build`, `npm test`, `node tools/check.mjs ruff oxlint tsc bundle js py pyopt`.
    - Rust (`minhno1-kernel`): qua `tools/kernel/justfile` (`agent-p1`/`p3`/`miri`/`bench`/`abort`) và skill `bao-tri-rust-2024`.

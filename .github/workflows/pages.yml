@@ -12,7 +12,7 @@ permissions: {}
 concurrency: { group: pages, cancel-in-progress: false }
 jobs:
   live: # chủ repo đã bật Pages chưa, và nếu là lượt chạy theo lịch thì trang đang đăng bản nào
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions: { contents: read, pages: read, actions: read }
     outputs: { yes: '${{ steps.p.outputs.yes }}', ref: '${{ steps.p.outputs.ref }}' }
     steps:
@@ -35,7 +35,7 @@ jobs:
     needs: [live, check]
     permissions: { contents: read }
     if: ${{ !cancelled() && needs.live.outputs.yes && (needs.check.result == 'success' || needs.live.outputs.ref) }} # một việc bị bỏ qua thì mọi việc sau nó cũng bị bỏ qua, trừ khi tự hỏi trạng thái như ở đây
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     outputs: { version: '${{ steps.s.outputs.version }}' }
     steps:
@@ -50,7 +50,7 @@ jobs:
           key: assets-candles-${{ hashFiles('tools/assets.json') }}
       - run: node tools/assets.mjs candles
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
-        with: { python-version: '3.13' }
+        with: { python-version: '3.13', cache: pip, cache-dependency-path: tools/requirements.txt }
       - name: Nối nến mới rồi so với sàn (hỏng thì trang tự lấy nến mới khi mở)
         continue-on-error: ${{ github.event_name != 'schedule' }} # vừa đổi mã thì vẫn đăng, với kho đang có. Tới lịch thì chỉ có việc này, nên hỏng là phải đỏ để chủ trang nhận thư
         run: |
@@ -72,7 +72,7 @@ jobs:
   deploy: # chỉ bước này được đổi trang, và nó không chạy lệnh nào của repo
     needs: build
     if: ${{ !cancelled() && needs.build.result == 'success' }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions: { pages: write, id-token: write }
     environment: { name: github-pages, url: '${{ steps.d.outputs.page_url }}' }
@@ -85,7 +85,7 @@ jobs:
     needs: [live, build, deploy]
     permissions: { contents: read }
     if: ${{ !cancelled() && needs.deploy.result == 'success' }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7

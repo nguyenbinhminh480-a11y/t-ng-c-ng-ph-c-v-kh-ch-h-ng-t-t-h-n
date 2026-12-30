@@ -9,6 +9,7 @@
     "lint": "node tools/check.mjs oxlint tsc",
     "arch": "node tools/arch-guard.mjs",
     "map": "node tools/arch-map.mjs",
+    "affected": "node tools/affected.mjs",
     "fast": "node tools/check.mjs oxlint tsc ruff && node tools/arch-guard.mjs && node tools/sync-agents.mjs --check",
     "test": "node tools/check.mjs js py pyopt",
     "check": "node tools/check.mjs",

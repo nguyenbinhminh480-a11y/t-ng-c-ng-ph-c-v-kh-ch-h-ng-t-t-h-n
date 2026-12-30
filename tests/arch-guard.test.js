@@ -198,4 +198,9 @@ test('Tiêu chuẩn 12: arch-map.mjs phân tích đúng Blast Radius / ánh xạ
   const checkJson = JSON.parse(execFileSync(process.execPath, [at('tools/check.mjs'), 'ruff', '--format=json'], { cwd: ROOT, encoding: 'utf8' }));
   assert.equal(checkJson.ok, true);
   assert.equal(checkJson.steps[0]?.step, 'ruff');
+
+  // Kiểm tools/affected.mjs chọn lọc đúng miền bị ảnh hưởng (không lẫn tệp .py vào jsTests)
+  const affJson = JSON.parse(execFileSync(process.execPath, [at('tools/affected.mjs'), '--dry-run', '--format=json'], { cwd: ROOT, encoding: 'utf8' }));
+  assert.ok(Array.isArray(affJson.jsTests));
+  assert.equal(affJson.jsTests.every((/** @type {string} */ f) => f.endsWith('.test.js')), true);
 });

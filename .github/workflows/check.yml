@@ -1,5 +1,5 @@
-# Chạy đúng những bước của `npm run check`, chia ra nhiều máy cho nhanh. Bước nào làm gì: xem tools/check.mjs. Safari thật nằm ở safari.yml.
-# Mã ngoài ghim bằng mã băm của đúng bản đã xem, vì tên bản có thể bị trỏ sang mã khác. Dependabot đổi giúp khi có bản mới.
+# Chạy đúng những bước của `npm run check`, chia ra 4 máy song song cho nhanh. Bước nào làm gì: xem tools/check.mjs. Safari thật nằm ở safari.yml.
+# Mã ngoài ghim bằng mã băm của đúng bản đã xem; hệ điều hành ghim cứng ubuntu-24.04 chống trôi môi trường.
 name: Kiểm tra
 on:
   push: { branches-ignore: [main] }
@@ -11,12 +11,12 @@ concurrency: { group: 'kiem-${{ github.event.pull_request.number || github.run_i
 jobs:
   check:
     name: ${{ matrix.steps }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions: { contents: read }
     timeout-minutes: 15
     strategy:
       fail-fast: false
-      matrix: { steps: [ruff oxlint tsc bundle kernel-audit rust-audit js py pyopt, web, anh] }
+      matrix: { steps: [ruff oxlint tsc bundle kernel-audit rust-audit py pyopt, js, web, anh] }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with: { persist-credentials: false }
@@ -33,10 +33,15 @@ jobs:
         run: node tools/assets.mjs
       - if: contains(matrix.steps, 'py')
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
-        with: { python-version: '3.13' }
+        with: { python-version: '3.13', cache: pip, cache-dependency-path: tools/requirements.txt }
       - if: contains(matrix.steps, 'py')
         run: pip install --require-hashes -r tools/requirements.txt
-      - if: ${{ !contains(matrix.steps, 'py') }}
+      - if: matrix.steps == 'web' || matrix.steps == 'anh'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-ubuntu-24.04-${{ hashFiles('package.json') }}
+      - if: matrix.steps == 'web' || matrix.steps == 'anh'
         run: npm run browser
       - run: node tools/check.mjs ${{ matrix.steps }}
       - if: failure() && matrix.steps == 'web'
@@ -58,7 +63,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with: { node-version: 24 }
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
-        with: { python-version: '3.13' }
+        with: { python-version: '3.13', cache: pip, cache-dependency-path: tools/requirements-fonts.txt }
       - run: pip install --require-hashes -r tools/requirements-fonts.txt
       - run: python3 tools/vendor.py
       - run: node tools/kernel/build.mjs --check && node tools/kernel/rust-build.mjs --audit

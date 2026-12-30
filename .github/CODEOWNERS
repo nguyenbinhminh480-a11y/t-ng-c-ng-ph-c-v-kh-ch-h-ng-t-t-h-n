@@ -31,9 +31,11 @@
 /package-lock.json @nguyenbinhminh480-a11y
 /tools/arch-guard.mjs @nguyenbinhminh480-a11y
 /tools/arch-map.mjs @nguyenbinhminh480-a11y
+/tools/affected.mjs @nguyenbinhminh480-a11y
 /tools/arch-baseline.json @nguyenbinhminh480-a11y
 /tools/capacity.json @nguyenbinhminh480-a11y
 /tools/proof-gate.mjs @nguyenbinhminh480-a11y
+/tests/conformance/ @nguyenbinhminh480-a11y
 /tools/sast.mjs @nguyenbinhminh480-a11y
 /tools/sast/ @nguyenbinhminh480-a11y
 /tools/tls.mjs @nguyenbinhminh480-a11y
