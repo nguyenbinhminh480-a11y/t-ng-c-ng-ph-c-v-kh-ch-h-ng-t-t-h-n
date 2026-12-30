@@ -71,7 +71,7 @@ const SCRATCH_HINT = '$HOME/.cache/minhno1-scratch/';
 const MCP_SCREENSHOT_TOOL_RE = /(?:screenshot|capture|take_screenshot|save_pdf|render_image|export_image)/i;
 const MCP_PATH_KEYS = ['filename', 'path', 'file_path', 'filePath', 'output', 'outputPath', 'dest', 'destination'];
 const COPY_MOVE_CMDS = new Set(['cp', 'mv', 'install', 'rsync']);
-const IMAGE_WRITER_RE = /\b(?:cp|mv|install|rsync|curl|wget|tee|dd|base64|ffmpeg|convert|magick|import|scrot|playwright|chromium|chrome|node|python3?)\b|(?:\.screenshot\s*\(|Image\.save\s*\(|writeFile(?:Sync)?\s*\()|(?:^|[^&])>>?\s*\S/;
+const IMAGE_WRITER_RE = /\b(?:cp|mv|install|rsync|curl|wget|tee|dd|base64|ffmpeg|convert|magick|import|scrot|playwright|chromium|chrome|node|python3?)\b|(?:\.screenshot\s*\(|Image\.save\s*\(|writeFile(?:Sync)?\s*\()|(?:^|[^=])>>?\s*\S/;
 const OUTPUT_FLAG_RE = /^(?:-o|-O|--output|--output-dir|--screenshot|--path|--file|--filename|--dest)$/;
 const KV_PATH_RE = /^(?:--?(?:output|output-dir|screenshot|path|file|filename|dest)|of|path|filename|out|dest)=(.+)$/i;
 
@@ -272,7 +272,7 @@ function tokenizeShell(cmd) {
     }
     if (ch === '>') {
       if (cur) { tokens.push(cur); cur = ''; }
-      if (cmd[i + 1] === '>') { tokens.push('>>'); i++; }
+      if (cmd[i + 1] === '>' || cmd[i + 1] === '|') { tokens.push(cmd[i + 1] === '>' ? '>>' : '>'); i++; }
       else tokens.push('>');
       continue;
     }
@@ -338,7 +338,7 @@ export function checkBashImageLeak(command, opts = {}) {
   for (const seg of segments) {
     // Bỏ tiền tố gán biến ENV=val ở đầu lệnh
     let start = 0;
-    while (start < seg.length && (/^[A-Za-z_]\w*=/.test(seg[start] ?? '') || /^(?:env|command|exec|nohup|nice|sudo|time)$/.test(path.basename(seg[start] ?? '')))) start++;
+    let w = false; while (start < seg.length) { const c = seg[start] ?? '', b = path.basename(c); if (/^[A-Za-z_]\w*=/.test(c)) start++; else if (/^(?:env|command|exec|nohup|nice|sudo|time|timeout|stdbuf|setsid)$/.test(b)) { w = true; start++; } else if (w && /^(?:-[ugCns]|--(?:user|group|chdir|adjustment|signal))$/.test(c)) start += 2; else if (w && (c.startsWith('-') || /^\d+(?:\.\d+)?[smhd]?$/.test(c))) start++; else break; }
     const argv = seg.slice(start);
     const bin = path.basename(argv[0] ?? '');
 
@@ -398,7 +398,7 @@ export function checkBashImageLeak(command, opts = {}) {
     if (isImageGenerator) {
       for (const tok of argv.slice(1)) {
         // Quét cả token trực tiếp lẫn chuỗi trích dẫn bên trong node -e / python3 -c
-        const embedded = tok.match(/['"]([^'"\n]+\.(?:png|jpe?g|webp|gif|bmp|ico|avif|tiff?|heic|heif))['"]/gi) ?? [];
+        const embedded = tok.match(/['"`]([^'"`\n]+\.(?:png|jpe?g|webp|gif|bmp|ico|avif|tiff?|heic|heif))['"`]/gi) ?? [];
         for (const lit of embedded) {
           inspectRepoDestination(lit.slice(1, -1), rootDir, homeDir, violations);
         }

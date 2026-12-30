@@ -11,7 +11,7 @@ import { ALLOWED_TRACKED_IMAGES, checkImageBlobPolicy, normalizeRel } from './im
 /** Lấy danh sách tệp staged trong Git.
  * @param {string} rootDir @returns {string[]} */
 function getStagedFiles(rootDir) {
-  const out = execFileSync('git', ['diff', '--cached', '--name-only', '--diff-filter=ACMR'], {
+  const out = execFileSync('git', ['-c', 'core.quotepath=false', 'diff', '--cached', '--name-only', '--diff-filter=ACMR'], {
     cwd: rootDir,
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'pipe'],

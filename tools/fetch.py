@@ -67,7 +67,7 @@ def parse_retry_after(header: object, default: float = 60.0, max_wait: float = 3
 def _require_https_url(url: str) -> str:
     """Chỉ cho phép URL https:// có tên miền hợp lệ, chặn file:// hoặc giao thức không an toàn."""
     parsed = urllib.parse.urlsplit(url)
-    if parsed.scheme != "https" or not parsed.netloc:
+    if parsed.scheme != "https" or not parsed.hostname or parsed.username is not None or parsed.password is not None:
         raise ValueError(f"URL không hợp lệ (chỉ cho phép https://): {url!r}")
     return url
 

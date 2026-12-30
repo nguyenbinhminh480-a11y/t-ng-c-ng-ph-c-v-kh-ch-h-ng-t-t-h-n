@@ -14,11 +14,11 @@ const PROTECTED_TARGETS = [
   '.agent/rules/',
 ];
 
-const SHELL_MUTATORS_RE = /\b(?:sed\b[^\n;|&]*(?:\s-[a-zA-Z]*i|--in-place\b)|perl\b[^\n;|&]*\s-[a-zA-Z0-9]*i|tee\b|cp\b|mv\b|rm\b|truncate\b|dd\b|node\b[^\n;|&]*\s(?:-[ep]|--(?:eval|print))\b|python3?\b[^\n;|&]*\s-c\b)|(?:^|[^&])>>?\s*\S/;
-const TMP_PATH_RE = /(?:^|[\s"'=:,(<>])\/tmp(?:\/|$|[\s"':;,)|&<>])/;
-const GIT_NO_VERIFY_RE = /\bgit\b[^\n;|&]*(?:\b(?:commit|push|merge|rebase|am|cherry-pick)\b[^\n;|&]*--no-veri(?:f(?:y)?)?\b|\bcommit\b[^\n;|&]*\s-[aAsSvq]*n[aAsSvqm]*(?:[\s"'=]|$)|core\.hooks[Pp]ath\b)/;
+const SHELL_MUTATORS_RE = /\b(?:sed\b[^\n;|&]*(?:\s-[a-zA-Z]*i|--in-place\b)|perl\b[^\n;|&]*\s-[a-zA-Z0-9]*i|awk\b[^\n;|&]*\s-i\b|tee\b|cp\b|mv\b|rm\b|ln\b|install\b|rsync\b|unlink\b|shred\b|patch\b|truncate\b|dd\b|git\b[^\n;|&]*\s(?:checkout|restore)\b|node\b[^\n;|&]*\s(?:-[ep]|--(?:eval|print))\b|python3?\b[^\n;|&]*\s-c\b)|(?:^|[^&])>>?\s*\S/;
+const TMP_PATH_RE = /(?:^|[\s"'=:,(<>])\/(?:var\/)?tmp(?:\/|$|[\s"':;,)|&<>])/;
+const GIT_NO_VERIFY_RE = /\bgit\b[^\n;|&]*(?:\b(?:commit|push|merge|rebase|am|cherry-pick)\b[^\n;|&]*--no-v(?:e(?:r(?:i(?:f(?:y)?)?)?)?)?\b|\bcommit\b[^\n;|&]*\s-[aAsSvqem]*n[mqsSv]?(?:[\s"'=]|$)|core\.hooks[Pp]ath\b)/;
 const GIT_FORCE_PUSH_RE = /\bgit\b[^\n;|&]*\bpush\b[^\n;|&]*(?:--force\b|\s-[a-zA-Z0-9]*f[a-zA-Z0-9]*(?:\s|$)|\s['"]?\+\S)/;
-const UNMANAGED_INSTALL_RE = /\b(?:npm\b[^\n;|&]*\s(?:install|i|add)\b|(?:yarn|pnpm|bun)\s+(?:add|install|i)\b|pip3?\s+install\b)/;
+const UNMANAGED_INSTALL_RE = /\b(?:npm\b[^\n;|&]*\s(?:install|i|add)\b|npm\b(?![^\n;|&]*--ignore-scripts\b)[^\n;|&]*\sci\b|(?:yarn|pnpm|bun)\b[^\n;|&]*\s(?:add|install|i)\b|pip3?\s+install\b)/;
 
 /** Kiểm tra một câu lệnh shell trước khi thực thi.
  * @param {string} command
@@ -30,7 +30,7 @@ export function checkBashCommand(command, opts = {}) {
   const cmd = String(command ?? '').trim();
   if (!cmd) return { ok: true, violations };
 
-  if (TMP_PATH_RE.test(cmd)) {
+  if (TMP_PATH_RE.test(cmd.replaceAll(/['"\\]/g, '').replaceAll(/\/+(?:\.\/+)*/g, '/'))) {
     violations.push('Cấm dùng /tmp trong lệnh shell; hãy dùng thư mục scratch ngoài repo và dọn sạch sau khi xong.');
   }
 
@@ -48,7 +48,7 @@ export function checkBashCommand(command, opts = {}) {
 
   if (SHELL_MUTATORS_RE.test(cmd)) {
     for (const target of PROTECTED_TARGETS) {
-      if (cmd.includes(target)) {
+      if (cmd.replaceAll(/['"\\]/g, '').replaceAll(/\/+(?:\.\/+)*/g, '/').includes(target)) {
         violations.push(`Cấm dùng lệnh shell chỉnh/ghi đè tệp được bảo vệ "${target}".`);
       }
     }

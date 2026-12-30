@@ -72,7 +72,7 @@ export function evaluateAntigravityEvent(event, input, opts = {}) {
       return { decision: 'allow' };
     }
 
-    if (FILE_TOOLS.has(toolName) || extractFilePath(toolInput)) {
+    if (FILE_TOOLS.has(toolName) || (!toolName && extractFilePath(toolInput))) {
       const filePath = extractFilePath(toolInput);
       if (!filePath) return { decision: 'allow' };
       const rel = toRelPath(filePath, rootDir);

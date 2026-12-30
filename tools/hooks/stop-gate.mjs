@@ -37,7 +37,7 @@ export function evaluateStopGate(input, opts = {}) {
     ...(existsSync(OXLINT_BIN)
       ? [{
           label: 'oxlint',
-          run: () => runStep(OXLINT_BIN, ['-c', '.oxlintrc.json', '--deny-warnings', 'web', 'tools', 'tests'], rootDir),
+          run: () => runStep(OXLINT_BIN, ['-c', '.oxlintrc.json', '--deny-warnings', '--report-unused-disable-directives-severity=error', 'web', 'tools', 'tests'], rootDir),
         }]
       : []),
     {

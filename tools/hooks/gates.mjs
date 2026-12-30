@@ -76,7 +76,7 @@ const BYPASS_ALL_RE = new RegExp(
     ['@ts', '-(?:ignore|expect-error|nocheck)\\b'].join(''),
     ['(?:eslint|oxlint)', '-disable(?:-[a-z-]+)?\\b'].join(''),
     ['\\bas\\s+', 'any\\b'].join(''),
-    ['#\\s*', 'noqa\\b'].join(''),
+    ['#\\s*', '(?:no', 'qa|type:\\s*ig', 'nore|no', 'sec)\\b|\\bcppcheck-', 'suppress\\b'].join(''),
     ['\\bNO', 'LINT(?:NEXTLINE|BEGIN|END)?\\b'].join(''),
   ].join('|'),
 );
@@ -238,7 +238,7 @@ function checkServiceWorker(content) {
       }
     }
   }
-  const stripped = content.replaceAll(/\/\*[^]*?\*\/|\/\/.*$/gm, '');
+  const stripped = content.replaceAll(/'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|`(?:\\[^]|[^\\`])*`|\/\*[^]*?\*\/|\/\/.*$/gm, m => (m[0] === '/' ? '' : m));
   const lines = stripped.split('\n');
   for (const line of lines) {
     if (!/\bMANIFEST\s*\[/.test(line)) continue;
@@ -256,14 +256,14 @@ function checkServiceWorker(content) {
 function checkAuthTest(content, diskContent, allowRelax) {
   /** @type {string[]} */
   const errors = [];
-  const stripped = content.replaceAll(/\/\*[^]*?\*\/|\/\/.*$/gm, '');
+  const stripped = content.replaceAll(/'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|`(?:\\[^]|[^\\`])*`|\/\*[^]*?\*\/|\/\/.*$/gm, m => (m[0] === '/' ? '' : m));
   // Cấm gọi .includes() lên biến ciphertext/packed/sealed/enc/raw (SCAR-AUTH-01)
   if (/\b(?:raw|cipher|ciphertext|ct|blob|sealed|packed|encrypted|vaultRaw|storedVal|rawCipher)\w*\??\.includes\s*\(/i.test(stripped)) {
     errors.push('Cổng 7 (tests/auth.test.js): cấm dùng .includes() trên bản mã AES-GCM (SCAR-AUTH-01); hãy giải mã vòng tròn.');
   }
   if (!allowRelax && diskContent !== null) {
     const prevAsserts = (diskContent.match(/\bassert\.[A-Za-z_]\w*\s*\(/g) ?? []).length;
-    const nextAsserts = (content.match(/\bassert\.[A-Za-z_]\w*\s*\(/g) ?? []).length;
+    const nextAsserts = (stripped.match(/\bassert\.[A-Za-z_]\w*\s*\(/g) ?? []).length;
     if (nextAsserts < prevAsserts) {
       errors.push(`Cổng 7 (tests/auth.test.js): cấm xoá/làm yếu assert.* (${prevAsserts} -> ${nextAsserts}).`);
     }
@@ -313,7 +313,7 @@ export function checkFileEdit(opts) {
     }
     if (rel.endsWith('.rs')) {
       const testIdx = content.search(/^#\[cfg\(test\)\]/m);
-      const prodRust = testIdx !== -1 ? content.slice(0, testIdx) : content;
+      const prodRust = testIdx === -1 ? content : (() => { let out = '', i = 0; while (i < content.length) { const m = content.slice(i).match(/^#\[\s*cfg\s*\(\s*test\s*\)\s*\]/m); if (!m || m.index === undefined) { out += content.slice(i); break; } out += content.slice(i, i + m.index); i += m.index + m[0].length; let d = 0, open = false; while (i < content.length) { const c = content[i], nx = content[i + 1]; if (c === '/' && nx === '/') { while (i < content.length && content[i] !== '\n') i++; continue; } if (c === '/' && nx === '*') { i += 2; for (let bd = 1; i < content.length && bd > 0;) { if (content[i] === '/' && content[i + 1] === '*') { bd++; i += 2; } else if (content[i] === '*' && content[i + 1] === '/') { bd--; i += 2; } else i++; } continue; } if (c === '"') { i++; while (i < content.length && content[i] !== '"') i += content[i] === '\\' ? 2 : 1; i++; continue; } if (c === "'" && nx === '\\' && content[i + 3] === "'") { i += 4; continue; } if (c === "'" && content[i + 2] === "'") { i += 3; continue; } i++; if (c === '{') { d++; open = true; } else if (c === '}') { if (open && --d === 0) break; } else if (c === ';' && !open) break; } } return out; })();
       const rustHit = prodRust.match(RUST_BYPASS_RE);
       if (rustHit) {
         violations.push(`Cổng 1 (${rel}): chứa đường tắt hoặc lời gọi hoảng loạn Rust bị cấm "${rustHit[0]}".`);
@@ -324,7 +324,7 @@ export function checkFileEdit(opts) {
       if (sink) violations.push(`Cổng 1 (${rel}): chứa sink nguy hiểm bị cấm "${sink[0]}".`);
     }
     if (rel.startsWith('tools/') && /\.(?:[cm]?js)$/.test(rel)) {
-      const stripped = content.replaceAll(/\/\*[^]*?\*\/|\/\/.*$/gm, '');
+      const stripped = content.replaceAll(/'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|`(?:\\[^]|[^\\`])*`|\/\*[^]*?\*\/|\/\/.*$/gm, m => (m[0] === '/' ? '' : m));
       const sink = stripped.match(TOOLS_SINK_RE);
       if (sink) violations.push(`Cổng 1 (${rel}): cấm gọi shell không an toàn trong tools/ ("${sink[0]}"), chỉ dùng execFile/execFileSync.`);
     }

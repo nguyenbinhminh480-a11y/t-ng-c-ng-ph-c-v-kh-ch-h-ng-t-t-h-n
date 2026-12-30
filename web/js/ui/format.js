@@ -138,7 +138,7 @@ export const mb = bytes => (
 );
 
 /** @param {number} bytes */
-export const big = bytes => (bytes >= 1e9 ? `${FMT_DEC1.format(bytes / 1e9)} GB` : mb(bytes));
+export const big = bytes => (Number.isFinite(bytes) && bytes >= 1e9 ? `${FMT_DEC1.format(bytes / 1e9)} GB` : mb(bytes));
 
 /** @param {number} v */
 const formatWholePct = v => `${FMT_INT.format(100 * v)}%`;

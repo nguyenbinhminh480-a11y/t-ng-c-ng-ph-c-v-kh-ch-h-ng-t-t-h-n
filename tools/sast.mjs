@@ -360,7 +360,7 @@ export function scanJsSecurity(code, opts = {}) {
         violations.push(`Phát hiện chuỗi javascript: bị cấm`);
       }
       if (checkHosts) {
-        for (const m of val.matchAll(/(?:https?|wss?):\/\/(?:[^\s/?#'"`<>\\]*@)?(\[[^\]]+\]|[\w.-]+)/gi)) {
+        for (const m of val.matchAll(/(?:https?|wss?):\/\/(?:[^\s/?#'"`<>\\]*@)?(\[[^\]]+\]|[\w.-]+(?:\\[^\s/?#'"`<>]+)?)/gi)) {
           const host = m[1]?.toLowerCase();
           if (host && !allowedHosts.has(host)) {
             violations.push(`Phát hiện địa chỉ ngoài danh sách trắng: ${m[0]}`);
@@ -399,7 +399,7 @@ export function scanJsSecurity(code, opts = {}) {
 
     // Truy cập thuộc tính ngoặc vuông: obj['ev' + 'al'], el[`inner${'HTML'}`], window[k]
     if (tok.type === 'punct' && tok.value === '[') {
-      const isMemberAccess = prev && (prev.type === 'id' || (prev.type === 'punct' && (prev.value === ')' || prev.value === ']' || prev.value === '?.')));
+      const isMemberAccess = prev && (prev.type === 'id' || (prev.type === 'punct' && (prev.value === ')' || prev.value === ']' || prev.value === '?.' || prev.value === '{' || prev.value === ',')));
       if (isMemberAccess) {
         const folded = foldStringExpr(tokens, i + 1, consts);
         if (folded && tokens[folded.next]?.type === 'punct' && tokens[folded.next]?.value === ']') {
@@ -412,7 +412,7 @@ export function scanJsSecurity(code, opts = {}) {
     // Định danh trực tiếp (không phải property sau dấu chấm và không phải key object literal trước ':')
     if (tok.type === 'id') {
       const isObjKey = next?.type === 'punct' && next.value === ':' && prev?.type === 'punct' && (prev.value === '{' || prev.value === ',');
-      if (isObjKey) continue;
+      if (FORBIDDEN_JS_PROPS.has(tok.value)) violations.push(`Phát hiện thuộc tính nguy hiểm .${tok.value}`); else if (isObjKey && !FORBIDDEN_JS_IDENTIFIERS.has(tok.value) && tok.value !== 'Function' && !(worker && WORKER_DOM_NAMES.has(tok.value))) continue;
 
       if (FORBIDDEN_JS_IDENTIFIERS.has(tok.value)) {
         violations.push(`Phát hiện định danh bị cấm: ${tok.value}`);
@@ -423,7 +423,7 @@ export function scanJsSecurity(code, opts = {}) {
       if (worker && WORKER_DOM_NAMES.has(tok.value)) {
         violations.push(`Worker tham chiếu môi trường trang: ${tok.value}`);
       }
-      if (TIMER_FUNCS.has(tok.value) && next?.type === 'punct' && next.value === '(') {
+      if (TIMER_FUNCS.has(tok.value) && next?.type === 'punct' && next.value === '?.' && tokens[i + 2]?.value === '(') { const a = foldStringExpr(tokens, i + 3, consts); if (a && (tokens[a.next]?.value === ',' || tokens[a.next]?.value === ')')) violations.push(`Phát hiện ${tok.value} nhận chuỗi thực thi mã`); } else if (TIMER_FUNCS.has(tok.value) && next?.type === 'punct' && next.value === '(') {
         const arg0 = foldStringExpr(tokens, i + 2, consts);
         if (arg0 && (tokens[arg0.next]?.value === ',' || tokens[arg0.next]?.value === ')')) {
           violations.push(`Phát hiện ${tok.value} nhận chuỗi thực thi mã`);
@@ -527,8 +527,8 @@ export function parseHtmlAssets(html) {
     for (const { name, value } of attrs) {
       if (name === 'src' && value.trim() && !/^\s*(?:data:|#|javascript:)/i.test(value.replaceAll(/[\t\n\r]+/g, ''))) hasSrc = true;
       if ((/^on[a-z]+$/.test(name) || name === 'srcdoc' || name === 'style') && !inlineHandler) inlineHandler = name;
-      const urlHead = value.replaceAll(/[\t\n\r]+/g, ''); let k = 0; while (k < urlHead.length && urlHead.charCodeAt(k) <= 0x20) k++; if (/^javascript:/i.test(urlHead.slice(k)) || (name === 'content' && /[;,\s]url\s*=\s*['"]?\s*javascript:/i.test(urlHead))) hasJavascriptUrl = true;
-      if ((name === 'src' || name === 'href' || name === 'action' || name === 'formaction' || name === 'srcset' || name === 'poster' || name === 'ping' || (name === 'data' && tagName === 'object')) && value && (name === 'srcset' || name === 'ping' || !/^\s*(?:data:|#|javascript:)/i.test(value.replaceAll(/[\t\n\r]+/g, '')))) {
+      const urlHead = value.replaceAll(/&#(?:x[0-9a-f]+|\d+);?|&(?:colon|tab|newline|equals|semi);/gi, m => { const l = m.toLowerCase(); if (l.startsWith('&c')) return ':'; if (l.startsWith('&e')) return '='; if (l.startsWith('&s')) return ';'; if (l[1] !== '#') return ''; const cp = l.startsWith('&#x') ? Number.parseInt(l.slice(3), 16) : Number.parseInt(l.slice(2), 10); return cp >= 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : ''; }).replaceAll(/[\t\n\r]+/g, ''); let k = 0; while (k < urlHead.length && urlHead.charCodeAt(k) <= 0x20) k++; if (/^javascript:/i.test(urlHead.slice(k)) || (name === 'content' && /(?:^|[;,\s])url\s*=\s*['"]?\s*javascript:/i.test(urlHead))) hasJavascriptUrl = true;
+      if ((name === 'src' || name === 'href' || name === 'xlink:href' || name === 'background' || name === 'action' || name === 'formaction' || name === 'srcset' || name === 'poster' || name === 'ping' || (name === 'data' && tagName === 'object') || (name === 'content' && /(?:^|[;,\s])url\s*=/i.test(urlHead))) && value && (name === 'srcset' || name === 'ping' || name === 'content' || /^\s*data:\s*(?:text\/html|text\/javascript)/i.test(urlHead) || (tagName !== 'link' && /^\s*data:\s*image\/svg\+xml/i.test(urlHead)) || !/^\s*(?:data:|#|javascript:)/i.test(urlHead))) {
         refs.push(value);
       }
       if (name === 'data-next') dataNext = value.split(/\s+/).filter(Boolean);
@@ -572,7 +572,7 @@ export function stripCssComments(css) {
 /** Trích xuất mọi url(...) và phát hiện quy tắc CSS nguy hiểm ngoài chú thích.
  * @param {string} css @returns {{ urls: string[], violations: string[] }} */
 export function parseCssAssets(css) {
-  const clean = stripCssComments(css);
+  const clean = stripCssComments(css).replaceAll(/\\(?:\r\n|[\n\r\f]|[0-9a-f]{1,6}(?:\r\n|[ \t\n\r\f])?|[^\n\r\f0-9a-f])/gi, m => { const r = m.slice(1); if (/^[\r\n\f]/.test(r)) return ''; if (r === '"' || r === "'" || r === '\\') return m; const b = r.trimEnd(); if (!/^[0-9a-f]+$/i.test(b)) return r; const cp = Number.parseInt(b, 16); if (cp === 0x22 || cp === 0x27 || cp === 0x5c) return `\\${String.fromCodePoint(cp)}`; return cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : ''; });
   /** @type {string[]} */
   const urls = [];
   /** @type {string[]} */
@@ -605,7 +605,7 @@ export function parseCssAssets(css) {
     }
     const close = clean.indexOf(')', p);
     idx = close === -1 ? clean.length : close + 1;
-    if (val && !/^\s*data:/i.test(val.replaceAll(/[\t\n\r]+/g, ''))) urls.push(val);
+    const vNorm = val.replaceAll(/[\t\n\r]+/g, ''); if (/^\s*data:\s*(?:text\/html|text\/javascript|image\/svg\+xml)/i.test(vNorm)) violations.push('CSS chứa url(data:) nguy hiểm bị cấm'); else if (val && !/^\s*data:/i.test(vNorm)) urls.push(val);
   }
   return { urls, violations };
 }
@@ -646,7 +646,7 @@ export function scanAiTextSafety(rel, text, opts = {}) {
   }
 
   // 4. URL ngoài danh sách trắng của dự án
-  for (const m of text.matchAll(/(?:https?|wss?):\/\/(?:[^\s/?#'"`<>\\]*@)?(\[[^\]]+\]|[\w.-]+)/gi)) {
+  for (const m of text.matchAll(/(?:https?|wss?):\/\/(?:[^\s/?#'"`<>\\]*@)?(\[[^\]]+\]|[\w.-]+(?:\\[^\s/?#'"`<>]+)?)/gi)) {
     const host = m[1]?.toLowerCase();
     if (host && !allowedHosts.has(host)) {
       violations.push(`${rel}: chứa URL ngoài danh sách trắng (${m[0]})`);

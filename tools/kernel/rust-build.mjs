@@ -23,7 +23,7 @@ const RUST_PANIC_TRAP_RE = new RegExp(
   ].join('|'),
 );
 const RUST_LEGACY_ATTR_RE = new RegExp(
-  ['#\\[(?:no_m', 'angle|export_', 'name)\\b'].join(''),
+  ['#\\s*\\[\\s*(?:cfg_attr\\s*\\([^\\]]*,\\s*)?(?:no_m', 'angle|export_', 'name)\\b'].join(''),
 );
 const RUST_RELAXED_SIMD_RE = /\b[fi](?:8x16|16x8|32x4|64x2)_relaxed_\w+/;
 const RUST_UNSAFE_BLOCK_RE = /\bunsafe\s*(?:\{|impl\b)/;
@@ -32,7 +32,7 @@ const RUST_UNSAFE_BLOCK_RE = /\bunsafe\s*(?:\{|impl\b)/;
  * @param {string} src @returns {string} */
 export function stripRustCfgTest(src) {
   const idx = src.search(/^#\[cfg\(test\)\]/m);
-  return idx !== -1 ? src.slice(0, idx) : src;
+  return idx === -1 ? src : (() => { let out = '', pos = 0; for (const re = /^#\[cfg\(test\)\]/gm; ;) { re.lastIndex = pos; const m = re.exec(src); if (!m) return out + src.slice(pos); out += src.slice(pos, m.index); let i = m.index + m[0].length, d = 0, n = 0; while (i < src.length) { const c = src[i], nx = src[i + 1]; if (c === '/' && nx === '/') { i = src.indexOf('\n', i + 2); if (i === -1) i = src.length; continue; } if (c === '/' && nx === '*') { const e = src.indexOf('*/', i + 2); i = e === -1 ? src.length : e + 2; continue; } if (c === '"') { i++; while (i < src.length && src[i] !== '"') i += src[i] === '\\' ? 2 : 1; i++; continue; } if (c === "'" && (src[i + 2] === "'" || (nx === '\\' && src[i + 3] === "'"))) { i += nx === '\\' ? 4 : 3; continue; } if (c === '{') d++; else if (c === '}' && d > 0 && --d === 0) { i++; break; } else if (c === '[' || c === '(') n++; else if (c === ']' || c === ')') n = Math.max(0, n - 1); else if (c === ';' && d === 0 && n === 0) { i++; break; } i++; } out += src.slice(m.index, i).replaceAll(/[^\n]/g, ' '); pos = i; } })();
 }
 
 /** Kiểm định SAST mã nguồn Rust Edition 2024 (không cần `rustc`, fail-closed):
@@ -85,7 +85,7 @@ export function auditRustManifest(tomlSrc) {
   if (!/^\s*edition\s*=\s*"2024"\s*$/m.test(tomlSrc)) {
     throw new Error('Cargo.toml phải khoá edition = "2024".');
   }
-  if (/^\s*\[(?:dev-|build-)?dependencies(?:\.[^\]]+)?\]/m.test(tomlSrc)) {
+  if (/^\s*(?:\[\s*(?:[^\]\n]*\.)?\s*(?:(?:dev|build)-)?dependencies(?:\s*\.[^\]]+)?\s*\]|(?:[^#=\n]*\.)?\s*(?:(?:dev|build)-)?dependencies\s*[.=])/m.test(tomlSrc)) {
     throw new Error('Cargo.toml của nhân WASM không được thêm crate phụ thuộc ngoài khi chưa phê duyệt.');
   }
   if (!/^\s*lto\s*=\s*true\s*$/m.test(tomlSrc) || !/^\s*panic\s*=\s*"abort"\s*$/m.test(tomlSrc)) {

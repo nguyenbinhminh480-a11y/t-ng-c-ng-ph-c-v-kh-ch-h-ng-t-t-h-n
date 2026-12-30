@@ -33,7 +33,7 @@ def _require_npm_registry_url(url: str) -> str:
         or parsed.netloc != "registry.npmjs.org"
         or parsed.query
         or parsed.fragment
-        or ".." in parsed.path.split("/")
+        or "%" in parsed.path or "\\" in parsed.path or any(seg in ("..", ".") for seg in parsed.path.split("/"))
     ):
         raise ValueError(f"URL gói npm không hợp lệ: {url!r}")
     return url

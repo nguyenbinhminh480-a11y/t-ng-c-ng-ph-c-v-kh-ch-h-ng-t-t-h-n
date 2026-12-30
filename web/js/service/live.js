@@ -124,7 +124,7 @@ export class Feed {
     const page = store.read(tf, got);
     const firstPage = page[0];
     const lastRow = this.rows.at(-1);
-    if (got.asked < this.asked || !firstPage || (this.live ? (lastRow !== undefined && firstPage.t > lastRow.t) : page.length < Math.min(PAGE, this.keep + 1))) return;
+    if (!Number.isFinite(got.asked) || got.asked < this.asked || !firstPage || (this.live ? (lastRow !== undefined && firstPage.t > lastRow.t) : page.length < Math.min(PAGE, this.keep + 1))) return;
     const gap = lastRow ? store.slot(tf, got.asked) - store.slot(tf, lastRow.t) : Infinity;
     const near = lastRow !== undefined && gap >= 0 && gap < NEAR_SLOTS;
     this.#take(page, got.asked, near);

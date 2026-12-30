@@ -26,7 +26,7 @@ function dirtyFiles(rootDir) {
     });
     return out
       .split('\n')
-      .map(l => l.slice(3).trim())
+      .flatMap(l => l.slice(3).trim().split(' -> ').map(s => s.replaceAll(/^"|"$/g, '')))
       .filter(Boolean);
   } catch {
     return [];

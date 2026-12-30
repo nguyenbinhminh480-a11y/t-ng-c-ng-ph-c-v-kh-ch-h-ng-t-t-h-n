@@ -10,7 +10,7 @@ const early = globalThis.early ?? {};
 /** @param {string | URL} url */
 const first = url => {
   const key = String(url);
-  const p = early[key];
+  const p = Object.hasOwn(early, key) ? early[key] : undefined;
   delete early[key];
   return p;
 };

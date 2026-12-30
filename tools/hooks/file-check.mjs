@@ -94,7 +94,7 @@ export function checkEditedFile(filePath, opts = {}) {
 
   if (/\.(?:[cm]?js)$/.test(rel) && !rel.startsWith('web/vendor/') && !rel.startsWith('tests/bench/vendor/')) {
     if (existsSync(OXLINT_BIN)) {
-      const lint = runTool(OXLINT_BIN, ['-c', '.oxlintrc.json', '--deny-warnings', rel], rootDir);
+      const lint = runTool(OXLINT_BIN, ['-c', '.oxlintrc.json', '--deny-warnings', '--report-unused-disable-directives-severity=error', rel], rootDir);
       if (!lint.ok) errors.push(`[oxlint ${rel}]\n${lint.output}`);
     }
     const cfg = tsconfigForFile(rel);

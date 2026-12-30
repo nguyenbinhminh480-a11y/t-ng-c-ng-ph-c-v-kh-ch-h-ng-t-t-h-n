@@ -135,7 +135,7 @@ export class ScanChat {
   setSearchState(busy, label = '', ratio = 0) {
     this.#searching = busy;
     if (this.#prog) hide(this.#prog, !busy);
-    if (this.#pbar) this.#pbar.value = Math.max(0, Math.min(1, ratio));
+    if (this.#pbar) this.#pbar.value = Number.isFinite(ratio) ? Math.max(0, Math.min(1, ratio)) : 0;
     if (this.#ptext && label) put(this.#ptext, label);
     if (this.#status) {
       if (busy) put(this.#status, 'Đang đối chiếu…');

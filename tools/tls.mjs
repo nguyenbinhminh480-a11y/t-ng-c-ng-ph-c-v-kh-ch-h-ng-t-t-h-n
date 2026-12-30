@@ -51,7 +51,7 @@ export function parseTarget(raw) {
     } catch {
       throw new Error(`URL mục tiêu không hợp lệ: ${input}`);
     }
-    if (parsed.protocol !== 'https:') {
+    if (parsed.protocol !== 'https:' || parsed.username || parsed.password) {
       throw new Error(`Chỉ hỗ trợ kiểm tra TLS trên giao thức https:// (nhận được ${parsed.protocol}).`);
     }
     const host = parsed.hostname.replaceAll(/^\[|\]$/g, '');

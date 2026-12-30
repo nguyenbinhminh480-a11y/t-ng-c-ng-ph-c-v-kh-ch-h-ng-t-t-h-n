@@ -247,7 +247,7 @@ export function auditKernelSource(src) {
     }
     if (tok.type === 'id' && forbiddenAliases.has(tok.value)) {
       const next = codeTokens[i + 1];
-      if (next?.type === 'punct' && next.value === '(') {
+      if (next?.value !== ':' && codeTokens[i - 1]?.value !== '.' && !(codeTokens[i - 2]?.value === '-' && codeTokens[i - 1]?.value === '>')) {
         throw new Error(`scan.c chứa lời gọi C không an toàn bị cấm trong nhân freestanding: ${tok.value}(`);
       }
     }
@@ -275,7 +275,7 @@ export function resolveScratchRoot(opts = {}) {
   const custom = env['MINHNO1_SCRATCH']?.trim();
   const base = custom || path.join(opts.homeDir ?? homedir(), '.cache', 'minhno1-scratch');
   const resolved = path.resolve(base);
-  if (resolved === '/tmp' || resolved.startsWith('/tmp/')) {
+  if (resolved === '/tmp' || resolved.startsWith('/tmp/') || resolved === '/var/tmp' || resolved.startsWith('/var/tmp/')) {
     throw new Error(`Cấm dùng /tmp làm thư mục scratch (${resolved})`);
   }
   return resolved;

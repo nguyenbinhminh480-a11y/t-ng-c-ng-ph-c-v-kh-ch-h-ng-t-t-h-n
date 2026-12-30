@@ -20,14 +20,14 @@ from typing import Any, NoReturn
 ALLOWED_BINS = frozenset({"git", "rustc", "cargo", "rustup", "rustfmt", "node"})
 
 BANNED_NON_TEST_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
-    (re.compile(r"#!?\[(?:allow|expect)\("), "#[allow/expect(...)]"),
+    (re.compile(r"#!?\s*\[\s*(?:cfg_attr\s*\([^\]]*,\s*)?(?:allow|expect)\s*\("), "#[allow/expect(...)]"),
     (re.compile(r"\.unwrap\s*\("), ".unwrap()"),
     (re.compile(r"\.expect\s*\("), ".expect()"),
     (re.compile(r"\bpanic!\s*\("), "panic!()"),
     (re.compile(r"\bunreachable!\s*\("), "unreachable!()"),
     (re.compile(r"\btodo!\s*\("), "todo!()"),
     (re.compile(r"\bunimplemented!\s*\("), "unimplemented!()"),
-    (re.compile(r"#\[(?:no_mangle|export_name)\b"), "legacy #[no_mangle/export_name]"),
+    (re.compile(r"#\s*\[\s*(?:cfg_attr\s*\([^\]]*,\s*)?(?:no_mangle|export_name)\b"), "legacy #[no_mangle/export_name]"),
     (re.compile(r"\b[fi](?:8x16|16x8|32x4|64x2)_relaxed_\w+"), "Relaxed SIMD (BIT_EXACT_GUARD)"),
 )
 
@@ -51,7 +51,7 @@ def resolve_scratch_root() -> Path:
     custom = os.environ.get("MINHNO1_SCRATCH", "").strip()
     base = Path(custom) if custom else Path.home() / ".cache" / "minhno1-scratch"
     resolved = base.resolve()
-    if resolved == Path("/tmp") or str(resolved).startswith("/tmp/"):  # S108 check: cấm /tmp
+    if any(resolved == p or str(resolved).startswith(f"{p}/") for p in (Path("/tmp"), Path("/var/tmp"))):  # S108 check: cấm /tmp và /var/tmp
         raise ValueError(f"Cấm dùng /tmp làm thư mục scratch ({resolved})")
     resolved.mkdir(parents=True, exist_ok=True)
     return resolved
@@ -111,7 +111,7 @@ def git_root_and_dir() -> tuple[Path, Path]:
 
 def git_porcelain(root: Path) -> list[tuple[str, str]]:
     """Trả về danh sách `(xy_status, repo_relative_path)` mà không cắt khoảng trắng đầu dòng."""
-    rc, out, _ = run(["git", "status", "--porcelain", "-uall"], cwd=root)
+    rc, out, _ = run(["git", "-c", "core.quotepath=false", "status", "--porcelain", "-uall"], cwd=root)
     if rc != 0:
         return []
     items: list[tuple[str, str]] = []
@@ -482,7 +482,7 @@ def check_non_test_escape_hatches(
         for line_no, raw_code in added_lines:
             if line_in_ranges(line_no, cfg_ranges):
                 continue
-            code_part = raw_code.split("//", 1)[0]
+            code_part = re.sub(r'r(?P<h>#*)".*?"(?P=h)|"(?:\\.|[^"\\])*"|//.*', "", raw_code)
             for regex, label in BANNED_NON_TEST_PATTERNS:
                 if regex.search(code_part):
                     hits.append({"file": rel, "line": line_no, "pattern": label})

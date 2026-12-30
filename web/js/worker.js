@@ -25,7 +25,7 @@ const scheduleIdleCleanup = () => {
 
 self.onmessage = async ({ data }) => {
   const req = /** @type {WorkerMessage} */ (data);
-  if (req.call) { self.postMessage({ call: true }); return; } // trang gọi hỏi xem worker còn sống không
+  if (typeof req !== 'object' || req === null) return; if (req.call) { self.postMessage({ call: true }); return; } // trang gọi hỏi xem worker còn sống không
   active++;
   bumpIdleCleanup();
   try {

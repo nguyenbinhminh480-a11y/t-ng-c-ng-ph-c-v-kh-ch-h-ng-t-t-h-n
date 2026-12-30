@@ -55,10 +55,10 @@ export async function readAssetManifest(manifestPath = MANIFEST_PATH) {
     if (typeof file !== 'string' || !FILE_RE.test(file)) throw new Error(`${name}: tên gói không hợp lệ (${String(file)})`);
     if (typeof sha256 !== 'string' || !SHA_RE.test(sha256)) throw new Error(`${name}: SHA-256 không hợp lệ`);
     if (typeof bytes !== 'number' || !Number.isSafeInteger(bytes) || bytes < 1) throw new Error(`${name}: kích thước không hợp lệ`);
-    if (typeof dest !== 'string' || !dest || path.isAbsolute(dest) || dest.split('/').includes('..')) {
+    if (typeof dest !== 'string' || !dest || path.isAbsolute(dest) || dest.includes('\\') || dest.includes(':') || dest.includes('\0') || dest.split('/').some(seg => seg === '.' || seg === '..')) {
       throw new Error(`${name}: thư mục đích không an toàn (${String(dest)})`);
     }
-    if (typeof marker !== 'string' || !marker || path.isAbsolute(marker) || marker.split('/').includes('..')) {
+    if (typeof marker !== 'string' || !marker || path.isAbsolute(marker) || marker.includes('\\') || marker.includes(':') || marker.includes('\0') || marker.split('/').some(seg => seg === '.' || seg === '..')) {
       throw new Error(`${name}: marker không an toàn (${String(marker)})`);
     }
     if (typeof files !== 'number' || !Number.isSafeInteger(files) || files < 1) {
