@@ -31,7 +31,7 @@ const RUST_UNSAFE_BLOCK_RE = /\bunsafe\s*(?:\{|impl\b)/;
 /** Tách phần mã sản xuất (trước khối `#[cfg(test)]`) để áp quy tắc 0 đường tắt cho mã ngoài kiểm thử.
  * @param {string} src @returns {string} */
 export function stripRustCfgTest(src) {
-  const idx = src.indexOf('#[cfg(test)]');
+  const idx = src.search(/^#\[cfg\(test\)\]/m);
   return idx !== -1 ? src.slice(0, idx) : src;
 }
 

@@ -93,7 +93,7 @@ function readTarString(buf, start, len) {
 /** Kiểm tổng kiểm tra (checksum) 8 byte bát phân của một header tar 512 byte.
  * @param {Buffer} buf @param {number} off */
 function verifyTarChecksum(buf, off) {
-  const expected = Number.parseInt(readTarString(buf, off + 148, 8).trim(), 8);
+  const expected = Number.parseInt(/^[0-7]+$/.exec(readTarString(buf, off + 148, 8).trim())?.[0] ?? '', 8);
   if (!Number.isSafeInteger(expected)) throw new TypeError('Header tar sai định dạng checksum');
   let sum = 0;
   for (let i = 0; i < HEADER_SIZE; i++) {
@@ -125,7 +125,7 @@ export async function extractTarSafe(tarBuf, destDir) {
     const prefixPart = readTarString(tarBuf, off + 345, 155);
     const rawName = prefixPart ? `${prefixPart}/${namePart}` : namePart;
     const sizeText = readTarString(tarBuf, off + 124, 12).trim();
-    const size = sizeText ? Number.parseInt(sizeText, 8) : 0;
+    const size = /^[0-7]*$/.test(sizeText) ? Number.parseInt(sizeText || '0', 8) : Number.NaN;
     if (!Number.isSafeInteger(size) || size < 0) throw new Error(`Kích thước mục tar không hợp lệ: ${rawName}`);
     const typeByte = tarBuf[off + 156] ?? 0;
     const typeFlag = typeByte === 0 ? '0' : String.fromCharCode(typeByte);

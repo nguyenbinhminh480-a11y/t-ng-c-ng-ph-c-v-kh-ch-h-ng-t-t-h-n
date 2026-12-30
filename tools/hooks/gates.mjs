@@ -312,7 +312,7 @@ export function checkFileEdit(opts) {
       violations.push(`Cổng 1 (${rel}): chứa đường tắt né kiểm tra bị cấm "${bypass[0]}".`);
     }
     if (rel.endsWith('.rs')) {
-      const testIdx = content.indexOf('#[cfg(test)]');
+      const testIdx = content.search(/^#\[cfg\(test\)\]/m);
       const prodRust = testIdx !== -1 ? content.slice(0, testIdx) : content;
       const rustHit = prodRust.match(RUST_BYPASS_RE);
       if (rustHit) {

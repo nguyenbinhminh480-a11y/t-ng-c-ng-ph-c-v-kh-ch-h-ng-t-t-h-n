@@ -222,7 +222,7 @@ export function resolveTargetPath(rawToken, rootDir = REPO_ROOT, homeDir = os.ho
 
   const abs = path.isAbsolute(expanded) ? path.normalize(expanded) : path.resolve(rootDir, expanded);
   const rel = normalizeRel(path.relative(rootDir, abs));
-  const insideRepo = rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+  const insideRepo = rel === '' || (rel !== '..' && !rel.startsWith('../') && !path.isAbsolute(rel));
   return { abs, rel, insideRepo };
 }
 
@@ -394,7 +394,7 @@ export function checkBashImageLeak(command, opts = {}) {
     // 4. Chặn lệnh sinh/chụp ảnh trực tiếp (playwright screenshot, ffmpeg, convert, magick, node -e, python -c, curl, wget)
     const isImageGenerator = /^(?:playwright|chromium|chrome|ffmpeg|convert|magick|import|scrot|curl|wget)$/.test(bin)
       || (bin === 'npx' && argv.some(a => /playwright|screenshot/i.test(a)))
-      || ((bin === 'node' || bin === 'python' || bin === 'python3') && argv.some(a => a === '-e' || a === '-c'));
+      || ((bin === 'node' || bin === 'python' || bin === 'python3') && argv.some(a => /^(?:-[epc]|--(?:eval|print)(?:=|$))/.test(a)));
     if (isImageGenerator) {
       for (const tok of argv.slice(1)) {
         // Quét cả token trực tiếp lẫn chuỗi trích dẫn bên trong node -e / python3 -c

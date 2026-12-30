@@ -65,14 +65,14 @@ export function parseTarget(raw) {
     if (close === -1) throw new Error(`Địa chỉ IPv6 không hợp lệ: ${input}`);
     const host = input.slice(1, close);
     const rest = input.slice(close + 1);
-    const port = rest.startsWith(':') ? Number(rest.slice(1)) : rest === '' ? 443 : Number.NaN;
+    const port = rest === '' ? 443 : Number(/^:(\d+)$/.exec(rest)?.[1] ?? Number.NaN);
     return validateHostPort(host, port);
   }
 
   const colon = input.lastIndexOf(':');
   if (colon !== -1 && input.indexOf(':') === colon) {
     const host = input.slice(0, colon);
-    const port = Number(input.slice(colon + 1));
+    const port = /^\d+$/.test(input.slice(colon + 1)) ? Number(input.slice(colon + 1)) : Number.NaN;
     return validateHostPort(host, port);
   }
   return validateHostPort(input, 443);
@@ -456,7 +456,7 @@ function parseCliFlags(argv) {
       json = true;
     } else if (token.startsWith('--warn-days=')) {
       const val = Number(token.slice('--warn-days='.length));
-      if (!Number.isInteger(val) || val < 0) {
+      if (!/^\d+$/.test(token.slice('--warn-days='.length)) || !Number.isSafeInteger(val) || val < 0) {
         throw new Error(`Giá trị --warn-days không hợp lệ: ${token}`);
       }
       warnDays = val;

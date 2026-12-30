@@ -56,7 +56,7 @@ export function evaluateCursorEvent(event, input, opts = {}) {
   }
 
   if (event === 'stop') {
-    if (input['stop_hook_active'] === true || input['loop_count'] === 1) return {};
+    if (input['stop_hook_active'] === true || (typeof input['loop_count'] === 'number' && input['loop_count'] >= 1)) return {};
     const res = evaluateStopGate(input, opts);
     if (res) {
       return { followup_message: res.reason };
