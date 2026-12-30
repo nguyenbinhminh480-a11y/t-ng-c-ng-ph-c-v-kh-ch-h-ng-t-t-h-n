@@ -111,7 +111,7 @@ export async function flush() {
 export async function seal() {
   vaultRequired = true;
   clearSession();
-  if (pending.size > 0) await Promise.all(pending);
+  while (pending.size > 0) await Promise.all(pending);
 }
 
 /** Khoá ngay khoá phiên trong RAM và huỷ bỏ mọi lượt ghi mã hoá đang bay (dùng khi xoá dữ liệu máy). */
