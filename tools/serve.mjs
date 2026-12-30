@@ -50,12 +50,11 @@ function isInsideRoot(target, base) {
   return target === base || target.startsWith(prefix);
 }
 
-/** @param {import('node:http').IncomingMessage} req @param {string} cspValue @returns {Record<string, string>} */
-function securityHeaders(req, cspValue) {
+/** @param {import('node:http').IncomingMessage} req @param {string} cspValue @param {boolean} [allowFrame] @returns {Record<string, string>} */
+function securityHeaders(req, cspValue, allowFrame = false) {
   /** @type {Record<string, string>} */
   const headers = {
     'x-content-type-options': 'nosniff',
-    'x-frame-options': 'DENY',
     'referrer-policy': 'no-referrer',
     'permissions-policy': 'camera=(), microphone=(), geolocation=()',
     'x-robots-tag': 'noindex, nofollow, noarchive, noai, noimageai',
@@ -63,6 +62,7 @@ function securityHeaders(req, cspValue) {
     'cross-origin-resource-policy': 'same-origin',
     'x-permitted-cross-domain-policies': 'none',
   };
+  if (!allowFrame) headers['x-frame-options'] = 'DENY';
   if (cspValue) headers['content-security-policy'] = cspValue;
   if (req.socket && 'encrypted' in req.socket && req.socket.encrypted) {
     headers['strict-transport-security'] = 'max-age=31536000; includeSubDomains';
@@ -70,11 +70,11 @@ function securityHeaders(req, cspValue) {
   return headers;
 }
 
-/** @param {import('node:http').IncomingMessage} req @param {import('node:http').ServerResponse} res @param {number} code @param {string} message @param {boolean} headOnly @param {string} cspValue @param {Record<string, string | number>} [extra] */
-function sendError(req, res, code, message, headOnly, cspValue, extra = {}) {
+/** @param {import('node:http').IncomingMessage} req @param {import('node:http').ServerResponse} res @param {number} code @param {string} message @param {boolean} headOnly @param {string} cspValue @param {Record<string, string | number>} [extra] @param {boolean} [allowFrame] */
+function sendError(req, res, code, message, headOnly, cspValue, extra = {}, allowFrame = false) {
   const body = `${message}\n`;
   res.writeHead(code, {
-    ...securityHeaders(req, cspValue),
+    ...securityHeaders(req, cspValue, allowFrame),
     ...extra,
     'content-type': 'text/plain; charset=utf-8',
     'content-length': Buffer.byteLength(body),
@@ -171,8 +171,8 @@ const tagOf = info => `"${info.size.toString(36)}-${Math.round(info.mtimeMs * 10
 /** Trình duyệt đang giữ đúng bản này rồi. @param {string | undefined} header @param {string} tag */
 const isKnown = (header, tag) => (header ?? '').split(',').some(x => x.trim().replace(/^W\//, '') === tag);
 
-/** @param {string} [rootDir] @param {{ tls?: Parameters<typeof buildTlsOptions>[0], csp?: boolean | string, rateLimit?: false | Parameters<typeof createRateLimiter>[0] }} [opts] */
-export function createStaticServer(rootDir = DEFAULT_ROOT, { tls, csp = Boolean(tls), rateLimit = DEFAULT_RATE_LIMIT } = {}) {
+/** @param {string} [rootDir] @param {{ tls?: Parameters<typeof buildTlsOptions>[0], csp?: boolean | string, rateLimit?: false | Parameters<typeof createRateLimiter>[0], allowFrame?: boolean }} [opts] */
+export function createStaticServer(rootDir = DEFAULT_ROOT, { tls, csp = Boolean(tls), rateLimit = DEFAULT_RATE_LIMIT, allowFrame = false } = {}) {
   const root = path.resolve(rootDir);
   const cspValue = typeof csp === 'string' ? csp : csp ? HTTP_CSP : '';
   const checkRate = rateLimit ? createRateLimiter(rateLimit) : null;
@@ -187,7 +187,7 @@ export function createStaticServer(rootDir = DEFAULT_ROOT, { tls, csp = Boolean(
     const headOnly = method === 'HEAD';
     if (method !== 'GET' && !headOnly) {
       res.setHeader('allow', 'GET, HEAD');
-      sendError(req, res, 405, 'Method Not Allowed', false, cspValue);
+      sendError(req, res, 405, 'Method Not Allowed', false, cspValue, {}, allowFrame);
       return;
     }
 
@@ -195,14 +195,14 @@ export function createStaticServer(rootDir = DEFAULT_ROOT, { tls, csp = Boolean(
       const ip = req.socket?.remoteAddress || 'unknown';
       const retrySec = checkRate(ip);
       if (retrySec > 0) {
-        sendError(req, res, 429, 'Too Many Requests', headOnly, cspValue, { 'retry-after': String(retrySec) });
+        sendError(req, res, 429, 'Too Many Requests', headOnly, cspValue, { 'retry-after': String(retrySec) }, allowFrame);
         return;
       }
     }
 
     const ua = req.headers['user-agent'];
     if (typeof ua === 'string' && AI_BOT_RE.test(ua)) {
-      sendError(req, res, 403, 'Forbidden', headOnly, cspValue);
+      sendError(req, res, 403, 'Forbidden', headOnly, cspValue, {}, allowFrame);
       return;
     }
 
@@ -211,22 +211,22 @@ export function createStaticServer(rootDir = DEFAULT_ROOT, { tls, csp = Boolean(
     try {
       pathname = decodeURIComponent(rawPath);
     } catch {
-      sendError(req, res, 400, 'Bad Request', headOnly, cspValue);
+      sendError(req, res, 400, 'Bad Request', headOnly, cspValue, {}, allowFrame);
       return;
     }
 
     // Chặn tuyệt đối đường dẫn thoát khỏi thư mục gốc (traversal), byte rỗng hoặc thăm dò tệp nhạy cảm.
     if (pathname.includes('\0')) {
-      sendError(req, res, 400, 'Bad Request', headOnly, cspValue);
+      sendError(req, res, 400, 'Bad Request', headOnly, cspValue, {}, allowFrame);
       return;
     }
     if (PROBE_PATH_RE.test(pathname)) {
-      sendError(req, res, 403, 'Forbidden', headOnly, cspValue);
+      sendError(req, res, 403, 'Forbidden', headOnly, cspValue, {}, allowFrame);
       return;
     }
     if (pathname === '/robots.txt') {
       res.writeHead(200, {
-        ...securityHeaders(req, cspValue),
+        ...securityHeaders(req, cspValue, allowFrame),
         'content-type': 'text/plain; charset=utf-8',
         'content-length': Buffer.byteLength(ROBOTS_TXT),
         'cache-control': 'no-cache',
@@ -238,7 +238,7 @@ export function createStaticServer(rootDir = DEFAULT_ROOT, { tls, csp = Boolean(
     const relative = pathname.replace(/^\/+/, '');
     const lexicalPath = path.resolve(root, relative || 'index.html');
     if (!isInsideRoot(lexicalPath, root)) {
-      sendError(req, res, 403, 'Forbidden', headOnly, cspValue);
+      sendError(req, res, 403, 'Forbidden', headOnly, cspValue, {}, allowFrame);
       return;
     }
 
@@ -248,32 +248,32 @@ export function createStaticServer(rootDir = DEFAULT_ROOT, { tls, csp = Boolean(
       const realRoot = await getRealRoot();
       filePath = await realpath(lexicalPath);
       if (!isInsideRoot(filePath, realRoot)) {
-        sendError(req, res, 403, 'Forbidden', headOnly, cspValue);
+        sendError(req, res, 403, 'Forbidden', headOnly, cspValue, {}, allowFrame);
         return;
       }
       info = await stat(filePath);
       if (info.isDirectory()) {
         filePath = await realpath(path.join(filePath, 'index.html'));
         if (!isInsideRoot(filePath, realRoot)) {
-          sendError(req, res, 403, 'Forbidden', headOnly, cspValue);
+          sendError(req, res, 403, 'Forbidden', headOnly, cspValue, {}, allowFrame);
           return;
         }
         info = await stat(filePath);
       }
       if (!info.isFile()) {
-        sendError(req, res, 404, 'Not Found', headOnly, cspValue);
+        sendError(req, res, 404, 'Not Found', headOnly, cspValue, {}, allowFrame);
         return;
       }
     } catch (err) {
       const code = typeof err === 'object' && err !== null && 'code' in err ? /** @type {{ code?: unknown }} */ (err).code : undefined;
-      sendError(req, res, code === 'ELOOP' ? 403 : 404, code === 'ELOOP' ? 'Forbidden' : 'Not Found', headOnly, cspValue);
+      sendError(req, res, code === 'ELOOP' ? 403 : 404, code === 'ELOOP' ? 'Forbidden' : 'Not Found', headOnly, cspValue, {}, allowFrame);
       return;
     }
 
     const ext = path.extname(filePath).toLowerCase();
     const tag = tagOf(info);
     /** @type {Record<string, string | number>} */
-    const headers = { ...securityHeaders(req, cspValue), etag: `W/${tag}` };
+    const headers = { ...securityHeaders(req, cspValue, allowFrame), etag: `W/${tag}` };
     if (NO_CACHE_EXT.has(ext)) {
       headers['cache-control'] = 'no-cache';
     } else if (ext === '.woff2' || (ext === '.bin' && new URLSearchParams(rawQuery).has('h'))) {
@@ -305,7 +305,7 @@ export function createStaticServer(rootDir = DEFAULT_ROOT, { tls, csp = Boolean(
     });
     stream.on('error', () => {
       if (!res.headersSent) {
-        sendError(req, res, 500, 'Internal Server Error', false, cspValue);
+        sendError(req, res, 500, 'Internal Server Error', false, cspValue, {}, allowFrame);
       } else {
         res.destroy();
       }
@@ -318,7 +318,7 @@ export function createStaticServer(rootDir = DEFAULT_ROOT, { tls, csp = Boolean(
     void handler(req, res).catch(() => {
       if (res.destroyed) return;
       if (!res.headersSent) {
-        sendError(req, res, 500, 'Internal Server Error', req.method === 'HEAD', cspValue);
+        sendError(req, res, 500, 'Internal Server Error', req.method === 'HEAD', cspValue, {}, allowFrame);
       } else {
         res.destroy();
       }
@@ -369,7 +369,7 @@ async function startFromEnv() {
   }
 
   const csp = process.env['SERVE_CSP'] ? process.env['SERVE_CSP'] !== 'false' : Boolean(tls);
-  const server = createStaticServer(rootDir, { ...(tls ? { tls } : {}), csp, ...(devMode ? { rateLimit: false } : {}) });
+  const server = createStaticServer(rootDir, { ...(tls ? { tls } : {}), csp, ...(devMode ? { rateLimit: false, allowFrame: true } : {}) });
   /** @param {number} targetPort */
   const listenOn = targetPort => new Promise((resolve, reject) => {
     /** @param {Error} err */

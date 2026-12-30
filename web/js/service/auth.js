@@ -138,14 +138,14 @@ export class AuthService {
           message: lockedMs > 0 ? `Sai thông tin quá nhiều lần. Tạm khoá đăng nhập trong ${formatWait(lockedMs)}.` : 'Sai tên tài khoản hoặc mật khẩu.',
         };
       }
-      this.#memLock = { fails: 0, lockedUntil: 0 };
-      clearLockState();
       const unlocked = await prefs.unlock(res.key, {
         onCorrupt: (_k, full) => {
           note(`Bản mã tùy chọn ${full} không giải mã được, đã giữ nguyên và dùng giá trị mặc định.`, { bad: true });
         },
       });
       if (seq !== this.#session) { void prefs.seal(); return CANCEL_RES; }
+      this.#memLock = { fails: 0, lockedUntil: 0 };
+      clearLockState();
       this.#signedIn = true; this.#username = user; this.#lastActive = this.#now(); this.#lastActiveMono = this.#mono();
       this.#lastActivityBroadcast = -Infinity;
       this.#startIdleWatch();
