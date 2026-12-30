@@ -175,7 +175,7 @@ export class MatchScreen {
     if (mode === 'photo' && this.photo.err) fail(this.photo.err, PHOTO_LABEL);
   }
 
-  #ensurePhotoLoaded() { return this.#loadingPhoto ??= this.#loadPhotoComponent().catch(err => { this.#loadingPhoto = null; throw err; }); }
+  #ensurePhotoLoaded() { const seq = this.#photoLoadSeq + 1; return this.#loadingPhoto ??= this.#loadPhotoComponent().catch(err => { if (seq === this.#photoLoadSeq) this.#loadingPhoto = null; throw err; }); }
 
   async #loadPhotoComponent() {
     const seq = ++this.#photoLoadSeq;
