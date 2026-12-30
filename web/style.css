@@ -1,6 +1,6 @@
 @font-face{font-family:'Inter';font-style:normal;font-weight:400 700;font-display:swap;src:url(vendor/fonts/inter-vietnamese.woff2) format('woff2');unicode-range:U+0102-0103,U+0110-0111,U+0128-0129,U+0168-0169,U+01A0-01A1,U+01AF-01B0,U+0300-0301,U+0303-0304,U+0308-0309,U+0323,U+1EA0-1EF9,U+20AB}
-@font-face{font-family:'Inter';font-style:normal;font-weight:400 700;font-display:swap;src:url(vendor/fonts/inter-latin.woff2) format('woff2')}
-@font-face{font-family:'Inter Tight';font-style:normal;font-weight:600;font-display:swap;src:url(vendor/fonts/inter-tight-digits.woff2) format('woff2')}
+@font-face{font-family:'Inter';font-style:normal;font-weight:400 700;font-display:swap;src:url(vendor/fonts/inter-latin.woff2) format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face{font-family:'Inter Tight';font-style:normal;font-weight:600;font-display:swap;src:url(vendor/fonts/inter-tight-digits.woff2) format('woff2');unicode-range:U+0025,U+002B-002E,U+0030-0039,U+2212}
 
 :root{
   --bg:#000000;
@@ -233,8 +233,8 @@ button[aria-pressed=true]{background:var(--main);color:var(--on-main);border-col
 /* View Transitions & Không gian AI chuẩn ChatGPT */
 ::view-transition-old(root),::view-transition-new(root){animation-duration:.18s}
 #view-match[data-mode=photo] .bench{height:100dvh;min-height:100dvh;padding:max(8px,env(safe-area-inset-top)) 12px max(10px,env(safe-area-inset-bottom))}
-#view-match[data-mode=photo]:not(:has(#hits li)) .bench{border-bottom:0}
-#view-match[data-mode=photo]:not(:has(#hits li)) .found{display:none}
+#view-match[data-mode=photo]:not(:has(#hits li,#empty-hits:not([hidden]))) .bench{border-bottom:0}
+#view-match[data-mode=photo]:not(:has(#hits li,#empty-hits:not([hidden]))) .found{display:none}
 #by-photo{height:100%;align-self:stretch;display:flex;flex-direction:column;gap:0;position:relative}
 #by-photo:has(#photo-studio:not([hidden])){height:auto;min-height:100%}
 #by-photo:has(#photo-studio:not([hidden])) .scan-ai,#by-photo:has(#photo-studio:not([hidden])) .ai-log{flex:none;overflow:visible}
@@ -283,9 +283,9 @@ button[aria-pressed=true]{background:var(--main);color:var(--on-main);border-col
 
 @media(min-width:961px){:root:has(#view-match:not([hidden])) #fresh{left:43%;right:0;transform:none;margin-inline:auto;width:fit-content;max-width:calc(57% - 24px)}
   #view-match{height:100dvh;overflow:hidden;grid-template-columns:43% minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
-  #view-match[data-mode=photo]:not(:has(#hits li)){grid-template-columns:minmax(0,1fr)}
-  #view-match[data-mode=photo]:not(:has(#hits li)) .bench{border-right:0}
-  #view-match[data-mode=photo]:not(:has(#hits li)) #by-photo{width:min(760px,100%);margin-inline:auto}
+  #view-match[data-mode=photo]:not(:has(#hits li,#empty-hits:not([hidden]))){grid-template-columns:minmax(0,1fr)}
+  #view-match[data-mode=photo]:not(:has(#hits li,#empty-hits:not([hidden]))) .bench{border-right:0}
+  #view-match[data-mode=photo]:not(:has(#hits li,#empty-hits:not([hidden]))) #by-photo{width:min(760px,100%);margin-inline:auto}
   .bench{height:100dvh;overflow:hidden;border-bottom:0;border-right:1px solid var(--line);padding:12px 14px}
   .bench-body{overflow-y:auto;overscroll-behavior-y:contain;scroll-padding-block:8px}
   #view-match[data-mode=photo]:not(:has(#photo-studio:not([hidden]))) .bench-body{overflow:hidden}

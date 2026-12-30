@@ -12,10 +12,10 @@ Quy ước không đổi: mọi mục dưới `## Đã sai, giờ có bài canh`
 | [reader.md](reader.md) | Bộ đọc nến từ ảnh chart | 46 | 21 | 1 | San nền, trục giá, vạch giá, cột khối lượng, râu/thân, vùng khoanh, mảng tô, chữ/nhãn và hiệu năng đọc ảnh. |
 | [sync-binance.md](sync-binance.md) | Đồng bộ Binance, kho nến & trực tiếp | 26 | 2 | 5 | Store, Feed, Binance API, rate limit, bảo trì, TailBuffer, IndexedDB quota, seam Bitstamp/Binance, pipeline Python. |
 | [worker-sw.md](worker-sw.md) | Worker pool, Service Worker & CSP | 13 | 3 | 2 | Pool worker, dự phòng luồng chính, cập nhật SW, CSP trong worker, preload danh mục, vòng đời gói. |
-| [ui-a11y.md](ui-a11y.md) | Giao diện, Canvas 2D & tiếp cận WCAG | 21 | 2 | 7 | Tiếp cận bàn phím/WCAG 1.4.4/forced-colors, vuốt/zoom di động, vẽ Canvas khít pixel, editor/loupe, chống giật layout. |
+| [ui-a11y.md](ui-a11y.md) | Giao diện, Canvas 2D & tiếp cận WCAG | 24 | 2 | 7 | Tiếp cận bàn phím/WCAG 1.4.4/forced-colors, vuốt/zoom di động, vẽ Canvas khít pixel, editor/loupe, chống giật layout. |
 | [ci-toolchain.md](ci-toolchain.md) | CI, chuỗi công cụ, đóng gói & bẫy kiểm thử | 8 | 10 | 11 | package-lock, ngân sách gói/tải trang, TypeScript/Oxlint/esbuild, chặn ảnh kho, Safari/Playwright E2E và bẫy chạy thử. |
 
-Tổng cộng: **230 mục** (149 bài canh, 51 hướng đã loại, 30 bẫy chạy thử) — bảo toàn 100% từ sổ gốc.
+Tổng cộng: **233 mục** (152 bài canh, 51 hướng đã loại, 30 bẫy chạy thử) — bảo toàn 100% từ sổ gốc.
 
 ## Cách dùng nhanh
 
