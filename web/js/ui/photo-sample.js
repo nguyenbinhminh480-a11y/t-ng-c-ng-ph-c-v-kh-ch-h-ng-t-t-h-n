@@ -224,7 +224,7 @@ export class PhotoSample {
     const n = this.count;
     b = Math.min(n - 1, Math.max(b, MIN_LEN - 1));
     a = Math.max(0, Math.min(a, b - MIN_LEN + 1));
-    this.span = [a, b];
+    if (!notifyChat || a !== this.span[0] || b !== this.span[1]) this.#matches = null; this.span = [a, b];
     for (const [id, v] of /** @type {const} */ ([['from', a], ['to', b]])) {
       const input = /** @type {HTMLInputElement} */ ($(id));
       input.max = String(n);
