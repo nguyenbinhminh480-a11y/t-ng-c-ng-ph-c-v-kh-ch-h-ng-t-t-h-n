@@ -189,10 +189,10 @@ export class Photo {
       $('whole').hidden = !this.crop; this.draw();
       const { width, height } = this.image, ctx = this.image.getContext('2d');
       if (!ctx) throw new UserError(MEM_ERR);
-      const data = ctx.getImageData(0, 0, width, height);
+      let first = ctx.getImageData(0, 0, width, height).data;
       this.#inWorker = true;
       const r = await /** @type {Promise<ReadChartResult>} */ (
-        this.pool.run('read', [{ width, height, data: data.data }, this.crop, this.fixed ? this.colors : null])
+        this.pool.run('read', () => [{ width, height, data: first.byteLength ? first : (first = ctx.getImageData(0, 0, width, height).data) }, this.crop, this.fixed ? this.colors : null])
       );
       if (id !== this.job) return;
       this.#inWorker = false; this.candles = r.candles; this.pitch = r.pitch; this.width = r.width;

@@ -45,6 +45,7 @@ export function evaluateStopGate(input, opts = {}) {
       run: () => runStep(process.execPath, ['tools/typecheck.mjs'], rootDir),
     },
     { label: 'rust-audit', run: () => runStep(process.execPath, ['tools/kernel/rust-build.mjs', '--audit'], rootDir) },
+    { label: 'kernel-audit', run: () => runStep(process.execPath, ['tools/kernel/build.mjs', '--audit'], rootDir) },
   ];
 
   /** @type {string[]} */

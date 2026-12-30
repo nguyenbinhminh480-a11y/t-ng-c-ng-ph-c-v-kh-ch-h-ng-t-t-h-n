@@ -4,8 +4,9 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { checkBashCommand } from './bash-guard.mjs';
 import { checkEditedFile } from './file-check.mjs';
-import { ROOT, applyEditPatch, checkFileEdit, toRelPath } from './gates.mjs';
+import { INVARIANT_GUARD_FILES, ROOT, applyEditPatch, checkFileEdit, toRelPath } from './gates.mjs';
 import { checkImagePathPolicy, checkMcpImageTool } from './image-guard.mjs';
+import { dirtyFiles } from './pre-edit.mjs';
 import { evaluateStopGate } from './stop-gate.mjs';
 
 const FILE_TOOLS = new Set([
@@ -87,7 +88,7 @@ export function evaluateAntigravityEvent(event, input, opts = {}) {
         return { decision: 'deny', reason: `Không thể kiểm định bản vá trước khi ghi (${rel}): ${patched.reason}` };
       }
 
-      const gate = checkFileEdit({ filePath: rel, content: patched.content, rootDir, diskContent });
+      const gate = checkFileEdit({ filePath: rel, content: patched.content, rootDir, diskContent, stagedFiles: rel.startsWith('web/') || rel.startsWith('tools/') || INVARIANT_GUARD_FILES.has(rel) ? dirtyFiles(rootDir) : [] });
       if (!gate.ok) return { decision: 'deny', reason: gate.violations.join('\n') };
       return gate.scarContext
         ? { decision: 'allow', additionalContext: gate.scarContext }

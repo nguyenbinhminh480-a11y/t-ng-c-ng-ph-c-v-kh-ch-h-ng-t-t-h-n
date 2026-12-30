@@ -64,6 +64,7 @@ function securityHeaders(req, cspValue, allowFrame = false) {
     'x-permitted-cross-domain-policies': 'none',
   };
   if (!allowFrame) headers['x-frame-options'] = 'DENY';
+  if (!allowFrame) headers['cross-origin-embedder-policy'] = 'require-corp';
   if (cspValue) headers['content-security-policy'] = cspValue;
   if (req.socket && 'encrypted' in req.socket && req.socket.encrypted) {
     headers['strict-transport-security'] = 'max-age=31536000; includeSubDomains';
@@ -203,6 +204,10 @@ export function createStaticServer(rootDir = DEFAULT_ROOT, { tls, csp = Boolean(
 
     const ua = req.headers['user-agent'];
     if (typeof ua === 'string' && AI_BOT_RE.test(ua)) {
+      sendError(req, res, 403, 'Forbidden', headOnly, cspValue, {}, allowFrame);
+      return;
+    }
+    if (req.headers['sec-fetch-site'] === 'cross-site' && req.headers['sec-fetch-mode'] !== 'navigate') {
       sendError(req, res, 403, 'Forbidden', headOnly, cspValue, {}, allowFrame);
       return;
     }

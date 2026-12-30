@@ -4,8 +4,9 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { checkBashCommand } from './bash-guard.mjs';
 import { checkEditedFile } from './file-check.mjs';
-import { ROOT, checkFileEdit, toRelPath } from './gates.mjs';
+import { INVARIANT_GUARD_FILES, ROOT, checkFileEdit, toRelPath } from './gates.mjs';
 import { checkImagePathPolicy } from './image-guard.mjs';
+import { dirtyFiles } from './pre-edit.mjs';
 import { evaluateStopGate } from './stop-gate.mjs';
 
 /** @param {string} event @param {Record<string, unknown>} input @param {{ rootDir?: string, checks?: Array<{ label: string, run: () => string | null }> }} [opts] */
@@ -40,7 +41,7 @@ export function evaluateCursorEvent(event, input, opts = {}) {
     const content = typeof input['content'] === 'string'
       ? input['content']
       : (existsSync(abs) ? readFileSync(abs, 'utf8') : '');
-    const gate = checkFileEdit({ filePath: rel, content, rootDir });
+    const gate = checkFileEdit({ filePath: rel, content, rootDir, stagedFiles: rel.startsWith('web/') || rel.startsWith('tools/') || INVARIANT_GUARD_FILES.has(rel) ? dirtyFiles(rootDir) : [] });
     const lint = existsSync(abs) ? checkEditedFile(rel, { rootDir }) : { ok: true, errors: [], notes: [] };
     const allErrors = [...gate.violations, ...lint.errors];
     if (allErrors.length) {

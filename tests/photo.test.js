@@ -79,7 +79,7 @@ function makeHarness({ contextFail = false, drawFail = false } = {}) {
   const reads = [];
   const pool = {
     async run(fn, args) {
-      reads.push({ fn, args });
+      reads.push({ fn, args: typeof args === 'function' ? args() : args });
       return { candles: [{ x: 10, o: -10, h: -20, l: -5, c: -15 }], pitch: 10, width: 6, colors: { up: [0, 192, 135], down: [246, 70, 93] }, warnings: [] };
     },
   };
@@ -321,7 +321,7 @@ test('tự chỉ màu (pick) ở sát mép ảnh: không đọc tràn khỏi bi�
   const pickedReads = [];
   const pool = {
     async run(_fn, args) {
-      pickedReads.push(args[2]);
+      pickedReads.push((typeof args === 'function' ? args() : args)[2]);
       return { candles: [{ x: 5, o: -5, h: -8, l: -2, c: -6 }], pitch: 4, width: 2, colors: { up: [0, 192, 135], down: [240, 40, 60] }, warnings: [] };
     },
   };

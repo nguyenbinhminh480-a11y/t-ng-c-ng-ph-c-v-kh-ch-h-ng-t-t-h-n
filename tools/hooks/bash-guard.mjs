@@ -12,6 +12,7 @@ const PROTECTED_TARGETS = [
   '.claude/rules/',
   '.cursor/rules/',
   '.agent/rules/',
+  '.claude/settings.json', '.cursor/hooks.json', '.agents/hooks.json', '.githooks/', 'tools/hooks/',
 ];
 
 const SHELL_MUTATORS_RE = /\b(?:sed\b[^\n;|&]*(?:\s-[a-zA-Z]*i|--in-place\b)|perl\b[^\n;|&]*\s-[a-zA-Z0-9]*i|awk\b[^\n;|&]*\s-i\b|tee\b|cp\b|mv\b|rm\b|ln\b|install\b|rsync\b|unlink\b|shred\b|patch\b|truncate\b|dd\b|git\b[^\n;|&]*\s(?:checkout|restore)\b|node\b[^\n;|&]*\s(?:-[ep]|--(?:eval|print))\b|python3?\b[^\n;|&]*(?:\s-c\b|\s*<<|\s+-(?:\s|$))|tar\b[^\n;|&]*\s(?:-[a-zA-Z]*x|--extract\b)|unzip\b)|(?:^|[^&])>>?\s*\S/;

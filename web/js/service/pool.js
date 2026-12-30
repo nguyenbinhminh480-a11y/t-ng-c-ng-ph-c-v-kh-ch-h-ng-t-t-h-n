@@ -173,7 +173,8 @@ export class Pool {
       if (!job) break;
       const id = this.next++;
       try {
-        w.postMessage({ id, op: job.op, args: inputs(job) });
+        const args = inputs(job), buf = job.op === 'read' && typeof job.args === 'function' ? /** @type {{ data?: { buffer?: unknown } } | undefined} */ (args[0])?.data?.buffer : undefined;
+        w.postMessage({ id, op: job.op, args }, buf instanceof ArrayBuffer ? [buf] : []);
       } catch (e) {
         job.reject(e);
         continue;

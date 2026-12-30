@@ -59,8 +59,8 @@ sw.onmessage = e => e.waitUntil((async () => {
 const take = async f => await box().then(c => c.match(key(f))).catch(() => null) ?? pull(f);
 /** Worker chỉ theo chính sách gửi kèm tệp của nó. Gắn lúc trả chứ không lúc cất: tệp không đổi thì bản sau dùng lại, mà chính sách có thể đã đổi.
  * @param {string} f */
-const seal = async f => { const res = await take(f); return new Response(res.body, { headers: { 'content-type': res.headers.get('content-type') ?? '', 'content-security-policy': CSP } }); };
+const seal = async f => { const res = await take(f); return new Response(res.body, { headers: { 'content-type': res.headers.get('content-type') ?? '', 'content-security-policy': CSP, 'cross-origin-opener-policy': 'same-origin', 'cross-origin-embedder-policy': 'require-corp', 'cross-origin-resource-policy': 'same-origin' } }); };
 sw.onfetch = e => {
   const f = e.request.url.slice(HOME.length).split(/[?#]/)[0] || 'index.html';
-  if (e.request.method === 'GET' && e.request.url.startsWith(HOME) && Object.hasOwn(MANIFEST, f)) e.respondWith(f === 'js/worker.js' ? seal(f) : take(f));
+  if (e.request.method === 'GET' && e.request.url.startsWith(HOME) && Object.hasOwn(MANIFEST, f)) e.respondWith(f === 'js/worker.js' || f === 'index.html' ? seal(f) : take(f));
 };

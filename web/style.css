@@ -118,7 +118,7 @@ button[aria-pressed=true]{background:var(--main);color:var(--on-main);border-col
 }
 
 /* Khung biểu đồ trực tiếp và nút về nến mới nhất (không dùng position:absolute để tránh xung đột lớp chạm) */
-.lv-stage{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr);align-items:end;justify-items:end;min-width:0;min-height:220px;height:clamp(240px,46dvh,420px);overflow:hidden}
+.lv-stage{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr);align-items:end;justify-items:end;min-width:0;min-height:220px;height:clamp(240px,46dvh,420px);overflow:hidden;contain:layout style paint}
 #lv-chart,#lv-now{grid-area:1/1}
 #lv-chart{min-width:0;min-height:0;width:100%;height:100%;display:block;background:var(--panel);border:1px solid var(--line);border-radius:10px;touch-action:pan-y;forced-color-adjust:none}
 #lv-now{position:relative;z-index:2;margin:0 10px 30px 0;width:36px;height:36px;min-height:36px;padding:0;border-radius:999px;background:var(--surface);border-color:var(--line-hi);color:var(--ink);box-shadow:0 4px 12px rgba(0,0,0,.45)}

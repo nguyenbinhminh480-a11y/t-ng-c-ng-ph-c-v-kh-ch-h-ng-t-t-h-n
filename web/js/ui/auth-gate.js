@@ -169,6 +169,7 @@ export class AuthGate {
     const obs = this.#scope.observe(new MutationObserver(records => {
       if (this.#auth.signedIn) return;
       if (!main.hidden) hide(main, true);
+      if (!main.inert) main.inert = true;
       if (gate.hidden) hide(gate, false);
       if (main.getAttribute('style')) main.removeAttribute('style');
       if (gate.getAttribute('style')) gate.removeAttribute('style');
@@ -184,7 +185,7 @@ export class AuthGate {
         }
       }
     }));
-    const attrOpts = { attributes: true, attributeFilter: ['hidden', 'style', 'class'] };
+    const attrOpts = { attributes: true, attributeFilter: ['hidden', 'style', 'class', 'inert'] };
     const childOpts = { childList: true };
     try {
       obs.observe(gate, attrOpts);
@@ -221,6 +222,7 @@ export class AuthGate {
     attr(toggleBtn, 'aria-label', 'Hiện mật khẩu');
     put(toggleBtn, 'Hiện');
     hide($('view-match'), true);
+    $('view-match').inert = true;
     hide($('auth-gate'), false);
     hide($('auth-msg'), !msg);
     if (msg) put($('auth-msg'), msg);
@@ -244,6 +246,7 @@ export class AuthGate {
     hide($('auth-msg'), true);
     hide($('auth-gate'), true);
     hide($('view-match'), false);
+    $('view-match').inert = false;
     put($('sec-user'), this.#auth.username);
     this.#onUnlock();
     if (warning) {

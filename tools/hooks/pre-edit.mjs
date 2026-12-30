@@ -16,7 +16,7 @@ function readStdinJson() {
 
 /** Lấy danh sách tệp đang sửa trong git (nếu có .git) để phục vụ Cổng 4.
  * @param {string} rootDir @returns {string[]} */
-function dirtyFiles(rootDir) {
+export function dirtyFiles(rootDir) {
   if (!existsSync(path.join(rootDir, '.git'))) return [];
   try {
     const out = execFileSync('git', ['status', '--porcelain'], {

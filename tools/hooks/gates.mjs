@@ -94,6 +94,7 @@ const WEB_SINK_RE = new RegExp(
     ['\\.inner', 'HTML\\b'].join(''),
     ['\\.outer', 'HTML\\b'].join(''),
     ['\\.insertAdjacent', 'HTML\\b'].join(''),
+    ['\\.(?:set|parse)', 'HTMLUnsafe\\b|\\bsrc', 'doc\\b'].join(''),
     '\\beval\\s*\\(',
   ].join('|'),
 );

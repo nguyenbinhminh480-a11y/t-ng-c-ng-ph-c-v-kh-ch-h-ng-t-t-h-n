@@ -4,16 +4,14 @@ export const thrifty = () => !!navigator.connection?.saveData; // chỉ Chrome v
 /** @param {() => void} f @param {AbortSignal} [signal] @returns {() => void} */
 export function onWake(f, signal) {
   if (signal?.aborted) return () => {};
-  const onVis = () => { if (!document.hidden) f(); };
-  const onNet = () => f();
+  /** @type {readonly [EventTarget | undefined, string, (e: Event) => void][]} */
+  const list = [[document, 'visibilitychange', () => { if (!document.hidden) f(); }], [document, 'resume', f], [globalThis, 'online', f], [globalThis, 'pageshow', e => { if ('persisted' in e && e.persisted) f(); }]];
   const opts = signal ? { signal } : undefined;
-  document.addEventListener?.('visibilitychange', onVis, opts);
-  globalThis.addEventListener?.('online', onNet, opts);
+  for (const [t, k, h] of list) t?.addEventListener?.(k, h, opts);
   let active = true;
   return () => {
     if (!active) return;
     active = false;
-    document.removeEventListener?.('visibilitychange', onVis);
-    globalThis.removeEventListener?.('online', onNet);
+    for (const [t, k, h] of list) t?.removeEventListener?.(k, h);
   };
 }
