@@ -158,7 +158,7 @@ def _norm_open_close(open_raw: int, close_raw: int, label: str) -> tuple[int, in
             raise ValueError(f"{label}: mốc micro giây không chia hết cho 1000: {open_raw}")
         if close_raw <= US_THRESHOLD:
             raise ValueError(f"{label}: lệch đơn vị open_time (us) và close_time (ms): {open_raw}, {close_raw}")
-    elif close_raw > US_THRESHOLD:
+    elif close_raw > 10 * US_THRESHOLD:
         raise ValueError(f"{label}: lệch đơn vị open_time (ms) và close_time (us): {open_raw}, {close_raw}")
     if close_raw <= open_raw:
         raise ValueError(f"{label}: close_time ({close_raw}) phải lớn hơn open_time ({open_raw})")

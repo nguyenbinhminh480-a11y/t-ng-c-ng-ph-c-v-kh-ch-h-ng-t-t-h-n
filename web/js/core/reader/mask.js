@@ -126,12 +126,12 @@ function gridEnd(v, bg) {
   /** @param {number} from @param {number} to */
   const mean = (from, to) => (/** @type {number} */ (sum[to]) - /** @type {number} */ (sum[from])) / (to - from);
   /** @param {number} x */
-  const left = x => mean(Math.max(0, x - reach), x);
+  const left = x => (x >= reach ? mean(x - reach, x) : Number.NaN);
   /** @param {number} x */
   const right = x => mean(x, Math.min(w, x + reach));
   let x = w - 8; while (x > half && !(left(x) >= 0.2 && Math.max(right(x), mean(x, w)) <= left(x) * 0.5)) x--; // hết hẳn tới mép phải: nến to che lưới một quãng thì sau đó lưới còn chạy tiếp
   if (x <= half) return w;
-  for (let q = x, end = Math.max(1, x - 2 * reach); q >= end; q--) if (left(q) - right(q) >= left(x) - right(x)) x = q;
+  for (let q = x, end = Math.max(reach, x - 2 * reach); q >= end; q--) if (left(q) - right(q) >= left(x) - right(x)) x = q;
   const grid = median(faint);
   /** @param {number} q */
   const line = q => {
