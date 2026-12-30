@@ -7,7 +7,6 @@
     "types": 300
   },
   "files": {
-    "web/js/core/match.js": 427,
     "web/js/service/store.js": 479,
     "web/js/ui/editor.js": 412,
     "web/js/ui/match-screen.js": 422,

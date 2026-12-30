@@ -9,6 +9,7 @@ import { MAX_PLAN_BYTES, clearFftPlans, fftCacheBytes, plan } from '../web/js/co
 import { fold } from '../web/js/core/frame.js';
 import { kernel } from '../web/js/core/kernel.js';
 import { MAX_ROOM_BYTES, clearScratchCaches, rises, scan, scratchCacheBytes } from '../web/js/core/match.js';
+import { clearRegisteredScratchCaches } from '../web/js/core/match-hits.js';
 import { Evidence } from '../web/js/core/reader/evidence.js';
 import { prepare, score } from '../web/js/core/score.js';
 import { looks } from '../web/js/core/shape.js';
@@ -54,6 +55,11 @@ test('3.2 fft & match: kiểm lũy thừa của 4, trần RAM theo byte LRU và 
   assert.ok(scratchCacheBytes() > 0 && scratchCacheBytes() <= MAX_ROOM_BYTES);
 
   clearScratchCaches();
+  assert.equal(fftCacheBytes(), 0);
+  assert.equal(scratchCacheBytes(), 0);
+  assert.ok(scan(q, block, 2, 5, 0).length >= 1);
+  assert.ok(scratchCacheBytes() > 0);
+  clearRegisteredScratchCaches();
   assert.equal(fftCacheBytes(), 0);
   assert.equal(scratchCacheBytes(), 0);
   clearFftPlans();

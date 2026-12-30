@@ -7,45 +7,15 @@
 // @reflex Giữ đủ hình dáng + 13 tín hiệu bối cảnh | Canh: tests/context.test.js
 import { OHLC, assertSlice, sane } from './candles.js';
 import { aim, misses } from './context.js';
+import { CTX_LEN, MIN_LEN, contextMeta, fine } from './match-hits.js';
 import { banned, bodies, clashes, looks } from './shape.js';
 
+export { CTX_LEN, MIN_LEN, contextMeta, fine };
+
 const { OPEN, HIGH, LOW, CLOSE, STRIDE } = OHLC;
-export const MIN_LEN = 1;
-export const CTX_LEN = 14;
 const SIZE_WEIGHT = [0, 0.55, 0.35, 0.2, 0.1];
 const AROUND = 0.5;
 const CHEAP = 8; // mẫu tới chừng này nến thì so hình rẻ hơn xét tín hiệu bối cảnh, nên so hình trước
-
-/** @param {number} n */
-export const fine = n => (n > 300 ? 0 : Math.min(0.1, 25 / n ** 1.5));
-
-/** @param {PriceSeries | null | undefined} sample @param {PriceSeries | null} [before] @param {boolean} [real] @returns {ContextMeta | null} */
-export function contextMeta(sample, before = null, real = false) {
-  if (!sample) return null;
-  const n = sample.length / STRIDE;
-  if (!Number.isInteger(n) || n < MIN_LEN) return null;
-  let range = 0;
-  let mid = 0;
-  for (let j = 0; j < STRIDE * n; j += STRIDE) {
-    const h = sample[j + HIGH] ?? 0;
-    const l = sample[j + LOW] ?? 0;
-    range += h - l;
-    mid += (h + l) / 2;
-  }
-  range /= n;
-  mid /= n;
-  if (!Number.isFinite(range) || !(range > 0)) return null;
-  const amp = real && Number.isFinite(mid) && mid > 0 ? range / mid : 0;
-  const k = Math.min(CTX_LEN, Math.floor((before?.length ?? 0) / STRIDE));
-  let near = 0;
-  if (before && k > 0) {
-    for (let j = STRIDE * k; j; j -= STRIDE) {
-      near += (before[before.length + HIGH - j] ?? 0) - (before[before.length + LOW - j] ?? 0);
-    }
-  }
-  const rel = near > 0 && Number.isFinite(near) ? range / (near / k) : 0;
-  return amp || rel ? { amp, rel } : null;
-}
 
 /** @param {number | undefined} v */
 const sure = v => (v !== undefined && Number.isFinite(v) && v > 0 ? v : 0);

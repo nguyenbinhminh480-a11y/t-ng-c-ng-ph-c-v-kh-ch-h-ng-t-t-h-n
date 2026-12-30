@@ -12,7 +12,7 @@ import { late, pull, until } from '../io/net.js';
 import { ErrorCode, MAX_GAP, OHLC, TailBuffer, UserError, isErrorCode } from '../core/candles.js';
 import { catalog } from '../core/catalog.js';
 import { nests, slot, timeOf, weave } from '../core/frame.js';
-import { LEFT, RIGHT } from '../core/match.js';
+import { LEFT, RIGHT } from '../core/match-hits.js';
 import { note, oops } from './journal.js';
 import { Shelf } from './shelf.js';
 

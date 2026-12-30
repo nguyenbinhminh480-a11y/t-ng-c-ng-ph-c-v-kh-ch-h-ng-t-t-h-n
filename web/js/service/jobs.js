@@ -3,7 +3,6 @@ import { cut, fetched } from '../io/blocks.js';
 import { OHLC, join } from '../core/candles.js';
 import { unpack } from '../core/codec.js';
 import { place } from '../core/context.js';
-import { resolveEngine } from '../core/engine.js';
 import { fold, weave } from '../core/frame.js';
 import { kernel } from '../core/kernel.js';
 import { LEFT, RIGHT, clearScratchCaches, rises } from '../core/match.js';
@@ -81,6 +80,7 @@ async function scanBlock(spec) {
     sample, meta, facts, stand, begin = 0, starts, scanStarts, open = LEFT | RIGHT, cuts = [], keep, floor, aheads, ahead, engineId,
   } = spec;
 
+  const { resolveEngine } = await import('../core/engine.js');
   const engine = resolveEngine(engineId);
   const marks = [performance.now()];
   const lap = () => marks.push(performance.now());

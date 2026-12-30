@@ -22,7 +22,7 @@ Mọi tệp trong `web/js/` (trừ 4 điểm vào ghép tầng) thuộc đúng m
                       Được gọi: core, io           |  Cấm: DOM/window
                     │
                     ▼
-  core/     (27 tệp)  Mô hình miền (candles/TailBuffer, context enums), vòng đời Scope (scope.js), hợp đồng động cơ AI thuần hàm (engine.js, scan-ai.js), mật mã thuần hàm, cấu trúc dữ liệu (ds.js: Deque, TopKHeap, SpacingFilter, JobGraph) và thuật toán thuần hàm
+  core/     (28 tệp)  Mô hình miền (candles/TailBuffer, context enums), vòng đời Scope (scope.js), hợp đồng động cơ AI thuần hàm (engine.js, scan-ai.js), mật mã thuần hàm, cấu trúc dữ liệu (ds.js: Deque, TopKHeap, SpacingFilter, JobGraph) và thuật toán thuần hàm
                       Được gọi: core               |  Cấm: DOM, mạng, Storage, timer, Date.now, Math.random
 ```
 

@@ -8,7 +8,7 @@ import { View } from './view.js';
 import { OHLC } from '../core/candles.js';
 import { LEAD } from '../core/context.js';
 import { DISPOSE, Scope } from '../core/scope.js';
-import { CTX_LEN, MIN_LEN, contextMeta } from '../core/score.js';
+import { CTX_LEN, MIN_LEN, contextMeta } from '../core/match-hits.js';
 import { oops } from '../service/journal.js';
 
 const { OPEN, CLOSE } = OHLC;

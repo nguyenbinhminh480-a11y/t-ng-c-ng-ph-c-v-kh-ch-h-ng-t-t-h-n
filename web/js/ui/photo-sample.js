@@ -6,7 +6,7 @@ import { bindPopover } from './popover.js';
 import { ScanChat } from './scan-chat.js';
 import { summarizeFoundForScan } from '../core/scan-ai.js';
 import { DISPOSE, Scope } from '../core/scope.js';
-import { CTX_LEN, MIN_LEN, contextMeta } from '../core/score.js';
+import { CTX_LEN, MIN_LEN, contextMeta } from '../core/match-hits.js';
 
 /** @param {readonly ReadChartCandle[]} list */
 const pixels = list => list.flatMap(c => [c.o, c.h, c.l, c.c]);

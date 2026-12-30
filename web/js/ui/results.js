@@ -6,7 +6,7 @@ import { steer } from './steer.js';
 import { CLEAR, View } from './view.js';
 import { OHLC } from '../core/candles.js';
 import { DISPOSE, Scope } from '../core/scope.js';
-import { fine } from '../core/score.js';
+import { fine } from '../core/match-hits.js';
 import { unlike } from '../core/shape.js';
 import { aftermath } from '../service/search.js';
 

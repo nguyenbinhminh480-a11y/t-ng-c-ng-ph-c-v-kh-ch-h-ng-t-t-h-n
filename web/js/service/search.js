@@ -1,8 +1,7 @@
 // Lượt tìm: dựng kế hoạch DAG (JobGraph O(V+E)), chia việc cho worker và tự chạy lại khi kho đổi bản.
 import { ErrorCode, OHLC, isErrorCode, join } from '../core/candles.js';
 import { JobGraph } from '../core/ds.js';
-import { resolveEngine, summarizeEngineRun } from '../core/engine.js';
-import { Best, RIGHT, outcome } from '../core/match.js';
+import { Best, RIGHT, outcome } from '../core/match-hits.js';
 import { survey } from './around.js';
 
 const { STRIDE } = OHLC;
@@ -168,6 +167,7 @@ function pairSeams(seams, jobs, n, lead) {
 async function once(stopped, list, pool, sample, onProgress, signal, { before, keep = 20, aheads = [], ahead, meta = null, around, watch, engineId } = {}) {
   const firstEntry = list[0];
   if (!firstEntry) return empty();
+  const { resolveEngine, summarizeEngineRun } = await import('../core/engine.js');
   const engine = resolveEngine(engineId);
   const q = engine.prepare(sample, meta);
   const { n } = q;

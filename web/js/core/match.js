@@ -6,13 +6,14 @@
 // @scar SCAR-MATCH-03 | Đau: ôm 39 MB nến kèm kết quả thừa | Bẫy: giữ nến cho mọi ứng viên
 // @reflex Chỉ giữ nến cho đoạn còn cơ hội lọt top | Canh: tests/match.test.js
 import { OHLC, assertSlice } from './candles.js';
-import { SpacingFilter, TopKHeap } from './ds.js';
+import { TopKHeap } from './ds.js';
 import { clearFftPlans, plan, sizeFor } from './fft.js';
+import { Best, LEFT, RIGHT, merge, outcome, registerScratchCleaner } from './match-hits.js';
 import { score, share } from './score.js';
 
+export { Best, LEFT, RIGHT, merge, outcome };
+
 const { OPEN, HIGH, LOW, CLOSE, STRIDE } = OHLC;
-export const LEFT = 1;
-export const RIGHT = 2;
 
 const MAX_IDLE = 0.25;
 const SLACK = 2e-6;
@@ -358,70 +359,4 @@ export function rises({ px, n }, starts, ahead) {
   return [up, down];
 }
 
-/** @param {string} [a] @param {string} [b] */
-const text = (a = '', b = '') => (a < b ? -1 : a > b ? 1 : 0);
-/** @param {MergeableHit} hit */
-const asset = ({ store: s }) => (typeof s === 'string' ? s : s?.asset ?? '');
-/** @param {MergeableHit} a @param {MergeableHit} b */
-const order = (a, b) => b.score - a.score || text(asset(a), asset(b)) || text(a.tf, b.tf) || a.i - b.i;
-
-/** Gộp kết quả không chồng lấn bằng SpacingFilter O(1) cho mỗi ứng viên.
- * @template {MergeableHit} T @param {readonly T[]} hits @param {number} n @param {number} [keep] */
-export function merge(hits, n, keep = 20) {
-  const limit = mostInt(keep);
-  if (!limit) return [];
-  const filter = new SpacingFilter(n / 2);
-  /** @type {T[]} */
-  const out = [];
-  for (const h of hits.toSorted(order)) {
-    if (!filter.accept(h.store, h.tf, h.i)) continue;
-    out.push(h);
-    if (out.length === limit) break;
-  }
-  return out;
-}
-
-/** @param {number} s */
-const below = s => (s > 0 ? Math.max(0, s - Number.EPSILON * Math.max(1, s)) : 0);
-
-/** @template {MergeableHit} [T=SearchHit] */
-export class Best {
-  /** @type {T[]} */ all = [];
-  /** @type {T[]} */ apart = [];
-  floor = 0;
-
-  /** @param {number} n @param {number} [keep] */
-  constructor(n, keep = 20) {
-    this.n = n;
-    this.keep = mostInt(keep);
-  }
-
-  /** @param {readonly T[]} hits */
-  add(hits) {
-    if (!this.keep) return;
-    for (const h of hits) this.all.push(h);
-    this.apart = merge([...this.apart, ...hits], this.n, 2 * this.keep);
-    const tail = this.apart.at(-1);
-    if (this.apart.length === 2 * this.keep && tail) this.floor = below(tail.score);
-  }
-
-  list() { return merge(this.all, this.n, this.keep); }
-}
-
-/** @param {number} close @param {PriceSeries | null | undefined} after @returns {OutcomeSummary | null} */
-export function outcome(close, after) {
-  if (!(Number.isFinite(close) && close > 0) || !after?.length || after.length % STRIDE) return null;
-  let hi = -Infinity;
-  let lo = Infinity;
-  for (let j = 0; j < after.length; j += STRIDE) {
-    hi = Math.max(hi, /** @type {number} */ (after[j + HIGH]));
-    lo = Math.min(lo, /** @type {number} */ (after[j + LOW]));
-  }
-  const endClose = /** @type {number} */ (after[after.length - 1]);
-  const change = (endClose / close - 1) * 100;
-  const high = (hi / close - 1) * 100;
-  const low = (lo / close - 1) * 100;
-  return Number.isFinite(change) && Number.isFinite(high) && Number.isFinite(low)
-    ? { bars: after.length / STRIDE, change, high, low }
-    : null;
-}
+registerScratchCleaner(clearScratchCaches);
