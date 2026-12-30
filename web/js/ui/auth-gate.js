@@ -171,7 +171,7 @@ export class AuthGate {
       if (!main.hidden) hide(main, true);
       if (gate.hidden) hide(gate, false);
       if (main.style.display) main.style.display = '';
-      if (gate.style.display === 'none') gate.style.display = '';
+      if (gate.getAttribute('style')) gate.removeAttribute('style');
       if (main.className !== mainClass) main.className = mainClass;
       if (gate.className !== gateClass) gate.className = gateClass;
       for (const rec of records ?? []) {
