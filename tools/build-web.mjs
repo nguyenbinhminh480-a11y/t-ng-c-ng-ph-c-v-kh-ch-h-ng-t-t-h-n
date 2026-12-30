@@ -288,7 +288,7 @@ async function assertSourceMapsValid(outDir, mapFiles) {
         throw new Error(`Source map ${rel} rò rỉ đường dẫn tuyệt đối: ${src}`);
       }
       const resolved = path.resolve(mapDir, src);
-      if (!existsSync(resolved)) {
+      if (/^\.\.(?:[/\\]|$)/.test(path.relative(ROOT, resolved)) || path.isAbsolute(path.relative(ROOT, resolved)) || !existsSync(resolved)) {
         throw new Error(`Source map ${rel} trỏ tới tệp nguồn không tồn tại: ${src}`);
       }
     }

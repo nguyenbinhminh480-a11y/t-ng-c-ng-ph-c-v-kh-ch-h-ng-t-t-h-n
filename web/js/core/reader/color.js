@@ -73,7 +73,7 @@ export function palette({ w, h, d }) {
 /** Viền đậm hơn ruột, hoặc là màu tươi quanh ruột trắng, đen (kiểu MT4). Màu nằm giữa ruột và nền thì chỉ là mép bị nhoè.
  * @param {RgbTuple} rim @param {RgbTuple} fill @param {RgbTuple} bg @returns {boolean} */
 export function outlines(rim, fill, bg) {
-  const u = minus(fill, bg), e = minus(rim, bg), l2 = len2(u), t = dot(e, u) / l2;
+  const u = minus(fill, bg), e = minus(rim, bg), l2 = len2(u), t = l2 ? dot(e, u) / l2 : 0;
   return (len2(e) > l2 || (chroma(rim) >= 45 && chroma(fill) < 45)) && (t > 1.15 || len2([e[0] - t * u[0], e[1] - t * u[1], e[2] - t * u[2]]) > 0.06 * l2);
 }
 

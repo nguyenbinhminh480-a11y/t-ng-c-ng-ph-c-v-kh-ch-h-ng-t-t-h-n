@@ -61,4 +61,4 @@ jobs:
         with: { python-version: '3.13' }
       - run: pip install --require-hashes -r tools/requirements-fonts.txt
       - run: python3 tools/vendor.py
-      - run: node tools/kernel/build.mjs --check
+      - run: node tools/kernel/build.mjs --check && node tools/kernel/rust-build.mjs --audit
