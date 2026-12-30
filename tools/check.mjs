@@ -18,6 +18,7 @@ const STEPS = {
   tsc: { what: 'kiểm kiểu TypeScript nghiêm ngặt', run: ['node', 'tools/typecheck.mjs'], proof: /TypeScript nghiêm ngặt: đạt (\d+\/\d+) cấu hình/, need: NPM, heavy: true },
   bundle: { what: 'đóng gói bản sản xuất esbuild', run: ['node', 'tools/build-web.mjs'], proof: /Đóng gói sản xuất đạt: (\d+) tệp/, need: NPM, heavy: true },
   'kernel-audit': { what: 'kiểm định SAST nhân C WASM', run: ['node', 'tools/kernel/build.mjs', '--audit'], proof: /SAST C đạt:/, need: NPM },
+  'rust-audit': { what: 'kiểm định SAST nhân Rust Edition 2024', run: ['node', 'tools/kernel/rust-build.mjs', '--audit'], proof: /SAST Rust Edition 2024 đạt:/, need: NPM },
   js: { what: 'kiểm thử JavaScript', run: ['node', '--test', '--test-timeout=60000', `--test-concurrency=${availableParallelism()}`, '--test-reporter=spec', 'tests/*.test.js'], proof: /pass ([1-9]\d*)/, need: '' },
   py: { what: 'kiểm thử Python', run: ['python3', '-m', 'unittest', 'tests/test_build.py'], proof: /Ran ([1-9]\d*) test/, need: PIP },
   pyopt: { what: 'kiểm thử Python (-O)', run: ['python3', '-O', '-m', 'unittest', 'tests/test_build.py'], proof: /Ran ([1-9]\d*) test/, need: PIP },
