@@ -94,7 +94,7 @@ export class PhotoSample {
   async open(blob, note = null) {
     const seq = ++this.#openSeq;
     this.#note = note;
-    this.#matches = null;
+    if (!this.filled) this.#matches = null;
     const fileName = 'name' in blob && typeof blob.name === 'string' && blob.name.trim() ? blob.name.trim() : '';
     const caption = note || (fileName ? `Ảnh biểu đồ: ${fileName}` : 'Ảnh biểu đồ');
     this.chat.onImageSent(blob, caption);

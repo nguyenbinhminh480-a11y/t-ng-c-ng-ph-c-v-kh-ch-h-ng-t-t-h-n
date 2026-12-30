@@ -171,7 +171,7 @@ export class MatchScreen {
     if (this.locked || mode === this.mode) return;
     ++this.#beatSeq; clearTimeout(this.#calmTimer); this.#calmTimer = undefined;
     closePopovers(); this.mode = mode; this.#prefs.set('mode', mode);
-    clear(); this.finder.forget(); this.draw(); this.paint(); this.onFollow();
+    clear(); this.finder.forget(); if (this.photo.ready) this.photo.setMatches?.(null); this.draw(); this.paint(); this.onFollow();
     if (mode === 'photo' && this.photo.err) fail(this.photo.err, PHOTO_LABEL);
   }
 
@@ -188,7 +188,7 @@ export class MatchScreen {
       }
       const inst = new PhotoSample(this.reader, {
         onChange: (err, fresh) => this.#onPhotoRead(err, fresh),
-        onSpan: () => this.draw(),
+        onSpan: () => { if (!this.locked && this.mode === 'photo') { this.finder.forget(); this.photo.setMatches?.(null); } this.draw(); },
         onWait: () => this.#updateFindGate(),
         onFind: () => { if (!this.locked && this.mode === 'photo' && this.scope.stores && this.photo.ready) void this.finder.start(); },
         onStop: () => this.finder.stop(),
