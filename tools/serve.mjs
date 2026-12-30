@@ -398,7 +398,7 @@ async function startFromEnv() {
   }
   const proto = tls ? 'https' : 'http';
   const note = tls ? ` (${TLS_MIN_VERSION} · ${PQC_ONLY_GROUP})` : '';
-  console.log(`minhno1 đang chạy tại ${proto}://${host}:${activePort}${note}`);
+  const a = server.address(); console.log(`minhno1 đang chạy tại ${proto}://${host}:${a && typeof a === 'object' ? a.port : activePort}${note}`);
 
   let stopping = false;
   const stop = () => {
