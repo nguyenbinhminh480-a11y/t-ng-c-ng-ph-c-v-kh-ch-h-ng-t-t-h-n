@@ -195,9 +195,9 @@ test('Tiêu chuẩn 12: arch-map.mjs phân tích đúng Blast Radius / ánh xạ
   assert.equal(mapJson.ok, true);
   assert.ok(Array.isArray(mapJson.relatedTests) && mapJson.relatedTests.includes('tests/auth-vault.test.js'));
 
-  const checkJson = JSON.parse(execFileSync(process.execPath, [at('tools/check.mjs'), 'ruff', '--format=json'], { cwd: ROOT, encoding: 'utf8' }));
+  const checkJson = JSON.parse(execFileSync(process.execPath, [at('tools/check.mjs'), 'kernel-audit', '--format=json'], { cwd: ROOT, encoding: 'utf8' }));
   assert.equal(checkJson.ok, true);
-  assert.equal(checkJson.steps[0]?.step, 'ruff');
+  assert.equal(checkJson.steps[0]?.step, 'kernel-audit');
 
   // Kiểm tools/affected.mjs chọn lọc đúng miền bị ảnh hưởng (không lẫn tệp .py vào jsTests)
   const affJson = JSON.parse(execFileSync(process.execPath, [at('tools/affected.mjs'), '--dry-run', '--format=json'], { cwd: ROOT, encoding: 'utf8' }));
