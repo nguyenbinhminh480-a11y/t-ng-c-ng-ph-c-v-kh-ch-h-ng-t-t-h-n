@@ -10,20 +10,83 @@
 //   SEED=1,2,3 node tests/bench/run.mjs cat                       vẽ lại và cất bộ ảnh mốc thường gặp; LA=1 SEED=1 thì bộ kiểu lạ, IT=1 SEED=1 thì bộ ít nến, VE=1 SEED=1 thì bộ có hình kẻ. Chỉ khi cố ý đổi đề bài: mỗi bản trình duyệt vẽ ra một đề khác.
 //                                                                 WebP không mất nét của Chrome to gần gấp ba: nén lại bằng Pillow (lossless=True, quality=100, method=6) rồi hãy commit
 import http from 'node:http';
+import { availableParallelism } from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { execFileSync } from 'node:child_process';
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { dice } from '../draw-chart.js';
-const { chromium } = createRequire(import.meta.url)('playwright');
 const S = import.meta.dirname, ROOT = path.resolve(S, '../..'), WEB = path.join(ROOT, 'web');
+
+const rawArgs = process.argv.slice(2);
+const shardArg = rawArgs.find(a => a.startsWith('--shard='))?.slice(8) ?? '';
+const outJsonArg = rawArgs.find(a => a.startsWith('--out-json='))?.slice(11) ?? '';
+const posArgs = rawArgs.filter(a => !a.startsWith('--'));
+const [mode, arg] = posArgs;
+const MERGE = mode === 'merge';
+
+const kind = ({ key }) => key.startsWith('la') ? 'đọc ảnh kiểu lạ' : key.startsWith('it') ? 'đọc ảnh ít nến' : key.startsWith('ve') ? 'đọc ảnh có hình kẻ' : 'đọc ảnh';
+const good = r => r.hit >= .95 && Math.abs(r.extra) <= 1, found = r => r.rank === 0;
+const tally = a => ({ 'số ảnh': a.length, 'tìm lại đúng ở hạng 1': a.filter(found).length, 'đọc đúng từ 95% số nến': a.filter(good).length });
+const byKey = (a, b) => a.key.localeCompare(b.key, 'vi', { numeric: true });
+
+async function reportMoc(res, more, chrome, elapsedMs) {
+  const marks = JSON.parse(await readFile(`${ROOT}/tests/moc.json`, 'utf8')), better = [], worse = [];
+  console.log(`tìm lại đúng đoạn gốc: ${res.filter(found).length}/${res.length} ảnh`);
+  const all = [...[...Map.groupBy(res.sort(byKey), kind)].map(([name, a]) => [name, tally(a)]), ...[...Map.groupBy(more, r => r.kind)].map(([name, a]) => [name, { 'đo bao nhiêu': a.length, 'đạt': a.filter(r => r.ok).length }])];
+  for (const [name, marked] of all) for (const [k, v] of Object.entries(marked)) {
+    const base = marks[name]?.[k]; console.log(`${name}, ${k}: ${v} (mốc ${base})`);
+    if (v > base) better.push(`${name}, ${k}`); else if (!(v >= base)) worse.push(`${name}, ${k}`);
+  }
+  if (better.length) console.log(`TỐT HƠN MỐC. Hãy ghi số mới vào tests/moc.json và README để lần sau không ai làm kém đi: ${better.join('; ')}`);
+  if (worse.length) { console.log(`KÉM HƠN MỐC: ${worse.join('; ')}. Ảnh nào kém đi: SO=HEAD node tests/bench/run.mjs moc`); process.exitCode = 1; }
+  for (const [name, a] of Map.groupBy(more.filter(r => !r.ok).sort(byKey), r => r.kind)) console.log(`${name}, chưa đạt: ${a.map(r => r.key).join('  ')}`);
+  console.log(`Chromium ${chrome}, ${(elapsedMs / 1000).toFixed(0)} giây. Không tìm ra: ${res.sort(byKey).filter(r => !found(r)).map(r => r.key).join(' ')}. Đọc chưa đủ 95%: ${res.filter(r => !good(r)).map(r => r.key).join(' ')}`);
+}
+
+if (MERGE) {
+  const files = posArgs.slice(1);
+  if (!files.length) throw new Error('Thiếu tệp kết quả lát sau "merge"');
+  const seen = new Set(), mergedRes = [], mergedMore = [];
+  let expectedTotal = 0, chromeVer = '', maxMs = 0;
+  for (const file of files) {
+    const data = JSON.parse(await readFile(file, 'utf8'));
+    const m = /^(\d+)\/(\d+)$/.exec(String(data.shard ?? ''));
+    if (!m) throw new Error(`Tệp lát thiếu thông tin shard hợp lệ: ${file}`);
+    const idx = Number(m[1]), total = Number(m[2]);
+    if (idx < 1 || idx > total) throw new Error(`Chỉ số lát ngoài biên (${data.shard}) trong ${file}`);
+    if (!expectedTotal) expectedTotal = total;
+    else if (expectedTotal !== total) throw new Error(`Lệch tổng số lát (${total} != ${expectedTotal}) trong ${file}`);
+    if (seen.has(idx)) throw new Error(`Trùng lát ${idx}/${total} trong ${file}`);
+    seen.add(idx);
+    chromeVer ||= String(data.chrome ?? '');
+    maxMs = Math.max(maxMs, Number(data.ms ?? 0));
+    mergedRes.push(...(data.res ?? []));
+    mergedMore.push(...(data.more ?? []));
+  }
+  if (seen.size !== expectedTotal) throw new Error(`Thiếu lát: mới có ${seen.size}/${expectedTotal} lát`);
+  await reportMoc(mergedRes, mergedMore, chromeVer, maxMs);
+  process.exit(process.exitCode ?? 0);
+}
+
+const parseShard = raw => {
+  if (!raw) return null;
+  const m = /^(\d+)\/(\d+)$/.exec(raw.trim());
+  if (!m) throw new RangeError(`Tham số --shard không hợp lệ: ${raw}`);
+  const index = Number(m[1]), total = Number(m[2]);
+  if (total < 1 || index < 1 || index > total) throw new RangeError(`Tham số --shard ngoài biên: ${raw}`);
+  return { index, total };
+};
+const shard = parseShard(shardArg);
+const { chromium } = createRequire(import.meta.url)('playwright');
 const { BLOCKS, common, drawn, few, odd } = await import(`${S}/recipe.mjs`), { readBlock } = await import(`${S}/kho.mjs`), { scan } = await import(`${WEB}/js/core/match.js`), { prepare } = await import(`${WEB}/js/core/score.js`);
 
-const [mode, arg] = process.argv.slice(2), { SO, SEED = '1', LA, IT, VE } = process.env, FIX = mode === 'fixtures', MOC = mode === 'moc', CAT = mode === 'cat', ONE = !FIX && arg !== undefined;
+const { SO, SEED = '1', LA, IT, VE } = process.env, FIX = mode === 'fixtures', MOC = mode === 'moc', CAT = mode === 'cat', ONE = !FIX && arg !== undefined;
 const seeds = SEED.split(',').map(Number), count = ONE ? 1 : +mode || (VE ? 104 : LA || IT ? 96 : 80), KHO = `${S}/anh`, KHAC = `${S}/khac`;
 const FIXTURES = ['1-1', '1-13', '1-24', '1-31', '1-44', '1-53', '1-59', '1-77', '5-37'].filter(k => !arg || k === arg || k === `1-${arg}`);
-const others = MOC ? (await readdir(KHAC)).map(f => ({ key: f.replace('.webp', ''), file: f, other: true })) : [];
-const jobs = MOC ? [...JSON.parse(await readFile(`${KHO}/de.json`, 'utf8')), ...others].filter(d => !arg || d.key === arg) : FIX ? FIXTURES.map(k => k.split('-').map(Number)) : seeds.flatMap(s => ONE ? [[s, +arg]] : [...Array(count).keys()].map(id => [s, id]));
+const others = MOC ? (await readdir(KHAC)).sort().map(f => ({ key: f.replace('.webp', ''), file: f, other: true })) : [];
+const allJobs = MOC ? [...JSON.parse(await readFile(`${KHO}/de.json`, 'utf8')), ...others].filter(d => !arg || d.key === arg) : FIX ? FIXTURES.map(k => k.split('-').map(Number)) : seeds.flatMap(s => ONE ? [[s, +arg]] : [...Array(count).keys()].map(id => [s, id]));
+const jobs = shard ? allJobs.filter((_, idx) => idx % shard.total === shard.index - 1) : allJobs;
 
 const OLD = SO && `/goc/js/${execFileSync('git', ['ls-tree', '--name-only', SO, 'web/js/core/reader.js'], { cwd: ROOT }).length ? 'core/' : ''}reader.js`; // bản cũ hơn để bộ đọc ngay trong web/js
 const shots = new Map(), mime = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp' };
@@ -92,7 +155,7 @@ const res = [], old = [], de = [], lost = [], more = [], t0 = Date.now(); let ch
 async function one(p, c) {
   const readers = ['/web/js/core/reader.js', ...SO ? [OLD] : []];
   if (c.other) { const [o, was = o] = await p.evaluate(a => window.read(...a), [`/khac/${c.file}`, 1, 0, false, readers]); more.push({ kind: 'ảnh không phải chart nến', key: c.key, ok: !!o.error, was: !!was.error }); return; }
-  const { url, K, T } = await sheet(p, c), found = r => r.rank === 0, cuts = MOC ? parts(c, T, K) : [];
+  const { url, K, T } = await sheet(p, c), cuts = MOC ? parts(c, T, K) : [];
   const [o, was = o] = await p.evaluate(a => window.read(...a), [url, c.scale ?? 1, c.q ?? 0, CAT ? 'tệp' : FIX || ONE, readers, cuts.map(x => x.box)]);
   cuts.forEach(({ T: some, box }, i) => {
     const now = whole(c, T, some, K, o.parts[i]);
@@ -111,10 +174,11 @@ async function one(p, c) {
   }
   if (CAT) { const file = `${c.key}.${c.q ? 'jpg' : 'webp'}`; await writeFile(`${KHO}/${file}`, pic()); de.push({ key: c.key, file, tag: c.tag, f: c.f, i: c.i, K, truth }); }
 }
+const tabs = Math.min(6, Math.max(4, availableParallelism()));
 // Vẽ ở độ nét nào thì mở hẳn một trình duyệt ở độ nét ấy. Chỉ đặt deviceScaleFactor cho trang thì thư viện chart vẫn tưởng màn hình có độ nét 1, vẽ xong bị phóng to: ảnh nhoè, không giống ảnh chụp màn hình thật.
 for (const [dpr, list] of Map.groupBy(MOC ? jobs : jobs.map(j => (LA ? odd : IT ? few : VE ? drawn : common)(blocks, ...j)), c => c.dpr ?? 1)) {
   const br = await chromium.launch({ args: [`--force-device-scale-factor=${dpr}`] }); chrome = br.version(); let at = 0;
-  await Promise.all([1, 2, 3, 4].slice(0, list.length).map(async () => {
+  await Promise.all(Array.from({ length: Math.min(tabs, list.length) }, async () => {
     const p = await (await br.newContext({ deviceScaleFactor: dpr, viewport: { width: 1700, height: 900 } })).newPage(); p.on('pageerror', e => console.log('lỗi trong trang:', e.message));
     await p.goto(`http://127.0.0.1:${srv.address().port}/page.html`); await p.waitForFunction('window.ready');
     await p.mouse.move(1699, 899); // chuột ảo vốn đứng ở góc trên bên trái, nên ảnh nào của Lightweight Charts cũng có đường ngắm nằm trên nến đầu
@@ -124,12 +188,17 @@ for (const [dpr, list] of Map.groupBy(MOC ? jobs : jobs.map(j => (LA ? odd : IT 
 }
 srv.close(); if (lost.length) console.log(`bỏ ${lost.length} ảnh vì đề không có lời giải: ${lost.join(' ')}`);
 
-const kind = ({ key }) => key.startsWith('la') ? 'đọc ảnh kiểu lạ' : key.startsWith('it') ? 'đọc ảnh ít nến' : key.startsWith('ve') ? 'đọc ảnh có hình kẻ' : 'đọc ảnh', good = r => r.hit >= .95 && Math.abs(r.extra) <= 1, found = r => r.rank === 0;
-const tally = a => ({ 'số ảnh': a.length, 'tìm lại đúng ở hạng 1': a.filter(found).length, 'đọc đúng từ 95% số nến': a.filter(good).length }), got = tally(res);
+const got = tally(res);
 const place = r => r.err ? 'không đọc được' : `${Math.round(r.hit * 100)}% nến đúng, hạng ${r.rank < 0 ? 'ngoài 5' : r.rank + 1}`;
-const byKey = (a, b) => a.key.localeCompare(b.key, 'vi', { numeric: true });
 if (CAT) { const kept = JSON.parse(await readFile(`${KHO}/de.json`, 'utf8')).filter(d => !de.some(q => kind(q) === kind(d))); await writeFile(`${KHO}/de.json`, `[\n${[...kept, ...de].sort(byKey).map(d => JSON.stringify(d)).join(',\n')}\n]\n`); }
-if (SO) {
+if (shard && MOC && !ONE) {
+  const payload = { shard: `${shard.index}/${shard.total}`, chrome, ms: Date.now() - t0, res, more };
+  if (outJsonArg) {
+    await mkdir(path.dirname(path.resolve(outJsonArg)), { recursive: true });
+    await writeFile(outJsonArg, JSON.stringify(payload));
+  }
+  console.log(`lát ${shard.index}/${shard.total} đạt: ${res.length} ảnh, ${more.length} vùng (${((Date.now() - t0) / 1000).toFixed(0)} giây)`);
+} else if (SO) {
   const was = tally(old), prev = new Map(old.map(r => [r.key, r])), rows = { 'TÌM SAI ĐI': [], 'đọc kém đi': [], 'tìm được thêm': [], 'đọc tốt lên': [] };
   for (const r of res.sort(byKey)) {
     const o = prev.get(r.key), d = r.hit - o.hit;
@@ -142,17 +211,7 @@ if (SO) {
   for (const [k, a] of Object.entries(rows)) console.log(`${k}: ${a.length}${a.length ? '\n' : ''}${a.join('\n')}`);
   for (const [name, a] of Map.groupBy(more, r => r.kind)) { const list = f => a.filter(f).map(r => r.key).sort().join('  ') || '—'; console.log(`${name}: đạt ${a.filter(r => r.was).length} -> ${a.filter(r => r.ok).length} trong ${a.length}. Hỏng đi: ${list(r => r.was && !r.ok)}. Đạt thêm: ${list(r => !r.was && r.ok)}`); }
 } else if (MOC && !ONE) {
-  const marks = JSON.parse(await readFile(`${ROOT}/tests/moc.json`, 'utf8')), better = [], worse = [];
-  console.log(`tìm lại đúng đoạn gốc: ${res.filter(found).length}/${res.length} ảnh`);
-  const all = [...[...Map.groupBy(res.sort(byKey), kind)].map(([name, a]) => [name, tally(a)]), ...[...Map.groupBy(more, r => r.kind)].map(([name, a]) => [name, { 'đo bao nhiêu': a.length, 'đạt': a.filter(r => r.ok).length }])];
-  for (const [name, marked] of all) for (const [k, v] of Object.entries(marked)) {
-    const base = marks[name]?.[k]; console.log(`${name}, ${k}: ${v} (mốc ${base})`);
-    if (v > base) better.push(`${name}, ${k}`); else if (!(v >= base)) worse.push(`${name}, ${k}`);
-  }
-  if (better.length) console.log(`TỐT HƠN MỐC. Hãy ghi số mới vào tests/moc.json và README để lần sau không ai làm kém đi: ${better.join('; ')}`);
-  if (worse.length) { console.log(`KÉM HƠN MỐC: ${worse.join('; ')}. Ảnh nào kém đi: SO=HEAD node tests/bench/run.mjs moc`); process.exitCode = 1; }
-  for (const [name, a] of Map.groupBy(more.filter(r => !r.ok).sort(byKey), r => r.kind)) console.log(`${name}, chưa đạt: ${a.map(r => r.key).join('  ')}`);
-  console.log(`Chromium ${chrome}, ${((Date.now() - t0) / 1000).toFixed(0)} giây. Không tìm ra: ${res.sort(byKey).filter(r => !found(r)).map(r => r.key).join(' ')}. Đọc chưa đủ 95%: ${res.filter(r => !good(r)).map(r => r.key).join(' ')}`);
+  await reportMoc(res, more, chrome, Date.now() - t0);
 } else if (!ONE && !FIX) {
   console.log(`${Object.entries(got).map(e => e.join(': ')).join(', ')}; ${((Date.now() - t0) / 1000).toFixed(0)} giây. Những ảnh chưa đúng:`);
   for (const r of res.sort(byKey)) if (!good(r) || !found(r)) console.log(`  ${r.key}: ${place(r)}  (${r.tag})${r.err ? '' : ` đọc ${r.got} nến, lệch ${r.px.toFixed(1)} px, sai: ${r.bad.join(' ')}`}`);

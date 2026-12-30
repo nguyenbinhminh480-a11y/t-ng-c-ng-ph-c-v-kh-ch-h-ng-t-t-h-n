@@ -135,7 +135,7 @@ Khoanh vùng cũng được đo, vì không có nến mà vẫn ra nến thì t�
 | Thử gì | Đạt |
 |---|---|
 | Khoanh sát 3 đến 40 nến trên mỗi ảnh: mọi nến nguyên vẹn trong vùng đều đúng cả bốn giá | 454/536 |
-| Khoanh nhầm vào trục giá hay dòng chữ phía trên nến: báo lỗi, không bịa nến | 533/536 |
+| Khoanh nhầm vào trục giá hay dòng chữ phía trên nến: báo lỗi, không bịa nến | 534/536 |
 | Đưa ảnh không phải chart nến (sổ lệnh, bảng giá, lịch lãi lỗ, bản đồ nhiệt, tin nhắn…): báo lỗi, không bịa nến | 31/31 |
 
 Chưa đo trên ảnh chụp màn hình thật của người dùng; kết quả ở đó có thể kém hơn.

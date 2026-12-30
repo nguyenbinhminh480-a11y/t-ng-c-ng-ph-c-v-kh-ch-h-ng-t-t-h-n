@@ -1,7 +1,8 @@
 // Thử toàn bộ thao tác trong trình duyệt thật, khổ máy tính và điện thoại.   node tests/e2e.cjs [thư mục ảnh chụp] [lọc theo tên] [chromium | firefox | webkit]
 const { AsyncLocalStorage } = require('node:async_hooks');
 const { devices, ...engines } = require('playwright'), assert = require('assert/strict'), fs = require('fs'), os = require('os'), path = require('path'), zlib = require('zlib'), { WEB, WHO, Host, publish, publishDist, enter, ran, close } = require('../site.cjs');
-const FX = path.resolve(__dirname, '../fixtures'), OUT = process.argv[2], ENGINE = process.argv[4] || 'chromium';
+const POS_ARGS = process.argv.slice(2).filter(a => !a.startsWith('--'));
+const FX = path.resolve(__dirname, '../fixtures'), OUT = POS_ARGS[0] || '', ENGINE = POS_ARGS[2] || 'chromium';
 const TRACE_DIR = path.resolve(__dirname, '../..', 'test-results'), TRACE_FORCE = process.env.E2E_TRACE === '1', TRACE_OFF = process.env.E2E_TRACE === '0', activeTraces = new AsyncLocalStorage();
 const traceSlug = s => s.replaceAll(/[đĐ]/g, 'd').normalize('NFD').replaceAll(/[\u0300-\u036f]/g, '').replaceAll(/[^a-zA-Z0-9_-]+/g, '-').replaceAll(/^-|-$/g, '').slice(0, 64) || 'case';
 const state = { home: null }; // máy chủ chung của các kịch bản: trang đã đóng dấu như lúc đăng thật

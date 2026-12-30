@@ -8,7 +8,20 @@ const photoEditorTests = require('./e2e/photo-editor.cjs');
 const authLiveSwTests = require('./e2e/auth-live-sw.cjs');
 const tabsDistA11yTests = require('./e2e/tabs-dist-a11y.cjs');
 
-const only = process.argv[3];
+const posArgs = process.argv.slice(2).filter(a => !a.startsWith('--'));
+const shardFlag = process.argv.slice(2).find(a => a.startsWith('--shard='))?.slice(8) ?? process.env.E2E_SHARD ?? '';
+const parseShard = raw => {
+  if (!raw) return null;
+  const m = /^(\d+)\/(\d+)$/.exec(raw.trim());
+  if (!m) throw new RangeError(`Tham số --shard không hợp lệ: ${raw}`);
+  const index = Number(m[1]), total = Number(m[2]);
+  if (!Number.isSafeInteger(index) || !Number.isSafeInteger(total) || total < 1 || index < 1 || index > total) {
+    throw new RangeError(`Tham số --shard ngoài biên: ${raw}`);
+  }
+  return { index, total };
+};
+const shard = parseShard(shardFlag);
+const only = posArgs[1];
 // Hợp đồng kiểm chứng bản đóng gói dist/ qua publishDist() nằm trong tests/e2e/tabs-dist-a11y.cjs.
 const tests = {
   ...photoEditorTests,
@@ -20,7 +33,8 @@ const tests = {
 (async () => {
   state.home = await new Host(await publish()).open();
   const br = await engines[ENGINE].launch();
-  const queue = Object.entries(tests).filter(([n]) => !only || n.includes(only));
+  const matched = Object.entries(tests).filter(([n]) => !only || n.includes(only));
+  const queue = shard ? matched.filter((_, idx) => idx % shard.total === shard.index - 1) : matched;
   const total = queue.length;
   let bad = 0;
   const runCase = async (name, f, trace) => {
