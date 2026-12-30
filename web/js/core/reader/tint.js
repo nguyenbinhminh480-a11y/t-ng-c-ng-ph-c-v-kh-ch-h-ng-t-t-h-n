@@ -18,7 +18,7 @@ function gapsOf({ w }, cs, pitch) {
 }
 
 /** Màu a, tính từ nền, lệch khỏi mọi màu pha giữa nền và những mực nến này bao nhiêu. @param {RgbTuple} a @param {readonly RgbTuple[]} inks */
-const odd = (a, inks) => Math.min(...inks.map(u => { const s = Math.max(0, Math.min(1, dot(a, u) / len2(u))); return len2([a[0] - s * u[0], a[1] - s * u[1], a[2] - s * u[2]]); }));
+const odd = (a, inks) => Math.min(...inks.map(u => { const d2 = len2(u), s = d2 ? Math.max(0, Math.min(1, dot(a, u) / d2)) : 0; return len2([a[0] - s * u[0], a[1] - s * u[1], a[2] - s * u[2]]); }));
 
 /** Màu những mảng phủ lên khe, mảng rộng trước. @param {ReaderView} v @param {readonly LocalCandle[]} cs @param {GapGrid} grid @param {ReadChartResult['colors']} colors @returns {Shade[]} */
 function shadesOf({ w, h, d }, cs, { from, last, gaps, cells }, { bg, up, down }) {
