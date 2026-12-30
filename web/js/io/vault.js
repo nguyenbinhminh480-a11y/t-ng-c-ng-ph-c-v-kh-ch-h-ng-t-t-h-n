@@ -19,7 +19,7 @@ export async function verifyAndUnlock(username, password, opts = {}) {
     throw new UserError('Trình duyệt cần kết nối an toàn HTTPS hoặc localhost để xác thực và mã hoá dữ liệu.');
   }
   const iterations = opts.iterations ?? AUTH_ITERATIONS;
-  const saltHex = opts.saltHex ?? AUTH_SALT_HEX;
+  const saltHex = (opts.saltHex ?? AUTH_SALT_HEX).trim().toLowerCase();
   const expected = hexToBytes(opts.verifierHex ?? AUTH_VERIFIER_HEX);
   if (!expected || !hexToBytes(saltHex)) throw new UserError('Cấu hình xác thực tài khoản không hợp lệ.');
 
