@@ -14,7 +14,7 @@ const PROTECTED_TARGETS = [
   '.agent/rules/',
 ];
 
-const SHELL_MUTATORS_RE = /\b(?:sed\s+-i|perl\s+-[a-z]*i|tee\b|cp\b|mv\b|rm\b|truncate\b|dd\b|node\s+-e|python3?\s+-c)|(?:^|[^&])>>?\s*\S/;
+const SHELL_MUTATORS_RE = /\b(?:sed\s+-i|perl\s+-[a-z]*i|tee\b|cp\b|mv\b|rm\b|truncate\b|dd\b|node\b[^\n;|&]*\s(?:-[ep]|--(?:eval|print))\b|python3?\b[^\n;|&]*\s-c\b)|(?:^|[^&])>>?\s*\S/;
 const TMP_PATH_RE = /(?:^|[\s"'=:(])\/tmp(?:\/|$|[\s"':;)])/;
 const GIT_NO_VERIFY_RE = /\bgit\s+commit\b[^\n]*(?:--no-verify\b|(?:\s|^)-n(?:\s|$))/;
 const GIT_FORCE_PUSH_RE = /\bgit\s+push\b[^\n]*(?:--force\b|(?:\s|^)-f(?:\s|$))/;

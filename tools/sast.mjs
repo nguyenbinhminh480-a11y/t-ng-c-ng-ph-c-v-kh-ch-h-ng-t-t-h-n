@@ -360,7 +360,7 @@ export function scanJsSecurity(code, opts = {}) {
         violations.push(`Phát hiện chuỗi javascript: bị cấm`);
       }
       if (checkHosts) {
-        for (const m of val.matchAll(/https?:\/\/([\w.-]+)/g)) {
+        for (const m of val.matchAll(/https?:\/\/([\w.-]+)/gi)) {
           const host = m[1];
           if (host && !allowedHosts.has(host)) {
             violations.push(`Phát hiện địa chỉ ngoài danh sách trắng: ${m[0]}`);
@@ -646,7 +646,7 @@ export function scanAiTextSafety(rel, text, opts = {}) {
   }
 
   // 4. URL ngoài danh sách trắng của dự án
-  for (const m of text.matchAll(/https?:\/\/([\w.-]+)/g)) {
+  for (const m of text.matchAll(/https?:\/\/([\w.-]+)/gi)) {
     const host = m[1];
     if (host && !allowedHosts.has(host)) {
       violations.push(`${rel}: chứa URL ngoài danh sách trắng (${m[0]})`);
