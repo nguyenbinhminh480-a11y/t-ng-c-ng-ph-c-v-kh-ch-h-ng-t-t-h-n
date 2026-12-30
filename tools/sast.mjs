@@ -62,7 +62,7 @@ function decodeJsEscapes(raw) {
         const close = raw.indexOf('}', i + 2);
         if (close > i + 2) {
           const cp = Number.parseInt(raw.slice(i + 2, close), 16);
-          if (Number.isFinite(cp) && cp <= 0x10ffff) out += String.fromCodePoint(cp);
+          if (Number.isFinite(cp) && cp >= 0 && cp <= 0x10ffff) out += String.fromCodePoint(cp);
           i = close;
         }
       } else if (i + 4 < raw.length) {
@@ -360,8 +360,8 @@ export function scanJsSecurity(code, opts = {}) {
         violations.push(`Phát hiện chuỗi javascript: bị cấm`);
       }
       if (checkHosts) {
-        for (const m of val.matchAll(/https?:\/\/([\w.-]+)/gi)) {
-          const host = m[1];
+        for (const m of val.matchAll(/https?:\/\/(?:[^\s/?#'"`<>\\]*@)?([\w.-]+)/gi)) {
+          const host = m[1]?.toLowerCase();
           if (host && !allowedHosts.has(host)) {
             violations.push(`Phát hiện địa chỉ ngoài danh sách trắng: ${m[0]}`);
           }
@@ -527,7 +527,7 @@ export function parseHtmlAssets(html) {
     for (const { name, value } of attrs) {
       if (name === 'src') hasSrc = true;
       if (/^on[a-z]+$/.test(name) && !inlineHandler) inlineHandler = name;
-      if (/^\s*javascript:/i.test(value.replaceAll(/[\t\n\r]+/g, ''))) hasJavascriptUrl = true;
+      const urlHead = value.replaceAll(/[\t\n\r]+/g, ''); let k = 0; while (k < urlHead.length && urlHead.charCodeAt(k) <= 0x20) k++; if (/^javascript:/i.test(urlHead.slice(k))) hasJavascriptUrl = true;
       if ((name === 'src' || name === 'href') && value && !/^\s*(?:data:|#|javascript:)/i.test(value.replaceAll(/[\t\n\r]+/g, ''))) {
         refs.push(value);
       }
@@ -646,8 +646,8 @@ export function scanAiTextSafety(rel, text, opts = {}) {
   }
 
   // 4. URL ngoài danh sách trắng của dự án
-  for (const m of text.matchAll(/https?:\/\/([\w.-]+)/gi)) {
-    const host = m[1];
+  for (const m of text.matchAll(/https?:\/\/(?:[^\s/?#'"`<>\\]*@)?([\w.-]+)/gi)) {
+    const host = m[1]?.toLowerCase();
     if (host && !allowedHosts.has(host)) {
       violations.push(`${rel}: chứa URL ngoài danh sách trắng (${m[0]})`);
     }

@@ -18,7 +18,7 @@ class Shades {
   /** @returns {RgbTuple} */
   get middle() {
     /** @param {Uint32Array} t */
-    const of = t => { let v = 0; for (let n = /** @type {number} */ (t[0]); n <= this.n >> 1; n += /** @type {number} */ (t[v])) v++; return v; };
+    const of = t => { if (!this.n) return 0; let v = 0; for (let n = /** @type {number} */ (t[0]); n <= this.n >> 1 && v < 255;) n += /** @type {number} */ (t[++v]); return v; };
     return [of(this.#tally[0]), of(this.#tally[1]), of(this.#tally[2])];
   }
 }
