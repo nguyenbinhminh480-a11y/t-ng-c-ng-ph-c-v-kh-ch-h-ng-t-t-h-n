@@ -557,6 +557,66 @@ test('biên FFI nhân Rust chuẩn hoá fine vô cực/NaN, khoá FftSize tại 
   }
 });
 
+test('within(sign=0) với room[i] < 0 nhảy sang nhóm 3 không được văng WASM RuntimeError OOB', async () => {
+  const { FLAG, HEAD, SLOTS, STEP, GRADES, LOW, PAIR, decode, spread, checksum } = await import('../web/js/core/codec.js');
+  const live = 524_288; // MAX_DECODE_CANDLES: đủ lớn để làm tràn cuối bộ nhớ tuyến tính WASM nếu rNeedBytes thiếu nhóm 3
+  const ops = [], bits = [];
+  const sym = (f, s) => ops.push([f[s], f.slice(0, s).reduce((a, b) => a + b, 0)]);
+  const putBits = (k, v) => bits.push([k, v]);
+  const putNum = v => { const k = v ? 32 - Math.clz32(v) : 0; putBits(5, k); putBits(k, v); };
+  const writeTable = (vals, old) => {
+    sym(FLAG, 1); putBits(8, vals.length);
+    for (let s = 0; s < vals.length; s++) {
+      const d = vals[s] - ((old[s] ?? 0) || (s ? vals[s - 1] : 0));
+      sym(STEP, d < 0 ? -2 * d - 1 : 2 * d);
+    }
+    return spread(vals.map(v => GRADES[v]));
+  };
+  // Nhóm 0: range = 0 (0 bit). Nhóm 1: s = 2 -> d = 1, đẩy room[i] = 0 - 1 = -1 (1 bit). Nhóm 2: s = 0 (0 bit).
+  writeTable([1], []); for (let i = 1; i < 120; i++) sym(FLAG, 0);
+  writeTable([0, 0, 1], []); for (let i = 1; i < 120; i++) sym(FLAG, 0);
+  writeTable([1], []); for (let i = 1; i < 120; i++) sym(FLAG, 0);
+  // Nhóm 3: s = 0 (0 bit, trọng số nhỏ để min3 = 0) và s3 = 208 (25 bit, trọng số áp đảo, maxG < 2^31 - MOST).
+  const s3 = 208;
+  assert.equal(PAIR[1][s3], 25);
+  const g3Vals = Array(s3 + 1).fill(0);
+  g3Vals[0] = 1;
+  g3Vals[s3] = 44;
+  writeTable(g3Vals, []); for (let i = 1; i < 120; i++) sym(FLAG, 0);
+  for (let i = 0; i < 120; i++) sym(FLAG, 0); // Nhóm 4 rỗng
+  putNum(1); putNum(0); putBits(3, 0); putNum(100); // 1 step: at=0, u=0 (unit=1), close=100
+  putNum(1); putNum(live); // 1 run gồm live nến sống
+  let x = LOW; const ws = [0];
+  for (let i = ops.length - 1; i >= 0; i--) {
+    const [f, off] = ops[i];
+    if (x >= f * 2 ** 21) { ws.push(x & 65535); x >>>= 16; }
+    x = Math.floor(x / f) * SLOTS + (x % f) + off;
+  }
+  let hdrBits = 0; for (const [k] of bits) hdrBits += k;
+  const totalBits = hdrBits + live; // đủ cho min0+min1+min2+min3 = 1 bit/nến
+  const rArr = new Uint32Array((totalBits >> 5) + 2);
+  let bpos = 0;
+  for (const [k, v] of bits) {
+    const q = bpos >> 5, s = bpos & 31;
+    rArr[q] |= v << s;
+    if (s + k > 32) rArr[q + 1] |= v >>> (32 - s);
+    bpos += k;
+  }
+  const size = 4 * HEAD + 4 * rArr.length + 2 * ws.length;
+  const raw = new Uint8Array(size + (size % 4)), head = new Int32Array(raw.buffer);
+  head.set([live, 100, x, totalBits], 2);
+  head.set(rArr, HEAD);
+  new Uint16Array(raw.buffer, 4 * (HEAD + rArr.length), ws.length).set(ws.reverse());
+  head.set(checksum(head));
+  const words = check(raw);
+  assert.ok(words, 'checksum và header cơ bản phải hợp lệ');
+  assert.throws(() => decode(raw), /Tệp nến bị hỏng/, 'JS decode() phải báo lỗi tệp hỏng');
+  // Khởi tạo thực thể Kernel mới để rBuf nằm đúng sát cuối linear memory (không chịu hiệu ứng bộ nhớ đã nới trước đó).
+  const fresh = await make();
+  assert.throws(() => fresh.unpack(words), /Tệp nến bị hỏng/, 'WASM unpack() phải báo UserError "Tệp nến bị hỏng", không được văng RuntimeError OOB');
+});
+
+
 
 
 

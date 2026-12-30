@@ -128,7 +128,7 @@ export async function wipeLocalData() {
       const timer = setTimeout(() => resolve(undefined), 3000);
       try {
         const req = indexedDB.deleteDatabase('nen');
-        req.onsuccess = req.onerror = req.onblocked = () => { clearTimeout(timer); resolve(undefined); };
+        req.onsuccess = req.onerror = () => { clearTimeout(timer); resolve(undefined); };
       } catch { clearTimeout(timer); resolve(undefined); }
     }),
     typeof caches !== 'undefined' ? caches.delete('nen').catch(() => false) : Promise.resolve(false),

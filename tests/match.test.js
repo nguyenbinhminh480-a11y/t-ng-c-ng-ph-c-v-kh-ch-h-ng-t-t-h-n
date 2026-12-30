@@ -435,3 +435,49 @@ test('chặn trên bối cảnh luôn >= điểm thật và giữ tốc độ qu
   assert.deepEqual(got.map(h => [h.i, h.score.toFixed(9)]), truth.map(h => [h.i, h.score.toFixed(9)]));
   assert.ok(msCtx < Math.max(400, 5 * msPlain), `có bối cảnh mất ${msCtx.toFixed(1)} ms so với không bối cảnh ${msPlain.toFixed(1)} ms`);
 });
+
+test('scan() đa khối giữ đủ ứng viên hoà điểm ở mép khối để khớp tuyệt đối với oracle.js', () => {
+  // Tạo dãy 120 nến có mẫu 3 nến khớp điểm tuyệt đối 1.0 tại i=18, 19, 20 và 80; chia 2 khối ngay ranh giới 19.
+  const full = { n: 120, px: new Int32Array(120 * 4), idle: new Uint8Array(120) };
+  for (let i = 0; i < 120; i++) {
+    const base = 100_000 - i * 100;
+    full.px.set([base, base + 50, base - 150, base - 100], 4 * i);
+  }
+  const linear = [
+    [1000, 1300, 900, 1200],
+    [1200, 1500, 1100, 1400],
+    [1400, 1700, 1300, 1600],
+    [1600, 1900, 1500, 1800],
+    [1800, 2100, 1700, 2000],
+  ];
+  for (let k = 0; k < linear.length; k++) full.px.set(linear[k], 4 * (18 + k));
+  for (let k = 0; k < 3; k++) full.px.set(linear[k], 4 * (80 + k));
+
+  const sample = cut(full, 18, 3), q = prepare(sample), keep = 2;
+  const truth = best(allScores(sample, full), 3, keep, 0);
+  assert.deepEqual(truth.map(h => h.i), [18, 20]);
+
+  const split = 19, overlap = 2;
+  const b0 = { n: split + overlap, px: full.px.slice(0, 4 * (split + overlap)), idle: full.idle.slice(0, split + overlap) };
+  const b1 = { n: full.n - split, px: full.px.slice(4 * split), idle: full.idle.slice(split) };
+
+  for (const [label, prepareBlock] of [
+    ['JS', b => b],
+    ['WASM', b => wasm.hold(b)],
+  ]) {
+    const e0 = [], e1 = [];
+    const h0 = scan(q, prepareBlock(b0), split, keep, 0, e0, 0, 2).map(h => ({ store: 'BTC', tf: '1m', ...h }));
+    const h1 = scan(q, prepareBlock(b1), b1.n, keep, 0, e1, 0, 1).map(h => ({ store: 'BTC', tf: '1m', i: split + h.i, score: h.score }));
+    const all = [
+      ...h0, ...e0.map(h => ({ store: 'BTC', tf: '1m', ...h })),
+      ...h1, ...e1.map(h => ({ store: 'BTC', tf: '1m', i: split + h.i, score: h.score })),
+    ];
+    const got = merge(all, 3, keep);
+    assert.deepEqual(
+      got.map(h => [h.i, h.score.toFixed(9)]),
+      truth.map(h => [h.i, h.score.toFixed(9)]),
+      `${label}: ghép đa khối phải giữ ứng viên hoà điểm mép khối i=20 khớp oracle.js`,
+    );
+  }
+});
+

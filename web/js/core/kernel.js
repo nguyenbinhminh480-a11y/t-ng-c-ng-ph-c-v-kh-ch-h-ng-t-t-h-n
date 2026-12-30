@@ -166,7 +166,7 @@ class Kernel {
     }
     const maxR = maxOf(T, map, 0, 1, ONE[0], ONE[1], 0, 0);
     const maxD1 = maxOf(T, map, 1, 2, SIGN[0], SIGN[1], 1, 1);
-    const maxD2 = maxOf(T, map, 2, 3, PAIR[0], PAIR[1], 1, 0);
+    const maxD2 = maxOf(T, map, 2, 4, PAIR[0], PAIR[1], 1, 0);
     const maxG = maxOf(T, map, 3, 5, PAIR[0], PAIR[1], 1, 0);
     if (maxR > SAFE_SPAN || maxD1 > SAFE_SPAN || maxD2 > SAFE_SPAN) return this.hold(unpack(words));
     const maxSpan = Math.max(maxR, 2 * maxD1) + maxD2;
@@ -181,7 +181,7 @@ class Kernel {
     const [min2, max2] = bitSpan(T, map, 2, 3, PAIR[1]);
     const [min3, max3] = bitSpan(T, map, 3, 5, PAIR[1]);
     if (live * (min0 + min1 + min2 + min3) > bits - rStart) throw new UserError('Tệp nến bị hỏng');
-    const rNeedBytes = Math.max(R.byteLength, Math.floor((rStart + live * (max0 + max1 + max2 + max3)) / 8) + 8);
+    const rNeedBytes = Math.max(R.byteLength, Math.floor((rStart + live * (max0 + max1 + Math.max(max2, max3) + max3)) / 8) + 8);
     const wRem = W.length - wStart, wNeed = Math.max(wRem, 4 * live + 1);
     // Chặn tệp giả đặt live cực lớn với R nhỏ ép bộ nhớ WASM phình hàng chục MB chỉ để đệm.
     if (rNeedBytes > 16 * 1024 * 1024 && rNeedBytes > 8 * R.byteLength) return this.hold(unpack(words));

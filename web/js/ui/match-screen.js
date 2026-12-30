@@ -148,7 +148,7 @@ export class MatchScreen {
     const saved = this.#prefs.get('live', v => v !== null && typeof v === 'object', /** @type {{ asset?: unknown, tf?: unknown, len?: unknown }} */ ({}));
     const live = new LiveSample(stores, feedOf, saved, (pick, moved) => {
       if (this.locked || this.live !== live) return;
-      this.#prefs.set('live', pick); clear(); this.finder.forget(); this.draw();
+      this.#prefs.set('live', pick); if (this.mode !== 'live') return; clear(); this.finder.forget(); this.draw();
       if (moved) this.onFollow();
       clearTimeout(this.#calmTimer);
       this.#calmTimer = setTimeout(() => { this.#calmTimer = undefined; if (!this.locked && this.source) this.finder.auto(); }, SETTLE_MS);

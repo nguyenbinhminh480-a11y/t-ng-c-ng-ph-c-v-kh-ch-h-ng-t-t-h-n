@@ -259,8 +259,8 @@ async function once(stopped, list, pool, sample, onProgress, signal, { before, k
     ]);
   };
 
-  await Promise.race([stopped, Promise.all(roots.map(runJob))]);
-  await Promise.race([stopped, Promise.all(loose.map(seam => sew(seam)))]);
+  await Promise.race([stopped, Promise.all(roots.map(runJob)).then(() => Promise.all(loose.map(seam => sew(seam))))])
+    .catch(e => { graph.abort(); pairs.abort(); if (!signal?.aborted) pool.stop('scan'); throw e; });
 
   watch?.lap('quét');
   shelf?.tell();

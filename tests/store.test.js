@@ -1595,4 +1595,34 @@ test('Store.load(): khi hết chỗ (kept=full) phải truyền [url] sang Shelf
   }
 });
 
+test('search() gặp lỗi không phải STALE phải dừng ngay worker pool ("scan") và không để tác vụ nền chạy tiếp', async () => {
+  const rows = candles(1200, 6e6), s = await visit(rows, 1200);
+  const sample = flat(rows, 10, 20);
+  /** @type {string[]} */
+  const stoppedOps = [];
+  /** @type {Array<(v: unknown) => void>} */
+  const pendingResolvers = [];
+  let runCalls = 0;
+  const fakePool = {
+    /** @param {string} op @param {() => unknown[]} inputs */
+    run(op, inputs) {
+      runCalls++;
+      inputs();
+      if (runCalls === 1) return Promise.reject(new Error('mất kết nối khối đầu'));
+      return new Promise(resolve => { pendingResolvers.push(resolve); });
+    },
+    /** @param {string} [op] */
+    stop(op) { stoppedOps.push(op ?? ''); },
+  };
+  await assert.rejects(
+    () => search([{ store: s, tf: '1h' }], fakePool, sample, () => {}, null),
+    /mất kết nối khối đầu/,
+  );
+  assert.ok(runCalls >= 2, 'lượt tìm phải có ít nhất 2 khối gốc chạy song song');
+  assert.deepEqual(stoppedOps, ['scan'], 'lỗi không phải STALE vẫn phải gọi pool.stop("scan") để dừng toàn bộ worker nền');
+  // Giải phóng promise treo của mock để test sạch.
+  for (const r of pendingResolvers) r({ hits: [], rise: [], cuts: [], folds: {}, spent: [0, 0, 0, 0], kept: 'hit' });
+});
+
+
 

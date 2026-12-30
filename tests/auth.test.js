@@ -245,6 +245,9 @@ test('AuthService chống dò mật khẩu, tự khoá khi không thao tác và 
   }
 });
 
+/** @type {Array<{ onmessage: ((ev: { data: unknown }) => void) | null, posted: unknown[] }>} */
+const sharedTabChannels = [];
+
 test('đồng bộ đa tab AuthService: nhận sự kiện wipe kể cả khi tab đang khoá hoặc đang xác thực dở, và huỷ signIn đang chạy khi tab khác khoá', async () => {
   const prevBc = globalThis.BroadcastChannel;
   const prevStorage = globalThis.localStorage;
@@ -255,13 +258,15 @@ test('đồng bộ đa tab AuthService: nhận sự kiện wipe kể cả khi ta
   globalThis.addEventListener = () => {};
   globalThis.document = /** @type {Document} */ (/** @type {unknown} */ ({ hidden: false, addEventListener() {} }));
 
-  /** @type {Array<{ onmessage: ((ev: { data: unknown }) => void) | null }>} */
-  const channels = [];
+  const channels = sharedTabChannels;
   class FakeBroadcastChannel {
     /** @type {((ev: { data: unknown }) => void) | null} */
     onmessage = null;
+    /** @type {unknown[]} */
+    posted = [];
     constructor() { channels.push(this); }
-    postMessage() {}
+    /** @param {unknown} data */
+    postMessage(data) { this.posted.push(data); }
   }
   globalThis.BroadcastChannel = /** @type {typeof BroadcastChannel} */ (/** @type {unknown} */ (FakeBroadcastChannel));
 
@@ -2337,3 +2342,112 @@ test('wipeLocalData xoá sạch thư mục khối nến OPFS nen-blocks và ch�
     else delete globalThis.navigator;
   }
 });
+
+test('AuthService.touch() và đồng bộ ACTIVE_TOPIC không được hồi sinh phiên đã quá hạn tự khoá nhàn rỗi', async () => {
+  const prevBc = globalThis.BroadcastChannel;
+  const prevStorage = globalThis.localStorage;
+  const prevDoc = globalThis.document;
+  const prevAdd = globalThis.addEventListener;
+  class FakeBroadcastChannel {
+    /** @type {((ev: { data: unknown }) => void) | null} */
+    onmessage = null;
+    /** @type {unknown[]} */
+    posted = [];
+    constructor() { sharedTabChannels.push(this); }
+    /** @param {unknown} data */
+    postMessage(data) { this.posted.push(data); }
+  }
+  const store = makeStorage();
+  globalThis.BroadcastChannel = /** @type {typeof BroadcastChannel} */ (/** @type {unknown} */ (FakeBroadcastChannel));
+  globalThis.localStorage = /** @type {Storage} */ (/** @type {unknown} */ (store));
+  globalThis.addEventListener = () => {};
+  globalThis.document = /** @type {Document} */ (/** @type {unknown} */ ({ hidden: false, addEventListener() {}, removeEventListener() {} }));
+  const fakeKey = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+
+  let nowA = 10_000_000;
+  /** @type {AuthLockReason[]} */ const lockedA = [];
+  const authA = new AuthService({
+    listen: true,
+    idleMs: 60_000,
+    now: () => nowA,
+    mono: () => nowA,
+    onLock: reason => lockedA.push(reason),
+    verify: async () => ({ ok: true, key: fakeKey }),
+  });
+  const ch = sharedTabChannels[0];
+  assert.ok(ch, 'phải có kênh BroadcastChannel dùng chung để kiểm chứng đa tab');
+  const activeCount = () => ch.posted.filter(m => typeof m === 'object' && m !== null && /** @type {{ topic?: unknown }} */ (m).topic === 'khoa-hoat-dong').length;
+
+  try {
+    const before = activeCount();
+    assert.equal((await authA.signIn(DEMO_USER, DEMO_PASS)).ok, true);
+    // Chưa quá hạn: touch() gia hạn bình thường và phát tín hiệu hoạt động.
+    nowA += 30_000;
+    authA.touch();
+    assert.equal(authA.signedIn, true);
+    assert.equal(activeCount(), before + 1);
+
+    // Máy ngủ 65 giây (vượt idleMs=60s) rồi chạm chuột ngay trước khi setInterval kịp chạy -> phải khoá ngay, không phát gia hạn.
+    nowA += 65_000;
+    authA.touch();
+    assert.equal(authA.signedIn, false, 'touch() sau khi đã quá hạn nhàn rỗi phải tự khoá phiên ngay lập tức');
+    assert.deepEqual(lockedA, ['idle']);
+    assert.equal(activeCount(), before + 1, 'touch() trên phiên đã quá hạn không được phát gia hạn cho tab khác');
+
+    // Đăng nhập lại rồi thử nhận ACTIVE_TOPIC đến muộn sau khi tab này đã quá hạn nhàn rỗi -> phải khoá, không được gia hạn.
+    assert.equal((await authA.signIn(DEMO_USER, DEMO_PASS)).ok, true);
+    nowA += 65_000;
+    ch.onmessage?.({ data: { topic: 'khoa-hoat-dong', body: nowA - 1000 } });
+    assert.equal(authA.signedIn, false, 'ACTIVE_TOPIC đến sau khi phiên đã quá hạn nhàn rỗi phải khoá thay vì hồi sinh phiên');
+    assert.deepEqual(lockedA, ['idle', 'idle']);
+  } finally {
+    authA.destroy();
+    prefs.lock();
+    globalThis.BroadcastChannel = prevBc;
+    globalThis.localStorage = prevStorage;
+    globalThis.document = prevDoc;
+    if (prevAdd === undefined) delete globalThis.addEventListener; else globalThis.addEventListener = prevAdd;
+  }
+});
+
+test('wipeLocalData đợi deleteDatabase hoàn tất sau onblocked thay vì kết thúc sớm khi tab khác chưa đóng DB', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const prevIdb = globalThis.indexedDB;
+  /** @type {{ onsuccess: (() => void) | null, onerror: (() => void) | null, onblocked: (() => void) | null } | null} */
+  let currentReq = null;
+  globalThis.indexedDB = /** @type {IDBFactory} */ (/** @type {unknown} */ ({
+    deleteDatabase() {
+      currentReq = { onsuccess: null, onerror: null, onblocked: null };
+      return currentReq;
+    },
+  }));
+
+  try {
+    // 1. Khi tab khác đang giữ DB nên bắn onblocked trước rồi đóng xong mới bắn onsuccess -> wipeLocalData phải chờ tới onsuccess.
+    let settled = false;
+    const p1 = wipeLocalData().then(() => { settled = true; });
+    while (!currentReq) await new Promise(ok => setImmediate(ok));
+    currentReq.onblocked?.();
+    await new Promise(ok => setImmediate(ok));
+    assert.equal(settled, false, 'wipeLocalData không được kết thúc sớm ngay khi nhận onblocked');
+    currentReq.onsuccess?.();
+    await p1;
+    assert.equal(settled, true);
+
+    // 2. Nếu tab khác treo hẳn không bao giờ đóng -> vẫn thoát an toàn sau hạn 3000ms.
+    currentReq = null;
+    settled = false;
+    const p2 = wipeLocalData().then(() => { settled = true; });
+    while (!currentReq) await new Promise(ok => setImmediate(ok));
+    currentReq.onblocked?.();
+    await new Promise(ok => setImmediate(ok));
+    assert.equal(settled, false);
+    t.mock.timers.tick(3000);
+    await p2;
+    assert.equal(settled, true);
+  } finally {
+    globalThis.indexedDB = prevIdb;
+  }
+});
+
+

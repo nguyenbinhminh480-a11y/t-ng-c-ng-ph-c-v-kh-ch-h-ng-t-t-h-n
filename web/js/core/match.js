@@ -273,7 +273,7 @@ export function scan(q, block, starts, keep = 40, floor = 0, edges, begin = 0, o
   const push = hit => {
     if (!top.push(hit)) return;
     const worst = top.peek();
-    if (top.full && worst) cut = Math.max(floor, worst.score);
+    if (top.full && worst) cut = Math.max(floor, worst.score - Number.EPSILON * Math.max(1, Math.abs(worst.score)));
   };
 
   /** Tính cả phần điểm mất vì lệch tín hiệu bối cảnh vào chặn trên. Tốn như nhau với mẫu dài hay ngắn, còn điểm thật của mẫu dài thì rất tốn: nhờ xét

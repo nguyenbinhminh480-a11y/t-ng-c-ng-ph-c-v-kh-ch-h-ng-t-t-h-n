@@ -1380,4 +1380,86 @@ test('style.css: ở chế độ AI Biểu đồ, thông báo 0 đoạn giống 
   assert.ok(guardedRules.length >= 2, 'phải giữ luật ẩn .found khi cả #hits lẫn #empty-hits đều trống');
 });
 
+test('MatchScreen: LiveSample.#grow() hoàn tất nền sau khi chuyển sang chế độ ảnh không được xoá kết quả hay huỷ tìm kiếm ảnh', async t => {
+  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout'] });
+  const stubEl = () => ({
+    hidden: false, disabled: false, value: '', textContent: '', style: {}, clientWidth: 0, clientHeight: 0,
+    checked: true, dataset: {},
+    classList: { toggle() {}, add() {}, remove() {} },
+    addEventListener() {}, removeEventListener() {},
+    setAttribute() {}, getAttribute: () => null, removeAttribute() {},
+    replaceChildren() {}, append() {}, querySelector: () => null, querySelectorAll: () => [],
+  });
+  const els = new Proxy({}, { get: (o, id) => o[id] ??= stubEl() });
+  els['lv-chart'].parentElement = stubEl();
+  const prevDoc = globalThis.document;
+  const prevRO = globalThis.ResizeObserver;
+  const prevAdd = globalThis.addEventListener;
+  const prevWin = globalThis.window;
+  const prevDpr = globalThis.devicePixelRatio;
+  globalThis.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
+  globalThis.addEventListener = () => {};
+  globalThis.devicePixelRatio = 1;
+  globalThis.document = {
+    activeElement: null, hidden: false,
+    getElementById: id => els[id],
+    createElement: () => stubEl(),
+    addEventListener() {}, removeEventListener() {},
+  };
+  globalThis.window = globalThis;
+  try {
+    const { MatchScreen } = await import('../web/js/ui/match-screen.js');
+    /** @type {((v: boolean) => void) | null} */
+    let finishGrow = null;
+    const mkRow = i => ({ t: 1_700_000_000_000 + i * 300_000, px: [100, 110, 90, 105] });
+    const feed = {
+      rows: Array.from({ length: 20 }, (_, i) => mkRow(i)),
+      form: null, live: true, stale: false, dated: null, left: 60_000, latest: mkRow(19), storedErr: null,
+      ensure() { return new Promise(ok => { finishGrow = ok; }); },
+      stored: async () => {},
+    };
+    const fakeStore = {
+      asset: 'BTC', digits: 2, tf: { '5m': { start: 1_700_000_000_000, step: 300_000, count: 1000, end: 1_700_300_000_000 } },
+      slot: (_tf, ts) => Math.floor((ts - 1_700_000_000_000) / 300_000),
+      count: () => 1000, left: () => 0, bytes: () => 0, shelf: null,
+    };
+    const screen = new MatchScreen({
+      pool: {}, reader: {}, demo: async () => null, free: () => 5e6, onFollow() {},
+      prefs: { get: (_, __, d) => d, set() {} },
+      loadPhoto: async () => ({
+        PhotoSample: class {
+          blank = false; filled = true; ready = true; err = null; summary = '20 nến';
+          show() {}
+          clear() {}
+          quit() { return false; }
+          take() { return null; }
+        },
+      }),
+    });
+    screen.open({ BTC: fakeStore }, () => feed, {});
+    assert.ok(finishGrow, 'LiveSample phải tự kích hoạt feed.ensure() nền khi 20 < len(40)');
+
+    // Người dùng chuyển sang chế độ AI Biểu đồ (photo) trước khi feed.ensure() hoàn tất.
+    screen.use('photo');
+    assert.equal(screen.mode, 'photo');
+    let forgot = 0;
+    const origForget = screen.finder.forget.bind(screen.finder);
+    screen.finder.forget = () => { forgot++; origForget(); };
+
+    // Nền tải thêm nến cũ cho LiveSample hoàn tất -> không được đụng tới finder của chế độ photo.
+    feed.rows = Array.from({ length: 40 }, (_, i) => mkRow(i));
+    finishGrow(true);
+    await Promise.resolve();
+    await Promise.resolve();
+    assert.equal(forgot, 0, 'LiveSample.#grow() nền hoàn tất khi đang ở chế độ photo không được gọi finder.forget()');
+  } finally {
+    globalThis.document = prevDoc;
+    if (prevRO === undefined) delete globalThis.ResizeObserver; else globalThis.ResizeObserver = prevRO;
+    if (prevAdd === undefined) delete globalThis.addEventListener; else globalThis.addEventListener = prevAdd;
+    if (prevWin === undefined) delete globalThis.window; else globalThis.window = prevWin;
+    if (prevDpr === undefined) delete globalThis.devicePixelRatio; else globalThis.devicePixelRatio = prevDpr;
+  }
+});
+
+
 

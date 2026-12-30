@@ -59,6 +59,7 @@ export class AuthService {
       }));
       this.#scope.add(hear(FAIL_TOPIC, body => { const at = this.#now(); this.#memLock = mergeLockState(this.#memLock, parseLockState(body, at), at); }));
       this.#scope.add(hear(ACTIVE_TOPIC, body => {
+        this.#checkIdle();
         if (!this.#signedIn || typeof body !== 'number' || !Number.isFinite(body)) return;
         const at = this.#now(), monoAt = this.#mono();
         if (body > this.#lastActive && body <= at + IDLE_CHECK_MS) {
@@ -103,6 +104,7 @@ export class AuthService {
   }
 
   touch() {
+    this.#checkIdle();
     if (!this.#signedIn) return;
     const at = this.#now(), monoAt = this.#mono();
     this.#lastActive = at;
