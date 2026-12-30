@@ -32,5 +32,5 @@ Hiển thị giao diện, điều khiển tương tác và vẽ biểu đồ Can
 - Kiểm UI bằng ARIA Snapshot & Canvas trong RAM; cấm lưu ảnh vào kho. Tra `docs/bai-hoc/ui-a11y.md`.
 
 ## Kiểm định
-- `node tools/typecheck.mjs`
-- `node --test tests/ui.test.js tests/view.test.js tests/popover.test.js tests/style.test.js tests/scope.test.js`
+- `npm run fast`
+- `node --test tests/ui-controls.test.js tests/photo-open.test.js tests/view.test.js tests/popover.test.js tests/scope.test.js`

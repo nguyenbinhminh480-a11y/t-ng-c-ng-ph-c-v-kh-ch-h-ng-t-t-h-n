@@ -350,7 +350,7 @@
       }
     },
     {
-      "files": ["tests/e2e.cjs"],
+      "files": ["tests/e2e.cjs", "tests/e2e/**/*.cjs"],
       "globals": { "axe": "readonly", "trail": "readonly" },
       "rules": { "no-new-func": "off" }
     }

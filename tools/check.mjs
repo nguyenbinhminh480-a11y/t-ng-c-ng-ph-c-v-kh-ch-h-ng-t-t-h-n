@@ -29,20 +29,26 @@ const NOISE = /^\s*(?:✔|ok |\(node:\d+\) Experimental|\(Use `node --trace|ℹ 
 
 /** @param {number} ms */
 const secs = ms => `${(ms / 1000).toFixed(1).replace('.', ',')} giây`;
-/** @param {string} name @returns {Promise<boolean>} */
-function step(name) {
+/** @param {string} name @param {boolean} silent
+ * @returns {Promise<{ step: string, ok: boolean, ms: number, summary: string, output: string }>} */
+function step(name, silent) {
   const spec = STEPS[name];
-  if (!spec) return Promise.resolve(false);
+  if (!spec) return Promise.resolve({ step: name, ok: false, ms: 0, summary: 'không tồn tại', output: '' });
   const { what, run: [cmd, ...args], proof, need } = spec, t = Date.now();
   return new Promise(done => {
     let out = '';
     /** @param {number} code */
     const end = code => {
+      const ms = Date.now() - t;
       const seen = out.match(proof), why = code ? '' : !seen ? 'không thấy dấu hiệu là đã chạy thật' : SKIPPED.test(out) ? 'có bài bị bỏ qua' : '', ok = !code && !why;
-      console.log(`${ok ? 'đạt ' : 'HỎNG'} ${name.padEnd(6)} ${what}${ok && seen?.[1] ? `: ${seen[1]}` : ''}  (${secs(Date.now() - t)})${why ? ` ${why}` : ''}`);
-      const note = out.match(/^TỐT HƠN MỐC.*$/m);
-      if (!ok) console.log(`${out.split('\n').filter(l => !NOISE.test(l)).map(l => `    ${l}\n`).join('')}${need && MISSING.test(out) ? `    Thiếu công cụ? Cài bằng: ${need}\n` : ''}`); else if (note) console.log(`     ${note[0]}`);
-      done(ok);
+      const summary = `${what}${ok && seen?.[1] ? `: ${seen[1]}` : ''}${why ? ` (${why})` : ''}`;
+      const cleanOut = ok ? '' : `${out.split('\n').filter(l => !NOISE.test(l)).join('\n')}${need && MISSING.test(out) ? `\nThiếu công cụ? Cài bằng: ${need}` : ''}`.trim();
+      if (!silent) {
+        console.log(`${ok ? 'đạt ' : 'HỎNG'} ${name.padEnd(6)} ${what}${ok && seen?.[1] ? `: ${seen[1]}` : ''}  (${secs(ms)})${why ? ` ${why}` : ''}`);
+        const note = out.match(/^TỐT HƠN MỐC.*$/m);
+        if (!ok) console.log(`${out.split('\n').filter(l => !NOISE.test(l)).map(l => `    ${l}\n`).join('')}${need && MISSING.test(out) ? `    Thiếu công cụ? Cài bằng: ${need}\n` : ''}`); else if (note) console.log(`     ${note[0]}`);
+      }
+      done({ step: name, ok, ms, summary, output: cleanOut });
     };
     const p = spawn(cmd, args, { cwd: ROOT, env: { ...process.env, FORCE_COLOR: '0', NO_COLOR: '1' } });
     /** @param {string} d */
@@ -52,16 +58,29 @@ function step(name) {
   });
 }
 
-const names = process.argv.slice(2);
+const rawArgs = process.argv.slice(2);
+const asJson = rawArgs.includes('--json') || rawArgs.includes('--format=json');
+const names = rawArgs.filter(a => a !== '--json' && a !== '--format=json');
 const chosen = names.length ? names : Object.keys(STEPS);
 const odd = names.filter(n => !Object.hasOwn(STEPS, n));
 if (odd.length) {
-  console.error(`Không có bước ${odd.join(', ')}. Các bước: ${Object.keys(STEPS).join(', ')}`);
+  const msg = `Không có bước ${odd.join(', ')}. Các bước: ${Object.keys(STEPS).join(', ')}`;
+  if (asJson) console.log(JSON.stringify({ ok: false, error: msg }, null, 2));
+  else console.error(msg);
   process.exit(2);
 }
 const t0 = Date.now();
-const results = await Promise.all(chosen.filter(name => !STEPS[name]?.heavy).map(step));
-for (const heavyName of chosen.filter(name => STEPS[name]?.heavy)) results.push(await step(heavyName));
-const bad = results.filter(ok => !ok).length;
-console.log(bad ? `HỎNG ${bad}/${results.length} bước, sau ${secs(Date.now() - t0)}` : `ĐẠT cả ${results.length} bước trong ${secs(Date.now() - t0)}`);
+const results = await Promise.all(chosen.filter(name => !STEPS[name]?.heavy).map(name => step(name, asJson)));
+for (const heavyName of chosen.filter(name => STEPS[name]?.heavy)) results.push(await step(heavyName, asJson));
+const bad = results.filter(r => !r.ok).length;
+if (asJson) {
+  console.log(JSON.stringify({
+    ok: bad === 0,
+    failedCount: bad,
+    durationMs: Date.now() - t0,
+    steps: results,
+  }, null, 2));
+} else {
+  console.log(bad ? `HỎNG ${bad}/${results.length} bước, sau ${secs(Date.now() - t0)}` : `ĐẠT cả ${results.length} bước trong ${secs(Date.now() - t0)}`);
+}
 process.exitCode = bad ? 1 : 0;

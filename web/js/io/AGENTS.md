@@ -21,5 +21,5 @@ Mỗi tệp bọc đúng một API trình duyệt hoặc mạng để cách ly t
 - Tra `docs/bai-hoc/sync-binance.md` và `docs/bai-hoc/auth-crypto.md`.
 
 ## Kiểm định
-- `node tools/typecheck.mjs && node tools/check.mjs oxlint`
-- `node --test tests/binance.test.js tests/auth.test.js tests/store.test.js`
+- `npm run fast`
+- `node --test tests/binance.test.js tests/auth-vault.test.js tests/store-core.test.js`

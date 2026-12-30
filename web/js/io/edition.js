@@ -1,6 +1,6 @@
 // Bản của trang. Service worker (sw.js) giữ trọn một bản trên máy; ở đây là việc bật nó, hỏi xem có bản mới chưa, và đổi sang bản mới.
 // @scar SCAR-SW-04 | Đau: tab mở lần đầu giữ was=false và onWake bị hãm 1 giờ nên không báo Có bản mới | Bẫy: khoá tell() theo was và dùng chung ngưỡng EVERY cho onWake
-// @reflex Dùng (was || reg.active) cho tell(), tách ngưỡng WAKE=60s cho onWake và đợi next kích hoạt ở turn(next) | Canh: tests/ui.test.js
+// @reflex Dùng (was || reg.active) cho tell(), tách ngưỡng WAKE=60s cho onWake và đợi next kích hoạt ở turn(next) | Canh: tests/ui-edition.test.js
 // Chỉ có ở trang đã đóng dấu lúc đăng (tools/stamp.mjs). Chạy thử trong repo hay trên claude.ai thì mọi hàm ở đây không làm gì.
 import { late, pull } from './net.js';
 import { hidden, onWake } from './page.js';

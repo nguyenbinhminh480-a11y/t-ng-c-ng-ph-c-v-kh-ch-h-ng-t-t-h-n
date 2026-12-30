@@ -1,0 +1,239 @@
+"""Ghi/đọc khối .bin rANS, kiểm tương thích manifest.json, cập nhật tăng dần và commit nguyên tử."""
+from __future__ import annotations
+
+import json
+import os
+import pathlib
+import time
+from typing import TYPE_CHECKING, Any
+
+import codec
+import numpy as np
+from fetch import ASSETS, save
+
+from build_lib.sources import densify
+from build_lib.validate import GRID, MOST, _check_seam, slot, slot_time
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Mapping, Sequence
+
+    from numpy.typing import NDArray
+
+
+class _UnsetType:
+    """Sentinel đánh dấu tham số seam chưa được truyền tường minh."""
+
+
+_UNSET = _UnsetType()
+
+
+def write_series(
+    asset: str,
+    tf: str,
+    start: int,
+    ohlc: NDArray[np.int64],
+    idle: NDArray[np.bool_],
+    switch: int,
+    *,
+    out_dir: pathlib.Path,
+    block_size: int,
+    overlap: int,
+    stored_tfs: frozenset[str],
+    derived_from: Mapping[str, str],
+    switch_ms: int,
+    keep_blocks: int = 0,
+    old_blocks: Sequence[dict[str, Any]] = (),
+    seam: Sequence[int] | _UnsetType | None = _UNSET,
+    stage: pathlib.Path | None = None,
+    store_blocks: bool | None = None,
+) -> dict[str, Any]:
+    target = stage if stage is not None else out_dir
+    if store_blocks is None:
+        store_blocks = tf in stored_tfs
+    blocks: list[dict[str, Any]]
+    derived_entry: dict[str, str]
+    if store_blocks:
+        blocks = list(old_blocks[:keep_blocks])
+        for b in range(keep_blocks, -(-len(ohlc) // block_size)):
+            part = slice(b * block_size, b * block_size + block_size + overlap)
+            data = codec.encode(ohlc[part], idle[part])
+            name = f"{asset.lower()}/{tf.replace('1M', '1mo')}-{b:02d}.bin"
+            save(target / name, data)
+            blocks.append({"file": name, "bytes": len(data), "hash": codec.stamp(data)})
+        derived_entry = {}
+    else:
+        if tf not in derived_from:
+            raise ValueError(f"{asset} {tf}: khung không có khung nền dẫn xuất")
+        if len(ohlc) == 0 or (ohlc < 1).any() or (ohlc > MOST).any():
+            raise ValueError(f"{asset} {tf}: giá OHLC ngoài khoảng hợp lệ [1, {MOST}]")
+        blocks = []
+        derived_entry = {"derivedFrom": derived_from[tf]}
+    first = int(slot(tf, start, start))
+    seam_entry: dict[str, list[int]]
+    if isinstance(seam, _UnsetType):
+        seam_entry = {"seam": ohlc[switch - 1].tolist()} if switch and slot_time(tf, first + switch, start) != switch_ms else {}
+    elif seam is None:
+        seam_entry = {}
+    else:
+        seam_entry = {"seam": _check_seam(list(seam), f"{asset} {tf}")}
+    return {
+        "start": start, "step": GRID[tf][0], "count": len(ohlc), "binanceFrom": switch,
+        "end": slot_time(tf, first + len(ohlc), start), "close": int(ohlc[-1, 3]), "idle": int(idle.sum()),
+        **seam_entry, **derived_entry, "blocks": blocks,
+    }
+
+
+def read_blocks(
+    blocks: Sequence[dict[str, Any]],
+    *,
+    out_dir: pathlib.Path,
+    block_size: int,
+) -> tuple[NDArray[np.int64], NDArray[np.bool_]]:
+    """Các khối liên tiếp -> (ohlc, idle), đã bỏ phần chồng."""
+    parts = [codec.decode((out_dir / b["file"]).read_bytes()) for b in blocks]
+    ohlc = np.concatenate([p[0][:block_size] for p in parts])
+    idle = np.concatenate([p[1][:block_size] for p in parts]).astype(bool, copy=False)
+    return ohlc, idle
+
+
+def load_manifest_file(
+    target: pathlib.Path,
+    *,
+    check_compat: bool,
+    fmt: int,
+    block_size: int,
+    overlap: int,
+) -> dict[str, Any]:
+    manifest = json.loads(target.read_text())
+    if not isinstance(manifest, dict) or not isinstance(manifest.get("assets"), dict):
+        raise ValueError("manifest.json sai cấu trúc gốc hoặc thiếu assets")
+    if check_compat:
+        for key, want in (("format", fmt), ("block", block_size), ("overlap", overlap)):
+            got = manifest.get(key)
+            if isinstance(got, bool) or got != want:
+                raise ValueError(f"manifest.json có {key}={got!r}, không khớp {want}")
+    return manifest
+
+
+def update_series(
+    asset: str,
+    tf: str,
+    meta: dict[str, Any],
+    until: float | None,
+    manifest: dict[str, Any] | None,
+    stage: pathlib.Path | None,
+    *,
+    fmt: int,
+    block_size: int,
+    overlap: int,
+    derived_from_map: Mapping[str, str],
+    switch_ms: int,
+    api_fn: Callable[..., tuple[NDArray[np.int64], NDArray[np.int64], NDArray[np.bool_]]],
+    read_fn: Callable[[Sequence[dict[str, Any]]], tuple[NDArray[np.int64], NDArray[np.bool_]]],
+    write_fn: Callable[..., dict[str, Any]],
+) -> tuple[str, str, dict[str, Any], str]:
+    if manifest is not None:
+        for key, want in (("format", fmt), ("block", block_size), ("overlap", overlap)):
+            got = manifest.get(key)
+            if isinstance(got, bool) or got != want:
+                raise ValueError(f"manifest có {key}={got!r}, không khớp {want}")
+    at = meta["start"]
+    first = int(slot(tf, at, at))
+    switch = meta["binanceFrom"]
+    expect_seam = bool(switch and slot_time(tf, first + switch, at) != switch_ms)
+    has_seam = "seam" in meta
+    kept_seam = meta.get("seam")
+    if expect_seam:
+        if not has_seam or kept_seam is None:
+            raise ValueError(f"{asset} {tf}: thiếu metadata seam tại {switch}")
+        kept_seam = _check_seam(kept_seam, f"{asset} {tf}")
+    elif has_seam:
+        raise ValueError(f"{asset} {tf}: có metadata seam không mong đợi")
+    derived_from = meta.get("derivedFrom")
+    if derived_from is not None:
+        if derived_from != derived_from_map.get(tf) or meta.get("blocks"):
+            raise ValueError(f"{asset} {tf}: metadata derivedFrom không hợp lệ ({derived_from!r})")
+        t, px, quiet = api_fn(asset, tf, meta["end"], until=until)
+        if len(t):
+            prev = int(slot(tf, meta["end"], at)) - 1
+            anchor = np.full((1, 4), meta["close"], np.int64)
+            o2, i2, _ = densify(np.r_[prev, slot(tf, t, at)], np.concatenate([anchor, px]), np.r_[False, quiet])
+            new_count = meta["count"] + len(o2) - 1
+            new_close = int(o2[-1, 3])
+            new_idle = meta["idle"] + int(i2[1:].sum())
+        else:
+            new_count = meta["count"]
+            new_close = meta["close"]
+            new_idle = meta["idle"]
+        seam_entry = {"seam": kept_seam} if kept_seam is not None else {}
+        new: dict[str, Any] = {
+            "start": at, "step": GRID[tf][0], "count": new_count, "binanceFrom": switch,
+            "end": slot_time(tf, first + new_count, at), "close": new_close, "idle": new_idle,
+            **seam_entry, "derivedFrom": derived_from, "blocks": [],
+        }
+        return asset, tf, new, f"{asset} {tf}: +{len(t)} nến (gộp từ {derived_from})"
+    if not meta.get("blocks"):
+        raise ValueError(f"{asset} {tf}: danh sách blocks rỗng trên khung lưu vật lý")
+    last = max(0, len(meta["blocks"]) - 2)
+    ohlc, idle = read_fn(meta["blocks"][last:])
+    t, px, quiet = api_fn(asset, tf, meta["end"], until=until)
+    added_idle = 0
+    if len(t):
+        prev = int(slot(tf, meta["end"], at)) - 1
+        o2, i2, _ = densify(np.r_[prev, slot(tf, t, at)], np.concatenate([ohlc[-1:], px]), np.r_[idle[-1:], quiet])
+        ohlc, idle = np.concatenate([ohlc, o2[1:]]), np.r_[idle, i2[1:]]
+        added_idle = int(i2[1:].sum())
+    pad = last * block_size
+    full = np.zeros((pad + len(ohlc), 4), np.int64)
+    full[pad:] = ohlc
+    flags = np.r_[np.zeros(pad, bool), idle]
+    new = write_fn(asset, tf, at, full, flags, switch, last, meta["blocks"], seam=kept_seam, stage=stage, store_blocks=True)
+    new["idle"] = meta["idle"] + added_idle
+    return asset, tf, new, f"{asset} {tf}: +{len(t)} nến"
+
+
+def commit_staged(
+    stage_dir: pathlib.Path,
+    manifest_path: str | os.PathLike[str],
+    updates: Sequence[tuple[str, str, dict[str, Any]]],
+    old: dict[str, Any],
+    *,
+    fmt: int,
+    block_size: int,
+    overlap: int,
+    save_fn: Callable[[Any, bytes], Any] = save,
+) -> dict[str, Any]:
+    """Đẩy các tệp .bin từ stage_dir sang thư mục đích rồi thay manifest.json sau cùng; lỗi thì hoàn nguyên."""
+    target_root = pathlib.Path(manifest_path).parent
+    backup_dir = stage_dir / ".backup"
+    replaced: list[tuple[pathlib.Path, pathlib.Path]] = []
+    created: list[pathlib.Path] = []
+    try:
+        for a, tf, meta in updates:
+            for b in meta["blocks"]:
+                src = stage_dir / b["file"]
+                if not src.exists():
+                    continue
+                dst = target_root / b["file"]
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                if dst.exists():
+                    bak = backup_dir / b["file"]
+                    bak.parent.mkdir(parents=True, exist_ok=True)
+                    os.link(dst, bak)
+                    replaced.append((bak, dst))
+                else:
+                    created.append(dst)
+                src.replace(dst)
+            old.setdefault(a, {"tf": {}})["tf"][tf] = meta
+        out = {"format": fmt, "block": block_size, "overlap": overlap, "built": int(time.time() * 1000), "assets": {
+            a: {"digits": ASSETS[a], "tf": {tf: old[a]["tf"][tf] for tf in GRID if tf in old[a]["tf"]}} for a in ASSETS if a in old}}
+        save_fn(manifest_path, json.dumps(out, separators=(",", ":")).encode())
+    except BaseException:
+        for bak, dst in reversed(replaced):
+            if bak.exists():
+                bak.replace(dst)
+        for dst in reversed(created):
+            dst.unlink(missing_ok=True)
+        raise
+    else:
+        return out

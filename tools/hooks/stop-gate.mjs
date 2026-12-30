@@ -34,6 +34,10 @@ export function evaluateStopGate(input, opts = {}) {
       label: 'sync-agents --check',
       run: () => runStep(process.execPath, ['tools/sync-agents.mjs', '--check'], rootDir),
     },
+    {
+      label: 'arch-guard',
+      run: () => runStep(process.execPath, ['tools/arch-guard.mjs'], rootDir),
+    },
     ...(existsSync(OXLINT_BIN)
       ? [{
           label: 'oxlint',

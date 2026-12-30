@@ -28,5 +28,5 @@ paths:
 - Tra `docs/bai-hoc/sync-binance.md`, `docs/bai-hoc/worker-sw.md`, `docs/bai-hoc/auth-crypto.md`.
 
 ## Kiểm định
-- `node tools/typecheck.mjs && node tools/check.mjs oxlint`
-- `node --test tests/store.test.js tests/live.test.js tests/pool.test.js tests/auth.test.js tests/scope.test.js`
+- `npm run fast`
+- `node --test tests/store-core.test.js tests/live.test.js tests/pool.test.js tests/auth-lock.test.js tests/scope.test.js`

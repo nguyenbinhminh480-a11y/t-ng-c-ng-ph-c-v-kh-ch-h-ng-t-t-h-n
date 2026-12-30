@@ -8,6 +8,8 @@ const PROTECTED_TARGETS = [
   'tests/rules.test.js',
   'tests/toolchain.test.js',
   'tests/oracle.js',
+  'tools/arch-baseline.json',
+  'tools/arch-guard.mjs',
   'package-lock.json',
   '.claude/rules/',
   '.cursor/rules/',

@@ -19,14 +19,14 @@ Kịch bản Node.js (`.mjs`), Python (`.py`) và nhân C/Rust WASM (`tools/kern
 ## Bất biến bắt buộc
 - `build-web.mjs`: xuất tất định, SAST đầu ra, bơm `AUTH_SALT_HEX`/`AUTH_VERIFIER_HEX` (hex chặt), canh `tests/moc.json`.
 - `sync-agents.mjs`: 1 nguồn từ 7 `AGENTS.md`, có `--check`, cấm chú thích HTML.
-- `hooks/`: 4 lõi (`gates`, `image-guard`, `bash-guard`, `file-check`), 8 cổng + chặn ảnh/MCP, `< 200 ms`.
-- `kernel/scan.c`: `-std=gnu17 -Wall -Wextra -Werror`, đạt `kernel/build.mjs --audit`.
-- `kernel/rust/`: Edition 2024, 0 crate/Relaxed SIMD; cổng v4 `rust_agent_gate.py`/`justfile` (Self-Discover 1-Shot, skill `bao-tri-rust-2024`).
+- `hooks/`: lõi (`gates`, `arch-guard`, `arch-map`, `image-guard`, `bash-guard`, `file-check`), 10 cổng (Ratchet LOC `<= 400`, Named Exports, Anti-Tampering, Scope Guard), `< 200 ms`.
+- `kernel/scan.c`: `-std=gnu17 -Wall -Wextra -Werror`, đạt `tools/kernel/build.mjs --audit`.
+- `kernel/rust/`: Edition 2024, 0 crate/Relaxed SIMD; cổng `tools/kernel/rust_agent_gate.py`/`justfile` (skill `bao-tri-rust-2024`).
 
 ## Bẫy hay gặp
 - `stamp.mjs` phải loại trừ `AGENTS.md` và `.map` khỏi `FILES`.
-- Không ghi nguyên văn chuỗi đường tắt bị cấm trong `tools/hooks/*.mjs`.
-- Tra `docs/bai-hoc/ci-toolchain.md`.
+- Không ghi nguyên văn chuỗi đường tắt bị cấm trong `tools/hooks/`.
+- Tra `docs/bai-hoc/ci-toolchain.md` và `docs/adr/ADR-005-ai-native-mechanical-gates.md`.
 
 ## Kiểm định
-- `node tools/typecheck.mjs && node tools/sync-agents.mjs --check && node tools/check.mjs oxlint bundle`
+- `npm run fast && node tools/check.mjs bundle`

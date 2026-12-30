@@ -1,10 +1,10 @@
 // Quy tắc xác thực và gói mã hoá thuần hàm.
 // @scar SCAR-AUTH-02 | Đau: lộ tài khoản/mật khẩu thật trong mã nguồn | Bẫy: hardcode bản thật
-// @reflex Giữ cặp giả lập ở đây, bơm bí mật qua biến môi trường lúc build | Canh: tests/auth.test.js
+// @reflex Giữ cặp giả lập ở đây, bơm bí mật qua biến môi trường lúc build | Canh: tests/auth-vault.test.js
 // @scar SCAR-AUTH-03 | Đau: giảm vòng PBKDF2 hoặc bỏ HKDF làm yếu khoá | Bẫy: hạ iterations
-// @reflex Giữ 600_000 vòng PBKDF2 + HKDF + so khớp hằng thời gian | Canh: tests/auth.test.js
+// @reflex Giữ 600_000 vòng PBKDF2 + HKDF + so khớp hằng thời gian | Canh: tests/auth-vault.test.js
 // @scar SCAR-AUTH-04 | Đau: sai phiên bản gói v1: làm kẹt giải mã | Bẫy: bỏ kiểm IV/tag 16B
-// @reflex Kiểm chặt tiền tố v1:, IV 12B và thẻ AES-GCM >=16B | Canh: tests/auth.test.js
+// @reflex Kiểm chặt tiền tố v1:, IV 12B và thẻ AES-GCM >=16B | Canh: tests/auth-vault.test.js
 export const AUTH_ITERATIONS = 600_000;
 // Cặp giả lập cố định cho chạy cục bộ và kiểm thử; bản sản xuất được bơm từ biến môi trường qua tools/build-web.mjs.
 export const AUTH_SALT_HEX = '7a3f9c2e1b84d056a2c7e419f08b35d2';

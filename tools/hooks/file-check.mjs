@@ -92,6 +92,15 @@ export function checkEditedFile(filePath, opts = {}) {
     return { ok: errors.length === 0, rel, errors, notes };
   }
 
+  if (rel.startsWith('types/') && rel.endsWith('.d.ts')) {
+    const tc = runTool(process.execPath, ['tools/typecheck.mjs'], rootDir);
+    if (!tc.ok) {
+      const lines = tc.output.split('\n').filter(Boolean);
+      errors.push(`[typecheck ${rel}]\n${lines.slice(0, 25).join('\n')}`);
+    }
+    return { ok: errors.length === 0, rel, errors, notes };
+  }
+
   if (/\.(?:[cm]?js)$/.test(rel) && !rel.startsWith('web/vendor/') && !rel.startsWith('tests/bench/vendor/')) {
     if (existsSync(OXLINT_BIN)) {
       const lint = runTool(OXLINT_BIN, ['-c', '.oxlintrc.json', '--deny-warnings', '--report-unused-disable-directives-severity=error', rel], rootDir);

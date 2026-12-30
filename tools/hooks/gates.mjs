@@ -1,74 +1,45 @@
-// Lõi cổng kiểm duyệt dùng chung cho Claude Code, Cursor và Git pre-commit (< 200 ms, đồng bộ).
-// Canh 8 cổng bất biến + khoá tệp sinh tự động + trích xuất thẻ @scar cho 13 tệp trọng yếu.
+// Lõi cổng kiểm duyệt dùng chung cho Claude Code, Cursor, Antigravity và Git pre-commit (< 200 ms, đồng bộ).
+// Canh 10 cổng bất biến (gồm Ratchet LOC, Named Exports, Anti-Tampering, Scope Guard) + khoá tệp sinh tự động + thẻ @scar.
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
+import {
+  checkArchBaselineRegression,
+  checkNamedExports,
+  checkScopeContract,
+  checkSingleFileLoc,
+  checkTestTampering,
+  loadArchBaseline,
+} from '../arch-guard.mjs';
 import { checkImagePathPolicy } from './image-guard.mjs';
 
 export const ROOT = path.resolve(import.meta.dirname, '../..');
 
 export const CRITICAL_SCAR_FILES = new Set([
-  'web/js/core/codec.js',
-  'web/js/core/kernel.js',
-  'web/js/core/score.js',
-  'web/js/core/match.js',
-  'web/js/core/reader.js',
-  'web/js/core/auth.js',
-  'web/js/service/store.js',
-  'web/js/service/live.js',
-  'web/js/service/pool.js',
-  'web/js/io/prefs.js',
-  'web/sw.js',
-  'tools/build-web.mjs',
-  'tests/auth.test.js',
+  'web/js/core/codec.js', 'web/js/core/kernel.js', 'web/js/core/score.js', 'web/js/core/match.js',
+  'web/js/core/reader.js', 'web/js/core/auth.js', 'web/js/service/store.js', 'web/js/service/live.js',
+  'web/js/service/pool.js', 'web/js/io/prefs.js', 'web/sw.js', 'tools/build-web.mjs', 'tests/auth-vault.test.js',
 ]);
 
 export const INVARIANT_GUARD_FILES = new Set([
-  'tests/rules.test.js',
-  'tests/toolchain.test.js',
-  'tests/oracle.js',
+  'tests/rules.test.js', 'tests/toolchain.test.js', 'tests/oracle.js',
+  'tests/contracts.test.js', 'tools/arch-guard.mjs', 'tools/arch-baseline.json',
+]);
+
+const AUTH_TEST_RE = /^tests\/auth(?:-[\w-]+)?\.test\.js$/;
+const GUARDED_ASSERT_TESTS = new Set([
+  'tests/tls.test.js', 'tests/contracts.test.js', 'tests/rules.test.js',
+  'tests/toolchain.test.js', 'tests/hooks.test.js', 'tests/arch-guard.test.js',
 ]);
 
 export const ROOT_ALLOWLIST = new Set([
-  '.agent',
-  '.agents',
-  '.claude',
-  '.codex',
-  '.cursor',
-  '.env.example',
-  '.git',
-  '.github',
-  '.githooks',
-  '.gitignore',
-  '.oxlintrc.json',
-  'AGENTS.md',
-  'ARCHITECTURE.md',
-  'CLAUDE.md',
-  'GEMINI.md',
-  'README.md',
-  'dist',
-  'docs',
-  'node_modules',
-  'package-lock.json',
-  'package.json',
-  'ruff.toml',
-  'tests',
-  'tools',
-  'tsconfig.base.json',
-  'tsconfig.core.json',
-  'tsconfig.io.json',
-  'tsconfig.json',
-  'tsconfig.service.json',
-  'tsconfig.tools.json',
-  'tsconfig.worker.json',
-  'types',
-  'web',
+  '.agent', '.agents', '.claude', '.codex', '.cursor', '.env.example', '.git', '.github', '.githooks', '.gitignore', '.oxlintrc.json',
+  'AGENTS.md', 'ARCHITECTURE.md', 'CLAUDE.md', 'GEMINI.md', 'README.md', 'dist', 'docs', 'node_modules',
+  'package-lock.json', 'package.json', 'ruff.toml', 'tests', 'tools',
+  'tsconfig.base.json', 'tsconfig.core.json', 'tsconfig.io.json', 'tsconfig.json', 'tsconfig.service.json', 'tsconfig.tools.json', 'tsconfig.worker.json',
+  'types', 'web',
 ]);
 
-const GENERATED_FILES = new Set([
-  'CLAUDE.md',
-  'GEMINI.md',
-  '.agent/workflows/kiem-dinh.md',
-]);
+const GENERATED_FILES = new Set(['CLAUDE.md', 'GEMINI.md', '.agent/workflows/kiem-dinh.md']);
 
 // Ghép động mẫu từ khoá cấm để bản thân tệp canh không chứa chuỗi đường tắt nguyên văn.
 const BYPASS_ALL_RE = new RegExp(
@@ -252,28 +223,29 @@ function checkServiceWorker(content) {
   return errors;
 }
 
-/** Cổng 7: kiểm tính toàn vẹn bài kiểm bảo mật trong tests/auth.test.js.
- * @param {string} content @param {string | null} diskContent @param {boolean} allowRelax @returns {string[]} */
-function checkAuthTest(content, diskContent, allowRelax) {
-  /** @type {string[]} */
-  const errors = [];
+/** Cổng 7: kiểm tính toàn vẹn bài kiểm bảo mật & chống gian lận (.skip/.only/giảm assert).
+ * @param {string} rel @param {string} content @param {string | null} diskContent @param {boolean} allowRelax @returns {string[]} */
+function checkTestIntegrity(rel, content, diskContent, allowRelax) {
+  const errors = [...checkTestTampering(rel, content)];
   const JS_COMMENT_STR_RE = /'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|`(?:\\[^]|[^\\`])*`|\/\*[^]*?\*\/|\/\/.*$/gm;
-  const stripped = content.replaceAll(JS_COMMENT_STR_RE, m => (m[0] === '/' ? '' : m));
-  // Cấm gọi .includes() lên biến ciphertext/packed/sealed/enc/raw (SCAR-AUTH-01)
-  if (/\b(?:raw|cipher|ciphertext|ct|blob|sealed|packed|encrypted|vaultRaw|storedVal|rawCipher)\w*\??\.includes\s*\(/i.test(stripped)) {
-    errors.push('Cổng 7 (tests/auth.test.js): cấm dùng .includes() trên bản mã AES-GCM (SCAR-AUTH-01); hãy giải mã vòng tròn.');
+  if (AUTH_TEST_RE.test(rel)) {
+    const stripped = content.replaceAll(JS_COMMENT_STR_RE, m => (m[0] === '/' ? '' : m));
+    // Cấm gọi .includes() lên biến ciphertext/packed/sealed/enc/raw (SCAR-AUTH-01)
+    if (/\b(?:raw|cipher|ciphertext|ct|blob|sealed|packed|encrypted|vaultRaw|storedVal|rawCipher)\w*\??\.includes\s*\(/i.test(stripped)) {
+      errors.push(`Cổng 7 (${rel}): cấm dùng .includes() trên bản mã AES-GCM (SCAR-AUTH-01); hãy giải mã vòng tròn.`);
+    }
   }
-  if (!allowRelax && diskContent !== null) {
+  if (!allowRelax && diskContent !== null && (AUTH_TEST_RE.test(rel) || GUARDED_ASSERT_TESTS.has(rel))) {
     const prevAsserts = (diskContent.replaceAll(JS_COMMENT_STR_RE, '').match(/\bassert\.[A-Za-z_]\w*\s*\(/g) ?? []).length;
     const nextAsserts = (content.replaceAll(JS_COMMENT_STR_RE, '').match(/\bassert\.[A-Za-z_]\w*\s*\(/g) ?? []).length;
     if (nextAsserts < prevAsserts) {
-      errors.push(`Cổng 7 (tests/auth.test.js): cấm xoá/làm yếu assert.* (${prevAsserts} -> ${nextAsserts}).`);
+      errors.push(`Cổng 7 (${rel}): cấm xoá/làm yếu assert.* (${prevAsserts} -> ${nextAsserts}).`);
     }
   }
   return errors;
 }
 
-/** Chạy toàn bộ 7 cổng bất biến trên một thao tác sửa tệp.
+/** Chạy toàn bộ 9 cổng bất biến trên một thao tác sửa tệp.
  * @param {{
  *   filePath: string,
  *   content: string,
@@ -283,6 +255,8 @@ function checkAuthTest(content, diskContent, allowRelax) {
  *   allowInvariantCoedit?: boolean,
  *   allowGeneratedSync?: boolean,
  *   allowTestRelax?: boolean,
+ *   skipLocCheck?: boolean,
+ *   scopeFiles?: string,
  * }} opts
  * @returns {{ ok: boolean, rel: string, violations: string[], scarContext: string }} */
 export function checkFileEdit(opts) {
@@ -332,9 +306,12 @@ export function checkFileEdit(opts) {
     }
   }
 
-  // Cổng 3: chốt tests/moc.json chỉ được tốt lên
+  // Cổng 3: chốt tests/moc.json và tools/arch-baseline.json chỉ được tốt lên
   if (rel === 'tests/moc.json') {
     violations.push(...checkMocRegression(content, diskContent));
+  }
+  if (rel === 'tools/arch-baseline.json') {
+    violations.push(...checkArchBaselineRegression(content, diskContent));
   }
 
   // Cổng 4: chặn sửa đồng thời mã sản xuất và tệp canh bất biến nếu chưa xác nhận
@@ -344,11 +321,11 @@ export function checkFileEdit(opts) {
     let hasProd = false;
     let hasGuard = false;
     for (const f of allTouched) {
-      if (f.startsWith('web/') || f.startsWith('tools/')) hasProd = true;
+      if ((f.startsWith('web/') || f.startsWith('tools/')) && !INVARIANT_GUARD_FILES.has(f)) hasProd = true;
       if (INVARIANT_GUARD_FILES.has(f)) hasGuard = true;
     }
     if (hasProd && hasGuard) {
-      violations.push('Cổng 4: cấm sửa đồng thời mã sản xuất (web/, tools/) và tệp canh bất biến (rules.test.js/toolchain.test.js/oracle.js) khi chưa đặt ALLOW_INVARIANT_COEDIT=1.');
+      violations.push('Cổng 4: cấm sửa đồng thời mã sản xuất (web/, tools/) và tệp canh bất biến khi chưa đặt ALLOW_INVARIANT_COEDIT=1.');
     }
   }
 
@@ -374,16 +351,33 @@ export function checkFileEdit(opts) {
     violations.push(`Cổng 6 (${rel}): tệp sinh tự động từ AGENTS.md — hãy sửa AGENTS.md rồi chạy node tools/sync-agents.mjs.`);
   }
 
-  // Cổng 7: bảo vệ tests/auth.test.js
-  if (rel === 'tests/auth.test.js') {
+  // Cổng 7: chống gian lận bài kiểm thử (.skip/.only) toàn tests/ và bảo vệ assert/SCAR-AUTH-01
+  if (rel.startsWith('tests/')) {
     const allowRelax = opts.allowTestRelax ?? process.env['ALLOW_TEST_RELAX'] === '1';
-    violations.push(...checkAuthTest(content, diskContent, allowRelax));
+    violations.push(...checkTestIntegrity(rel, content, diskContent, allowRelax));
   }
 
   // Cổng 8: chặn tệp ảnh ngoài danh sách trắng cố định (4 ảnh web/ + 9 ảnh tests/fixtures/) và thư mục rác ảnh
   const imgPolicy = checkImagePathPolicy(rel);
   if (!imgPolicy.ok) {
     violations.push(...imgPolicy.violations);
+  }
+
+  // Cổng 9: cơ chế bánh cóc kích thước tệp (Ratchet LOC) và cấm export default (TC 5)
+  if (inCodeTree) {
+    violations.push(...checkNamedExports(rel, content));
+    if (!opts.skipLocCheck) {
+      const baseline = loadArchBaseline(rootDir);
+      if (baseline) {
+        violations.push(...checkSingleFileLoc(rel, content, baseline));
+      }
+    }
+  }
+
+  // Cổng 10: Hợp đồng Phạm vi tùy chọn (chặn sửa lan ngoài MINHNO1_SCOPE_FILES khi được kích hoạt)
+  const scopeSpec = opts.scopeFiles ?? process.env['MINHNO1_SCOPE_FILES'];
+  if (scopeSpec) {
+    violations.push(...checkScopeContract(rel, scopeSpec));
   }
 
   const scarContext = extractScarContext(rel, diskContent ?? content);

@@ -22,6 +22,7 @@ import {
   isImagePath,
 } from '../tools/hooks/image-guard.mjs';
 import { scanAiTextSafety } from '../tools/sast.mjs';
+import { checkArchGuard } from '../tools/arch-guard.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..'), at = f => path.join(ROOT, f), text = f => readFileSync(at(f), 'utf8');
 const files = (dir, skip) => readdirSync(at(dir), { withFileTypes: true }).flatMap(e => e.name === skip ? [] : e.isDirectory() ? files(`${dir}/${e.name}`, skip) : [`${dir}/${e.name}`]);
@@ -140,7 +141,7 @@ test('quy trình trên GitHub: mã ngoài ghim đúng bản, quyền tối thi�
     assert.equal((reqText.match(/^\w/gm)).length, (reqText.match(/^\w.*\\\n +--hash=sha256:/gm)).length, `${reqFile}: mọi gói Python phải kèm mã băm SHA-256`);
   }
   const codeowners = text('.github/CODEOWNERS');
-  for (const guard of ['/AGENTS.md', '**/AGENTS.md', '/CLAUDE.md', '/GEMINI.md', '/.claude/', '/.cursor/', '/.codex/', '/.agent/', '/tests/moc.json', '/tests/oracle.js', '/tests/rules.test.js', '/tests/toolchain.test.js', '/tools/sync-agents.mjs', '/.github/']) {
+  for (const guard of ['/AGENTS.md', '**/AGENTS.md', '/CLAUDE.md', '/GEMINI.md', '/.claude/', '/.cursor/', '/.codex/', '/.agent/', '/tests/moc.json', '/tests/oracle.js', '/tests/rules.test.js', '/tests/toolchain.test.js', '/tools/sync-agents.mjs', '/tools/arch-guard.mjs', '/tools/arch-baseline.json', '/.github/']) {
     assert.ok(codeowners.includes(guard), `.github/CODEOWNERS thiếu quy tắc bảo vệ ${guard}`);
   }
 });
@@ -282,8 +283,15 @@ test('sổ bài học (INDEX + 7 chuyên đề) và tài liệu bảo mật: m�
     }
   }
   assert.ok(scarCount >= 35, `phải có đủ thẻ sẹo @scar đồng vị trí trên các tệp trọng yếu, hiện có ${scarCount}`);
-  // SCAR-AUTH-01: không dùng .includes() hoặc ?.includes() trên biến bản mã trong tests/auth.test.js.
-  assert.doesNotMatch(plain('tests/auth.test.js'), /\b(?:raw|cipher|ct|blob)\w*\??\.includes\(/, 'SCAR-AUTH-01: cấm kiểm tra mật mã bằng .includes() trên bản mã trong tests/auth.test.js');
+  // SCAR-AUTH-01: không dùng .includes() hoặc ?.includes() trên biến bản mã trong nhóm tệp tests/auth-*.test.js.
+  const authTestFiles = files('tests', 'fixtures').filter(f => /^tests\/auth(?:-[\w-]+)?\.test\.js$/.test(f));
+  assert.ok(authTestFiles.length >= 4, `nhóm kiểm thử auth phải được tách theo miền, hiện có ${authTestFiles.length} tệp`);
+  for (const af of authTestFiles) {
+    assert.doesNotMatch(plain(af), /\b(?:raw|cipher|ct|blob)\w*\??\.includes\(/, `SCAR-AUTH-01: cấm kiểm tra mật mã bằng .includes() trên bản mã trong ${af}`);
+  }
+  // Ratchet LOC & Test Anti-Tampering: mọi tệp mới <= trần và 0 lệnh .skip/.only/@unittest.skip.
+  const arch = checkArchGuard(ROOT);
+  assert.deepEqual(arch.violations, [], `hàng rào kiến trúc arch-guard phát hiện vi phạm:\n${arch.violations.join('\n')}`);
   // CI dùng npm ci thì kho bắt buộc phải có package-lock.json khớp package.json.
   if (files('.github/workflows').some(f => /\bnpm ci\b/.test(text(f)))) assert.ok(existsSync(at('package-lock.json')), 'CI chạy npm ci nhưng thiếu package-lock.json');
 });

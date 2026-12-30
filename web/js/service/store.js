@@ -1,10 +1,10 @@
 // Kho nến phía trình duyệt: tải khối cần dùng, quản lý đuôi TailBuffer và nối nến mới từ Binance.
 // @scar SCAR-STORE-01 | Đau: kho đổi bản lúc mở gây lệch 500 nến/giá 0 | Bẫy: không khớp hash
-// @reflex Đối chiếu checksum và số nến từng khối với danh mục | Canh: tests/store.test.js
+// @reflex Đối chiếu checksum và số nến từng khối với danh mục | Canh: tests/store-core.test.js
 // @scar SCAR-STORE-02 | Đau: kho lùi bản điền nến phẳng giả hoặc mất tail | Bẫy: giữ t.kept cũ
-// @reflex Chặn MAX_GAP và đặt lại t.kept khi danh mục đổi | Canh: tests/store.test.js
+// @reflex Chặn MAX_GAP và đặt lại t.kept khi danh mục đổi | Canh: tests/store-gap.test.js
 // @scar SCAR-STORE-03 | Đau: máy hết chỗ vẫn báo đã lưu sẵn | Bẫy: nuốt lỗi QuotaExceeded
-// @reflex Ghi nhận lỗi đĩa và giữ cờ full từ load() | Canh: tests/store.test.js
+// @reflex Ghi nhận lỗi đĩa và giữ cờ full từ load() | Canh: tests/store-tail.test.js
 import { cut, recall, remember } from '../io/blocks.js';
 import { FINAL_MS, PAGE, klines, now, parseKlines, sync } from '../io/binance.js';
 import * as db from '../io/db.js';

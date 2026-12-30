@@ -29,8 +29,17 @@
 /tsconfig*.json @nguyenbinhminh480-a11y
 /package.json @nguyenbinhminh480-a11y
 /package-lock.json @nguyenbinhminh480-a11y
+/tools/arch-guard.mjs @nguyenbinhminh480-a11y
+/tools/arch-map.mjs @nguyenbinhminh480-a11y
+/tools/arch-baseline.json @nguyenbinhminh480-a11y
 /tools/sast.mjs @nguyenbinhminh480-a11y
+/tools/sast/ @nguyenbinhminh480-a11y
+/tools/tls.mjs @nguyenbinhminh480-a11y
+/tools/tls/ @nguyenbinhminh480-a11y
 /tools/build-web.mjs @nguyenbinhminh480-a11y
+/tools/build-web/ @nguyenbinhminh480-a11y
+/tools/build.py @nguyenbinhminh480-a11y
+/tools/build_lib/ @nguyenbinhminh480-a11y
 /tools/check.mjs @nguyenbinhminh480-a11y
 /tools/hooks/ @nguyenbinhminh480-a11y
 /tools/kernel/ @nguyenbinhminh480-a11y

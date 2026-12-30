@@ -1,0 +1,25 @@
+{
+  "_comment": "Cơ chế bánh cóc (Ratchet LOC): mọi tệp mới phải <= trần (web/js: 400, tools: 400, tests: 500, types: 300). Tệp cũ liệt kê dưới đây cấm tăng dù chỉ 1 dòng; khi rút xuống <= trần phải xoá khỏi danh sách này.",
+  "caps": {
+    "web_js": 400,
+    "tools": 400,
+    "tests": 500,
+    "types": 300
+  },
+  "files": {
+    "web/js/core/match.js": 427,
+    "web/js/service/store.js": 479,
+    "web/js/ui/editor.js": 412,
+    "web/js/ui/match-screen.js": 422,
+    "web/js/ui/photo.js": 437,
+    "tools/hooks/image-guard.mjs": 453,
+    "tools/serve.mjs": 437,
+    "tests/kernel.test.js": 630,
+    "tests/live.test.js": 740,
+    "tests/popover.test.js": 652,
+    "tests/scan-ai.test.js": 526,
+    "tests/scope.test.js": 556,
+    "tests/serve.test.js": 565,
+    "tests/toolchain.test.js": 619
+  }
+}
