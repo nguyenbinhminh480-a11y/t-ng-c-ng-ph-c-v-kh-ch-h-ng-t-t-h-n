@@ -84,7 +84,7 @@ if (intentSeen) {
   const schedule = typeof requestIdleCallback === 'function'
     ? (/** @type {() => void} */ fn) => requestIdleCallback(fn, { timeout: 600 })
     : (/** @type {() => void} */ fn) => setTimeout(fn, 120);
-  schedule(() => { if (!runtime && !auth.signedIn) startPrewarm(); });
+  schedule(() => { if (!runtime && !auth.signedIn) void loadMatchModule().catch(() => {}); });
 }
 
 await gate.waitUnlock();

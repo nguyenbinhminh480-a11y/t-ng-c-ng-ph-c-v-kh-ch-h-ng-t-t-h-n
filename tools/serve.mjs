@@ -368,7 +368,7 @@ async function startFromEnv() {
     };
   }
 
-  const csp = process.env['SERVE_CSP'] ? process.env['SERVE_CSP'] !== 'false' : Boolean(tls);
+  const csp = process.env['SERVE_CSP'] ? process.env['SERVE_CSP'] !== 'false' : !devMode || Boolean(tls);
   const server = createStaticServer(rootDir, { ...(tls ? { tls } : {}), csp, ...(devMode ? { rateLimit: false, allowFrame: true } : {}) });
   /** @param {number} targetPort */
   const listenOn = targetPort => new Promise((resolve, reject) => {

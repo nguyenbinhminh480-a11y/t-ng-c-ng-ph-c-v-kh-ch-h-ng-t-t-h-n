@@ -21,7 +21,7 @@ export async function verifyAndUnlock(username, password, opts = {}) {
   const iterations = opts.iterations ?? AUTH_ITERATIONS;
   const saltHex = opts.saltHex ?? AUTH_SALT_HEX;
   const expected = hexToBytes(opts.verifierHex ?? AUTH_VERIFIER_HEX);
-  if (!expected) throw new UserError('Cấu hình xác thực tài khoản không hợp lệ.');
+  if (!expected || !hexToBytes(saltHex)) throw new UserError('Cấu hình xác thực tài khoản không hợp lệ.');
 
   const subtle = globalThis.crypto.subtle;
   const passBytes = enc.encode(password);

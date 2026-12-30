@@ -62,7 +62,7 @@ jobs:
           AUTH_SALT_HEX: ${{ secrets.AUTH_SALT_HEX }}
           AUTH_VERIFIER_HEX: ${{ secrets.AUTH_VERIFIER_HEX }}
         run: |
-          out=$(node tools/build-web.mjs --stamp)
+          [ -n "${AUTH_SALT_HEX//[[:space:]]/}" ] && [ -n "${AUTH_VERIFIER_HEX//[[:space:]]/}" ] || { echo 'Thiếu AUTH_SALT_HEX hoặc AUTH_VERIFIER_HEX.' >&2; exit 1; }; out=$(node tools/build-web.mjs --stamp)
           echo "$out"
           ver=$(printf '%s\n' "$out" | sed -n 's/.*, bản \([0-9a-f]\{8\}\))$/\1/p')
           test -n "$ver"
