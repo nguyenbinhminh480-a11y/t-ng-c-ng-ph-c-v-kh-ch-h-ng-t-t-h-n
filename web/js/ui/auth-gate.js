@@ -178,7 +178,7 @@ export class AuthGate {
         if (rec.type !== 'childList') continue;
         for (const node of rec.addedNodes ?? []) {
           const el = /** @type {{ tagName?: unknown, remove?: () => void } | null} */ (/** @type {unknown} */ (node));
-          if (typeof el?.tagName === 'string' && el.tagName.toUpperCase() === 'STYLE') {
+          if (typeof el?.tagName === 'string' && /^(?:STYLE|LINK)$/i.test(el.tagName)) {
             el.remove?.();
           }
         }
