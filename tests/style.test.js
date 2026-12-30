@@ -167,3 +167,62 @@ test('thông báo có bản mới (#fresh) nằm ngoài màn chính (#view-match
   assert.match(CSS, /:root:has\(#fresh:not\(:empty\)\)\s*\.auth-gate\{[^}]*padding-bottom:/, 'màn đăng nhập phải chừa khoảng trống dưới đáy khi #fresh đang hiện');
 });
 
+test('nút chính (.main) và nút nguy hiểm (.danger) giữ tương phản WCAG >= 4.5 khi hover trên máy tính ở cả nền tối lẫn nền sáng', () => {
+  const hoverBlock = CSS.match(/@media\(hover:hover\)\{([\s\S]*?)\}\}/)?.[1] ?? '';
+  assert.ok(hoverBlock.length > 0, 'style.css phải có khối @media(hover:hover)');
+  const hoverRules = [...`${hoverBlock}}`.matchAll(/([^{}]+)\{([^{}]+)\}/g)].map(([, sel, body]) => ({
+    selectors: sel.split(',').map(s => s.trim()),
+    body: body.trim(),
+  }));
+
+  // Quy tắc button:hover chung tô nền var(--veil) không được khớp button.main hay button.danger,
+  // vì chữ --on-main / --on-down trên nền --veil chỉ đạt ~1.16:1 (mất chữ khi rê chuột trên máy tính).
+  const genericVeil = hoverRules.find(r => r.body.includes('var(--veil)') && r.selectors.some(s => /^button:hover\b/.test(s)));
+  assert.ok(genericVeil, 'phải có quy tắc button:hover dùng nền var(--veil) cho nút thường');
+  const genericBtnSel = genericVeil.selectors.find(s => /^button:hover\b/.test(s)) ?? '';
+  assert.match(genericBtnSel, /:not\(\.main\)/, 'button:hover dùng nền var(--veil) phải loại trừ .main để tránh mất chữ khi rê chuột');
+  assert.match(genericBtnSel, /:not\(\.danger\)/, 'button:hover dùng nền var(--veil) phải loại trừ .danger để tránh mất chữ khi rê chuột');
+
+  const mainHover = hoverRules.find(r => r.selectors.some(s => /^button\.main:hover\b/.test(s)));
+  assert.ok(mainHover, 'phải có quy tắc hover riêng cho button.main trong @media(hover:hover)');
+  const dangerHover = hoverRules.find(r => r.selectors.some(s => /^button\.danger:hover\b/.test(s)));
+  assert.ok(dangerHover, 'phải có quy tắc hover riêng cho button.danger trong @media(hover:hover)');
+
+  const srgb01 = hex => [1, 3, 5].map(i => Number.parseInt(hex.slice(i, i + 2), 16) / 255);
+  const linLum = lin => dot(lin.map(v => Math.min(1, Math.max(0, v))), [0.2126, 0.7152, 0.0722]);
+  const srgbLum = c => linLum(c.map(v => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)));
+  const ratio = (l1, l2) => (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+  const mixOklabLin = (hexA, hexB, pctA) => {
+    const w = pctA / 100;
+    const a = lab(hexA, EYES['mắt thường']), b = lab(hexB, EYES['mắt thường']);
+    const [L, A, B] = a.map((v, i) => v * w + b[i] * (1 - w));
+    const l = (L + 0.3963377774 * A + 0.2158037573 * B) ** 3;
+    const m = (L - 0.1055613458 * A - 0.0638541728 * B) ** 3;
+    const s = (L - 0.0894841775 * A - 1.2914855480 * B) ** 3;
+    return [
+      4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+      -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+      -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s,
+    ];
+  };
+
+  const mainOpacity = Number(mainHover.body.match(/opacity\s*:\s*([0-9.]+)/)?.[1] ?? '1');
+  assert.ok(mainOpacity > 0 && mainOpacity < 1, 'button.main:hover phải tạo phản hồi thị giác rõ (0 < opacity < 1)');
+  const dangerMix = dangerHover.body.match(/background\s*:\s*color-mix\(in oklab,\s*var\(--([\w-]+)\)\s*([0-9.]+)%,\s*var\(--([\w-]+)\)\)/);
+  assert.ok(dangerMix, 'button.danger:hover phải pha nền bằng color-mix(in oklab, ...) để bảo toàn tương phản ở cả hai chủ đề');
+
+  for (const [where, t] of [['nền tối', DARK], ['nền sáng', LIGHT]]) {
+    for (const parent of ['bg', 'panel', 'surface', 'veil']) {
+      const p = srgb01(t[parent]);
+      const fg = srgb01(t['on-main']).map((v, i) => v * mainOpacity + p[i] * (1 - mainOpacity));
+      const bg = srgb01(t.main).map((v, i) => v * mainOpacity + p[i] * (1 - mainOpacity));
+      const rMain = ratio(srgbLum(fg), srgbLum(bg));
+      assert.ok(rMain >= 4.5, `${where}: button.main:hover trên --${parent} chỉ đạt ${rMain.toFixed(2)}:1, cần >= 4.5`);
+    }
+    const bgDangerLin = mixOklabLin(t[dangerMix[1]], t[dangerMix[3]], Number(dangerMix[2]));
+    const rDanger = ratio(light(t['on-down']), linLum(bgDangerLin));
+    assert.ok(rDanger >= 4.5, `${where}: button.danger:hover chỉ đạt ${rDanger.toFixed(2)}:1, cần >= 4.5`);
+  }
+});
+
+
