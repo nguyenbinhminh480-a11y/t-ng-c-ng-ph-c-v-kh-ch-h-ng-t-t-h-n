@@ -1246,3 +1246,138 @@ test('MatchScreen: promise tải ảnh cũ về muộn không được xoá #loa
   }
 });
 
+test('MatchScreen: chuyển sang nến trực tiếp khi đang đối chiếu ảnh vẫn phải tắt tiến độ và mở khoá #searching trong AI Biểu đồ', async t => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const stubEl = () => ({
+    hidden: true, disabled: false, value: '', textContent: '', style: {}, clientWidth: 320, dataset: {},
+    classList: { toggle() {}, add() {}, remove() {} },
+    addEventListener() {}, removeEventListener() {},
+    setAttribute() {}, getAttribute: () => null, removeAttribute() {},
+    append() {}, replaceChildren() {}, querySelector: () => null, querySelectorAll: () => [],
+    matches: () => false, focus() {},
+  });
+  const els = new Proxy({}, { get: (o, id) => o[id] ??= stubEl() });
+  const prevDoc = globalThis.document;
+  const prevRO = globalThis.ResizeObserver;
+  const prevAdd = globalThis.addEventListener;
+  globalThis.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
+  globalThis.addEventListener = () => {};
+  globalThis.document = {
+    activeElement: null, hidden: false,
+    getElementById: id => els[id],
+    createElement: () => stubEl(),
+    addEventListener() {}, removeEventListener() {},
+  };
+  try {
+    const { MatchScreen } = await import('../web/js/ui/match-screen.js');
+    /** @type {Array<[boolean, string, number]>} */
+    const states = [];
+    class FakePhotoSample {
+      blank = false; filled = true; ready = true; err = null; summary = '5 nến';
+      show() {}
+      clear() {}
+      quit() { return false; }
+      take() { return { px: [10, 12, 9, 11, 11, 13, 10, 12], meta: null, realPrice: false }; }
+      /** @param {boolean} busy @param {string} label @param {number} ratio */
+      setSearchState(busy, label, ratio) { states.push([busy, label, ratio]); }
+      async open() {}
+    }
+    const screen = new MatchScreen({
+      pool: { stop() {}, run: () => new Promise(() => {}) },
+      reader: {}, demo: async () => null, free: () => 0, onFollow() {},
+      prefs: { get: (_, __, d) => d, set() {} },
+      loadPhoto: async () => ({ PhotoSample: FakePhotoSample }),
+    });
+    const fakeStore = {
+      asset: 'BTC', built: 1, block: 100, overlap: 10, digits: 2,
+      tf: { '5m': { count: 10, start: 0, step: 300_000, end: 3_000_000, binanceFrom: 0, close: 100, idle: 0, blocks: [] } },
+      count: () => 10, left: () => 0, timeOf: () => 0, slot: () => 0,
+      catchUp: () => new Promise(() => {}),
+      jobs: () => [], needs: () => [], renew: async () => false,
+    };
+    screen.scope.open({ BTC: fakeStore });
+    await screen.show(new Blob(['img']));
+
+    const job = screen.finder.start();
+    await Promise.resolve();
+    assert.equal(states.at(-1)?.[0], true, 'bắt đầu đối chiếu ảnh phải bật trạng thái busy=true');
+
+    // Chuyển sang biểu đồ trực tiếp giữa lúc đang tìm: phải huỷ tìm và báo busy=false về PhotoSample.
+    screen.use('live');
+    await job;
+    assert.equal(states.at(-1)?.[0], false, 'chuyển chế độ lúc đang đối chiếu ảnh không được để kẹt busy=true trong AI Biểu đồ');
+  } finally {
+    globalThis.document = prevDoc;
+    if (prevRO === undefined) delete globalThis.ResizeObserver; else globalThis.ResizeObserver = prevRO;
+    if (prevAdd === undefined) delete globalThis.addEventListener; else globalThis.addEventListener = prevAdd;
+  }
+});
+
+test('MatchScreen.resume() khi đang ở chế độ ảnh mà phần đọc ảnh bị huỷ lúc pause(): phải tự nạp lại ngay, không kẹt màn trắng', async t => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const stubEl = () => ({
+    hidden: true, disabled: false, value: '', textContent: '', style: {},
+    classList: { toggle() {}, add() {}, remove() {} },
+    addEventListener() {}, removeEventListener() {},
+    setAttribute() {}, getAttribute: () => null, removeAttribute() {},
+    replaceChildren() {}, querySelector: () => null, querySelectorAll: () => [],
+  });
+  const els = new Proxy({}, { get: (o, id) => o[id] ??= stubEl() });
+  const prevDoc = globalThis.document;
+  const prevRO = globalThis.ResizeObserver;
+  const prevAdd = globalThis.addEventListener;
+  globalThis.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
+  globalThis.addEventListener = () => {};
+  globalThis.document = {
+    activeElement: null, hidden: false,
+    getElementById: id => els[id],
+    addEventListener() {}, removeEventListener() {},
+  };
+  try {
+    const { MatchScreen } = await import('../web/js/ui/match-screen.js');
+    let loads = 0, constructed = 0;
+    /** @type {Array<(v: unknown) => void>} */
+    const resolvers = [];
+    class FakePhotoSample {
+      blank = true; filled = false; ready = false; err = null; summary = '';
+      constructor() { constructed++; }
+      show() {}
+      clear() {}
+      quit() { return false; }
+      take() { return null; }
+      async open() {}
+    }
+    const screen = new MatchScreen({
+      pool: {}, reader: {}, demo: async () => null, free: () => 0, onFollow() {},
+      prefs: { get: (_, __, d) => d, set() {} },
+      loadPhoto: () => {
+        loads++;
+        return new Promise(ok => { resolvers.push(ok); });
+      },
+    });
+
+    els['src-photo'].onclick();
+    assert.equal(loads, 1);
+    screen.pause();
+    screen.resume();
+    assert.equal(loads, 2, 'resume() ở chế độ ảnh khi PhotoSample chưa nạp phải tự khởi chạy lại lượt tải');
+    resolvers[1]?.({ PhotoSample: FakePhotoSample });
+    await Promise.resolve();
+    await Promise.resolve();
+    assert.equal(constructed, 1, 'PhotoSample/ScanChat phải được gắn lại ngay sau mở khoá mà không cần người dùng thả ảnh');
+  } finally {
+    globalThis.document = prevDoc;
+    if (prevRO === undefined) delete globalThis.ResizeObserver; else globalThis.ResizeObserver = prevRO;
+    if (prevAdd === undefined) delete globalThis.addEventListener; else globalThis.addEventListener = prevAdd;
+  }
+});
+
+test('style.css: ở chế độ AI Biểu đồ, thông báo 0 đoạn giống (#empty-hits) không bị ẩn theo luật trống kết quả', () => {
+  const css = readFileSync(new URL('../web/style.css', import.meta.url), 'utf8');
+  const bareEmptyPhotoRules = css.match(/#view-match\[data-mode=photo\]:not\(:has\(#hits li\)\)/g) ?? [];
+  assert.equal(bareEmptyPhotoRules.length, 0, 'luật ẩn .found ở chế độ ảnh phải kiểm cả #empty-hits:not([hidden]) để không nuốt mất thông báo 0 kết quả');
+  const guardedRules = css.match(/#view-match\[data-mode=photo\]:not\(:has\(#hits li,#empty-hits:not\(\[hidden\]\)\)\)/g) ?? [];
+  assert.ok(guardedRules.length >= 2, 'phải giữ luật ẩn .found khi cả #hits lẫn #empty-hits đều trống');
+});
+
+

@@ -61,7 +61,7 @@ export class MatchScreen {
       pool, prefs, scope: this.scope, results: this.results,
       source: () => this.source, ahead: () => this.ahead, free, onIdle: () => this.draw(),
       onFound: total => { if (this.mode === 'photo') this.photo.setMatches?.(this.results.found, total); },
-      onProgress: (busy, label, ratio) => { if (this.mode === 'photo') this.photo.setSearchState?.(busy, label, ratio); },
+      onProgress: (busy, label, ratio) => { if (!busy || this.mode === 'photo') this.photo.setSearchState?.(busy, label, ratio); },
     });
     this.#aheadBox = numberBox(/** @type {HTMLInputElement} */ ($('ahead')), {
       min: 0, none: 0, now: () => this.ahead,
@@ -109,7 +109,7 @@ export class MatchScreen {
   resume() {
     this.locked = false;
     this.ahead = this.#prefs.get('ahead', okAhead, 0);
-    this.finder.reload(); this.draw(); this.paint(); this.onFollow();
+    this.finder.reload(); this.draw(); this.paint(); this.onFollow(); void this.#greetPhoto();
   }
 
   // Tháo dỡ đồng bộ LiveSample/Scope cũ và xoá giao diện tồn dư ngay khi kho bị huỷ sau wipe.
