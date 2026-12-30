@@ -205,8 +205,8 @@ export class MatchScreen {
       }
       this.photo = inst;
     } catch (cause) {
-      throw new UserError('Chưa tải được phần đọc ảnh, có thể do mạng yếu. Hãy tải lại trang.', { cause });
-    } finally { hide($('shot-wait'), true); }
+      throw seq === this.#photoLoadSeq && !this.locked && !this.#life.disposed ? new UserError('Chưa tải được phần đọc ảnh, có thể do mạng yếu. Hãy tải lại trang.', { cause }) : new DOMException('Đã huỷ', 'AbortError');
+    } finally { if (seq === this.#photoLoadSeq || this.locked || !this.#loadingPhoto) hide($('shot-wait'), true); }
   }
 
   /** @param {Blob} blob @param {string | null} [note] */
@@ -214,7 +214,7 @@ export class MatchScreen {
     if (this.locked) return;
     this.use('photo'); closePopovers(); clear();
     try {
-      await this.#ensurePhotoLoaded();
+      const load = this.#ensurePhotoLoaded(), seq = this.#photoLoadSeq; await load; if (seq !== this.#photoLoadSeq || this.mode !== 'photo') return;
       if (this.locked) return;
       await this.photo.open?.(blob, note);
     } catch (err) { if (!this.locked && this.mode === 'photo') fail(err, PHOTO_LABEL); }
