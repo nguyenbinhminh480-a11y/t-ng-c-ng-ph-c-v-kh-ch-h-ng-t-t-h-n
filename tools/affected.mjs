@@ -6,6 +6,7 @@ import { existsSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import path from 'node:path';
 import { analyzeImpact } from './arch-map.mjs';
+import { planCi } from './ci-plan.mjs';
 
 export const ROOT = path.resolve(import.meta.dirname, '..');
 
@@ -42,7 +43,8 @@ export function listChangedFiles(baseRef, rootDir = ROOT) {
 export function selectAffectedTests(changed, rootDir = ROOT) {
   /** @type {Set<string>} */
   const jsTests = new Set();
-  let runPython = false;
+  const ci = changed.length ? planCi(changed, { eventName: 'push' }) : null;
+  let runPython = ci?.runPy ?? false;
   let runFast = false;
 
   for (const rel of changed) {
@@ -82,6 +84,9 @@ export function selectAffectedTests(changed, rootDir = ROOT) {
     changed: [...changed],
     runFast,
     runPython,
+    runWeb: ci?.runWeb ?? false,
+    runAnh: ci?.runAnh ?? false,
+    runDeploy: ci?.runDeploy ?? false,
     jsTests: [...jsTests].sort(),
   };
 }
@@ -102,7 +107,7 @@ if (import.meta.filename === process.argv[1]) {
       console.log(`Tệp thay đổi (${plan.changed.length}): ${plan.changed.join(', ') || '(trống)'}`);
       console.log(`Kiểm nhanh (oxlint/tsc/ruff/arch-guard): ${plan.runFast ? 'có' : 'không'}`);
       console.log(`Bài kiểm JS (${plan.jsTests.length}): ${plan.jsTests.join(' ') || '(không có)'}`);
-      console.log(`Bài kiểm Python: ${plan.runPython ? 'có' : 'không'}`);
+      console.log(`Bài kiểm Python: ${plan.runPython ? 'có' : 'không'} | E2E web: ${plan.runWeb ? 'có' : 'không'} | Đọc ảnh: ${plan.runAnh ? 'có' : 'không'} | Deploy Pages: ${plan.runDeploy ? 'có' : 'không'}`);
     }
     process.exit(0);
   }
