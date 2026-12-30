@@ -157,6 +157,7 @@ export class Pool {
       let w;
       try {
         if (typeof Worker !== 'function') {
+          this.#permanentBroken = true;
           this.broken = true;
           continue;
         }

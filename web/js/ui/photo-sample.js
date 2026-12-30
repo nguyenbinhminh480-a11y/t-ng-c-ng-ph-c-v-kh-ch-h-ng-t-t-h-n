@@ -171,7 +171,6 @@ export class PhotoSample {
     const note = this.#note;
     const guess = candles.filter(c => c.guess).length;
     this.err = err;
-    this.#note = null;
     hide($('photo-edit-btn'), !this.photo.image);
     $('after-read').hidden = $('readout').hidden = !n && !colors;
     put($('read-count'), n ? `${n} nến` : 'Chưa đọc được nến');
@@ -186,8 +185,10 @@ export class PhotoSample {
     }
     if (fresh) this.#matches = null;
     if (n) this.#cut(fresh ? 0 : a, fresh || b >= n || b === this.#was - 1 ? n - 1 : b, false);
+    else { this.span = [0, -1]; put($('span-text'), ''); chips($('lasts'), 'last', [], () => false); }
     this.#was = n;
     this.chat.updateSnapshot(this.#snapshot(err), { autoReply: fresh || Boolean(err) });
+    this.#note = null;
     this.onChange(err, fresh);
   }
 
