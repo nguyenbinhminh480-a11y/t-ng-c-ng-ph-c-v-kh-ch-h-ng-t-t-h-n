@@ -387,12 +387,91 @@ pub const fn f64_to_f32_lossy(value: f64) -> f32 {
 
 #[cfg(test)]
 mod tests {
-    use super::low_u32;
+    use super::{
+        DUST_MIN, FftSize, LEVELS, MARKED, SlotId, dust, fold_group_limit, low_u32, nonneg_usize,
+        rank, sanitize_fine, sieve_window_limit, weigh_bad_limit,
+    };
 
     #[test]
     fn low_u32_extracts_lower_32_bits() {
         assert_eq!(low_u32(0), 0);
         assert_eq!(low_u32(0x1234_5678_9abc_def0), 0x9abc_def0);
         assert_eq!(low_u32(u64::MAX), u32::MAX);
+    }
+
+    #[test]
+    fn prop_seeded_1000_cases() {
+        let mut seed: u32 = 0x2026_1230;
+        let mut next_u32 = || {
+            seed = seed.wrapping_add(0x6d2b_79f5);
+            let mut t = (seed ^ (seed >> 15)).wrapping_mul(1 | seed);
+            t = (t.wrapping_add((t ^ (t >> 7)).wrapping_mul(0x3d | t))) ^ t;
+            t ^ (t >> 14)
+        };
+
+        for _ in 0..1000 {
+            let a = next_u32();
+            let b = next_u32();
+            let c = next_u32();
+            let d = next_u32();
+
+            assert!(rank(a) < LEVELS);
+            assert!(rank(a | 0x8000_0000) < LEVELS);
+
+            let raw_i32 = a.cast_signed();
+            let nn = nonneg_usize(raw_i32);
+            if raw_i32 <= 0 {
+                assert_eq!(nn, 0);
+            } else {
+                assert_eq!(nn, raw_i32.cast_unsigned() as usize);
+            }
+
+            let sample_len = (b % 700).cast_signed() - 64;
+            let cost = f32::from_bits(c);
+            let fine = sanitize_fine(sample_len, cost);
+            assert!(fine.is_finite() && fine >= 0.0);
+            if sample_len <= 0 || sample_len > 512 || !cost.is_finite() || cost <= 0.0 {
+                assert_eq!(fine.to_bits(), 0);
+            } else {
+                assert_eq!(fine.to_bits(), cost.to_bits());
+            }
+
+            let total = (a % 5000).cast_signed() - 100;
+            let head = (b % 200).cast_signed() - 20;
+            let many = (c % 200).cast_signed() - 20;
+            let count = (d % 500).cast_signed() - 20;
+            let groups = fold_group_limit(total, head, many, count);
+            if total <= 0 || head <= 0 || many <= 0 || count <= 0 {
+                assert_eq!(groups, 0);
+            } else {
+                assert!(groups <= count.cast_unsigned() as usize);
+            }
+
+            let last = (d % 5000).cast_signed() - 100;
+            let win = sieve_window_limit(total, sample_len, last);
+            if total <= 0 || sample_len <= 0 || total < sample_len || last <= 0 {
+                assert_eq!(win, 0);
+            } else {
+                assert!(win >= 0 && win <= last && win <= (total - sample_len).saturating_add(1));
+            }
+
+            let bad_lim = weigh_bad_limit(1.0, 0.5, fine, sample_len);
+            assert!(bad_lim >= 0);
+
+            let sum = f64::from(a) * f64::from(b);
+            let dust_val = dust(sum, sample_len);
+            assert!(dust_val.is_finite() && dust_val >= DUST_MIN);
+
+            let fft = if (a & 1) == 0 {
+                FftSize::Small
+            } else {
+                FftSize::Large
+            };
+            let quad = fft.active_quad_end((b % 8192) as usize);
+            assert_eq!(quad % 4, 0);
+            assert!(quad <= fft.points());
+            assert!(SlotId::from_raw((a % 11).cast_signed()).is_some());
+            assert_eq!(MARKED, 512);
+        }
     }
 }

@@ -254,10 +254,15 @@ function parityCheck() {
       ].join('\n'),
     );
     const repoRoot = path.resolve(import.meta.dirname, '../..');
-    execFileSync(process.execPath, ['--import', loaderFile, '--test', 'tests/kernel.test.js', 'tests/match.test.js'], {
-      cwd: repoRoot,
-      stdio: 'inherit',
-    });
+    execFileSync(
+      process.execPath,
+      ['--import', loaderFile, '--test', 'tests/kernel.test.js', 'tests/match.test.js', 'tests/diff-polyglot.test.js'],
+      {
+        cwd: repoRoot,
+        stdio: 'inherit',
+        env: { ...process.env, MINHNO1_RUST_WASM: wasmFile },
+      },
+    );
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -350,15 +355,16 @@ function isDirectRun() {
 }
 
 if (isDirectRun()) {
-  if (process.argv.includes('--parity')) {
-    parityCheck();
-  } else if (process.argv.includes('--bench')) {
-    benchCompare();
-  } else if (process.argv.includes('--check')) {
-    checkRustBuild();
-  } else {
+  const runCheck = process.argv.includes('--check');
+  const runParity = process.argv.includes('--parity');
+  const runBench = process.argv.includes('--bench');
+  if (!runCheck && !runParity && !runBench) {
     const res = auditRustCrate();
     console.log(`SAST Rust Edition 2024 đạt: tools/kernel/rust/ (${res.files} tệp, 0 đường tắt, 0 Relaxed SIMD)`);
+  } else {
+    if (runCheck) checkRustBuild();
+    if (runParity) parityCheck();
+    if (runBench) benchCompare();
   }
 }
 

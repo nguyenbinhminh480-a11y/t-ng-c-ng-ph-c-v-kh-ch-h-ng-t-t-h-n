@@ -13,6 +13,7 @@ from tests.py.test_archive_verify import ArchiveAndApi, VerifyChecks
 from tests.py.test_assets_update import Assets, UnitsAndUpdate
 from tests.py.test_codec import Codec, Resample
 from tests.py.test_conformance import ConformanceVectorsTest
+from tests.py.test_diff_polyglot import DiffPolyglotTest
 from tests.py.test_fetch_tooling import FetchHardening, ToolingSecurityHardening
 from tests.py.test_rust_gate import TestRustAgentGate
 
@@ -21,6 +22,7 @@ __all__ = [
     "Assets",
     "Codec",
     "ConformanceVectorsTest",
+    "DiffPolyglotTest",
     "FetchHardening",
     "Resample",
     "TestRustAgentGate",

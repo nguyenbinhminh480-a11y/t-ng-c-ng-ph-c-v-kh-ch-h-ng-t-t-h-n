@@ -456,7 +456,7 @@ git commit -m "Mở rộng arch-map sang Python/C/Rust với --shared-utils và 
   - Hằng số đồng nhất giữa JS và Python: `POLYGLOT_SEED = 0x2026_1230`, `POLYGLOT_CASES = 200`, thuật toán `mulberry32(seed)` cho ra cùng 200 chuỗi nến biên hiểm và cùng mã băm SHA-256 tổng hợp của toàn bộ khối `.bin` đã nén (`EXPECTED_CORPUS_SHA256`).
   - `tools/kernel/rust-build.mjs`: hỗ trợ kết hợp `--check --parity` chạy tuần tự `checkRustBuild()` rồi `parityCheck()`.
 
-- [ ] **Step 1: Viết bài test thất bại `tests/diff-polyglot.test.js`, `tests/py/test_diff_polyglot.py` và ca test Rust seeded trong `tools/kernel/rust/src/types.rs`**
+- [x] **Step 1: Viết bài test thất bại `tests/diff-polyglot.test.js`, `tests/py/test_diff_polyglot.py` và ca test Rust seeded trong `tools/kernel/rust/src/types.rs`**
 
 1. `tests/diff-polyglot.test.js` (thuần Node — Review Focus #5: 0 phụ thuộc Python/Rust):
    - Sinh 200 chuỗi nến biên hiểm từ `mulberry32(0x20261230)` (cận tràn `i32`, nến phẳng `idle`, biên độ `0`, mẫu 1–4 nến rơi vào `[first, 14)`, bước nhảy đột biến).
@@ -465,24 +465,24 @@ git commit -m "Mở rộng arch-map sang Python/C/Rust với --shared-utils và 
 2. `tests/py/test_diff_polyglot.py`: dùng cùng `mulberry32(0x20261230)` (phép toán 32-bit unsigned `>>> 0` trong Python) sinh đúng 200 chuỗi, nén bằng `tools/codec.py`, khẳng định SHA-256 tổng hợp khớp từng byte với `EXPECTED_CORPUS_SHA256` của bản JS (chứng minh JS ↔ Python khớp 100% mà không gọi subprocess xuyên ngôn ngữ trong job `js`!).
 3. `tools/kernel/rust/src/types.rs`: trong `#[cfg(test)]`, thêm `prop_seeded_1000_cases()` (0 crate ngoài, `xorshift64`/Mulberry32 1.000 lượt) kiểm mọi bất biến `rank()`, `nonneg_usize()`, `sanitize_fine()`, `fold_group_limit()`, `sieve_window_limit()`.
 
-- [ ] **Step 2: Chạy test xác nhận thất bại ban đầu trước khi chốt `EXPECTED_CORPUS_SHA256` và vá `rust-build.mjs`**
+- [x] **Step 2: Chạy test xác nhận thất bại ban đầu trước khi chốt `EXPECTED_CORPUS_SHA256` và vá `rust-build.mjs`**
 
 Run: `node --test tests/diff-polyglot.test.js && python3 -m unittest tests/test_build.py`
 Expected: FAIL trước khi chốt checksum đối chiếu 2 chiều JS ↔ Python và vá cờ `--check --parity`.
 
-- [ ] **Step 3: Hoàn thiện checksum đối chiếu JS ↔ Python, nối `tests/test_build.py`, bổ sung `types.rs` và vá `tools/kernel/rust-build.mjs`**
+- [x] **Step 3: Hoàn thiện checksum đối chiếu JS ↔ Python, nối `tests/test_build.py`, bổ sung `types.rs` và vá `tools/kernel/rust-build.mjs`**
 
 1. Đối chiếu thực tế đầu ra 200 khối `.bin` giữa JS và Python (`tools/codec.py`), ghim `EXPECTED_CORPUS_SHA256` trùng khớp 100% ở cả `tests/diff-polyglot.test.js` và `tests/py/test_diff_polyglot.py`; xuất `DiffPolyglotTest` trong `tests/test_build.py`.
 2. Trong `tools/kernel/rust-build.mjs`:
    - Sửa khối `if (isDirectRun())` thành chạy độc lập các cờ: nếu có `--check` thì chạy `checkRustBuild()`; nếu có `--parity` thì chạy `parityCheck()` (không dùng `else if` loại trừ nhau); giữ `--audit` làm mặc định khi không truyền cờ khác.
    - Trong `parityCheck()`: thêm `tests/diff-polyglot.test.js` vào danh sách chạy kèm `MINHNO1_RUST_WASM=<wasmFile>`.
 
-- [ ] **Step 4: Chạy kiểm định xác nhận xanh**
+- [x] **Step 4: Chạy kiểm định xác nhận xanh**
 
 Run: `node --test tests/diff-polyglot.test.js && python3 -m unittest tests/test_build.py && python3 -O -m unittest tests/test_build.py && node tools/kernel/rust-build.mjs --audit && npm run fast`
 Expected: PASS 100% trên cả Node thuần, Python thường, Python `-O`, và nếu máy có `cargo`: `cargo test --manifest-path tools/kernel/rust/Cargo.toml` PASS 100%.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add tests/diff-polyglot.test.js tests/py/test_diff_polyglot.py tests/test_build.py tools/kernel/rust/src/types.rs tools/kernel/rust-build.mjs
