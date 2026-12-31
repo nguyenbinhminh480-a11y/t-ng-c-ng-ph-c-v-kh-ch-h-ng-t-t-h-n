@@ -22,6 +22,7 @@ export class Results {
   #view = new View();
   /** @type {HTMLCanvasElement[]} */ #canvases = [];
   /** @type {Set<HTMLCanvasElement>} */ #visible = new Set();
+  /** @type {WeakMap<HTMLCanvasElement, DisplayHit>} */ #dirty = new WeakMap();
   /** @type {IntersectionObserver | null} */ #io = null;
   /** @type {DisplayedFound | null} */ found = null;
 
@@ -39,10 +40,12 @@ export class Results {
           const el = /** @type {HTMLCanvasElement} */ (entry.target);
           if (entry.isIntersecting) this.#visible.add(el);
           else this.#visible.delete(el);
+          const hit = entry.isIntersecting ? this.#dirty.get(el) : null;
+          if (hit && this.found && el.clientWidth) { this.#dirty.delete(el); drawHit(el, hit, this.found.sample, this.#view); }
         }
       }, { rootMargin: '200px 0px' }));
     }
-    steer(list, this.#view, { foot: FOOT, paint: moving => this.paint(moving), signal: this.#scope.signal });
+    steer(list, this.#view, { foot: FOOT, paint: () => this.paint(), signal: this.#scope.signal });
     this.#scope.add(() => { this.#stop?.abort(); this.#stop = null; });
   }
 
@@ -141,21 +144,21 @@ export class Results {
     return list.length;
   }
 
-  /** moving: đang vuốt dở, chỉ vẽ những hình đang giao khung nhìn theo IntersectionObserver; dừng lại rồi vẽ nốt. @param {boolean} [moving] */
-  paint(moving = false) {
+  /** Chỉ vẽ những hình đang giao khung nhìn theo IntersectionObserver; thẻ ngoài khung nhìn tự vẽ khi cuộn tới. */
+  paint() {
     if (!this.found) return;
     const { hits, n, sample } = this.found;
     const list = $('hits');
     const all = this.#canvases;
-    const firstW = all[0]?.clientWidth ?? Number.NaN;
-    const useVisible = moving && this.#io !== null && this.#visible.size > 0;
+    const firstW = (this.#visible.values().next().value ?? all[0])?.clientWidth ?? Number.NaN;
+    const useVisible = this.#visible.size > 0;
     /** @type {Array<[HTMLCanvasElement, DisplayHit]>} */
     const todo = [];
     for (let idx = 0; idx < all.length; idx++) {
       const canvas = all[idx];
       const hit = hits[idx];
-      if (!canvas || !hit || !canvas.clientWidth) continue;
-      if (useVisible && !this.#visible.has(canvas)) continue;
+      if (!canvas || !hit || (useVisible && !this.#visible.has(canvas))) { if (canvas && hit) this.#dirty.set(canvas, hit); continue; }
+      if (!canvas.clientWidth) continue;
       todo.push([canvas, hit]);
     }
     this.#drawnKey = `${list.clientWidth}@${globalThis.devicePixelRatio || 1}`;
