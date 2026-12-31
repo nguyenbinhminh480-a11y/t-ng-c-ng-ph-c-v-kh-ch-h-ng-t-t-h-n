@@ -97,10 +97,10 @@ export function parseHtmlAssets(html) {
       }).replaceAll(/[\t\n\r]+/g, '');
       let k = 0;
       while (k < urlHead.length && urlHead.charCodeAt(k) <= 0x20) k++;
-      if (/^javascript:/i.test(urlHead.slice(k)) || (name === 'content' && /(?:^|[;,\s])url\s*=\s*['"]?\s*javascript:/i.test(urlHead))) {
+      if (/^javascript:/i.test(urlHead.slice(k)) || (name === 'content' && /(?:(?:^|[;,\s])url\s*=|^\s*\d+(?:\.\d*)?\s*[;,])\s*['"]?\s*javascript:/i.test(urlHead))) {
         hasJavascriptUrl = true;
       }
-      if ((name === 'src' || name === 'href' || name === 'xlink:href' || name === 'background' || name === 'action' || name === 'formaction' || name === 'srcset' || name === 'imagesrcset' || name === 'poster' || name === 'ping' || (name === 'data' && tagName === 'object') || (name === 'content' && /(?:^|[;,\s])url\s*=/i.test(urlHead))) && value && (name === 'srcset' || name === 'imagesrcset' || name === 'ping' || name === 'content' || /^\s*data:\s*(?:text\/(?:html|javascript|css|xml)|application\/(?:javascript|xhtml\+xml))/i.test(urlHead) || (tagName !== 'link' && /^\s*data:\s*image\/svg\+xml/i.test(urlHead)) || !/^\s*(?:data:|#|javascript:)/i.test(urlHead))) {
+      if ((name === 'src' || name === 'href' || name === 'xlink:href' || name === 'background' || name === 'action' || name === 'formaction' || name === 'srcset' || name === 'imagesrcset' || name === 'poster' || name === 'ping' || (name === 'data' && tagName === 'object') || (name === 'content' && /(?:(?:^|[;,\s])url\s*=|^\s*\d+(?:\.\d*)?\s*[;,]\s*\S)/i.test(urlHead))) && value && (name === 'srcset' || name === 'imagesrcset' || name === 'ping' || name === 'content' || /^\s*data:\s*(?:text\/(?:html|javascript|css|xml)|application\/(?:javascript|xhtml\+xml))/i.test(urlHead) || (tagName !== 'link' && /^\s*data:\s*image\/svg\+xml/i.test(urlHead)) || !/^\s*(?:data:|#|javascript:)/i.test(urlHead))) {
         refs.push(value);
       }
       if (name === 'data-next') dataNext = value.split(/\s+/).filter(Boolean);

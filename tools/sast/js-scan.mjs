@@ -19,7 +19,7 @@ const FORBIDDEN_JS_IDENTIFIERS = new Set([
   'sendBeacon',
   'WebTransport',
   'RTCPeerConnection',
-  'importScripts', 'fetchLater', 'SharedWorker', 'DOMParser', 'WebSocketStream',
+  'importScripts', 'fetchLater', 'SharedWorker', 'DOMParser', 'WebSocketStream', 'XSLTProcessor', 'RTCDataChannel',
 ]);
 
 const FORBIDDEN_DOCUMENT_PROPS = new Set(['write', 'writeln', 'cookie']);
@@ -166,7 +166,7 @@ export function scanJsSecurity(code, opts = {}) {
         if (arg0 && (tokens[arg0.next]?.value === ',' || tokens[arg0.next]?.value === ')')) {
           violations.push(`Phát hiện ${tok.value} nhận chuỗi thực thi mã`);
         }
-      }
+      } else if (TIMER_FUNCS.has(tok.value) && next?.type === 'punct' && (next.value === '.' || next.value === '?.') && /^(?:call|apply|bind)$/.test(tokens[i + 2]?.value ?? '')) violations.push(`Phát hiện ${tok.value}.${tokens[i + 2]?.value} bị cấm`);
       if (tok.value === 'import' && next?.type === 'punct' && next.value === '(') {
         const arg0 = tokens[i + 2];
         const arg1 = tokens[i + 3];
