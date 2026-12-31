@@ -3,6 +3,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { checkBashCommand } from './bash-guard.mjs';
+import { isCircuitTripped, recordEditOutcome } from './circuit-breaker.mjs';
 import { checkEditedFile } from './file-check.mjs';
 import { INVARIANT_GUARD_FILES, ROOT, checkFileEdit, toRelPath } from './gates.mjs';
 import { checkImagePathPolicy } from './image-guard.mjs';
@@ -44,11 +45,10 @@ export function evaluateCursorEvent(event, input, opts = {}) {
     const gate = checkFileEdit({ filePath: rel, content, rootDir, stagedFiles: rel.startsWith('web/') || rel.startsWith('tools/') || INVARIANT_GUARD_FILES.has(rel) ? dirtyFiles(rootDir) : [] });
     const lint = existsSync(abs) ? checkEditedFile(rel, { rootDir, autofix: true }) : { ok: true, errors: [], notes: [], fixed: [] };
     const allErrors = [...gate.violations, ...lint.errors];
+    const cb = recordEditOutcome({ rootDir, rel, ok: allErrors.length === 0, errors: allErrors });
     if (allErrors.length) {
-      return {
-        status: 'error',
-        followup_message: `Phát hiện vi phạm sau khi sửa ${rel}:\n${allErrors.join('\n')}`,
-      };
+      const msg = cb.tripped ? `${cb.card}\n\n${allErrors.join('\n')}` : `Phát hiện vi phạm sau khi sửa ${rel}:\n${allErrors.join('\n')}`;
+      return { status: 'error', followup_message: msg };
     }
     return {
       status: 'ok',
@@ -57,7 +57,7 @@ export function evaluateCursorEvent(event, input, opts = {}) {
   }
 
   if (event === 'stop') {
-    if (input['stop_hook_active'] === true || (typeof input['loop_count'] === 'number' && input['loop_count'] >= 1)) return {};
+    if (input['stop_hook_active'] === true || (typeof input['loop_count'] === 'number' && input['loop_count'] >= 1) || isCircuitTripped(rootDir)) return {};
     const res = evaluateStopGate(input, opts);
     if (res) {
       return { followup_message: res.reason };

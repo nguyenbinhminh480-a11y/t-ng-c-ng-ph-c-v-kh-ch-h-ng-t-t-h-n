@@ -4,6 +4,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
+import { readCircuitState } from './circuit-breaker.mjs';
 import { INVARIANT_GUARD_FILES, ROOT, applyEditPatch, checkFileEdit, toRelPath } from './gates.mjs';
 import { checkImagePathPolicy } from './image-guard.mjs';
 
@@ -37,6 +38,16 @@ export function dirtyFiles(rootDir) {
  * @param {Record<string, unknown>} input @param {{ rootDir?: string, stagedFiles?: readonly string[] }} [opts] */
 export function evaluatePreEdit(input, opts = {}) {
   const rootDir = opts.rootDir ?? ROOT;
+  const circuit = readCircuitState(rootDir);
+  if (circuit.tripped) {
+    return {
+      hookSpecificOutput: {
+        hookEventName: 'PreToolUse',
+        permissionDecision: 'deny',
+        permissionDecisionReason: circuit.card,
+      },
+    };
+  }
   const toolName = String(input['tool_name'] ?? 'Write');
   const toolInput = typeof input['tool_input'] === 'object' && input['tool_input'] !== null
     ? /** @type {Record<string, unknown>} */ (input['tool_input'])

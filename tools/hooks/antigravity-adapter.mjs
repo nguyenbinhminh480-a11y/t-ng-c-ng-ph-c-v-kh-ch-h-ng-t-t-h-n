@@ -3,6 +3,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { checkBashCommand } from './bash-guard.mjs';
+import { isCircuitTripped, readCircuitState, recordEditOutcome } from './circuit-breaker.mjs';
 import { checkEditedFile } from './file-check.mjs';
 import { INVARIANT_GUARD_FILES, ROOT, applyEditPatch, checkFileEdit, toRelPath } from './gates.mjs';
 import { checkImagePathPolicy, checkMcpImageTool } from './image-guard.mjs';
@@ -74,6 +75,8 @@ export function evaluateAntigravityEvent(event, input, opts = {}) {
     }
 
     if (FILE_TOOLS.has(toolName) || (!toolName && extractFilePath(toolInput))) {
+      const circuit = readCircuitState(rootDir);
+      if (circuit.tripped) return { decision: 'deny', reason: circuit.card };
       const filePath = extractFilePath(toolInput);
       if (!filePath) return { decision: 'allow' };
       const rel = toRelPath(filePath, rootDir);
@@ -102,18 +105,17 @@ export function evaluateAntigravityEvent(event, input, opts = {}) {
     const filePath = extractFilePath(toolInput);
     if (!filePath) return null;
     const res = checkEditedFile(filePath, { rootDir, autofix: true });
+    const cb = recordEditOutcome({ rootDir, rel: res.rel, ok: res.ok, errors: res.errors });
     if (!res.ok) {
-      return {
-        decision: 'block',
-        reason: `Kiểm tra tức thời phát hiện lỗi tại ${res.rel}:\n${res.errors.join('\n')}`,
-      };
+      const msg = cb.tripped ? `${cb.card}\n\n${res.errors.join('\n')}` : `Kiểm tra tức thời phát hiện lỗi tại ${res.rel}:\n${res.errors.join('\n')}`;
+      return { decision: 'block', reason: msg };
     }
     return res.notes.length ? { additionalContext: res.notes.join('\n') } : null;
   }
 
   if (event === 'Stop') {
-    // Bắt buộc kiểm continuationActive và stop_hook_active trước mọi thứ để chống vòng lặp vô hạn.
-    if (input['continuationActive'] === true || input['stop_hook_active'] === true) return null;
+    // Bắt buộc kiểm continuationActive, stop_hook_active và ngắt mạch trước mọi thứ để chống lặp vô hạn.
+    if (input['continuationActive'] === true || input['stop_hook_active'] === true || isCircuitTripped(rootDir)) return null;
     const gate = evaluateStopGate(input, opts);
     if (gate) {
       return { decision: 'continue', reason: gate.reason };

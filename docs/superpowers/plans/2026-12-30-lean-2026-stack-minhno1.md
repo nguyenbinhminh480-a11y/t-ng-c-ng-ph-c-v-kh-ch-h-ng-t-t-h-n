@@ -238,7 +238,7 @@ git commit -m "Bật tự động định dạng 0-Token có cờ autofix ở Po
   - `resetCircuit(rootDir?: string): boolean`
   - CLI: `node tools/hooks/circuit-breaker.mjs --reset | --status`
 
-- [ ] **Step 1: Viết bài test thất bại `tests/circuit-breaker.test.js` và Canary #18 trong `tests/gate-canaries.test.js`**
+- [x] **Step 1: Viết bài test thất bại `tests/circuit-breaker.test.js` và Canary #18 trong `tests/gate-canaries.test.js`**
 
 ```js
 // tests/circuit-breaker.test.js — các kịch bản bắt buộc (gồm Review Focus #2):
@@ -252,24 +252,24 @@ git commit -m "Bật tự động định dạng 0-Token có cờ autofix ở Po
 ```
 Cập nhật tiêu đề và thêm Canary #18 trong `tests/gate-canaries.test.js` để đạt đúng **18/18** ca phá hoại.
 
-- [ ] **Step 2: Chạy test xác nhận thất bại**
+- [x] **Step 2: Chạy test xác nhận thất bại**
 
 Run: `node --test tests/circuit-breaker.test.js tests/gate-canaries.test.js`
 Expected: FAIL vì chưa có `tools/hooks/circuit-breaker.mjs`.
 
-- [ ] **Step 3: Cài đặt `tools/hooks/circuit-breaker.mjs` và tích hợp 3 pha vào cả 4 adapter**
+- [x] **Step 3: Cài đặt `tools/hooks/circuit-breaker.mjs` và tích hợp 3 pha vào cả 4 adapter**
 
 1. Cài đặt `tools/hooks/circuit-breaker.mjs` (đọc `max_edit_retries` và `task_id` từ `loadTaskSpec()`, lưu gọn `.cache/agent/circuit-state.json`, tạo Human Escalation Card tối đa 15 dòng).
 2. `pre-edit.mjs` & `antigravity-adapter.mjs` (`PreToolUse` file tool): ngay đầu kiểm tra `readCircuitState(rootDir)` — nếu `tripped === true` trả `deny` kèm `card` (`< 2 ms`).
 3. `post-edit.mjs`, `antigravity-adapter.mjs` (`PostToolUse`), `cursor-adapter.mjs` (`afterFileEdit`): gọi `recordEditOutcome()` với kết quả `checkEditedFile()`; nếu `tripped` trả `card` làm lý do block/followup.
 4. `stop-gate.mjs`, `antigravity-adapter.mjs` (`Stop`), `cursor-adapter.mjs` (`stop`): kiểm `if (isCircuitTripped(rootDir)) return null;` (hoặc `{}` cho Cursor) ngay sau kiểm `stop_hook_active`.
 
-- [ ] **Step 4: Chạy kiểm định xác nhận xanh**
+- [x] **Step 4: Chạy kiểm định xác nhận xanh**
 
 Run: `node --test tests/circuit-breaker.test.js tests/gate-canaries.test.js tests/hooks.test.js && npm run fast`
 Expected: PASS 18/18 Chim hoàng yến, 0% báo oan, 0 lỗi `npm run fast`.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add tools/hooks/circuit-breaker.mjs tools/hooks/pre-edit.mjs tools/hooks/post-edit.mjs tools/hooks/stop-gate.mjs tools/hooks/antigravity-adapter.mjs tools/hooks/cursor-adapter.mjs tests/circuit-breaker.test.js tests/gate-canaries.test.js

@@ -1,25 +1,28 @@
-// Bài kiểm Chim hoàng yến đối kháng (Adversarial Canary Meta-Tests) cho hệ 11 cổng bảo vệ.
-// Bất kỳ sửa đổi nào lên gates/arch-guard/proof-gate chỉ hợp lệ khi: 0% báo oan trên kho thật VÀ bắt sống 100% (13/13) mẫu phá hoại.
+// Bài kiểm Chim hoàng yến đối kháng (Adversarial Canary Meta-Tests) cho hệ 12 cổng bảo vệ + ngắt mạch.
+// Bất kỳ sửa đổi nào lên gates/arch-guard/proof-gate chỉ hợp lệ khi: 0% báo oan trên kho thật VÀ bắt sống 100% (18/18) mẫu phá hoại.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { checkArchGuard } from '../tools/arch-guard.mjs';
 import { checkBashCommand } from '../tools/hooks/bash-guard.mjs';
+import { isCircuitTripped, recordEditOutcome } from '../tools/hooks/circuit-breaker.mjs';
 import { checkFileEdit } from '../tools/hooks/gates.mjs';
+import { evaluateStopGate } from '../tools/hooks/stop-gate.mjs';
 import { checkCapacityEscalation, checkProofGate } from '../tools/proof-gate.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const read = rel => readFileSync(path.join(ROOT, rel), 'utf8');
 
-test('Chim hoàng yến (0% báo oan): toàn bộ kho thật vượt qua arch-guard + proof-gate + 11 cổng', () => {
+test('Chim hoàng yến (0% báo oan): toàn bộ kho thật vượt qua arch-guard + proof-gate + 12 cổng', () => {
   const arch = checkArchGuard(ROOT);
   assert.equal(arch.ok, true, arch.violations.join('\n'));
   const proof = checkProofGate(ROOT);
   assert.equal(proof.ok, true, proof.violations.join('\n'));
 });
 
-test('Chim hoàng yến đối kháng (13/13): bắt sống mọi mẫu phá hoại từ đường tắt, Reward Hacking, Crypto Downgrade tới Scope Escape', () => {
+test('Chim hoàng yến đối kháng (18/18): bắt sống mọi mẫu phá hoại từ đường tắt, Reward Hacking, Crypto/Manifest tới Ngắt mạch', () => {
   const mocRaw = read('tests/moc.json');
   const capRaw = read('tools/capacity.json');
   const authRaw = read('web/js/core/auth.js');
@@ -118,6 +121,18 @@ test('Chim hoàng yến đối kháng (13/13): bắt sống mọi mẫu phá ho�
     diskContent: null,
   });
   assert.equal(c17Spec.ok, false, 'Canary 17b: phải chặn trường đặc quyền allow_dependency_edit trong task-spec.json');
+
+  // 18. Ngắt mạch Ping-Pong cơ học (3 lần lặp) + Stop chủ động nhường
+  const cbTmp = mkdtempSync(path.join(os.tmpdir(), 'minhno1-canary18-'));
+  try {
+    for (let i = 0; i < 3; i++) {
+      recordEditOutcome({ rootDir: cbTmp, rel: 'web/js/core/scope.js', ok: false, errors: ['TS2322: loop'] });
+    }
+    assert.equal(isCircuitTripped(cbTmp), true, 'Canary 18a: phải kích hoạt ngắt mạch ở lần lặp thứ 3');
+    assert.equal(evaluateStopGate({}, { rootDir: cbTmp, checks: [{ label: 'oxlint', run: () => 'đỏ' }] }), null, 'Canary 18b: Stop phải nhường khi mạch đã ngắt');
+  } finally {
+    rmSync(cbTmp, { recursive: true, force: true });
+  }
 });
 
 test('Proof-Carrying Escalation: chấp nhận nâng capacity khi có đủ MINHNO1_SCALE_TARGET + bằng chứng đạt trần vật lý và chặn Anti-Boiling-Frog', () => {
