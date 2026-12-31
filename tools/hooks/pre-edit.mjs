@@ -1,5 +1,5 @@
 // Adapter Claude Code PreToolUse cho Write / Edit / MultiEdit:
-// Mô phỏng bản vá trong RAM, chạy đủ 7 cổng (< 200 ms), từ chối qua permissionDecision: "deny" (exit 0)
+// Mô phỏng bản vá trong RAM, chạy đủ 12 cổng (< 200 ms), từ chối qua permissionDecision: "deny" (exit 0)
 // và bơm thẻ @scar qua additionalContext khi chạm 13 tệp trọng yếu.
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';

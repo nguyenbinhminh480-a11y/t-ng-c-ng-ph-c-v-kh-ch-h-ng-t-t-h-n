@@ -66,7 +66,7 @@
   - `checkDependencyManifestLock(rel: string, opts?: { allowDependencyEdit?: boolean }): string[]`
   - `checkImmutableTestLock(rel: string, diskContent: string | null, opts?: { lockTests?: boolean, writableTests?: readonly string[], allowInvariantCoedit?: boolean }): string[]`
 
-- [ ] **Step 1: Viết bài test thất bại `tests/policy-gates.test.js` và bổ sung Canary 14–17 trong `tests/gate-canaries.test.js`**
+- [x] **Step 1: Viết bài test thất bại `tests/policy-gates.test.js` và bổ sung Canary 14–17 trong `tests/gate-canaries.test.js`**
 
 ```js
 // tests/policy-gates.test.js — các kịch bản bắt buộc:
@@ -82,12 +82,12 @@
 ```
 Trong `tests/gate-canaries.test.js`, thêm Canaries 14–17 (sửa lén `package.json`, sửa lén `tools/kernel/rust/Cargo.toml`, đọc `cat .env`/`printenv` kèm khẳng định `cat .env.example` đạt, sửa test hiện có khi bật `lockTests: true` & tự nới `task-spec.json`).
 
-- [ ] **Step 2: Chạy test xác nhận thất bại**
+- [x] **Step 2: Chạy test xác nhận thất bại**
 
 Run: `node --test tests/policy-gates.test.js tests/gate-canaries.test.js`
 Expected: FAIL với lỗi thiếu mô-đun `tools/hooks/task-spec.mjs` và `tools/hooks/policy-gates.mjs`.
 
-- [ ] **Step 3: Cài đặt `tools/hooks/task-spec.mjs`, `tools/hooks/policy-gates.mjs` và nối vào `gates.mjs`, `bash-guard.mjs`**
+- [x] **Step 3: Cài đặt `tools/hooks/task-spec.mjs`, `tools/hooks/policy-gates.mjs` và nối vào `gates.mjs`, `bash-guard.mjs`**
 
 1. Trong `tools/hooks/task-spec.mjs`: cài đặt `loadTaskSpec`, `checkTaskSpecEdit` (cấm tuyệt đối khóa `allow_dependency_edit`, `scale_target`, `allow_invariant_coedit`, `allow_test_relax`; chặn nới `scope_files`/`writable_tests`/`lock_existing_tests`/`max_edit_retries` trên tệp đã tồn tại trừ khi `allowEdit === true`), `clearTaskSpec`, và CLI `--clear`/`--show`.
 2. Trong `tools/hooks/policy-gates.mjs`: cài đặt `DEPENDENCY_MANIFEST_FILES`, `checkDependencyManifestLock` (Cổng 12, chỉ mở bằng `opts.allowDependencyEdit ?? process.env['ALLOW_DEPENDENCY_EDIT'] === '1'`), và `checkImmutableTestLock` (Cổng 7 mở rộng, khóa mọi tệp kiểm thử đã tồn tại trên đĩa khi `lockTests` bật trừ `writableTests`, luôn khóa `tests/oracle.js` & `tests/conformance/*.json` khi thiếu `allowInvariantCoedit`).
@@ -96,12 +96,12 @@ Expected: FAIL với lỗi thiếu mô-đun `tools/hooks/task-spec.mjs` và `too
 5. Trong `tools/hooks/git-pre-commit.mjs`: truyền `allowDependencyEdit` từ env, khi `task-spec.json` gây lỗi Cổng 10 thì kèm gợi ý chạy `node tools/hooks/task-spec.mjs --clear`.
 6. Đồng bộ chú thích **12 cổng** tại `AGENTS.md` (giữ `< 5.120 byte`), `ARCHITECTURE.md`, `docs/FEATURE_BLUEPRINT.md` (cập nhật Bước 0 ghi `.cache/agent/task-spec.json` và lệnh nghiệm thu `--agent`), `docs/adr/ADR-005-ai-native-mechanical-gates.md`, `tools/hooks/gates.mjs`, `tools/hooks/pre-edit.mjs`, `tools/hooks/git-pre-commit.mjs`, rồi chạy `node tools/sync-agents.mjs`.
 
-- [ ] **Step 4: Chạy kiểm định xác nhận xanh**
+- [x] **Step 4: Chạy kiểm định xác nhận xanh**
 
 Run: `node --test tests/policy-gates.test.js tests/gate-canaries.test.js tests/hooks.test.js && npm run fast`
 Expected: PASS toàn bộ bài kiểm, 0 cảnh báo `oxlint`/`tsc`/`ruff`/`arch-guard`/`sync-agents`, `gates.mjs <= 400` dòng và `AGENTS.md < 5 KB`.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add tools/hooks/task-spec.mjs tools/hooks/policy-gates.mjs tools/hooks/gates.mjs tools/hooks/bash-guard.mjs tools/hooks/pre-edit.mjs tools/hooks/git-pre-commit.mjs AGENTS.md CLAUDE.md GEMINI.md ARCHITECTURE.md docs/FEATURE_BLUEPRINT.md docs/adr/ADR-005-ai-native-mechanical-gates.md .claude/rules/ .cursor/rules/ .agent/rules/ tests/policy-gates.test.js tests/gate-canaries.test.js

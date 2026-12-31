@@ -4,11 +4,11 @@ Mọi tính năng mới hoặc đợt tái cấu trúc lớn đều đi qua Hợ
 
 ## Bước 0 — Chốt Hợp đồng Phạm vi (Spec Contract) & đo Blast Radius
 
-Trước khi chạm mã nguồn nhạy cảm, chốt gọn 5 dòng và chạy `node tools/arch-map.mjs --impact <tệp>`:
+Trước khi chạm mã nguồn nhạy cảm, chốt gọn 5 dòng (hoặc lưu `.cache/agent/task-spec.json` để bàn giao xuyên 4 Harness, dọn sạch sau khi xong bằng `node tools/hooks/task-spec.mjs --clear`) và chạy `node tools/arch-map.mjs --impact <tệp>`:
 - **Mục tiêu & số đo:** lỗi cần sửa hoặc chỉ số trước–sau.
-- **Phạm vi tệp được sửa:** danh sách tệp cụ thể (có thể khóa cứng bằng biến `MINHNO1_SCOPE_FILES` qua Cổng 10).
+- **Phạm vi tệp được sửa:** danh sách tệp cụ thể (khóa cứng bằng `MINHNO1_SCOPE_FILES` hoặc `scope_files` trong `.cache/agent/task-spec.json` qua Cổng 10).
 - **Bất biến bảo vệ:** ADR tương ứng trong `docs/adr/README.md` và thẻ `@scar` mà `arch-map.mjs` trả về.
-- **Ca biên & lệnh nghiệm thu:** lệnh `node --test ...` theo ánh xạ 1-1 + `npm run fast`.
+- **Ca biên & lệnh nghiệm thu:** lệnh `node --test ...` theo ánh xạ 1-1 + `node tools/affected.mjs --agent` / `npm run fast`.
 
 ## Bước 1 — Khai báo kiểu dữ liệu & hợp đồng trước khi viết mã
 

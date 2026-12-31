@@ -25,7 +25,7 @@ Web **100% tĩnh**: phát triển trực tiếp từ `web/` (`npm run dev`), đ�
 ## Kỷ luật công cụ, kích thước & bảo mật
 
 - **0 đường tắt né kiểm tra:** cấm `as any`, `@ts-ignore`, `@ts-expect-error`, `@ts-nocheck`, `eslint-disable`, `oxlint-disable`, `# noqa`, `# type: ignore`, `# nosec`, `NOLINT`, `cppcheck-suppress`, `#[allow(...)]`, `catch {}` nuốt lỗi (`tests/toolchain.test.js`).
-- **11 cổng cơ học (`tools/arch-guard.mjs` + `tools/proof-gate.mjs`):** tệp mới `web/js <= 400`, `tools <= 400`, `tests <= 500`, `types <= 300`; cấm phình tệp cũ, cấm `export default` ở `web/js/` & `tools/`, cấm hạ mật mã/TLS (Cổng 11), cấm tắt/giảm test; hỗ trợ `MINHNO1_SCOPE_FILES` (Cổng 10) và `--format=json`.
+- **12 cổng cơ học (`tools/arch-guard.mjs` + `tools/proof-gate.mjs` + `tools/hooks/policy-gates.mjs`):** tệp mới `web/js <= 400`, `tools <= 400`, `tests <= 500`, `types <= 300`; cấm phình tệp cũ, `export default`, hạ mật mã/TLS (C11), sửa manifest (C12), tắt/sửa test bị khóa (C7); hỗ trợ `MINHNO1_SCOPE_FILES`/`.cache/agent/task-spec.json` (C10) và `--agent`/`--format=json`.
 - **Kiểm kiểu TS 7 (6 môi trường):** `tsconfig.{core,io,service,worker,tools}.json` và `tsconfig.json` (`npm run typecheck`); kiểu miền tách gọn tại `types/domains/`.
 - **Ngữ cảnh 1 nguồn:** chỉ sửa tại 7 tệp `AGENTS.md` rồi chạy `node tools/sync-agents.mjs`; cấm sửa tay `.claude/rules/`, `.cursor/rules/`, `.agent/rules/`.
 - **SAST 0 cảnh báo & bí mật:** `.oxlintrc.json`, `ruff.toml`, `tools/kernel/build.mjs --audit`, `tools/kernel/rust-build.mjs --audit`; sản xuất bơm `AUTH_SALT_HEX`/`AUTH_VERIFIER_HEX` qua Secrets `.github/workflows/pages.yml`.

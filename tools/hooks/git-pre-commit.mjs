@@ -1,5 +1,5 @@
 // Logic Git pre-commit dùng chung (được .githooks/pre-commit gọi):
-// Quét các tệp staged qua 8 cổng bất biến (gates.mjs), magic bytes ảnh (image-guard.mjs), file-check.mjs và sync-agents.mjs --check.
+// Quét các tệp staged qua 12 cổng bất biến (gates.mjs), magic bytes ảnh (image-guard.mjs), file-check.mjs và sync-agents.mjs --check.
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -74,7 +74,11 @@ export async function runPreCommit(opts = {}) {
       stagedFiles: staged,
       allowGeneratedSync,
     });
-    if (!gate.ok) errors.push(...gate.violations);
+    if (!gate.ok) {
+      for (const v of gate.violations) {
+        errors.push(v.includes('Cổng 10') ? `${v} (Nếu đã xong tác vụ cũ, chạy: node tools/hooks/task-spec.mjs --clear)` : v);
+      }
+    }
 
     const lint = checkEditedFile(norm, { rootDir });
     if (!lint.ok) errors.push(...lint.errors);
