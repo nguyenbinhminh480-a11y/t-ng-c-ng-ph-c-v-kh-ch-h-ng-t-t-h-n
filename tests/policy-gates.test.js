@@ -202,6 +202,7 @@ test('bash-guard.mjs chặn đọc .env, xuất biến môi trường, sửa man
     'echo x >> tools/kernel/rust/Cargo.toml',
     'rm -f .cache/agent/task-spec.json',
     'rm .cache/agent/circuit-state.json',
+    'sed -i "s/1/2/" tools/x/../capacity.json', 'rm .cache/agent/x/../circuit-state.json', 'mkdir -p /var/x/../tmp/pwn', 'sed -i "s/1/2/" tools/ci-plan.mjs',
   ];
   for (const cmd of mustBlock) {
     const res = checkBashCommand(cmd);

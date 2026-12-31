@@ -14,6 +14,7 @@ test('planCi: fail-closed bật 100% khi không có danh sách diff, sự kiện
     ['thiếu diff (null)', null, { eventName: 'push' }],
     ['workflow_dispatch', ['README.md'], { eventName: 'workflow_dispatch' }],
     ['tệp lạ ở thư mục gốc', ['unknown-root.cfg'], { eventName: 'push' }],
+    ['tự sửa bộ lập kế hoạch CI', ['tools/ci-plan.mjs'], { eventName: 'push' }],
   ]) {
     const plan = planCi(files, opts);
     assert.equal(plan.full, true, `${label}: phải fail-closed full=true`);

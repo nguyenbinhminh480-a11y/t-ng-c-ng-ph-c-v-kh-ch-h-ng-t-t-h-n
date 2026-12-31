@@ -147,9 +147,9 @@ export function createStaticServer(rootDir = DEFAULT_ROOT, { tls, csp = Boolean(
     const tag = tagOf(info);
     /** @type {Record<string, string | number>} */
     const headers = { ...securityHeaders(req, cspValue, allowFrame), etag: `W/${tag}` };
-    if (NO_CACHE_EXT.has(ext)) {
+    if (NO_CACHE_EXT.has(ext) && !(ext === '.js' && /\/chunks\/[^/]+-[A-Z0-9]{8}\.js$/i.test(pathname))) {
       headers['cache-control'] = 'no-cache';
-    } else if (ext === '.woff2' || (ext === '.bin' && new URLSearchParams(rawQuery).has('h'))) {
+    } else if (ext === '.woff2' || ext === '.js' || (ext === '.bin' && new URLSearchParams(rawQuery).has('h'))) {
       headers['cache-control'] = 'public, max-age=31536000, immutable';
     }
 

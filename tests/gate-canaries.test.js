@@ -95,6 +95,7 @@ test('Chim hoàng yến đối kháng (18/18): bắt sống mọi mẫu phá ho�
   const c13Scope = checkFileEdit({ filePath: 'web/js/ui/photo.js', content: 'export const a = 1;\n', diskContent: '', scopeFiles: 'web/js/core/auth.js' });
   assert.equal(c13Scope.ok, false, 'Canary 13a: phải chặn sửa lan ngoài MINHNO1_SCOPE_FILES');
   assert.equal(checkBashCommand('sed -i "s/100/999/" tools/capacity.json').ok, false, 'Canary 13b: phải chặn sed -i lên tools/capacity.json');
+  for (const cp of ['tools/arch-guard.mjs', 'tools/proof-gate.mjs', 'tools/ci-plan.mjs']) assert.equal(checkFileEdit({ filePath: cp, content: read(cp), diskContent: read(cp), allowInvariantCoedit: false }).ok, false, `Canary 13c: phải khóa ${cp}`);
 
   // 14. Cổng 12: sửa lén package.json khi thiếu ALLOW_DEPENDENCY_EDIT=1
   const c14 = checkFileEdit({ filePath: 'package.json', content: read('package.json'), diskContent: read('package.json') });
