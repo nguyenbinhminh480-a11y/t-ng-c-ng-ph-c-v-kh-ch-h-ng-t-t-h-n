@@ -181,19 +181,19 @@ git commit -m "Chuẩn hóa đầu ra --agent JSON gọn cho 5 công cụ kiểm
 - Produces (`tools/hooks/file-check.mjs`):
   - `checkEditedFile(filePath: string, opts?: { rootDir?: string, autofix?: boolean }): { ok: boolean, rel: string, errors: string[], notes: string[], fixed?: string[] }`
 
-- [ ] **Step 1: Viết bài test thất bại trong `tests/hooks.test.js`**
+- [x] **Step 1: Viết bài test thất bại trong `tests/hooks.test.js`**
 
 Thêm 3 bài kiểm mới (gồm Review Focus #3):
 1. Với tệp `.py` sai khoảng trắng/thứ tự import trong thư mục tạm: gọi `checkEditedFile(rel, { rootDir: tmp, autofix: false })` KHÔNG sửa nội dung tệp trên đĩa (khẳng định `readFileSync` giữ nguyên từng byte — bảo vệ `git-pre-commit.mjs`).
 2. Gọi `checkEditedFile(rel, { rootDir: tmp, autofix: true })` tự chạy `ruff format` + `ruff check --fix` tại chỗ (khi máy có `ruff`), trả `ok: true` và ghi nhận trong `fixed[]`.
 3. Xác nhận `evaluatePostEdit()`, `evaluateAntigravityEvent('PostToolUse', ...)` và `evaluateCursorEvent('afterFileEdit', ...)` đều truyền `autofix: true`, còn `runPreCommit()` truyền `autofix: false`.
 
-- [ ] **Step 2: Chạy test xác nhận thất bại**
+- [x] **Step 2: Chạy test xác nhận thất bại**
 
 Run: `node --test tests/hooks.test.js`
 Expected: FAIL vì `checkEditedFile()` chưa hỗ trợ `autofix` và `fixed`.
 
-- [ ] **Step 3: Cài đặt chế độ `autofix` trong `tools/hooks/file-check.mjs` và nối 3 adapter**
+- [x] **Step 3: Cài đặt chế độ `autofix` trong `tools/hooks/file-check.mjs` và nối 3 adapter**
 
 1. Trong `tools/hooks/file-check.mjs`:
    - Khi `rel === 'AGENTS.md' || rel.endsWith('/AGENTS.md')`: nếu `autofix === true` và `rootDir === ROOT`, chạy `execFileSync(process.execPath, ['tools/sync-agents.mjs'], { cwd: rootDir })` và ghi `'sync-agents'` vào `fixed`; nếu `autofix === false`, không ghi đĩa.
@@ -202,12 +202,12 @@ Expected: FAIL vì `checkEditedFile()` chưa hỗ trợ `autofix` và `fixed`.
    - Khi `.js`/`.mjs`/`.cjs`: giữ nguyên `oxlint` + `tsc` 1 tầng (tuyệt đối không dùng Biome).
 2. Truyền `{ rootDir, autofix: true }` tại `post-edit.mjs`, `antigravity-adapter.mjs` (`PostToolUse`), `cursor-adapter.mjs` (`afterFileEdit`); truyền tường minh `{ rootDir, autofix: false }` tại `git-pre-commit.mjs`.
 
-- [ ] **Step 4: Chạy kiểm định xác nhận xanh**
+- [x] **Step 4: Chạy kiểm định xác nhận xanh**
 
 Run: `node --test tests/hooks.test.js && npm run fast`
 Expected: PASS 100%, độ trễ không tăng ở `PreToolUse`.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add tools/hooks/file-check.mjs tools/hooks/post-edit.mjs tools/hooks/antigravity-adapter.mjs tools/hooks/cursor-adapter.mjs tools/hooks/git-pre-commit.mjs tests/hooks.test.js

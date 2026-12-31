@@ -80,7 +80,7 @@ export async function runPreCommit(opts = {}) {
       }
     }
 
-    const lint = checkEditedFile(norm, { rootDir });
+    const lint = checkEditedFile(norm, { rootDir, autofix: false });
     if (!lint.ok) errors.push(...lint.errors);
   }
 

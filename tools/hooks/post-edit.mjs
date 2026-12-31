@@ -12,7 +12,7 @@ export function evaluatePostEdit(input, opts = {}) {
   const filePath = String(toolInput['file_path'] ?? toolInput['path'] ?? '');
   if (!filePath) return null;
 
-  const res = checkEditedFile(filePath, { rootDir: opts.rootDir ?? ROOT });
+  const res = checkEditedFile(filePath, { rootDir: opts.rootDir ?? ROOT, autofix: true });
   if (!res.ok) {
     return {
       decision: 'block',

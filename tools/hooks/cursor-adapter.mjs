@@ -42,7 +42,7 @@ export function evaluateCursorEvent(event, input, opts = {}) {
       ? input['content']
       : (existsSync(abs) ? readFileSync(abs, 'utf8') : '');
     const gate = checkFileEdit({ filePath: rel, content, rootDir, stagedFiles: rel.startsWith('web/') || rel.startsWith('tools/') || INVARIANT_GUARD_FILES.has(rel) ? dirtyFiles(rootDir) : [] });
-    const lint = existsSync(abs) ? checkEditedFile(rel, { rootDir }) : { ok: true, errors: [], notes: [] };
+    const lint = existsSync(abs) ? checkEditedFile(rel, { rootDir, autofix: true }) : { ok: true, errors: [], notes: [], fixed: [] };
     const allErrors = [...gate.violations, ...lint.errors];
     if (allErrors.length) {
       return {

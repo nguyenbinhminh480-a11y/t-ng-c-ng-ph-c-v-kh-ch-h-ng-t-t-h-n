@@ -1,0 +1,55 @@
+// Kiểm thử 0-Token Offloading có cờ { autofix } trong tools/hooks/file-check.mjs:
+// PostToolUse / afterFileEdit bật autofix: true, còn git-pre-commit.mjs giữ autofix: false (không làm bẩn working tree).
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { evaluateAntigravityEvent } from '../tools/hooks/antigravity-adapter.mjs';
+import { evaluateCursorEvent } from '../tools/hooks/cursor-adapter.mjs';
+import { checkEditedFile } from '../tools/hooks/file-check.mjs';
+import { runPreCommit } from '../tools/hooks/git-pre-commit.mjs';
+import { evaluatePostEdit } from '../tools/hooks/post-edit.mjs';
+
+test('checkEditedFile() mặc định autofix:false giữ nguyên tệp trên đĩa, còn autofix:true tự format + fix .py tại chỗ', async () => {
+  const tmp = mkdtempSync(path.join(os.tmpdir(), 'minhno1-autofix-'));
+  try {
+    mkdirSync(path.join(tmp, 'tools'), { recursive: true });
+    const pyRel = 'tools/sample_fmt.py';
+    const pyAbs = path.join(tmp, pyRel);
+    const messy = 'import sys\nimport os\n\n\ndef add(a:int,b:int)->int:\n    return a+b\n';
+    writeFileSync(pyAbs, messy);
+
+    // 1. autofix: false (và git-pre-commit) tuyệt đối không ghi sửa tệp trên đĩa
+    const checkOnly = checkEditedFile(pyRel, { rootDir: tmp, autofix: false });
+    assert.equal(readFileSync(pyAbs, 'utf8'), messy, 'autofix:false cấm sửa đĩa');
+    assert.equal(Array.isArray(checkOnly.fixed), true);
+    assert.equal(checkOnly.fixed.length, 0);
+
+    await runPreCommit({ rootDir: tmp, stagedFiles: [pyRel], skipSyncCheck: true });
+    assert.equal(readFileSync(pyAbs, 'utf8'), messy, 'runPreCommit cấm làm bẩn working tree bằng autofix');
+
+    // 2. autofix: true tự format + fix import thừa bằng ruff (đã cài trên môi trường)
+    const fixed = checkEditedFile(pyRel, { rootDir: tmp, autofix: true });
+    assert.equal(fixed.ok, true, fixed.errors.join('\n'));
+    const after = readFileSync(pyAbs, 'utf8');
+    assert.notEqual(after, messy, 'autofix:true phải tự định dạng lại tệp .py');
+    assert.ok(after.includes('def add(a: int, b: int) -> int:'));
+    assert.ok(fixed.fixed.length > 0, 'fixed[] phải ghi nhận công cụ đã tự sửa');
+
+    // 3. Cả 3 adapter PostToolUse / afterFileEdit đều kích hoạt autofix:true
+    writeFileSync(pyAbs, messy);
+    evaluatePostEdit({ tool_input: { file_path: pyAbs } }, { rootDir: tmp });
+    assert.ok(readFileSync(pyAbs, 'utf8').includes('def add(a: int, b: int) -> int:'), 'post-edit phải bật autofix');
+
+    writeFileSync(pyAbs, messy);
+    evaluateAntigravityEvent('PostToolUse', { tool_input: { TargetFile: pyAbs } }, { rootDir: tmp });
+    assert.ok(readFileSync(pyAbs, 'utf8').includes('def add(a: int, b: int) -> int:'), 'antigravity PostToolUse phải bật autofix');
+
+    writeFileSync(pyAbs, messy);
+    evaluateCursorEvent('afterFileEdit', { file_path: pyAbs }, { rootDir: tmp });
+    assert.ok(readFileSync(pyAbs, 'utf8').includes('def add(a: int, b: int) -> int:'), 'cursor afterFileEdit phải bật autofix');
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});

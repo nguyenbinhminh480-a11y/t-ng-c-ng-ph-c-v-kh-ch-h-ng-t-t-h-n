@@ -101,7 +101,7 @@ export function evaluateAntigravityEvent(event, input, opts = {}) {
   if (event === 'PostToolUse') {
     const filePath = extractFilePath(toolInput);
     if (!filePath) return null;
-    const res = checkEditedFile(filePath, { rootDir });
+    const res = checkEditedFile(filePath, { rootDir, autofix: true });
     if (!res.ok) {
       return {
         decision: 'block',
