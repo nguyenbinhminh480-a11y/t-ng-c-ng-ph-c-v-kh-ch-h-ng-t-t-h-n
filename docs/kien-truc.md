@@ -10,11 +10,11 @@ Mọi tệp trong `web/js/` (trừ 4 điểm vào ghép tầng) thuộc đúng m
 Điểm vào: web/js/guard.js · web/js/main.js · web/js/worker.js · web/sw.js
                     │
                     ▼
-  ui/       (21 tệp)  Hiển thị DOM qua h(), Canvas 2D, sự kiện người dùng, không gian AI Scan (scan-chat.js)
+  ui/       (24 tệp)  Hiển thị DOM qua h(), Canvas 2D, sự kiện người dùng, không gian AI Scan (scan-chat.js)
                       Được gọi: core, service, ui  |  Cấm: fetch, Storage, BroadcastChannel
                     │
                     ▼
-  service/  (9 tệp)   Điều phối nghiệp vụ, xác thực, worker pool, kho nến, nến trực tiếp
+  service/  (10 tệp)  Điều phối nghiệp vụ, xác thực, worker pool, kho nến, nến trực tiếp
                       Được gọi: core, io, service  |  Cấm: DOM/window, fetch, Storage
                     │
                     ▼

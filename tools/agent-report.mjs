@@ -15,9 +15,9 @@ export function hintForRule(ruleId, message) {
     return 'Kiểm tra biên chỉ số / giá trị có thể undefined do bật noUncheckedIndexedAccess.';
   }
   if (ruleId.startsWith('TS')) return 'Kiểm tra JSDoc/kiểu TS 7 nghiêm ngặt và chạy npm run typecheck.';
-  if (ruleId.startsWith('S') || ruleId.startsWith('B')) return 'Sửa cảnh báo bảo mật/độ tin cậy Ruff; cấm dùng # noqa.';
+  if (ruleId.startsWith('S') || ruleId.startsWith('B')) return 'Sửa cảnh báo bảo mật/độ tin cậy Ruff theo ruff.toml (cấm dùng chú thích bỏ qua).';
   if (ruleId.includes('oxlint') || ruleId.includes('eslint') || ruleId.includes('unicorn')) {
-    return 'Sửa lỗi Oxlint theo .oxlintrc.json; cấm thêm oxlint-disable.';
+    return 'Sửa lỗi Oxlint theo .oxlintrc.json (cấm dùng chú thích tắt luật).';
   }
   if (message.includes('Ratchet LOC')) return 'Tách nhỏ tệp xuống dưới trần LOC thay vì nới arch-baseline.json.';
   if (message.includes('export default')) return 'Đổi sang Named Export theo quy tắc kiến trúc.';
