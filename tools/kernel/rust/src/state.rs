@@ -8,6 +8,7 @@ use crate::types::{
     TOP,
 };
 
+// SAFETY: Biểu tượng liên kết `lld` wasm32 `__heap_base` chỉ lấy địa chỉ qua `&raw const`, không giải tham chiếu.
 unsafe extern "C" {
     static __heap_base: u8;
 }

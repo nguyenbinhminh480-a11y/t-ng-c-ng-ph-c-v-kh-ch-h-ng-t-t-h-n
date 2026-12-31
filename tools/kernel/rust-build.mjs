@@ -18,15 +18,15 @@ const RUST_ALLOW_OR_EXPECT_RE = new RegExp(
 );
 const RUST_PANIC_TRAP_RE = new RegExp(
   [
-    ['\\.(?:un', 'wrap|ex', 'pect)\\s*\\('].join(''),
-    ['\\b(?:pa', 'nic|to', 'do|unim', 'plemented|unreach', 'able)!\\s*\\('].join(''),
+    ['\\.(?:un', 'wrap|ex', 'pect)(?:_unchecked)?\\s*\\('].join(''),
+    ['\\b(?:(?:pa', 'nic|to', 'do|unim', 'plemented|unreach', 'able|asm|global_asm|naked_asm)!\\s*[({\\[]|unreach', 'able_unchecked\\s*\\()'].join(''),
   ].join('|'),
 );
 const RUST_LEGACY_ATTR_RE = new RegExp(
   ['#\\s*\\[\\s*(?:cfg_attr\\s*\\([^\\]]*,\\s*)?(?:no_m', 'angle|export_', 'name)\\b'].join(''),
 );
 const RUST_RELAXED_SIMD_RE = /\b[fi](?:8x16|16x8|32x4|64x2)_relaxed_\w+/;
-const RUST_UNSAFE_BLOCK_RE = /\bunsafe\s*(?:\{|impl\b)/;
+const RUST_UNSAFE_BLOCK_RE = /\bunsafe\s*(?:\{|(?:impl|extern|trait)\b)/;
 
 /** Tách phần mã sản xuất (trước khối `#[cfg(test)]`) để áp quy tắc 0 đường tắt cho mã ngoài kiểm thử.
  * @param {string} src @returns {string} */

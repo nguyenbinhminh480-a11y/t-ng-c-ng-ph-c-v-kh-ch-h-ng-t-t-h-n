@@ -7,8 +7,10 @@ export function stripHtmlComments(html) {
   let i = 0;
   while (i < html.length) {
     if (html.startsWith('<!--', i)) {
-      const end = html.indexOf('-->', i + 4);
-      i = end === -1 ? html.length : end + 3;
+      if (html[i + 4] === '>') { i += 5; continue; }
+      if (html[i + 4] === '-' && html[i + 5] === '>') { i += 6; continue; }
+      const end = html.slice(i + 4).search(/--!?>/);
+      i = end === -1 ? html.length : i + 4 + end + (html[i + 4 + end + 2] === '!' ? 4 : 3);
       continue;
     }
     out += html[i++];
@@ -98,7 +100,7 @@ export function parseHtmlAssets(html) {
       if (/^javascript:/i.test(urlHead.slice(k)) || (name === 'content' && /(?:^|[;,\s])url\s*=\s*['"]?\s*javascript:/i.test(urlHead))) {
         hasJavascriptUrl = true;
       }
-      if ((name === 'src' || name === 'href' || name === 'xlink:href' || name === 'background' || name === 'action' || name === 'formaction' || name === 'srcset' || name === 'poster' || name === 'ping' || (name === 'data' && tagName === 'object') || (name === 'content' && /(?:^|[;,\s])url\s*=/i.test(urlHead))) && value && (name === 'srcset' || name === 'ping' || name === 'content' || /^\s*data:\s*(?:text\/html|text\/javascript)/i.test(urlHead) || (tagName !== 'link' && /^\s*data:\s*image\/svg\+xml/i.test(urlHead)) || !/^\s*(?:data:|#|javascript:)/i.test(urlHead))) {
+      if ((name === 'src' || name === 'href' || name === 'xlink:href' || name === 'background' || name === 'action' || name === 'formaction' || name === 'srcset' || name === 'poster' || name === 'ping' || (name === 'data' && tagName === 'object') || (name === 'content' && /(?:^|[;,\s])url\s*=/i.test(urlHead))) && value && (name === 'srcset' || name === 'ping' || name === 'content' || /^\s*data:\s*(?:text\/(?:html|javascript|css|xml)|application\/(?:javascript|xhtml\+xml))/i.test(urlHead) || (tagName !== 'link' && /^\s*data:\s*image\/svg\+xml/i.test(urlHead)) || !/^\s*(?:data:|#|javascript:)/i.test(urlHead))) {
         refs.push(value);
       }
       if (name === 'data-next') dataNext = value.split(/\s+/).filter(Boolean);
@@ -161,6 +163,7 @@ export function parseCssAssets(css) {
   if (/\bexpression\s*\(/i.test(clean)) violations.push('CSS chứa expression(...) bị cấm');
   if (/javascript:/i.test(clean.replaceAll(/[\t\n\r]+/g, ''))) violations.push('CSS chứa javascript: bị cấm');
   if (/@import(?:\s|['"(]|url\s*\()/i.test(clean)) violations.push('CSS chứa @import bị cấm');
+  if (/\b(?:-webkit-)?image-set\s*\([^)]*['"]/i.test(clean.replaceAll(/\b(?:url|type)\s*\([^)]*\)/gi, ''))) violations.push('CSS chứa image-set chuỗi URL bị cấm');
 
   let idx = 0;
   while (idx < clean.length) {

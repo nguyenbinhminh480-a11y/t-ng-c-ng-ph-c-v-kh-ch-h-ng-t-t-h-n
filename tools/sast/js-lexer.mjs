@@ -39,8 +39,8 @@ function decodeJsEscapes(raw) {
         const code = Number.parseInt(raw.slice(i + 1, i + 5), 16);
         if (Number.isFinite(code)) { out += String.fromCharCode(code); i += 4; }
       }
-    } else if (nxt === '\n' || (nxt === '\r' && raw[i + 1] === '\n')) {
-      if (nxt === '\r') i++;
+    } else if (nxt === '\n' || nxt === '\r' || nxt === '\u2028' || nxt === '\u2029') {
+      if (nxt === '\r' && raw[i + 1] === '\n') i++;
     } else {
       out += nxt;
     }
@@ -95,13 +95,13 @@ export function tokenizeJs(code) {
 
   while (i < len) {
     const c = code[i] ?? '';
-    if (c === ' ' || c === '\t' || c === '\r' || c === '\n' || c === '\f' || c === '\v') {
+    if (c === ' ' || c === '\t' || c === '\r' || c === '\n' || c === '\f' || c === '\v' || c === '\u2028' || c === '\u2029' || c === '\ufeff') {
       i++;
       continue;
     }
     if (c === '/' && code[i + 1] === '/') {
       i += 2;
-      while (i < len && code[i] !== '\n') i++;
+      while (i < len && code[i] !== '\n' && code[i] !== '\r' && code[i] !== '\u2028' && code[i] !== '\u2029') i++;
       continue;
     }
     if (c === '/' && code[i + 1] === '*') {

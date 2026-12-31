@@ -55,11 +55,11 @@ const FORBIDDEN_C_FUNCS = new Set([
   'execvp',
   'execve',
   '__asm__',
-  'asm', '_Pragma',
+  'asm', '__asm', '_Pragma', '__builtin_alloca', '__builtin_alloca_with_align',
 ]);
 
 const FORBIDDEN_C_COMMENT_BYPASS = new RegExp(['\\b(?:NO', 'LINT(?:NEXTLINE|BEGIN|END)?|cppcheck-suppress)\\b'].join(''));
-const FORBIDDEN_C_PRAGMA_RE = /^#\s*pragma\s+(?:clang|GCC)\s+diagnostic\s+ignored\b/;
+const FORBIDDEN_C_PRAGMA_RE = /^#\s*pragma\s+(?:(?:clang|GCC)\s+diagnostic\s+ignored|GCC\s+system_header)\b/;
 
 /** @typedef {{ type: 'id' | 'str' | 'char' | 'comment' | 'pp' | 'punct', value: string }} CToken */
 
@@ -105,9 +105,9 @@ export function lexC(src) {
       continue;
     }
     // Chỉ thị tiền xử lý ở đầu dòng (#pragma, #define, ...)
-    if (c === '#' && lineStart) {
+    if ((c === '#' || (c === '%' && joined[i + 1] === ':')) && lineStart) {
       const start = i;
-      let raw = '';
+      let raw = '#'; i += c === '#' ? 1 : 2;
       while (i < len && joined[i] !== '\n') {
         if (joined[i] === '"' || joined[i] === "'") {
           const q = joined[i];
@@ -216,8 +216,8 @@ export function auditKernelSource(src) {
         const macroName = nameMatch?.[1] ?? '';
         const rhs = nameMatch?.[2] ?? '';
         // Chặn toán tử nối token ## trong #define (thủ thuật ghép tên hàm cấm như mal##loc)
-        if (rhs.includes('##')) {
-          const pasted = rhs.replaceAll(/\s*##\s*/g, '');
+        if (rhs.includes('##') || rhs.includes('%:%:')) {
+          const pasted = rhs.replaceAll(/\s*(?:##|%:%:)\s*/g, '');
           for (const bad of FORBIDDEN_C_FUNCS) {
             if (pasted.includes(bad)) {
               throw new Error(`scan.c dùng toán tử tiền xử lý ## để ghép hàm C bị cấm (${bad}): ${tok.value}`);
