@@ -6,6 +6,8 @@
         "command": "node tools/hooks/cursor-adapter.mjs beforeShellExecution"
       }
     ],
+    "beforeMCPExecution": [{ "command": "node tools/hooks/cursor-adapter.mjs beforeMCPExecution" }],
+    "beforeReadFile": [{ "command": "node tools/hooks/cursor-adapter.mjs beforeReadFile" }],
     "afterFileEdit": [
       {
         "command": "node tools/hooks/cursor-adapter.mjs afterFileEdit"

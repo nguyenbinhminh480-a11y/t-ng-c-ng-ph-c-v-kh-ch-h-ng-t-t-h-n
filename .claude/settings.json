@@ -42,7 +42,7 @@
         ]
       },
       {
-        "matcher": "^(?:mcp__playwright|mcp__chrome[-_]?devtools|mcp__chrome|mcp__browser|mcp__puppeteer)__.*$",
+        "matcher": "^(?:mcp__playwright|mcp__).*$",
         "hooks": [
           {
             "type": "command",

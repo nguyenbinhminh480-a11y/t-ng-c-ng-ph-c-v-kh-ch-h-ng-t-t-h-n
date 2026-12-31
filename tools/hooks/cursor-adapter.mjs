@@ -7,7 +7,7 @@ import { checkBashCommand } from './bash-guard.mjs';
 import { isCircuitTripped, recordEditOutcome } from './circuit-breaker.mjs';
 import { checkEditedFile } from './file-check.mjs';
 import { INVARIANT_GUARD_FILES, ROOT, checkFileEdit, toRelPath } from './gates.mjs';
-import { checkImagePathPolicy } from './image-guard.mjs';
+import { checkImagePathPolicy, checkMcpImageTool } from './image-guard.mjs';
 import { dirtyFiles } from './pre-edit.mjs';
 import { evaluateStopGate } from './stop-gate.mjs';
 import { appendTelemetryEvent, extractGateIds } from './telemetry.mjs';
@@ -30,6 +30,12 @@ export function evaluateCursorEvent(event, input, opts = {}) {
     return { permission: 'allow' };
   }
 
+  if (event === 'beforeMCPExecution') {
+    const name = String(input['tool_name'] ?? input['toolName'] ?? ''), raw = input['tool_input'] ?? input['arguments'], res = checkMcpImageTool(name, typeof raw === 'object' && raw !== null ? /** @type {Record<string, unknown>} */ (raw) : {}, { rootDir });
+    if (!res.ok) appendTelemetryEvent({ kind: 'hook_block', harness: 'cursor', rel: name, gates: extractGateIds(res.violations) }, rootDir);
+    return res.ok ? { permission: 'allow' } : { permission: 'deny', userMessage: res.violations.join('\n'), agentMessage: res.violations.join('\n') };
+  }
+  if (event === 'beforeReadFile') return /(?:^|\/)\.env(?:\.(?!example$)[^/]+)?$/i.test(toRelPath(String(input['file_path'] ?? input['path'] ?? ''), rootDir)) ? { permission: 'deny', userMessage: 'Cổng 12: cấm đọc tệp .env chứa bí mật.', agentMessage: 'Cổng 12: cấm đọc tệp .env chứa bí mật.' } : { permission: 'allow' };
   if (event === 'afterFileEdit') {
     const filePath = String(input['file_path'] ?? input['path'] ?? '');
     if (!filePath) return { status: 'ok' };
