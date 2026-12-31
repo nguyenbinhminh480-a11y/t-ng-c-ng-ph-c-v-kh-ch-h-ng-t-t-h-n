@@ -179,7 +179,7 @@ def cmd_bench(args: argparse.Namespace) -> None:
         metrics,
         args.max_regression_pct,
     )
-    status = "FAIL" if (args.fail_on_regression and regressions) else "PASS"
+    status = "FAIL" if not rows or (args.fail_on_regression and regressions) else "PASS"
     emit(
         {
             "status": status,

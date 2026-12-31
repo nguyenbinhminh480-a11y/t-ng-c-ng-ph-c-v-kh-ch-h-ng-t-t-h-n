@@ -250,9 +250,10 @@ def check_non_test_escape_hatches(
         if rel in untracked:
             added_lines.extend(enumerate(file_text.splitlines(), 1))
         else:
-            rc, diff_out, _ = run(["git", "diff", "-U0", "--", rel], 60, root)
+            rc, diff_out, _ = run(["git", "diff", "HEAD", "-U0", "--", rel], 60, root)
             if rc != 0:
-                continue
+                added_lines.extend(enumerate(file_text.splitlines(), 1))
+                diff_out = ""
             cur_line = 0
             for dline in diff_out.splitlines():
                 hunk = re.match(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@", dline)

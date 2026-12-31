@@ -284,17 +284,19 @@ def commit_staged(
     save_fn: Callable[[Any, bytes], Any] = save,
 ) -> dict[str, Any]:
     """Đẩy các tệp .bin từ stage_dir sang thư mục đích rồi thay manifest.json sau cùng; lỗi thì hoàn nguyên."""
-    target_root = pathlib.Path(manifest_path).parent
+    target_root, stage_base = pathlib.Path(manifest_path).parent.resolve(), stage_dir.resolve()
     backup_dir = stage_dir / ".backup"
     replaced: list[tuple[pathlib.Path, pathlib.Path]] = []
     created: list[pathlib.Path] = []
     try:
         for a, tf, meta in updates:
             for b in meta["blocks"]:
-                src = stage_dir / b["file"]
+                src = (stage_base / b["file"]).resolve() if isinstance(b["file"], str) and re.fullmatch(r"[a-z0-9]+/[a-z0-9]+-\d+\.bin", b["file"]) else None
+                dst = (target_root / b["file"]).resolve() if src is not None else None
+                if src is None or dst is None or not src.is_relative_to(stage_base) or not dst.is_relative_to(target_root) or dst == target_root:
+                    raise ValueError(f"tên tệp khối không an toàn: {b['file']!r}")
                 if not src.exists():
                     continue
-                dst = target_root / b["file"]
                 dst.parent.mkdir(parents=True, exist_ok=True)
                 if dst.exists():
                     bak = backup_dir / b["file"]
