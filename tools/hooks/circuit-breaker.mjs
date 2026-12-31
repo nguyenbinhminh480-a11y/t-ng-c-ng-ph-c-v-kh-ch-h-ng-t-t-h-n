@@ -3,6 +3,7 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { loadTaskSpec } from './task-spec.mjs';
+import { appendTelemetryEvent } from './telemetry.mjs';
 
 export const ROOT = path.resolve(import.meta.dirname, '../..');
 export const CIRCUIT_STATE_REL = '.cache/agent/circuit-state.json';
@@ -117,10 +118,12 @@ export function recordEditOutcome(opts) {
       : `Cùng một lỗi lặp lại ${sameRun}/${maxRetries} lần liên tiếp.`;
     const card = buildEscalationCard(opts.rel, reason, history);
     writeCircuitState(rootDir, { tripped: true, reason, card, history, taskId });
+    appendTelemetryEvent({ kind: 'circuit_break', rel: opts.rel, task: taskId, reason }, rootDir);
     return { tripped: true, reason, card, count: sameRun };
   }
 
   writeCircuitState(rootDir, { tripped: false, reason: '', card: '', history, taskId });
+  appendTelemetryEvent({ kind: 'retry', rel: opts.rel, task: taskId, count: sameRun }, rootDir);
   return { tripped: false, reason: '', card: '', count: sameRun };
 }
 

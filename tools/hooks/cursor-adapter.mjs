@@ -9,6 +9,7 @@ import { INVARIANT_GUARD_FILES, ROOT, checkFileEdit, toRelPath } from './gates.m
 import { checkImagePathPolicy } from './image-guard.mjs';
 import { dirtyFiles } from './pre-edit.mjs';
 import { evaluateStopGate } from './stop-gate.mjs';
+import { appendTelemetryEvent, extractGateIds } from './telemetry.mjs';
 
 /** @param {string} event @param {Record<string, unknown>} input @param {{ rootDir?: string, checks?: Array<{ label: string, run: () => string | null }> }} [opts] */
 export function evaluateCursorEvent(event, input, opts = {}) {
@@ -18,6 +19,7 @@ export function evaluateCursorEvent(event, input, opts = {}) {
     const cmd = String(input['command'] ?? '');
     const res = checkBashCommand(cmd, { rootDir });
     if (!res.ok) {
+      appendTelemetryEvent({ kind: 'hook_block', harness: 'cursor', gates: extractGateIds(res.violations) }, rootDir);
       return {
         permission: 'deny',
         userMessage: res.violations.join('\n'),
@@ -33,6 +35,7 @@ export function evaluateCursorEvent(event, input, opts = {}) {
     const rel = toRelPath(filePath, rootDir);
     const imgCheck = checkImagePathPolicy(rel);
     if (!imgCheck.ok) {
+      appendTelemetryEvent({ kind: 'hook_block', harness: 'cursor', rel, gates: extractGateIds(imgCheck.violations) }, rootDir);
       return {
         status: 'error',
         followup_message: `Phát hiện vi phạm Cổng 8 sau khi sửa ${rel}:\n${imgCheck.violations.join('\n')}`,
@@ -43,6 +46,7 @@ export function evaluateCursorEvent(event, input, opts = {}) {
       ? input['content']
       : (existsSync(abs) ? readFileSync(abs, 'utf8') : '');
     const gate = checkFileEdit({ filePath: rel, content, rootDir, stagedFiles: rel.startsWith('web/') || rel.startsWith('tools/') || INVARIANT_GUARD_FILES.has(rel) ? dirtyFiles(rootDir) : [] });
+    if (!gate.ok) appendTelemetryEvent({ kind: 'hook_block', harness: 'cursor', rel, gates: extractGateIds(gate.violations) }, rootDir);
     const lint = existsSync(abs) ? checkEditedFile(rel, { rootDir, autofix: true }) : { ok: true, errors: [], notes: [], fixed: [] };
     const allErrors = [...gate.violations, ...lint.errors];
     const cb = recordEditOutcome({ rootDir, rel, ok: allErrors.length === 0, errors: allErrors });

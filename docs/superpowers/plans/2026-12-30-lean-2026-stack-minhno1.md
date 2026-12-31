@@ -344,7 +344,7 @@ git commit -m "Ép gọn Skill dưới 5 KB, siết kiểm bảo mật Skill và
   - `summarizeMetrics(events: readonly Record<string, unknown>[]): { totalSessions: number, hookBlocksByGate: Record<string, number>, avgRetries: number, circuitBreaks: number, avgHumanReviewMin: number | null }`
   - CLI: `node tools/pr-proof.mjs [--base main] [--metrics] [--record --pr <n> --review-min <m> [--merged] [--clear-spec]]`
 
-- [ ] **Step 1: Viết bài test thất bại `tests/pr-proof.test.js`**
+- [x] **Step 1: Viết bài test thất bại `tests/pr-proof.test.js`**
 
 ```js
 // tests/pr-proof.test.js — các kịch bản bắt buộc:
@@ -354,24 +354,24 @@ git commit -m "Ép gọn Skill dưới 5 KB, siết kiểm bảo mật Skill và
 // 4. --record --clear-spec ghi bản ghi tổng kết PR vào telemetry.jsonl và dọn sạch task-spec.json.
 ```
 
-- [ ] **Step 2: Chạy test xác nhận thất bại**
+- [x] **Step 2: Chạy test xác nhận thất bại**
 
 Run: `node --test tests/pr-proof.test.js`
 Expected: FAIL vì chưa có `tools/hooks/telemetry.mjs` và `tools/pr-proof.mjs`.
 
-- [ ] **Step 3: Cài đặt `tools/hooks/telemetry.mjs`, `tools/pr-proof.mjs`, nối sự kiện hook và cập nhật `.github/pull_request_template.md`**
+- [x] **Step 3: Cài đặt `tools/hooks/telemetry.mjs`, `tools/pr-proof.mjs`, nối sự kiện hook và cập nhật `.github/pull_request_template.md`**
 
 1. Cài đặt `tools/hooks/telemetry.mjs`: `appendFileSync` 1 dòng JSON ngắn, tự tạo `.cache/agent/`, bắt lỗi I/O trả im lặng có ghi chú nếu cần (nhưng không dùng `catch {}` rỗng — ghi `void e` hoặc trả `boolean` rõ ràng theo Luật `no-empty` & cấm `catch {}` nuốt lỗi!).
 2. Cài đặt `tools/pr-proof.mjs`: tái sử dụng `analyzeImpact()`, `checkArchGuard()`, `loadTaskSpec()`, đọc `tests/moc.json` và `readTelemetryEvents()` để xuất Markdown PR Proof Pack 3 phút, `--metrics` và `--record`.
 3. Gắn `appendTelemetryEvent` nhẹ tại nhánh bị chặn/ngắt mạch của `pre-edit.mjs`, `post-edit.mjs`, `antigravity-adapter.mjs`, `cursor-adapter.mjs` (đính trường `harness: 'claude' | 'antigravity' | 'cursor'`, mã cổng `G1..G12`).
 4. Cập nhật `.github/pull_request_template.md` khớp 5 mục PR Proof Pack 3 phút (và ghi rõ lệnh sinh tự động `node tools/pr-proof.mjs --base main`).
 
-- [ ] **Step 4: Chạy kiểm định xác nhận xanh**
+- [x] **Step 4: Chạy kiểm định xác nhận xanh**
 
 Run: `node --test tests/pr-proof.test.js tests/hooks.test.js && node tools/pr-proof.mjs --metrics && npm run fast`
 Expected: PASS 100%, 0 lỗi `npm run fast` và `tools/pr-proof.mjs <= 280` dòng.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add tools/hooks/telemetry.mjs tools/pr-proof.mjs tools/hooks/pre-edit.mjs tools/hooks/post-edit.mjs tools/hooks/antigravity-adapter.mjs tools/hooks/cursor-adapter.mjs .github/pull_request_template.md tests/pr-proof.test.js

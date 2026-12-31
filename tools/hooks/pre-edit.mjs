@@ -7,6 +7,7 @@ import path from 'node:path';
 import { readCircuitState } from './circuit-breaker.mjs';
 import { INVARIANT_GUARD_FILES, ROOT, applyEditPatch, checkFileEdit, toRelPath } from './gates.mjs';
 import { checkImagePathPolicy } from './image-guard.mjs';
+import { appendTelemetryEvent, extractGateIds } from './telemetry.mjs';
 
 /** Đọc JSON từ stdin (hoặc trả {} nếu rỗng). */
 function readStdinJson() {
@@ -58,6 +59,7 @@ export function evaluatePreEdit(input, opts = {}) {
   const rel = toRelPath(filePath, rootDir);
   const imgCheck = checkImagePathPolicy(rel);
   if (!imgCheck.ok) {
+    appendTelemetryEvent({ kind: 'hook_block', harness: 'claude', rel, gates: extractGateIds(imgCheck.violations) }, rootDir);
     return {
       hookSpecificOutput: {
         hookEventName: 'PreToolUse',
@@ -100,6 +102,7 @@ export function evaluatePreEdit(input, opts = {}) {
   }
 
   if (!res.ok) {
+    appendTelemetryEvent({ kind: 'hook_block', harness: 'claude', rel, gates: extractGateIds(res.violations) }, rootDir);
     return {
       hookSpecificOutput: {
         hookEventName: 'PreToolUse',

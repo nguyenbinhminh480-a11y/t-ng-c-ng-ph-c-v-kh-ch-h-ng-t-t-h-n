@@ -9,6 +9,7 @@ import { INVARIANT_GUARD_FILES, ROOT, applyEditPatch, checkFileEdit, toRelPath }
 import { checkImagePathPolicy, checkMcpImageTool } from './image-guard.mjs';
 import { dirtyFiles } from './pre-edit.mjs';
 import { evaluateStopGate } from './stop-gate.mjs';
+import { appendTelemetryEvent, extractGateIds } from './telemetry.mjs';
 
 const FILE_TOOLS = new Set([
   'write_file',
@@ -64,7 +65,10 @@ export function evaluateAntigravityEvent(event, input, opts = {}) {
     if (SHELL_TOOLS.has(toolName)) {
       const command = String(toolInput['command'] ?? toolInput['CommandLine'] ?? '');
       const res = checkBashCommand(command, { rootDir, ...(opts.homeDir ? { homeDir: opts.homeDir } : {}) });
-      if (!res.ok) return { decision: 'deny', reason: res.violations.join('\n') };
+      if (!res.ok) {
+        appendTelemetryEvent({ kind: 'hook_block', harness: 'antigravity', gates: extractGateIds(res.violations) }, rootDir);
+        return { decision: 'deny', reason: res.violations.join('\n') };
+      }
       return { decision: 'allow' };
     }
 
@@ -81,7 +85,10 @@ export function evaluateAntigravityEvent(event, input, opts = {}) {
       if (!filePath) return { decision: 'allow' };
       const rel = toRelPath(filePath, rootDir);
       const img = checkImagePathPolicy(rel);
-      if (!img.ok) return { decision: 'deny', reason: img.violations.join('\n') };
+      if (!img.ok) {
+        appendTelemetryEvent({ kind: 'hook_block', harness: 'antigravity', rel, gates: extractGateIds(img.violations) }, rootDir);
+        return { decision: 'deny', reason: img.violations.join('\n') };
+      }
 
       const abs = path.join(rootDir, rel);
       const diskContent = existsSync(abs) ? readFileSync(abs, 'utf8') : null;
@@ -92,7 +99,10 @@ export function evaluateAntigravityEvent(event, input, opts = {}) {
       }
 
       const gate = checkFileEdit({ filePath: rel, content: patched.content, rootDir, diskContent, stagedFiles: rel.startsWith('web/') || rel.startsWith('tools/') || INVARIANT_GUARD_FILES.has(rel) ? dirtyFiles(rootDir) : [] });
-      if (!gate.ok) return { decision: 'deny', reason: gate.violations.join('\n') };
+      if (!gate.ok) {
+        appendTelemetryEvent({ kind: 'hook_block', harness: 'antigravity', rel, gates: extractGateIds(gate.violations) }, rootDir);
+        return { decision: 'deny', reason: gate.violations.join('\n') };
+      }
       return gate.scarContext
         ? { decision: 'allow', additionalContext: gate.scarContext }
         : { decision: 'allow' };
