@@ -73,7 +73,7 @@ async function once(url, init) {
     if (!res.ok) throw new Error(`máy chủ trả lời ${res.status}`);
     if (!res.body) return new Uint8Array(await until(res.arrayBuffer(), signal));
     /** @type {Uint8Array<ArrayBuffer>[]} */
-    const parts = [];
+    const parts = []; let total = 0;
     const body = res.body.getReader();
     const drop = () => { body.cancel(signal.reason).catch(() => {}); };
     if (signal.aborted) drop();
@@ -81,13 +81,17 @@ async function once(url, init) {
     try {
       for (let r; !(r = await until(body.read(), signal)).done;) {
         alive();
-        parts.push(r.value);
+        parts.push(r.value); total += r.value.byteLength;
       }
       signal.throwIfAborted();
     } finally {
       signal.removeEventListener('abort', drop);
     }
-    return new Uint8Array(await new Blob(parts).arrayBuffer());
+    if (parts.length === 1 && parts[0]) return parts[0];
+    const out = new Uint8Array(total);
+    let off = 0;
+    for (const p of parts) { out.set(p, off); off += p.byteLength; }
+    return out;
   } catch (e) {
     if (outer?.aborted) throw outer.reason;
     throw isErrorCode(e, ErrorCode.STALE) ? e : new UserError('Không tải được dữ liệu nến, có thể do mạng yếu. Hãy thử lại.', { cause: e });

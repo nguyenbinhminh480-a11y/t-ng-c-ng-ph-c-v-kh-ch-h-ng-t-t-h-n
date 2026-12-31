@@ -262,14 +262,7 @@ export const findLabel = left => (
   left > 0 ? ['Tìm', mb(left), `Tìm ${mb(left)}: tải nến về rồi tìm đoạn giống`] : ['Tìm', '', 'Tìm đoạn giống']
 );
 
-/** @param {unknown} raw @param {number} min @param {number} [max] @returns {number | null} */
-export function parseIntRange(raw, min, max = Infinity) {
-  const text = String(raw ?? '').trim();
-  if (!/^\d+$/.test(text)) return null;
-  const val = Number(text);
-  if (!Number.isSafeInteger(val)) return Number.isFinite(max) ? max : null;
-  return Math.min(max, Math.max(min, val));
-}
+export { parseIntRange } from './dom.js';
 
 /** @param {readonly string[]} assets @param {readonly string[]} allAssets @param {readonly string[]} tfs @param {readonly ScopeSet[]} sets */
 export function summarizeScope(assets, allAssets, tfs, sets) {

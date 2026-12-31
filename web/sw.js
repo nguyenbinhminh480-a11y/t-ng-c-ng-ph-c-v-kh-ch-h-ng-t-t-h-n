@@ -34,8 +34,8 @@ async function pull(f) {
 }
 sw.oninstall = e => {
   // Lời hỏi sàn và kho nến không cần qua đây. Nói trước thì trình duyệt khỏi đánh thức service worker 2 giây một lần (mới có Chrome hiểu).
-  e.addRoutes?.([`${HOME}data/*`, 'https://data-api.binance.vision/*'].map(urlPattern => ({ condition: { urlPattern }, source: /** @type {const} */ ('network') }))).catch(() => {});
-  e.waitUntil(fill());
+  const routed = e.addRoutes?.([`${HOME}data/*`, 'https://data-api.binance.vision/*'].map(urlPattern => ({ condition: { urlPattern }, source: /** @type {const} */ ('network') }))).catch(() => {});
+  e.waitUntil(Promise.all([routed, fill()]));
 };
 async function fill() {
   const c = await box();

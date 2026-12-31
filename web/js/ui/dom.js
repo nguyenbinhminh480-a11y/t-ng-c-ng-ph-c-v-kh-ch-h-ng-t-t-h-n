@@ -1,5 +1,12 @@
 // Tiện ích DOM an toàn (không ghép HTML), nhóm chip, ô số, kéo thả và khoá phóng to di động.
-import { parseIntRange } from './format.js';
+/** @param {unknown} raw @param {number} min @param {number} [max] @returns {number | null} */
+export function parseIntRange(raw, min, max = Infinity) {
+  const text = String(raw ?? '').trim();
+  if (!/^\d+$/.test(text)) return null;
+  const val = Number(text);
+  if (!Number.isSafeInteger(val)) return Number.isFinite(max) ? max : null;
+  return Math.min(max, Math.max(min, val));
+}
 
 /** @param {string} id @returns {HTMLElement} */
 export const $ = id => {

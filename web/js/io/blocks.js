@@ -226,8 +226,10 @@ async function keep(c, dir, url, buf) {
 
 /** @param {BlockPart} part @returns {Promise<{ file: Int32Array, kept: boolean | 'full' }>} */
 export async function fetched(part) {
-  const [c, dir] = await Promise.all([openBox(), openOpfs()]);
-  return await kept(c, dir, part, false)
+  const dir = await openOpfs();
+  if (dir) { const hit = await kept(null, dir, part, false); if (hit) return hit; }
+  const c = await openBox();
+  return await kept(c, null, part, false)
     ?? after(part.url, 30000, async () => await kept(c, dir, part, true) ?? fresh(c, dir, part));
 }
 
