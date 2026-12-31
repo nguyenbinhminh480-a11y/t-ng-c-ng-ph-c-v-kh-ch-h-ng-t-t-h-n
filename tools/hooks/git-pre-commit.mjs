@@ -11,7 +11,7 @@ import { ALLOWED_TRACKED_IMAGES, checkImageBlobPolicy, normalizeRel } from './im
 /** Lấy danh sách tệp staged trong Git.
  * @param {string} rootDir @returns {string[]} */
 function getStagedFiles(rootDir) {
-  const out = execFileSync('git', ['-c', 'core.quotepath=false', 'diff', '--cached', '--name-only', '--diff-filter=ACMR'], {
+  const out = execFileSync('git', ['-c', 'core.quotepath=false', 'diff', '--cached', '--name-only', '--diff-filter=ACMRD'], {
     cwd: rootDir,
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -30,7 +30,7 @@ function readStagedBuffer(rootDir, rel, fromGitIndex) {
         stdio: ['ignore', 'pipe', 'pipe'],
       });
     } catch {
-      // Lùi về đọc trên đĩa nếu không đọc được blob từ index
+      return null;
     }
   }
   const abs = path.join(rootDir, rel);
@@ -54,10 +54,9 @@ export async function runPreCommit(opts = {}) {
   for (const rel of staged) {
     const norm = normalizeRel(rel);
     const rawBuf = readStagedBuffer(rootDir, norm, fromGitIndex);
-    if (rawBuf === null) continue;
 
     // Cổng 8 (Tầng 3): chặn cả git add -f và ảnh đổi đuôi bằng cách đọc trực tiếp magic bytes của blob staged
-    const imgCheck = checkImageBlobPolicy(norm, rawBuf);
+    const imgCheck = rawBuf ? checkImageBlobPolicy(norm, rawBuf) : { ok: true, violations: [] };
     if (!imgCheck.ok) {
       errors.push(...imgCheck.violations);
       continue;
@@ -66,7 +65,7 @@ export async function runPreCommit(opts = {}) {
       continue;
     }
 
-    const content = rawBuf.toString('utf8');
+    const content = rawBuf ? rawBuf.toString('utf8') : '';
     // Cho phép commit các tệp sinh tự động khi đi kèm AGENTS.md (và sẽ được sync-agents --check xác minh)
     const allowGeneratedSync = touchingAgents && isGeneratedRuleFile(norm);
     const gate = checkFileEdit({

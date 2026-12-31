@@ -32,7 +32,7 @@ const RUST_UNSAFE_BLOCK_RE = /\bunsafe\s*(?:\{|(?:impl|extern|trait)\b)/;
  * @param {string} src @returns {string} */
 export function stripRustCfgTest(src) {
   const idx = src.search(/^#\[\s*cfg\s*\(\s*test\s*\)\s*\]/m);
-  return idx === -1 ? src : (() => { let out = '', pos = 0; for (const re = /^#\[\s*cfg\s*\(\s*test\s*\)\s*\]/gm; ;) { re.lastIndex = pos; const m = re.exec(src); if (!m) return out + src.slice(pos); out += src.slice(pos, m.index); let i = m.index + m[0].length, d = 0, n = 0; while (i < src.length) { const c = src[i], nx = src[i + 1]; if (c === '/' && nx === '/') { i = src.indexOf('\n', i + 2); if (i === -1) i = src.length; continue; } if (c === '/' && nx === '*') { const e = src.indexOf('*/', i + 2); i = e === -1 ? src.length : e + 2; continue; } if (c === '"') { i++; while (i < src.length && src[i] !== '"') i += src[i] === '\\' ? 2 : 1; i++; continue; } if (c === "'" && (src[i + 2] === "'" || (nx === '\\' && src[i + 3] === "'"))) { i += nx === '\\' ? 4 : 3; continue; } if (c === '{') d++; else if (c === '}' && d > 0 && --d === 0) { i++; break; } else if (c === '[' || c === '(') n++; else if (c === ']' || c === ')') n = Math.max(0, n - 1); else if (c === ';' && d === 0 && n === 0) { i++; break; } i++; } out += src.slice(m.index, i).replaceAll(/[^\n]/g, ' '); pos = i; } })();
+  return idx === -1 ? src : (() => { let out = '', pos = 0; for (const re = /^#\[\s*cfg\s*\(\s*test\s*\)\s*\]/gm; ;) { re.lastIndex = pos; const m = re.exec(src); if (!m) return out + src.slice(pos); out += src.slice(pos, m.index); let i = m.index + m[0].length, d = 0, n = 0; while (i < src.length) { const c = src[i], nx = src[i + 1]; if (c === '/' && nx === '/') { i = src.indexOf('\n', i + 2); if (i === -1) i = src.length; continue; } if (c === '/' && nx === '*') { i += 2; for (let bd = 1; i < src.length && bd > 0;) { if (src[i] === '/' && src[i + 1] === '*') { bd++; i += 2; } else if (src[i] === '*' && src[i + 1] === '/') { bd--; i += 2; } else i++; } continue; } if (c === '"') { i++; while (i < src.length && src[i] !== '"') i += src[i] === '\\' ? 2 : 1; i++; continue; } if (c === "'" && (src[i + 2] === "'" || (nx === '\\' && src[i + 3] === "'"))) { i += nx === '\\' ? 4 : 3; continue; } if (c === '{') d++; else if (c === '}' && d > 0 && --d === 0) { i++; break; } else if (c === '[' || c === '(') n++; else if (c === ']' || c === ')') n = Math.max(0, n - 1); else if (c === ';' && d === 0 && n === 0) { i++; break; } i++; } out += src.slice(m.index, i).replaceAll(/[^\n]/g, ' '); pos = i; } })();
 }
 
 /** Kiểm định SAST mã nguồn Rust Edition 2024 (không cần `rustc`, fail-closed):
@@ -85,7 +85,7 @@ export function auditRustManifest(tomlSrc) {
   if (!/^\s*edition\s*=\s*"2024"\s*$/m.test(tomlSrc)) {
     throw new Error('Cargo.toml phải khoá edition = "2024".');
   }
-  if (/^\s*(?:\[\s*(?:[^\]\n]*\.)?\s*(?:(?:dev|build)-)?dependencies(?:\s*\.[^\]]+)?\s*\]|(?:[^#=\n]*\.)?\s*(?:(?:dev|build)-)?dependencies\s*[.=])/m.test(tomlSrc)) {
+  if (/^\s*(?:\[\s*(?:[^\]\n]*\.)?\s*(?:(?:(?:dev|build)-)?dependencies|patch|replace|workspace)(?:\s*\.[^\]]+)?\s*\]|(?:[^#=\n]*\.)?\s*(?:(?:(?:dev|build)-)?dependencies|patch|replace)\s*[.=])/m.test(tomlSrc)) {
     throw new Error('Cargo.toml của nhân WASM không được thêm crate phụ thuộc ngoài khi chưa phê duyệt.');
   }
   if (!/^\s*lto\s*=\s*true\s*$/m.test(tomlSrc) || !/^\s*panic\s*=\s*"abort"\s*$/m.test(tomlSrc)) {
@@ -169,10 +169,10 @@ export function auditRustCrate() {
     const full = path.join(RUST_SRC_DIR, name);
     const src = readFileSync(full, 'utf8');
     auditRustKernelSource(src, `tools/kernel/rust/src/${name}`);
-    if (name === 'lib.rs' && !src.includes('#![deny(warnings, clippy::all, clippy::pedantic)]')) {
+    if (name === 'lib.rs' && !/^\s*#!\[deny\(warnings,\s*clippy::all,\s*clippy::pedantic\)\]\s*$/m.test(src)) {
       throw new Error('src/lib.rs phải khoá #![deny(warnings, clippy::all, clippy::pedantic)].');
     }
-    if (name === 'types.rs' && !src.includes('#![forbid(unsafe_code)]')) {
+    if (name === 'types.rs' && !/^\s*#!\[forbid\(unsafe_code\)\]\s*$/m.test(src)) {
       throw new Error('src/types.rs phải khoá #![forbid(unsafe_code)].');
     }
   }

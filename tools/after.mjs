@@ -16,6 +16,7 @@ const errMsg = e => e instanceof Error ? e.message : String(e);
 /** @param {string | URL} home @param {string} f */
 async function get(home, f) {
   const base = new URL(home), target = new URL(f, base), prefix = base.pathname.slice(0, base.pathname.lastIndexOf('/') + 1); if (target.origin !== base.origin || !target.pathname.startsWith(prefix)) throw new Error(`${f}: địa chỉ vượt ngoài nguồn ${base.origin}${prefix}`); const res = await fetch(target, { cache: 'no-store', signal: AbortSignal.timeout(30000) });
+  const landed = res.url ? new URL(res.url) : target; if (landed.origin !== base.origin || !landed.pathname.startsWith(prefix)) throw new Error(`${f}: chuyển hướng vượt ngoài nguồn ${base.origin}${prefix}`);
   if (!res.ok) throw new Error(`${f}: máy chủ trả lời ${res.status}`);
   return Buffer.from(await res.arrayBuffer());
 }

@@ -11,7 +11,7 @@ export const TEXT_EXT = new Set([...NO_CACHE_EXT, '.mjs', '.map', '.svg']);
 export const GZIP_RE = /(?:^|,)\s*gzip\s*(?:,|$|;(?!\s*q=0(?:\.0*)?\s*(?:[,;]|$)))/i;
 export const ROBOTS_TXT = 'User-agent: *\nDisallow: /\n';
 export const AI_BOT_RE = /\b(?:GPTBot|ChatGPT-User|OAI-SearchBot|CCBot|ClaudeBot|Claude-Web|anthropic-ai|Bytespider|Amazonbot|Google-Extended|PerplexityBot|Meta-ExternalAgent|Meta-ExternalFetcher|Applebot-Extended|Diffbot|Omgilibot|Scrapy|sqlmap|nikto|nmap|masscan|zgrab|dirbuster|gobuster)\b/i;
-export const PROBE_PATH_RE = /(?:^|\/)(?:\.env(?:[./]|$)|\.git(?:\/|$)|\.htaccess|\.htpasswd|\.svn(?:\/|$)|\.DS_Store|wp-login\.php|wp-admin(?:\/|$)|xmlrpc\.php|phpinfo\.php|cgi-bin(?:\/|$)|actuator(?:\/|$))/i;
+export const PROBE_PATH_RE = /(?:^|\/)(?:\.env(?:[./]|$)|\.git(?:\/|$)|\.htaccess|\.htpasswd|\.svn(?:\/|$)|\.DS_Store|AGENTS\.md$|wp-login\.php|wp-admin(?:\/|$)|xmlrpc\.php|phpinfo\.php|cgi-bin(?:\/|$)|actuator(?:\/|$))/i;
 export const HTTP_CSP = `${CSP}; frame-ancestors 'none'`;
 // Ngưỡng mặc định 600 lượt/10s đủ cho tải trọn 125 khối .bin + 67 mô-đun JS + tải lại nhanh cùng IP proxy mà vẫn chặn bão yêu cầu.
 export const DEFAULT_RATE_LIMIT = Object.freeze({ max: 600, windowMs: 10_000 });

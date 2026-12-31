@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 import pathlib
+import re
 import time
 from typing import TYPE_CHECKING, Any
 
@@ -90,7 +91,15 @@ def read_blocks(
     block_size: int,
 ) -> tuple[NDArray[np.int64], NDArray[np.bool_]]:
     """Các khối liên tiếp -> (ohlc, idle), đã bỏ phần chồng."""
-    parts = [codec.decode((out_dir / b["file"]).read_bytes()) for b in blocks]
+    base, parts = out_dir.resolve(), []
+    for b in blocks:
+        path = (base / b["file"]).resolve() if isinstance(b["file"], str) and re.fullmatch(r"[a-z0-9]+/[a-z0-9]+-\d+\.bin", b["file"]) else None
+        if path is None or path == base or not path.is_relative_to(base):
+            raise ValueError(f"tên tệp khối không an toàn: {b['file']!r}")
+        raw = path.read_bytes()
+        if isinstance(b["bytes"], bool) or len(raw) != b["bytes"] or codec.stamp(raw) != b["hash"]:
+            raise ValueError(f"{b['file']}: tệp khối hỏng kích thước hoặc mã băm")
+        parts.append(codec.decode(raw))
     ohlc = np.concatenate([p[0][:block_size] for p in parts])
     idle = np.concatenate([p[1][:block_size] for p in parts]).astype(bool, copy=False)
     return ohlc, idle

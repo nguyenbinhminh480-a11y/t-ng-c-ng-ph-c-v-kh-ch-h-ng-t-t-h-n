@@ -14,8 +14,8 @@ export const DEPENDENCY_MANIFEST_FILES = Object.freeze(new Set([
   'tools/assets.json',
 ]));
 
-const IMMUTABLE_TEST_RE = /^(?:tests\/(?:.+\.test\.js|oracle\.js|test_build\.py|py\/.+\.py|conformance\/.+\.json))$/;
-const HARD_INVARIANT_TEST_RE = /^(?:tests\/oracle\.js|tests\/conformance\/.+\.json)$/;
+const IMMUTABLE_TEST_RE = /^tests\/(?:.+\.(?:[cm]?js|py)|conformance\/.+\.json|moc\.json)$/;
+const HARD_INVARIANT_TEST_RE = /^(?:tests\/oracle\.js|tests\/moc\.json|tests\/conformance\/.+\.json)$/;
 
 /** Chuẩn hóa đường dẫn tương đối POSIX.
  * @param {string} rel @returns {string} */

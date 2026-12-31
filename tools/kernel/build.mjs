@@ -59,7 +59,7 @@ const FORBIDDEN_C_FUNCS = new Set([
 ]);
 
 const FORBIDDEN_C_COMMENT_BYPASS = new RegExp(['\\b(?:NO', 'LINT(?:NEXTLINE|BEGIN|END)?|cppcheck-suppress)\\b'].join(''));
-const FORBIDDEN_C_PRAGMA_RE = /^#\s*pragma\s+(?:(?:clang|GCC)\s+diagnostic\s+ignored|GCC\s+system_header)\b/;
+const FORBIDDEN_C_PRAGMA_RE = /^#\s*pragma\s+(?:(?:clang|GCC)\s+(?:diagnostic\s+ignored|optimize|target)|GCC\s+system_header)\b/;
 
 /** @typedef {{ type: 'id' | 'str' | 'char' | 'comment' | 'pp' | 'punct', value: string }} CToken */
 
@@ -210,6 +210,7 @@ export function auditKernelSource(src) {
       if (FORBIDDEN_C_PRAGMA_RE.test(tok.value)) {
         throw new Error(`scan.c chứa chỉ thị né kiểm tra C bị cấm: ${tok.value}`);
       }
+      if (/^#\s*include(?:_next)?\b/.test(tok.value) && !/^#\s*include\s*<wasm_simd128\.h>\s*$/.test(tok.value)) throw new Error(`scan.c chứa chỉ thị #include ngoài danh sách trắng: ${tok.value}`);
       if (/^#\s*define\b/.test(tok.value)) {
         const defBody = tok.value.replace(/^#\s*define\s+/, '');
         const nameMatch = defBody.match(/^([A-Za-z_]\w*)(?:\([^)]*\))?\s*(.*)$/);
