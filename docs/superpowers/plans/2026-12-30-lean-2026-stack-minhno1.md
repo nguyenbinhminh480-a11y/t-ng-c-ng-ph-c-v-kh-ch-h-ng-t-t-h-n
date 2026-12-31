@@ -559,12 +559,12 @@ git commit -m "Kích hoạt kiểm định CI Rust --check --parity qua rustup g
 **Interfaces:**
 - Giữ nguyên 100% các Named Exports công khai của cả 6 tệp gốc (có thể re-export từ mô-đun con nếu cần) để 0 call-site bên ngoài bị gãy.
 
-- [ ] **Step 1: Đo đường cơ sở trước khi tách**
+- [x] **Step 1: Đo đường cơ sở trước khi tách**
 
 Run: `node tools/arch-map.mjs --impact web/js/service/store.js && node tools/arch-guard.mjs --agent`
 Expected: Xác nhận danh sách phụ thuộc, thẻ `@scar`, `relatedTests` và `baselineCount = 13`.
 
-- [ ] **Step 2: Tách lần lượt từng tệp trong 6 tệp theo vòng lặp an toàn (1 tệp = 1 vòng kiểm + 1 commit)**
+- [x] **Step 2: Tách lần lượt từng tệp trong 6 tệp theo vòng lặp an toàn (1 tệp = 1 vòng kiểm + 1 commit)**
 
 Với mỗi tệp trong danh sách `(store.js → image-guard.mjs → photo.js → serve.mjs → match-screen.js → editor.js)`:
 1. Chạy `node tools/arch-map.mjs --impact <tệp>` và đọc thẻ `@scar` ở đầu tệp.
@@ -573,7 +573,7 @@ Với mỗi tệp trong danh sách `(store.js → image-guard.mjs → photo.js �
 4. Chạy `node tools/affected.mjs --agent && node tools/arch-guard.mjs --agent && npm run build` xác nhận đạt 100% và 4 trụ cột Gzip `tests/moc.json` không tăng.
 5. Commit riêng cho tệp đó bằng tiếng Việt kèm số dòng trước–sau (ví dụ: `Tách web/js/service/store-cache.js, rút store.js từ 479 xuống 345 dòng và xóa khỏi arch-baseline`).
 
-- [ ] **Step 3: Kiểm định tổng thể toàn kho sau khi hoàn tất cả 6 tệp**
+- [x] **Step 3: Kiểm định tổng thể toàn kho sau khi hoàn tất cả 6 tệp**
 
 Run: `npm run fast && npm run build && npm test && node tools/pr-proof.mjs --base main`
 Expected: `tools/arch-baseline.json` còn đúng **7** tệp (`0` tệp `web/js/`, `0` tệp `tools/`), `npm run build` đạt 4 trụ cột `tests/moc.json`, `npm test` đạt 100%, và chạy `npm run check` đầy đủ trước khi gộp nhánh.
@@ -582,5 +582,5 @@ Expected: `tools/arch-baseline.json` còn đúng **7** tệp (`0` tệp `web/js/
 
 ## Kiểm định kết thúc toàn kế hoạch
 
-- [ ] Chạy đủ Tầng 1–3: `npm run fast`, `npm run build`, `npm test`, `npm run check` (khi có đủ assets & browser).
-- [ ] Xác nhận 18/18 Chim hoàng yến (`tests/gate-canaries.test.js`), 0 cảnh báo Oxlint/TS 7/Ruff, `AGENTS.md < 5 KB`, tất cả 6 Skill `<= 5 KB`, và sinh PR Proof Pack bằng `node tools/pr-proof.mjs --base main`.
+- [x] Chạy đủ Tầng 1–3: `npm run fast`, `npm run build`, `npm test`, `npm run check` (khi có đủ assets & browser).
+- [x] Xác nhận 18/18 Chim hoàng yến (`tests/gate-canaries.test.js`), 0 cảnh báo Oxlint/TS 7/Ruff, `AGENTS.md < 5 KB`, tất cả 6 Skill `<= 5 KB`, và sinh PR Proof Pack bằng `node tools/pr-proof.mjs --base main`.
