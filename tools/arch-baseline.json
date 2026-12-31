@@ -8,7 +8,6 @@
   },
   "files": {
     "web/js/ui/editor.js": 412,
-    "web/js/ui/match-screen.js": 422,
     "tests/kernel.test.js": 630,
     "tests/live.test.js": 740,
     "tests/popover.test.js": 652,
