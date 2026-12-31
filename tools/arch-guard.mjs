@@ -2,6 +2,7 @@
 // Mọi tệp mới bắt buộc nằm dưới trần LOC; tệp cũ trong arch-baseline.json cấm tăng dù chỉ 1 dòng.
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
+import { formatAgentReport } from './agent-report.mjs';
 import { checkProofGate } from './proof-gate.mjs';
 
 export const ROOT = path.resolve(import.meta.dirname, '..');
@@ -366,22 +367,21 @@ export function checkArchGuard(rootDir = ROOT) {
 
 if (import.meta.filename === process.argv[1]) {
   const args = new Set(process.argv.slice(2));
-  const asJson = args.has('--json') || args.has('--format=json');
+  const asAgent = args.has('--agent');
+  const asJson = !asAgent && (args.has('--json') || args.has('--format=json'));
+  const t0 = Date.now();
   const res = checkArchGuard(ROOT);
+  if (asAgent) {
+    console.log(formatAgentReport({ cmd: 'arch-guard', ok: res.ok, ms: Date.now() - t0, failedSteps: res.ok ? [] : ['arch-guard'], issues: res.issues }));
+    process.exit(res.ok ? 0 : 1);
+  }
   if (asJson) {
-    console.log(JSON.stringify({
-      ok: res.ok,
-      checkedFiles: res.checkedFiles,
-      baselineCount: res.baselineCount,
-      issues: res.issues,
-    }, null, 2));
+    console.log(JSON.stringify({ ok: res.ok, checkedFiles: res.checkedFiles, baselineCount: res.baselineCount, issues: res.issues }, null, 2));
     process.exit(res.ok ? 0 : 1);
   }
   if (!res.ok) {
     for (const v of res.violations) console.error(v);
     process.exit(1);
   }
-  console.log(
-    `arch-guard đạt: ${res.checkedFiles} tệp hợp lệ (Ratchet LOC + Anti-Tampering + Named Exports, còn ${res.baselineCount} tệp cũ trong baseline).`,
-  );
+  console.log(`arch-guard đạt: ${res.checkedFiles} tệp hợp lệ (Ratchet LOC + Anti-Tampering + Named Exports, còn ${res.baselineCount} tệp cũ trong baseline).`);
 }

@@ -3,6 +3,7 @@
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
+import { extractIssues, formatAgentReport } from './agent-report.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const TSC_BIN = path.join(ROOT, 'node_modules', 'typescript', 'bin', 'tsc');
@@ -46,16 +47,29 @@ export async function runTypecheck() {
 }
 
 if (import.meta.filename === process.argv[1]) {
+  const args = new Set(process.argv.slice(2));
+  const asAgent = args.has('--agent');
+  const asJson = !asAgent && (args.has('--json') || args.has('--format=json'));
+  const t0 = Date.now();
   const report = await runTypecheck();
-  for (const r of report.results) {
-    if (!r.ok) {
-      console.error(`[${r.config}]\n${r.output.trim()}`);
-    }
-  }
-  if (!report.ok) {
-    console.error(`TypeScript nghiêm ngặt: hỏng ${report.total - report.passed}/${report.total} cấu hình`);
-    process.exitCode = 1;
+  const ms = Date.now() - t0;
+  if (asAgent) {
+    const failed = report.results.filter(r => !r.ok);
+    const issues = failed.flatMap(r => extractIssues('tsc', r.output));
+    console.log(formatAgentReport({ cmd: 'typecheck', ok: report.ok, ms, failedSteps: failed.map(r => r.config), issues }));
+    process.exitCode = report.ok ? 0 : 1;
+  } else if (asJson) {
+    console.log(JSON.stringify({ ...report, durationMs: ms }, null, 2));
+    process.exitCode = report.ok ? 0 : 1;
   } else {
-    console.log(`TypeScript nghiêm ngặt: đạt ${report.passed}/${report.total} cấu hình (${PROJECTS.map(p => p.config).join(', ')})`);
+    for (const r of report.results) {
+      if (!r.ok) console.error(`[${r.config}]\n${r.output.trim()}`);
+    }
+    if (!report.ok) {
+      console.error(`TypeScript nghiêm ngặt: hỏng ${report.total - report.passed}/${report.total} cấu hình`);
+      process.exitCode = 1;
+    } else {
+      console.log(`TypeScript nghiêm ngặt: đạt ${report.passed}/${report.total} cấu hình (${PROJECTS.map(p => p.config).join(', ')})`);
+    }
   }
 }

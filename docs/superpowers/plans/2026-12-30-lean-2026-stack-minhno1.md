@@ -128,7 +128,7 @@ git commit -m "Bổ sung Cổng 12 khóa manifest, Cổng 7 khóa test bất bi�
   - `AgentIssue = { file: string, line: number, rule_id: string, what_failed: string, fix_hint: string }`
   - Đầu ra 1 dòng compact JSON: `{"status":"ok","cmd":"...","ms":123}` hoặc `{"status":"fail","cmd":"...","ms":123,"failed_steps":[...],"total_errors":N,"shown":M,"issues":[...]}` (`M <= 5`).
 
-- [ ] **Step 1: Viết bài test thất bại `tests/agent-report.test.js` và bổ sung test `--agent` trong `tests/py/test_rust_gate.py`**
+- [x] **Step 1: Viết bài test thất bại `tests/agent-report.test.js` và bổ sung test `--agent` trong `tests/py/test_rust_gate.py`**
 
 ```js
 // tests/agent-report.test.js — các kịch bản bắt buộc:
@@ -140,24 +140,24 @@ git commit -m "Bổ sung Cổng 12 khóa manifest, Cổng 7 khóa test bất bi�
 ```
 Trong `tests/py/test_rust_gate.py`: kiểm `build_parser().parse_args(['phase3', '--agent'])` và `emit(..., agent_mode=True)` rút gọn JSON còn 1 dòng khi `PASS` và tối đa 5 lỗi gốc khi `FAIL`/`HALT`.
 
-- [ ] **Step 2: Chạy test xác nhận thất bại**
+- [x] **Step 2: Chạy test xác nhận thất bại**
 
 Run: `node --test tests/agent-report.test.js && python3 -m unittest tests/test_build.py`
 Expected: FAIL vì chưa có `tools/agent-report.mjs` và chưa có cờ `--agent`.
 
-- [ ] **Step 3: Cài đặt `tools/agent-report.mjs` và nối cờ `--agent` vào 5 CLI**
+- [x] **Step 3: Cài đặt `tools/agent-report.mjs` và nối cờ `--agent` vào 5 CLI**
 
 1. Cài đặt `tools/agent-report.mjs` (thuần tĩnh, 0 phụ thuộc ngoài, bảng ánh xạ `fix_hint` ngắn 1 câu tiếng Việt cho `TS2322`/`TS2532`/`TS2375`/`oxlint`/`Ratchet LOC`/`Named Exports`/`sync-agents`).
 2. `tools/affected.mjs`: sửa nhánh `catch (e)` của `runOne()` để luôn trích `err.stdout` + `err.stderr` (lưu `output` trên `steps[]` cả ở `--json` lẫn `--agent`), thêm nhánh `--agent` gọi `formatAgentReport()`.
 3. `tools/check.mjs`, `tools/typecheck.mjs`, `tools/arch-guard.mjs`: thêm cờ `--agent` (giữ nguyên 100% chế độ mặc định và `--format=json`). Với `arch-guard.mjs` chỉ thêm gọi `formatAgentReport()` gọn `<= 8` dòng để giữ `< 400` dòng.
 4. `tools/kernel/rust_agent_gate.py` + `tools/kernel/gate/common.py`: thêm `--agent` (parent parser dùng chung cho 5 subcommand) và hàm `set_agent_mode(enabled: bool)` trong `common.py` để `emit()` tự động xuất compact JSON 1 dòng khi `PASS` hoặc cắt tối đa 5 lỗi gốc khi `FAIL`/`HALT`.
 
-- [ ] **Step 4: Chạy kiểm định xác nhận xanh**
+- [x] **Step 4: Chạy kiểm định xác nhận xanh**
 
 Run: `node --test tests/agent-report.test.js tests/arch-guard.test.js && python3 -m unittest tests/test_build.py && npm run fast`
 Expected: PASS 100%, `arch-guard.mjs <= 400` dòng, `ruff check .` 0 lỗi.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add tools/agent-report.mjs tools/affected.mjs tools/check.mjs tools/typecheck.mjs tools/arch-guard.mjs tools/kernel/rust_agent_gate.py tools/kernel/gate/common.py tests/agent-report.test.js tests/py/test_rust_gate.py

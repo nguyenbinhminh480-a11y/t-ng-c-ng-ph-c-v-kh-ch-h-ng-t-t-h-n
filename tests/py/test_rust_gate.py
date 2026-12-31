@@ -152,6 +152,18 @@ class TestRustAgentGate(unittest.TestCase):
             )
         self.assertEqual(found, ["src/fold.rs"])
 
+    def test_agent_flag_and_compact_payload(self):
+        parsed = rust_agent_gate.build_parser().parse_args(["phase3", "--agent"])
+        self.assertTrue(parsed.agent)
+        ok_out = rust_agent_gate.compact_agent_payload({"status": "PASS", "duration_ms": 95}, cmd="rust-phase3")
+        self.assertEqual(ok_out, {"status": "ok", "cmd": "rust-phase3", "ms": 95})
+        many = [{"file": f"src/f{i}.rs", "line": i + 1, "code": "clippy::all", "message": f"err {i}"} for i in range(8)]
+        fail_out = rust_agent_gate.compact_agent_payload({"status": "FAIL", "clippy_errors": many}, cmd="rust-phase3")
+        self.assertEqual(fail_out["status"], "fail")
+        self.assertEqual(fail_out["total_errors"], 8)
+        self.assertEqual(fail_out["shown"], 5)
+        self.assertEqual(len(fail_out["issues"]), 5)
+
 
 if __name__ == "__main__":
     unittest.main()

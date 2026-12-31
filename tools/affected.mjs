@@ -5,6 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import path from 'node:path';
+import { extractIssues, formatAgentReport } from './agent-report.mjs';
 import { analyzeImpact } from './arch-map.mjs';
 import { planCi } from './ci-plan.mjs';
 
@@ -93,7 +94,9 @@ export function selectAffectedTests(changed, rootDir = ROOT) {
 
 if (import.meta.filename === process.argv[1]) {
   const rawArgs = process.argv.slice(2);
-  const asJson = rawArgs.includes('--json') || rawArgs.includes('--format=json');
+  const asAgent = rawArgs.includes('--agent');
+  const asJson = !asAgent && (rawArgs.includes('--json') || rawArgs.includes('--format=json'));
+  const silent = asAgent || asJson;
   const dryRun = rawArgs.includes('--dry-run');
   const baseIdx = rawArgs.indexOf('--base');
   const baseRef = baseIdx !== -1 ? rawArgs[baseIdx + 1] : undefined;
@@ -102,7 +105,7 @@ if (import.meta.filename === process.argv[1]) {
   const plan = selectAffectedTests(changed, ROOT);
 
   if (dryRun) {
-    if (asJson) console.log(JSON.stringify(plan, null, 2));
+    if (asJson || asAgent) console.log(JSON.stringify(plan, null, asAgent ? 0 : 2));
     else {
       console.log(`Tệp thay đổi (${plan.changed.length}): ${plan.changed.join(', ') || '(trống)'}`);
       console.log(`Kiểm nhanh (oxlint/tsc/ruff/arch-guard): ${plan.runFast ? 'có' : 'không'}`);
@@ -113,7 +116,7 @@ if (import.meta.filename === process.argv[1]) {
   }
 
   const t0 = Date.now();
-  /** @type {Array<{ label: string, ok: boolean, ms: number }>} */
+  /** @type {Array<{ label: string, ok: boolean, ms: number, output: string }>} */
   const steps = [];
   /** @param {string} label @param {string} bin @param {string[]} args */
   const runOne = (label, bin, args) => {
@@ -121,12 +124,15 @@ if (import.meta.filename === process.argv[1]) {
     try {
       execFileSync(bin, args, {
         cwd: ROOT,
-        stdio: asJson ? 'pipe' : 'inherit',
+        encoding: 'utf8',
+        stdio: silent ? ['ignore', 'pipe', 'pipe'] : 'inherit',
         env: { ...process.env, FORCE_COLOR: '0', NO_COLOR: '1' },
       });
-      steps.push({ label, ok: true, ms: Date.now() - s });
-    } catch {
-      steps.push({ label, ok: false, ms: Date.now() - s });
+      steps.push({ label, ok: true, ms: Date.now() - s, output: '' });
+    } catch (e) {
+      const err = /** @type {{ stdout?: string | Buffer, stderr?: string | Buffer, message?: string }} */ (e);
+      const output = `${String(err.stdout ?? '')}\n${String(err.stderr ?? '')}`.trim() || String(err.message ?? e);
+      steps.push({ label, ok: false, ms: Date.now() - s, output });
       process.exitCode = 1;
     }
   };
@@ -149,11 +155,16 @@ if (import.meta.filename === process.argv[1]) {
   }
 
   const ok = steps.every(s => s.ok);
-  if (asJson) {
-    console.log(JSON.stringify({ ok, durationMs: Date.now() - t0, plan, steps }, null, 2));
+  const ms = Date.now() - t0;
+  if (asAgent) {
+    const failed = steps.filter(s => !s.ok);
+    const issues = failed.flatMap(s => extractIssues(s.label, s.output));
+    console.log(formatAgentReport({ cmd: 'affected', ok, ms, failedSteps: failed.map(s => s.label), issues }));
+  } else if (asJson) {
+    console.log(JSON.stringify({ ok, durationMs: ms, plan, steps }, null, 2));
   } else {
     console.log(
-      `${ok ? 'ĐẠT' : 'HỎNG'} affected (${plan.jsTests.length} tệp JS${plan.runPython ? ' + Python' : ''}) trong ${((Date.now() - t0) / 1000).toFixed(1)} giây.`,
+      `${ok ? 'ĐẠT' : 'HỎNG'} affected (${plan.jsTests.length} tệp JS${plan.runPython ? ' + Python' : ''}) trong ${(ms / 1000).toFixed(1)} giây.`,
     );
   }
 }
