@@ -246,8 +246,15 @@ export function drawLive(canvas, { rows, form, n, more = 0, first = 0, digits },
   if (!rows.length && !form) return;
   const h = tall - FOOT, end = first + rows.length, start = end - n, { left, vis } = view.lay({ from: first, to: end + 2.5, width: w, show: n + more + 2.5 });
   /** @param {number} i @param {number} z */
-  const cut = (i, z) => rows.slice(i - first, Math.max(i, z) - first).flatMap(r => r.px);
-  const a = Math.max(first, Math.floor(left)), b = Math.max(a, start), before = cut(a, start), sample = cut(b, Math.min(end, Math.ceil(left + vis)));
+  const cut = (i, z) => {
+    const len = Math.max(0, z - i), out = new Float64Array(4 * len);
+    for (let j = 0; j < len; j++) {
+      const p = rows[i - first + j]?.px;
+      if (p) { out[4 * j] = p[0]; out[4 * j + 1] = p[1]; out[4 * j + 2] = p[2]; out[4 * j + 3] = p[3]; }
+    }
+    return out;
+  };
+  const lim = Math.min(end, Math.ceil(left + vis)), a = Math.max(first, Math.floor(left)), b = Math.max(a, start), before = cut(a, Math.min(start, lim)), sample = cut(b, lim);
   const { y, bars, mid, edge } = axis(k, h, view, [[before, a], [sample, b], [form ?? [], end + 0.5]], 12), x0 = edge(start), x1 = edge(end);
   g.fillStyle = panel; g.fillRect(x0, 0, x1 - x0, h);
   // Phủ một lớp nền mỏng lên những nến trước mẫu để làm nổi mẫu; vuốt về quá khứ, mẫu ra khỏi hình thì chúng sáng dần lên. Vẽ nến bằng màu trong suốt thì râu hằn sọc giữa thân.
