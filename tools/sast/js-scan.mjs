@@ -80,12 +80,18 @@ export function scanJsSecurity(code, opts = {}) {
         break;
       }
     }
+    if (tok.type === 'id' && prev?.value !== '.' && prev?.value !== '?.' && (next?.value === '=' || next?.value === '+=')) {
+      const folded = foldStringExpr(tokens, i + 2, consts);
+      const base = next.value === '+=' ? consts.get(tok.value) : '';
+      if (folded && base !== undefined && !['.', '?.', '[', '('].includes(tokens[folded.next]?.value ?? '')) consts.set(tok.value, base + folded.value);
+      else consts.delete(tok.value);
+    }
 
     if (tok.type === 'str' || tok.type === 'tpl_only' || tok.type === 'tpl_head' || (tok.type === 'id' && consts.has(tok.value))) {
       const folded = foldStringExpr(tokens, i, consts);
       const val = folded ? folded.value : tok.value;
       if (tok.type === 'str' && next?.type === 'punct' && next.value === ':' && prev?.type === 'punct' && (prev.value === '{' || prev.value === ',')) checkFoldedKey(tok.value, 'khóa chuỗi đối tượng');
-      if (/javascript:/i.test(val.replaceAll(/[\t\n\r]+/g, ''))) {
+      if (/(?:javascript:|data:\s*(?:text\/(?:html|javascript)|application\/(?:javascript|ecmascript)))/i.test(val.replaceAll(/[\t\n\r]+/g, ''))) {
         violations.push('Phát hiện chuỗi javascript: bị cấm');
       }
       if (checkHosts) {
@@ -163,7 +169,7 @@ export function scanJsSecurity(code, opts = {}) {
       if (tok.value === 'import' && next?.type === 'punct' && next.value === '(') {
         const arg0 = tokens[i + 2];
         const arg1 = tokens[i + 3];
-        const isStaticLiteral = arg0?.type === 'str' && arg1?.type === 'punct' && arg1.value === ')';
+        const isStaticLiteral = arg0?.type === 'str' && /^\.\.?\//.test(arg0.value) && arg1?.type === 'punct' && arg1.value === ')';
         if (!isStaticLiteral && !allowDynamicImport) {
           violations.push('Phát hiện import(...) động không phải hằng chuỗi tĩnh');
         }

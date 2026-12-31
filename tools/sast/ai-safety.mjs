@@ -33,7 +33,7 @@ export function scanAiTextSafety(rel, text, opts = {}) {
   }
 
   // 3. Mẫu lệnh tải-chạy nguy hiểm (curl/wget ... | sh/bash)
-  if (/\b(?:curl|wget)\b[^\n|]*\|\s*(?:ba|z|da)?sh\b/i.test(text)) {
+  if (/\b(?:curl|wget)\b[^\n;|&]*\|[^\n;|&]*\b(?:(?:ba|z|da|k|a)?sh|node|bun|deno|python3?|perl|ruby)\b|(?:(?:^|[\s;|&(`])\.\s+|\b(?:(?:ba|z|da|k|a)?sh|source|eval|node|bun|deno|python3?|perl|ruby)\b[^\n;|&]*)(?:<\s*\(|['"]?\$\(|`)[^\n;|&]*\b(?:curl|wget)\b/i.test(text)) {
     violations.push(`${rel}: chứa mẫu lệnh tải-chạy nguy hiểm (curl/wget | sh)`);
   }
 

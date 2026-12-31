@@ -189,7 +189,7 @@ export function parseCssAssets(css) {
     const close = clean.indexOf(')', p);
     idx = close === -1 ? clean.length : close + 1;
     const vNorm = val.replaceAll(/[\t\n\r]+/g, '');
-    if (/^\s*data:\s*(?:text\/html|text\/javascript|image\/svg\+xml)/i.test(vNorm)) violations.push('CSS chứa url(data:) nguy hiểm bị cấm');
+    if (/^\s*data:\s*(?:text\/(?:html|javascript|css|xml)|application\/(?:javascript|ecmascript|xhtml\+xml)|image\/svg\+xml)/i.test(vNorm)) violations.push('CSS chứa url(data:) nguy hiểm bị cấm');
     else if (val && !/^\s*data:/i.test(vNorm)) urls.push(val);
   }
   return { urls, violations };

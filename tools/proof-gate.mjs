@@ -167,10 +167,10 @@ export function checkCapacityEscalation(nextText, diskText, opts = {}) {
     }
     const measuredRam = proofRec['peak_ram_mb'];
     const measuredBoot = proofRec['boot_shell_kb'];
-    if (typeof measuredRam !== 'number' || measuredRam > peakLimit) {
+    if (typeof measuredRam !== 'number' || !Number.isFinite(measuredRam) || measuredRam <= 0 || measuredRam > peakLimit) {
       errors.push(`Cổng 3 (Proof-Carrying Escalation — ${key}): bằng chứng peak_ram_mb (${String(measuredRam)}) vượt trần ${peakLimit} MB.`);
     }
-    if (typeof measuredBoot !== 'number' || measuredBoot > bootLimit) {
+    if (typeof measuredBoot !== 'number' || !Number.isFinite(measuredBoot) || measuredBoot <= 0 || measuredBoot > bootLimit) {
       errors.push(`Cổng 3 (Proof-Carrying Escalation — ${key}): bằng chứng boot_shell_kb (${String(measuredBoot)}) vượt trần ${bootLimit} KB.`);
     }
   }
@@ -240,7 +240,7 @@ export function checkCryptoAntiDowngrade(rel, content, rootDir = ROOT) {
   }
 
   if (norm === 'web/js/io/vault.js') {
-    if (!/deriveKey\s*\([\s\S]*?AES-GCM[\s\S]*?256[\s\S]*?,\s*false\s*,/.test(clean)) {
+    if (!/deriveKey\s*\([^;]*?\{\s*(?:name:\s*['"]AES-GCM['"]\s*,\s*length:\s*256|length:\s*256\s*,\s*name:\s*['"]AES-GCM['"])\s*\}\s*,\s*false\s*,/.test(clean)) {
       errors.push(`Cổng 11 (Crypto Anti-Downgrade — ${norm}): khoá phiên AES-256-GCM bắt buộc đặt extractable: false trong subtle.deriveKey.`);
     }
     if (!/\btimingSafeEqual\s*\(/.test(clean)) {

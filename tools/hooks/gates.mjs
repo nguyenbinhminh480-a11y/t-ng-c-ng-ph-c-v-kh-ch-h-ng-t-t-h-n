@@ -73,7 +73,8 @@ const WEB_SINK_RE = new RegExp(
     ['\\.outer', 'HTML\\b'].join(''),
     ['\\.insertAdjacent', 'HTML\\b'].join(''),
     ['\\.(?:set|parse)', 'HTMLUnsafe\\b|\\bsrc', 'doc\\b'].join(''),
-    '\\beval\\s*\\(',
+    '\\beval\\s*\\(|\\bnew\\s+Function\\s*\\(|\\bdocument\\.write(?:ln)?\\s*\\(|\\.createContextualFragment\\s*\\(',
+    '\\b(?:DOMParser|XMLHttpRequest|WebSocket|EventSource|fetchLater)\\b|\\.(?:parseFromString|sendBeacon)\\s*\\(',
   ].join('|'),
 );
 

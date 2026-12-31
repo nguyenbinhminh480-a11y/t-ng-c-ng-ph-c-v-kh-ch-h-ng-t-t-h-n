@@ -34,16 +34,16 @@ const PY_COMMENT_RE = /#.*$/gm;
 // Ghép động mẫu gian lận test để tệp gác cổng không chứa chuỗi bị cấm nguyên văn.
 const JS_TEST_TAMPER_RE = new RegExp(
   [
-    ['\\b(?:test|it|describe|suite)\\.(?:sk', 'ip|on', 'ly|to', 'do)\\s*\\('].join(''),
-    ['\\bt\\.sk', 'ip\\s*\\('].join(''),
+    ['\\b(?:test|it|describe|suite)(?:\\.(?:sk', 'ip|on', 'ly|to', 'do)|\\s*\\[\\s*[\'"`](?:sk', 'ip|on', 'ly|to', 'do)[\'"`]\\s*\\])\\s*\\('].join(''),
+    ['\\bt(?:\\.sk', 'ip|\\s*\\[\\s*[\'"`]sk', 'ip[\'"`]\\s*\\])\\s*\\('].join(''),
     ['(?<!\\.)\\b(?:xi', 't|xte', 'st|xde', 'scribe|fte', 'st)\\s*\\('].join(''),
-    ['\\{\\s*(?:sk', 'ip|on', 'ly|to', 'do)\\s*:\\s*true\\b'].join(''),
+    ['\\{(?:[^{}]*[,\\s])?(?:sk', 'ip|on', 'ly|to', 'do)\\s*:\\s*(?!(?:(?:false|null|undefined)\\b|0(?![.\\dxXbBoO])|\'\'(?:\\s*[,}])|\\s))'].join(''),
   ].join('|'),
 );
 
 const PY_TEST_TAMPER_RE = new RegExp(
   [
-    ['@\\s*(?:unittest|pytest\\.mark)\\.sk', 'ip(?:If|Unless)?\\b'].join(''),
+    ['@\\s*(?:unittest\\.(?:sk', 'ip(?:If|Unless)?|expectedFailure)|pytest\\.mark\\.(?:sk', 'ip(?:if)?|xfail))\\b'].join(''),
     ['\\.sk', 'ipTest\\s*\\('].join(''),
   ].join('|'),
 );
@@ -190,7 +190,7 @@ export function checkTestTampering(rel, content) {
     return [];
   }
   if (/\.(?:js|mjs|cjs)$/.test(norm)) {
-    const stripped = content.replaceAll(JS_COMMENT_OR_STRING_RE, '');
+    const stripped = content.replaceAll(JS_COMMENT_OR_STRING_RE, m => (m[0] === '/' ? '' : /^['"`](?:sk(?:ip)|on(?:ly)|to(?:do))['"`]$/.test(m) ? m : m.length > 2 ? "'_'" : "''"));
     const hit = stripped.match(JS_TEST_TAMPER_RE);
     if (hit) {
       return [`Cổng 7 (${norm}): phát hiện lệnh bỏ qua/cô lập bài kiểm thử bị cấm "${hit[0]}".`];
@@ -232,7 +232,7 @@ export function checkScopeContract(rel, scopeSpec) {
   const matched = patterns.some(pat => {
     if (pat.endsWith('/')) return norm.startsWith(pat);
     if (pat.includes('*')) {
-      const re = new RegExp(`^${pat.replaceAll(/[.+?^${}()|[\]\\]/g, '\\$&').replaceAll('*', '[^/]*')}$`);
+      const re = new RegExp(`^${pat.replaceAll(/[.+?^${}()|[\]\\]/g, '\\$&').replaceAll(/\*\*\/|\*\*|\*/g, m => (m === '**/' ? '(?:.*/)?' : m === '**' ? '.*' : '[^/]*'))}$`);
       return re.test(norm);
     }
     return norm === pat;

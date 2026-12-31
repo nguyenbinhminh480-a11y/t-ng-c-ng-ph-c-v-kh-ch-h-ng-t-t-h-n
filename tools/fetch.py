@@ -72,6 +72,11 @@ def _require_https_url(url: str) -> str:
     return url
 
 
+class _HttpsRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req: urllib.request.Request, fp: Any, code: int, msg: str, headers: Any, newurl: str) -> urllib.request.Request | None:
+        return super().redirect_request(req, fp, code, msg, headers, _require_https_url(newurl))
+
+
 def get(url: str, tries: int = 6) -> bytes:
     if tries < 1:
         raise ValueError(f"số lần thử phải >= 1, đang là {tries}")
@@ -79,7 +84,7 @@ def get(url: str, tries: int = 6) -> bytes:
     for attempt in range(tries):
         try:
             req = urllib.request.Request(url, headers={"User-Agent": "candle-archive"})
-            with urllib.request.urlopen(req, timeout=40) as r:
+            with urllib.request.build_opener(_HttpsRedirectHandler).open(req, timeout=40) as r:
                 return bytes(r.read())
         except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
             if isinstance(e, urllib.error.HTTPError) and e.code == 404:

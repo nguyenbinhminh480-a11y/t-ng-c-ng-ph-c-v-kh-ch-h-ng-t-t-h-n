@@ -116,10 +116,10 @@ export function checkTaskSpecEdit(nextContent, diskContent, opts = {}) {
   try {
     parsedPrev = JSON.parse(diskContent);
   } catch {
-    return [];
+    return [`Cổng 10 (${TASK_SPEC_REL}): tệp hiện có bị hỏng JSON; cần đặt ALLOW_TASK_SPEC_EDIT=1 để ghi lại.`];
   }
   const prevCheck = validateSpecObject(parsedPrev);
-  if (!prevCheck.ok) return [];
+  if (!prevCheck.ok) return [`Cổng 10 (${TASK_SPEC_REL}): tệp hiện có sai cấu trúc; cần đặt ALLOW_TASK_SPEC_EDIT=1 để ghi lại.`];
   const prev = prevCheck.spec;
   const next = nextCheck.spec;
   /** @type {string[]} */
