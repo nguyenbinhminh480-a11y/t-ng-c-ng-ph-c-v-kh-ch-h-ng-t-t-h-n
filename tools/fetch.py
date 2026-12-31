@@ -85,7 +85,9 @@ def get(url: str, tries: int = 6) -> bytes:
         try:
             req = urllib.request.Request(url, headers={"User-Agent": "candle-archive"})
             with urllib.request.build_opener(_HttpsRedirectHandler).open(req, timeout=40) as r:
-                return bytes(r.read())
+                if len(data := bytes(r.read(64 * 1024 * 1024 + 1))) > 64 * 1024 * 1024:
+                    raise ValueError(f"phản hồi vượt giới hạn 64 MiB: {url}")
+                return data
         except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
             if isinstance(e, urllib.error.HTTPError) and e.code == 404:
                 raise

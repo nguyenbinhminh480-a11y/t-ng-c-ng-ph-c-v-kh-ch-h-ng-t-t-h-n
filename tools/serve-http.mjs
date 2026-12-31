@@ -50,7 +50,7 @@ export function securityHeaders(req, cspValue, allowFrame = false) {
   const headers = {
     'x-content-type-options': 'nosniff',
     'referrer-policy': 'no-referrer',
-    'permissions-policy': 'camera=(), microphone=(), geolocation=()',
+    'permissions-policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=(), bluetooth=(), hid=(), serial=(), display-capture=(), browsing-topics=()',
     'x-robots-tag': 'noindex, nofollow, noarchive, noai, noimageai',
     'cross-origin-opener-policy': 'same-origin',
     'cross-origin-resource-policy': 'same-origin',

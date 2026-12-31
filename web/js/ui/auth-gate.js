@@ -170,6 +170,7 @@ export class AuthGate {
       if (this.#auth.signedIn) return;
       if (!main.hidden) hide(main, true);
       if (!main.inert) main.inert = true;
+      if (gate.isConnected === false && document.body) document.body.append(gate);
       if (gate.hidden) hide(gate, false);
       if (main.getAttribute('style')) main.removeAttribute('style');
       if (gate.getAttribute('style')) gate.removeAttribute('style');

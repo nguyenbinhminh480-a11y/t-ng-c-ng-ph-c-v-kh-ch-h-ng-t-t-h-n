@@ -1,5 +1,6 @@
 // Nguồn chân lý duy nhất canh danh sách trắng ảnh, chữ ký nhị phân (magic bytes),
 // lệnh shell tạo/chép ảnh vào repo và công cụ MCP chụp ảnh cho cả 4 AI Agent & Git hooks.
+import { lstatSync, readlinkSync, realpathSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
@@ -35,20 +36,21 @@ const IMAGE_WRITER_RE = /\b(?:cp|mv|ln|install|rsync|curl|wget|tee|dd|base64|ffm
 const OUTPUT_FLAG_RE = /^(?:-o|-O|--output|--output-dir|--screenshot|--path|--file|--filename|--dest)$/;
 const KV_PATH_RE = /^(?:--?(?:output|output-dir|screenshot|path|file|filename|dest)|of|path|filename|out|dest)=(.+)$/i;
 
+/** @type {(p: string, n?: number) => string} */ const real = (p, n = 0) => { try { return realpathSync(p); } catch { const d = path.dirname(p); return n < 8 && lstatSync(p, { throwIfNoEntry: false })?.isSymbolicLink() ? real(path.resolve(d, readlinkSync(p)), n + 1) : (d === p ? p : path.join(real(d, n + 1), path.basename(p))); } };
 /** Chuẩn hoá một chuỗi đường dẫn trong lệnh shell / MCP về vị trí so với gốc kho.
  * @param {string} rawToken @param {string} rootDir @param {string} homeDir
  * @returns {{ abs: string, rel: string, insideRepo: boolean } | null} */
 export function resolveTargetPath(rawToken, rootDir = REPO_ROOT, homeDir = os.homedir()) {
   const trimmed = rawToken.trim().replaceAll(/^["'`]+|["'`,;)]+$/g, '');
-  if (!trimmed || /^(?:https?:|data:|blob:|file:|about:)/i.test(trimmed)) return null;
-  let expanded = trimmed;
+  if (!trimmed || /^(?:https?:|data:|blob:|about:)/i.test(trimmed)) return null;
+  let expanded = trimmed.replace(/^file:(?:\/\/(?:localhost)?)?(?=\/)/i, '');
   if (expanded === '~') expanded = homeDir;
   else if (expanded.startsWith('~/')) expanded = path.join(homeDir, expanded.slice(2));
   else if (/^\$(?:HOME|\{HOME\})$/.test(expanded)) expanded = homeDir;
   else if (/^\$(?:HOME|\{HOME\})\//.test(expanded)) expanded = path.join(homeDir, expanded.replace(/^\$(?:HOME|\{HOME\})\//, ''));
 
   const abs = path.isAbsolute(expanded) ? path.normalize(expanded) : path.resolve(rootDir, expanded);
-  const rel = normalizeRel(path.relative(rootDir, abs));
+  const rel = normalizeRel(path.relative(real(rootDir), real(abs)));
   const insideRepo = rel === '' || (rel !== '..' && !rel.startsWith('../') && !path.isAbsolute(rel));
   return { abs, rel, insideRepo };
 }

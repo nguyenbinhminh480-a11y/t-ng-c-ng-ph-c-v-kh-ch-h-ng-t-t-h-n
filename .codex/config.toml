@@ -11,4 +11,4 @@ writable_roots = ["."]
 
 [shell_environment_policy]
 inherit = "core"
-exclude = ["AUTH_SALT_HEX", "AUTH_VERIFIER_HEX", "*_SECRET*", "*_TOKEN*", "*_KEY*"]
+exclude = ["AUTH_SALT_HEX", "AUTH_VERIFIER_HEX", "*_SECRET*", "*_TOKEN*", "*_KEY*", "*_PASSWORD*", "*_PASS*", "*_CREDENTIAL*", "*_COOKIE*", "*_AUTH*"]

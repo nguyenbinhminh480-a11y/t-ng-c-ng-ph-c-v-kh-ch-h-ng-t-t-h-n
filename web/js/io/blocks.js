@@ -93,8 +93,8 @@ async function readOpfs(dir, name) {
         if (access) {
           try {
             const size = access.getSize();
-            const buf = new Uint8Array(size);
-            if (size > 0) access.read(buf, { at: 0 });
+            const buf = size > 32 * 1024 * 1024 ? new Uint8Array(0) : new Uint8Array(size);
+            if (size > 0 && buf.byteLength === size && access.read(buf, { at: 0 }) !== size) throw new Error('OPFS đọc thiếu byte');
             return buf;
           } finally {
             access.close();

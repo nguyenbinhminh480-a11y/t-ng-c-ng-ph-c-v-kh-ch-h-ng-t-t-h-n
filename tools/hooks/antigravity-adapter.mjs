@@ -122,7 +122,7 @@ export function evaluateAntigravityEvent(event, input, opts = {}) {
     if (!filePath) return null;
     const res = checkEditedFile(filePath, { rootDir, autofix: true });
     const cb = recordEditOutcome({ rootDir, rel: res.rel, ok: res.ok, errors: res.errors });
-    if (!res.ok) {
+    if (!res.ok || cb.tripped) {
       const msg = cb.tripped ? `${cb.card}\n\n${res.errors.join('\n')}` : `Kiểm tra tức thời phát hiện lỗi tại ${res.rel}:\n${res.errors.join('\n')}`;
       return { decision: 'block', reason: msg };
     }

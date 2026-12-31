@@ -152,7 +152,7 @@ export function checkCapacityEscalation(nextText, diskText, opts = {}) {
       );
       continue;
     }
-    if (!proofTest || !existsSync(path.join(rootDir, proofTest))) {
+    if (!/^tests\/(?:[\w-]+\/)*[\w.-]+\.(?:test\.(?:js|mjs|cjs)|py)$/.test(proofTest) || proofTest.includes('..') || !existsSync(path.join(rootDir, proofTest))) {
       errors.push(`Cổng 3 (Proof-Carrying Escalation — ${key}): thiếu tệp bài kiểm chứng thực nghiệm "${proofTest}".`);
     }
     if (newVal > oldVal * maxRatio) {
@@ -248,7 +248,7 @@ export function checkCryptoAntiDowngrade(rel, content, rootDir = ROOT) {
     if (!/\btimingSafeEqual\s*\(/.test(clean)) {
       errors.push(`Cổng 11 (Crypto Anti-Downgrade — ${norm}): verifyAndUnlock bắt buộc so sánh verifier bằng timingSafeEqual().`);
     }
-    if (!/passBytes\.fill\s*\(\s*0\s*\)/.test(clean)) {
+    if (!/passBytes\.fill\s*\(\s*0\s*\)/.test(clean) || !/masterBytes\??\.fill\s*\(\s*0\s*\)/.test(clean) || !/verifyBytes\??\.fill\s*\(\s*0\s*\)/.test(clean) || !/name:\s*'HKDF'[^}]*?hash:\s*'SHA-256'/.test(clean)) {
       errors.push(`Cổng 11 (Crypto Anti-Downgrade — ${norm}): bắt buộc xoá trắng bộ đệm mật khẩu (passBytes.fill(0)) sau dẫn xuất khoá.`);
     }
     if (!/name:\s*'PBKDF2'[^}]*?hash:\s*'SHA-256'/.test(clean) || (clean.match(/\badditionalData\s*:/g)?.length ?? 0) < 2) errors.push(`Cổng 11 (Crypto Anti-Downgrade — ${norm}): bắt buộc giữ PBKDF2-SHA-256 và gắn additionalData (AAD) cho cả encrypt/decrypt AES-GCM.`);
@@ -302,7 +302,7 @@ export function checkProofGate(rootDir = ROOT) {
 
   // Mọi proof_test khai báo trong capacity.* đều phải tồn tại thật
   for (const [key, entry] of Object.entries(cfg.capacity)) {
-    if (!entry.proof_test || !existsSync(path.join(rootDir, entry.proof_test))) {
+    if (typeof entry.proof_test !== 'string' || !/^tests\/(?:[\w-]+\/)*[\w.-]+\.(?:test\.(?:js|mjs|cjs)|py)$/.test(entry.proof_test) || entry.proof_test.includes('..') || !existsSync(path.join(rootDir, entry.proof_test))) {
       violations.push(`Cổng 3 (tools/capacity.json): capacity.${key}.proof_test trỏ tới tệp không tồn tại: ${entry.proof_test}`);
     }
   }

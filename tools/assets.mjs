@@ -5,7 +5,7 @@
 //     node tools/assets.mjs candles --force  giải nén lại từ bản đệm đã kiểm định SHA-256
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { zstdDecompressSync } from 'node:zlib';
 
@@ -106,7 +106,7 @@ function verifyTarChecksum(buf, off) {
  * @param {Buffer} tarBuf @param {string} destDir @returns {Promise<number>} */
 export async function extractTarSafe(tarBuf, destDir) {
   const rootAbs = path.resolve(destDir);
-  await mkdir(rootAbs, { recursive: true });
+  await mkdir(rootAbs, { recursive: true }); const realRoot = await realpath(rootAbs);
   let off = 0;
   let fileCount = 0;
 
@@ -152,7 +152,7 @@ export async function extractTarSafe(tarBuf, destDir) {
     if (!outPath.startsWith(`${rootAbs}${path.sep}`)) {
       throw new Error(`Tệp thoát khỏi thư mục đích: ${rawName}`);
     }
-    await mkdir(path.dirname(outPath), { recursive: true });
+    await mkdir(path.dirname(outPath), { recursive: true }); const realParent = await realpath(path.dirname(outPath)); if (realParent !== realRoot && !realParent.startsWith(`${realRoot}${path.sep}`)) throw new Error(`Đích giải nén thoát ranh giới qua symlink: ${rawName}`);
     const tmpPath = `${outPath}.${process.pid}.part`;
     await writeFile(tmpPath, data);
     await rename(tmpPath, outPath);
@@ -192,7 +192,7 @@ async function ensureCachedArchive(url, pack, cacheFile, localDir) {
         if (!res.ok) throw new Error(`HTTP ${res.status} khi tải ${pack.file}`);
         const landed = res.url ? new URL(res.url) : null; if (landed && (landed.protocol !== 'https:' || !/^(?:github\.com|(?:[\w-]+\.)?githubusercontent\.com)$/.test(landed.hostname))) throw new Error(`${pack.file}: chuyển hướng ngoài GitHub HTTPS (${res.url})`);
         const cl = !res.headers.get('content-encoding') ? res.headers.get('content-length') : null; if (cl && Number(cl) !== pack.bytes) throw new Error(`${pack.file}: sai kích thước phản hồi (${cl} != ${pack.bytes})`);
-        buf = Buffer.from(await res.arrayBuffer());
+        if (res.body) { /** @type {Uint8Array[]} */ const chunks = []; let got = 0; for await (const c of res.body) { if ((got += c.byteLength) > pack.bytes) throw new Error(`${pack.file}: phản hồi vượt quá ${pack.bytes} byte`); chunks.push(c); } buf = Buffer.concat(chunks, got); } else buf = Buffer.from(await res.arrayBuffer());
         lastErr = null;
         break;
       } catch (e) {

@@ -72,7 +72,7 @@ async function once(url, init) {
     const res = (earlyRes ? await until(earlyRes, signal) : null) ?? await fetch(url, { redirect: 'error', credentials: 'omit', ...init, signal });
     if (res.status === 404) throw stale();
     if (!res.ok) throw new Error(`máy chủ trả lời ${res.status}`);
-    if (!res.body) return new Uint8Array(await until(res.arrayBuffer(), signal));
+    if (!res.body) { const buf = await until(res.arrayBuffer(), signal); if (buf.byteLength > MAX_BYTES) throw new RangeError('tệp quá lớn'); return new Uint8Array(buf); }
     /** @type {Uint8Array<ArrayBuffer>[]} */
     const parts = []; let total = 0;
     const body = res.body.getReader();

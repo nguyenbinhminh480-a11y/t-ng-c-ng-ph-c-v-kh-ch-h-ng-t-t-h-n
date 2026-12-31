@@ -246,7 +246,7 @@ export function auditKernelSource(src) {
     if (tok.type === 'punct' && tok.value === '##') {
       throw new Error('scan.c chứa toán tử nối token ## bị cấm');
     }
-    if (tok.type === 'id' && (forbiddenAliases.has(tok.value) || (/^(?:__)?(?:target|optimize)(?:__)?$/.test(tok.value) && codeTokens[i + 1]?.value === '('))) {
+    if (tok.type === 'id' && (forbiddenAliases.has(tok.value) || /^wasm_[a-z0-9]+_relaxed_|^__builtin_wasm_relaxed_/.test(tok.value) || (/^(?:__)?(?:target|optimize)(?:__)?$/.test(tok.value) && codeTokens[i + 1]?.value === '('))) {
       const next = codeTokens[i + 1];
       if (next?.value !== ':' && codeTokens[i - 1]?.value !== '.' && !(codeTokens[i - 2]?.value === '-' && codeTokens[i - 1]?.value === '>')) {
         throw new Error(`scan.c chứa lời gọi C không an toàn bị cấm trong nhân freestanding: ${tok.value}(`);

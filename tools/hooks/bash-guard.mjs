@@ -16,7 +16,7 @@ const PROTECTED_TARGETS = [
   '.claude/rules/',
   '.cursor/rules/',
   '.agent/rules/',
-  '.claude/settings.json', '.claude/settings.local.json', '.cursor/hooks.json', '.agents/hooks.json', '.codex/config.toml', 'CLAUDE.md', 'GEMINI.md', '.agent/workflows/kiem-dinh.md', '.githooks/', 'tools/hooks/', 'tools/sast/', 'tools/sast.mjs', 'tools/ci-plan.mjs', 'tools/stamp.mjs', 'tools/check.mjs', 'tools/typecheck.mjs', 'tools/sync-agents.mjs', 'tools/build-web/safety.mjs', 'tools/kernel/build.mjs', 'tools/kernel/rust-build.mjs', 'tools/tls/cert.mjs', '.oxlintrc.json', 'ruff.toml', '.github/workflows/', 'tsconfig.', 'tests/contracts.test.js',
+  '.claude/settings.json', '.claude/settings.local.json', '.cursor/hooks.json', '.agents/hooks.json', '.codex/config.toml', 'CLAUDE.md', 'GEMINI.md', '.agent/workflows/kiem-dinh.md', '.githooks/', 'tools/hooks/', 'tools/sast/', 'tools/sast.mjs', 'tools/ci-plan.mjs', 'tools/stamp.mjs', 'tools/check.mjs', 'tools/typecheck.mjs', 'tools/sync-agents.mjs', 'tools/build-web/safety.mjs', 'tools/serve-http.mjs', 'tools/assets.mjs', 'tools/kernel/build.mjs', 'tools/kernel/rust-build.mjs', 'tools/kernel/rust/rust-toolchain.toml', 'tools/tls/cert.mjs', '.oxlintrc.json', 'ruff.toml', '.github/workflows/', 'tsconfig.', 'tests/contracts.test.js',
 ];
 const AGENT_STATE_TARGETS = ['.cache/agent/task-spec.json', '.cache/agent/circuit-state.json'];
 const AGENT_STATE_CLI_RE = /\b(?:circuit-breaker\.mjs\b[^\n;|&]*--reset\b|task-spec\.mjs\b[^\n;|&]*--clear\b|pr-proof\.mjs\b[^\n;|&]*--clear-spec\b)/;
@@ -83,6 +83,7 @@ export function checkBashCommand(command, opts = {}) {
     }
   }
   if (!(opts.allowTaskSpecEdit ?? process.env['ALLOW_TASK_SPEC_EDIT'] === '1') && AGENT_STATE_CLI_RE.test(normCmd)) violations.push('Cổng 12: cấm tự chạy --reset/--clear/--clear-spec mở khóa trạng thái Agent khi thiếu ALLOW_TASK_SPEC_EDIT=1.');
+  if (/(?:^|[\s;|&(])(?:ALLOW_(?:DEPENDENCY_EDIT|INVARIANT_COEDIT|TEST_RELAX|TASK_SPEC_EDIT)|MINHNO1_(?:SCALE_TARGET|LOCK_TESTS|SCOPE_FILES))\s*=/.test(normCmd)) violations.push('Cổng 12: cấm AI tự gán biến môi trường mở khóa đặc quyền bảo mật (ALLOW_*/MINHNO1_*) trong lệnh shell.');
 
   const imgLeak = checkBashImageLeak(cmd, opts);
   if (!imgLeak.ok) violations.push(...imgLeak.violations);

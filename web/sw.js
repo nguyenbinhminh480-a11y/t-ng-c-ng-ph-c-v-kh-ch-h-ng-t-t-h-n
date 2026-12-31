@@ -61,7 +61,7 @@ const take = async f => await box().then(c => c.match(key(f))).catch(() => null)
  * @param {string} f */
 const seal = async f => {
   const res = await take(f), html = f === 'index.html', headers = { 'content-type': res.headers.get('content-type') ?? '', 'x-content-type-options': 'nosniff', 'cross-origin-resource-policy': 'same-origin' };
-  if (html || f === 'js/worker.js') Object.assign(headers, { 'content-security-policy': html ? `${CSP ? `${CSP}; ` : ''}frame-ancestors 'none'` : CSP, 'cross-origin-embedder-policy': 'require-corp' }, html ? { 'cross-origin-opener-policy': 'same-origin', 'referrer-policy': 'no-referrer', 'permissions-policy': 'camera=(), microphone=(), geolocation=()', 'x-frame-options': 'DENY', 'origin-agent-cluster': '?1' } : {});
+  if (html || f === 'js/worker.js') Object.assign(headers, { 'content-security-policy': html ? `${CSP ? `${CSP}; ` : ''}frame-ancestors 'none'` : CSP, 'cross-origin-embedder-policy': 'require-corp' }, html ? { 'cross-origin-opener-policy': 'same-origin', 'referrer-policy': 'no-referrer', 'permissions-policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=(), bluetooth=(), hid=(), serial=(), display-capture=(), browsing-topics=()', 'x-frame-options': 'DENY', 'origin-agent-cluster': '?1' } : {});
   return new Response(res.body, { headers });
 };
 sw.onfetch = e => {

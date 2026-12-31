@@ -58,7 +58,7 @@ export function evaluateCursorEvent(event, input, opts = {}) {
     const lint = existsSync(abs) ? checkEditedFile(rel, { rootDir, autofix: true }) : { ok: true, errors: [], notes: [], fixed: [] };
     const allErrors = [...gate.violations, ...lint.errors];
     const cb = recordEditOutcome({ rootDir, rel, ok: allErrors.length === 0, errors: allErrors });
-    if (allErrors.length) {
+    if (allErrors.length || cb.tripped) {
       const msg = cb.tripped ? `${cb.card}\n\n${allErrors.join('\n')}` : `Phát hiện vi phạm sau khi sửa ${rel}:\n${allErrors.join('\n')}`;
       return { status: 'error', followup_message: msg };
     }

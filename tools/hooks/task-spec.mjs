@@ -42,8 +42,8 @@ function validateSpecObject(raw) {
   const rec = /** @type {Record<string, unknown>} */ (raw);
   /** @type {string[]} */
   const errors = [];
-  for (const key of FORBIDDEN_PRIVILEGE_KEYS) {
-    if (Object.hasOwn(rec, key)) {
+  for (const key of Object.keys(rec)) {
+    if (new Set(FORBIDDEN_PRIVILEGE_KEYS).has(key.toLowerCase()) || /^(?:allow_|minhno1_)/i.test(key)) {
       errors.push(`Cổng 12 (task-spec.json): cấm khai báo khóa mở khóa đặc quyền "${key}" trong JSON; chỉ được đặt qua biến môi trường.`);
     }
   }
@@ -124,6 +124,7 @@ export function checkTaskSpecEdit(nextContent, diskContent, opts = {}) {
   const next = nextCheck.spec;
   /** @type {string[]} */
   const errors = [];
+  if (next.task_id !== prev.task_id) errors.push(`Cổng 10 (${TASK_SPEC_REL}): cấm đổi task_id khi chưa đặt ALLOW_TASK_SPEC_EDIT=1.`);
   if (prev.lock_existing_tests === true && next.lock_existing_tests !== true) {
     errors.push(`Cổng 7 (${TASK_SPEC_REL}): cấm tắt lock_existing_tests khi chưa đặt ALLOW_TASK_SPEC_EDIT=1.`);
   }

@@ -18,7 +18,7 @@ async function get(home, f) {
   const base = new URL(home), target = new URL(f, base), prefix = base.pathname.slice(0, base.pathname.lastIndexOf('/') + 1); if (target.origin !== base.origin || !target.pathname.startsWith(prefix)) throw new Error(`${f}: địa chỉ vượt ngoài nguồn ${base.origin}${prefix}`); const res = await fetch(target, { cache: 'no-store', signal: AbortSignal.timeout(30000) });
   const landed = res.url ? new URL(res.url) : target; if (landed.origin !== base.origin || !landed.pathname.startsWith(prefix)) throw new Error(`${f}: chuyển hướng vượt ngoài nguồn ${base.origin}${prefix}`);
   if (!res.ok) throw new Error(`${f}: máy chủ trả lời ${res.status}`);
-  return Buffer.from(await res.arrayBuffer());
+  if (!res.body) { const b = Buffer.from(await res.arrayBuffer()); if (b.byteLength > 33_554_432) throw new Error(`${f}: phản hồi vượt quá 32 MiB`); return b; } /** @type {Uint8Array[]} */ const chunks = []; let got = 0; for await (const c of res.body) { if ((got += c.byteLength) > 33_554_432) throw new Error(`${f}: phản hồi vượt quá 32 MiB`); chunks.push(c); } return Buffer.concat(chunks, got);
 }
 /** @param {string | URL} home */
 export const version = async home => String(await get(home, './')).match(/<html lang="vi" data-version="(\w+)">/)?.[1] ?? null;

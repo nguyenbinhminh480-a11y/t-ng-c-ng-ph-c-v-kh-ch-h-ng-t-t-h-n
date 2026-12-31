@@ -183,6 +183,7 @@ export function auditChain(chainInput, now = new Date(), { warnDays = WARN_EXPIR
     const res = /** @type {CertAudit} */ (results[i]);
     for (const msg of res.issues) issues.push(`[${label}] ${msg}`);
     for (const msg of res.warnings) warnings.push(`[${label}] ${msg}`);
+    if (i === 0 && certs[0]?.ca) issues.push(`[${label}] Chứng chỉ máy chủ không được mang quyền CA (Basic Constraints CA:TRUE).`);
     if (i + 1 < certs.length) {
       const child = /** @type {crypto.X509Certificate} */ (certs[i]);
       const parent = /** @type {crypto.X509Certificate} */ (certs[i + 1]);

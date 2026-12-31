@@ -50,7 +50,7 @@ export class Pool {
 
   /** @param {{ jobs: number, missed: number }} s @param {unknown} data */
   #onMessage(s, data) {
-    s.missed = 0;
+    s.missed = 0; if (typeof data !== 'object' || data === null) return;
     const msg = /** @type {{ id?: number, ok?: unknown, error?: string, name?: string, code?: string, userFacing?: boolean }} */ (data);
     const id = msg.id;
     const job = id !== undefined ? this.wait.get(id) : undefined;

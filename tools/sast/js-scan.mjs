@@ -8,7 +8,7 @@ const FORBIDDEN_JS_PROPS = new Set([
   'createContextualFragment',
   'writeln',
   'cookie',
-  'importScripts', 'setHTMLUnsafe', 'parseHTMLUnsafe', 'srcdoc', 'parseFromString',
+  'importScripts', 'setHTMLUnsafe', 'parseHTMLUnsafe', 'srcdoc', 'parseFromString', 'setAttributeNS', 'createHTMLDocument', 'execCommand',
 ]);
 
 const FORBIDDEN_JS_IDENTIFIERS = new Set([
@@ -113,7 +113,7 @@ export function scanJsSecurity(code, opts = {}) {
       if (owner?.type === 'id' && owner.value === 'document' && (FORBIDDEN_DOCUMENT_PROPS.has(tok.value) || tok.value === 'open')) {
         violations.push(`Phát hiện document.${tok.value}`);
       }
-      if (tok.value === 'setAttribute' && next?.value === '(') { const attr = foldStringExpr(tokens, i + 2, consts); if (attr && /^(?:on[a-z]+|srcdoc|innerhtml|outerhtml)$/i.test(attr.value)) violations.push(`Phát hiện setAttribute("${attr.value}") bị cấm`); }
+      if (tok.value === 'setAttribute' && next?.value === '(') { const attr = foldStringExpr(tokens, i + 2, consts); if (attr && /^(?:on[a-z]+|srcdoc|innerhtml|outerhtml|style)$/i.test(attr.value)) violations.push(`Phát hiện setAttribute("${attr.value}") bị cấm`); }
       if (owner?.type === 'id' && ((owner.value === 'Reflect' && (tok.value === 'get' || tok.value === 'set' || tok.value === 'defineProperty' || tok.value === 'getOwnPropertyDescriptor')) || (owner.value === 'Object' && (tok.value === 'defineProperty' || tok.value === 'getOwnPropertyDescriptor'))) && next?.value === '(') {
         let depth = 1;
         let p = i + 2;

@@ -35,7 +35,7 @@ export function readCircuitState(rootDir = ROOT) {
       taskId: typeof raw['taskId'] === 'string' ? raw['taskId'] : '',
     };
   } catch {
-    return { ...EMPTY_STATE, history: [] };
+    return { ...EMPTY_STATE, tripped: true, reason: 'Trạng thái ngắt mạch hỏng JSON (fail-closed).', card: buildEscalationCard(CIRCUIT_STATE_REL, 'Trạng thái ngắt mạch hỏng JSON (fail-closed).', []), history: [] };
   }
 }
 
@@ -91,6 +91,7 @@ export function recordEditOutcome(opts) {
   if (taskId && state.taskId && state.taskId !== taskId) {
     state = { ...EMPTY_STATE, history: [], taskId };
   }
+  if (state.tripped) return { tripped: true, reason: state.reason, card: state.card, count: maxRetries };
 
   if (opts.ok) {
     const clean = { ...EMPTY_STATE, history: [], taskId };
