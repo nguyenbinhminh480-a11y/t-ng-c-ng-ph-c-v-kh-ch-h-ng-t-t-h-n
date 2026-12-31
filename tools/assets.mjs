@@ -245,7 +245,7 @@ export async function ensureAssets(selected = [], opts = {}) {
     const cacheFile = path.join(cacheDir, `${pack.sha256.slice(0, 12)}-${pack.file}`);
     const url = releaseAssetUrl(manifest.repo, manifest.tag, pack.file);
     const raw = await ensureCachedArchive(url, pack, cacheFile, localDir);
-    const tarBuf = pack.file.endsWith('.zst') ? Buffer.from(zstdDecompressSync(raw)) : raw;
+    const tarBuf = pack.file.endsWith('.zst') ? Buffer.from(zstdDecompressSync(raw, { maxOutputLength: 512 * 1024 * 1024 })) : raw;
     const count = await extractTarSafe(tarBuf, destDir);
     if (count !== pack.files) {
       throw new Error(`${pack.file}: số tệp giải nén (${count}) khác với khai báo (${pack.files})`);

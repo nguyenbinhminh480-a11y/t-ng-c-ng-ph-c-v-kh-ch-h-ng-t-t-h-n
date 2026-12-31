@@ -85,7 +85,7 @@ export function auditRustManifest(tomlSrc) {
   if (!/^\s*edition\s*=\s*"2024"\s*$/m.test(tomlSrc)) {
     throw new Error('Cargo.toml phải khoá edition = "2024".');
   }
-  if (/^\s*(?:\[\s*(?:[^\]\n]*\.)?\s*(?:(?:(?:dev|build)-)?dependencies|patch|replace|workspace)(?:\s*\.[^\]]+)?\s*\]|(?:[^#=\n]*\.)?\s*(?:(?:(?:dev|build)-)?dependencies|patch|replace)\s*[.=])/m.test(tomlSrc)) {
+  if (/^\s*(?:\[\s*(?:[^\]\n]*\.)?\s*(?:(?:(?:dev|build)-)?dependencies|patch|replace|workspace)(?:\s*\.[^\]]+)?\s*\]|(?:[^#=\n]*\.)?\s*(?:(?:(?:dev|build)-)?dependencies|patch|replace)\s*[.=]|build\s*=(?!\s*false\b)|proc-macro\s*=\s*true\b)/m.test(tomlSrc)) {
     throw new Error('Cargo.toml của nhân WASM không được thêm crate phụ thuộc ngoài khi chưa phê duyệt.');
   }
   if (!/^\s*lto\s*=\s*true\s*$/m.test(tomlSrc) || !/^\s*panic\s*=\s*"abort"\s*$/m.test(tomlSrc)) {

@@ -28,10 +28,10 @@ export {
   normalizeRel,
 } from './image-policy.mjs';
 
-const MCP_SCREENSHOT_TOOL_RE = /(?:screenshot|capture|take_screenshot|save_pdf|render_image|export_image)/i;
-const MCP_PATH_KEYS = ['filename', 'path', 'file_path', 'filePath', 'output', 'outputPath', 'dest', 'destination'];
-const COPY_MOVE_CMDS = new Set(['cp', 'mv', 'install', 'rsync']);
-const IMAGE_WRITER_RE = /\b(?:cp|mv|install|rsync|curl|wget|tee|dd|base64|ffmpeg|convert|magick|import|scrot|playwright|chromium|chrome|node|python3?)\b|(?:\.screenshot\s*\(|Image\.save\s*\(|writeFile(?:Sync)?\s*\()|(?:^|[^=])>>?\s*\S/;
+const MCP_SCREENSHOT_TOOL_RE = /(?:screenshot|capture|take_screenshot|save_pdf|pdf_save|print_to_pdf|save_as_pdf|render_image|export_image|generate_image)/i;
+const MCP_PATH_KEYS = ['filename', 'path', 'file_path', 'filePath', 'output', 'outputPath', 'output_path', 'save_path', 'savePath', 'file', 'target', 'TargetFile', 'dest', 'destination'];
+const COPY_MOVE_CMDS = new Set(['cp', 'mv', 'ln', 'install', 'rsync']);
+const IMAGE_WRITER_RE = /\b(?:cp|mv|ln|install|rsync|curl|wget|tee|dd|base64|ffmpeg|convert|magick|import|scrot|playwright|chromium|chrome|node|python3?|bun|deno|ruby|perl)\b|(?:\.screenshot\s*\(|Image\.save\s*\(|writeFile(?:Sync)?\s*\()|(?:^|[^=])>>?\s*\S/;
 const OUTPUT_FLAG_RE = /^(?:-o|-O|--output|--output-dir|--screenshot|--path|--file|--filename|--dest)$/;
 const KV_PATH_RE = /^(?:--?(?:output|output-dir|screenshot|path|file|filename|dest)|of|path|filename|out|dest)=(.+)$/i;
 
@@ -234,7 +234,7 @@ export function checkBashImageLeak(command, opts = {}) {
     // 4. Chặn lệnh sinh/chụp ảnh trực tiếp (playwright screenshot, ffmpeg, convert, magick, node -e, python -c, curl, wget)
     const isImageGenerator = /^(?:playwright|chromium|chrome|ffmpeg|convert|magick|import|scrot|curl|wget)$/.test(bin)
       || (bin === 'npx' && argv.some(a => /playwright|screenshot/i.test(a)))
-      || ((bin === 'node' || bin === 'python' || bin === 'python3') && argv.some(a => /^(?:-[epc]|--(?:eval|print)(?:=|$))/.test(a)));
+      || (/^(?:node|python3?|bun|deno|ruby|perl)$/.test(bin) && argv.some(a => /^(?:-[epc]|eval|--(?:eval|print)(?:=|$))/.test(a)));
     if (isImageGenerator) {
       for (const tok of argv.slice(1)) {
         // Quét cả token trực tiếp lẫn chuỗi trích dẫn bên trong node -e / python3 -c

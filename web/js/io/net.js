@@ -3,6 +3,7 @@ import { ErrorCode, UserError, codedError, isErrorCode } from '../core/candles.j
 
 const STALL = 20000;
 const REST = 1000;
+const MAX_BYTES = 32 * 1024 * 1024;
 /** @param {number} ms @returns {Promise<void>} */
 const wait = ms => new Promise(ok => { setTimeout(ok, ms); });
 /** @type {Record<string, Promise<Response | null>>} */
@@ -81,7 +82,7 @@ async function once(url, init) {
     try {
       for (let r; !(r = await until(body.read(), signal)).done;) {
         alive();
-        parts.push(r.value); total += r.value.byteLength;
+        total += r.value.byteLength; if (total > MAX_BYTES) { drop(); throw new RangeError('tệp quá lớn'); } parts.push(r.value);
       }
       signal.throwIfAborted();
     } finally {
