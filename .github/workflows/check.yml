@@ -223,3 +223,44 @@ jobs:
       - run: pip install --require-hashes -r tools/requirements-fonts.txt
       - run: python3 tools/vendor.py
       - run: node tools/kernel/build.mjs --check && node tools/kernel/rust-build.mjs --audit
+  gate:
+    # Một cổng trạng thái duy nhất cho ruleset nhánh main: tổng hợp kết quả mọi job khi lọc phạm vi + chia lát trên PR.
+    name: tổng kiểm tra
+    needs: [plan, static, docs-rules, js, web, anh, anh-moc, nguon]
+    if: always() && github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    permissions: {}
+    timeout-minutes: 5
+    steps:
+      - name: Xác nhận mọi bước kiểm tra cần thiết đều đạt
+        env:
+          R_PLAN: ${{ needs.plan.result }}
+          R_STATIC: ${{ needs.static.result }}
+          R_DOCS: ${{ needs.docs-rules.result }}
+          R_JS: ${{ needs.js.result }}
+          R_WEB: ${{ needs.web.result }}
+          R_ANH: ${{ needs.anh.result }}
+          R_ANH_MOC: ${{ needs.anh-moc.result }}
+          R_NGUON: ${{ needs.nguon.result }}
+        run: |
+          if [ "$R_PLAN" != "success" ] || [ "$R_STATIC" != "success" ]; then
+            echo "Cổng chặn: plan=$R_PLAN, static=$R_STATIC" >&2
+            exit 1
+          fi
+          for pair in "docs-rules:$R_DOCS" "js:$R_JS" "web:$R_WEB" "anh:$R_ANH" "anh-moc:$R_ANH_MOC" "nguon:$R_NGUON"; do
+            name="${pair%%:*}"
+            res="${pair#*:}"
+            if [ "$res" != "success" ] && [ "$res" != "skipped" ]; then
+              echo "Cổng chặn: $name=$res" >&2
+              exit 1
+            fi
+          done
+          if [ "$R_ANH" = "success" ] && [ "$R_ANH_MOC" != "success" ]; then
+            echo "Cổng chặn: anh đạt nhưng anh-moc=$R_ANH_MOC" >&2
+            exit 1
+          fi
+          if [ "$R_DOCS" != "success" ] && [ "$R_JS" != "success" ]; then
+            echo "Cổng chặn: cả docs-rules và js đều không chạy" >&2
+            exit 1
+          fi
+          echo "ĐẠT cổng tổng kiểm tra (plan=$R_PLAN, static=$R_STATIC, docs=$R_DOCS, js=$R_JS, web=$R_WEB, anh=$R_ANH, anh-moc=$R_ANH_MOC, nguon=$R_NGUON)"

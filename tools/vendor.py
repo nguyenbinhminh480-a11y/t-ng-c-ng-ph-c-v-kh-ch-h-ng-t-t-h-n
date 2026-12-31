@@ -1,6 +1,6 @@
 """Dựng lại mọi tệp lấy từ ngoài (phông của trang, thư viện vẽ chart của bài đo) từ gói đã đăng trên npm, rồi so từng byte với tệp trong repo.
 
-    pip install fonttools==4.60.1 brotli==1.1.0      chỉ cần cho việc này
+    pip install fonttools==4.60.2 brotli==1.2.1      chỉ cần cho việc này
     python3 tools/vendor.py                          kiểm. Lệch thì báo hỏng
     python3 tools/vendor.py ghi                      ghi đè tệp trong repo và mã băm trong tools/vendor.json
 

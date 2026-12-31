@@ -338,6 +338,11 @@ test('khóa gói (package-lock.json) khớp package.json, ghim mã băm toàn v�
   assert.ok(ciSteps.length > 0, 'check.yml thiếu lời gọi node tools/check.mjs');
   assert.deepEqual(declaredSteps.filter(s => !ciSteps.includes(s)), [], 'CI check.yml bỏ sót bước kiểm của tools/check.mjs');
   assert.deepEqual(ciSteps.filter(s => !declaredSteps.includes(s)), [], 'CI check.yml gọi bước kiểm không tồn tại trong tools/check.mjs');
+  const allJobs = [...checkYml.matchAll(/^ {2}([a-z][a-z0-9-]*):$/gm)].map(m => m[1]);
+  assert.ok(allJobs.includes('gate'), 'check.yml thiếu job cổng tổng kiểm tra (gate)');
+  const gateNeeds = checkYml.match(/^ {2}gate:[\s\S]*?^ {4}needs:\s*\[([^\]]+)\]/m)?.[1]?.split(',').map(s => s.trim()) ?? [];
+  assert.deepEqual(allJobs.filter(j => j !== 'gate' && !gateNeeds.includes(j)), [], 'job gate trong check.yml chưa bao phủ hết mọi job kiểm tra');
+  assert.match(checkYml, /^ {2}gate:[\s\S]*?^ {4}if:\s*always\(\)/m, 'job gate phải có if: always() để báo trạng thái mọi khi có job hỏng/bỏ qua');
 });
 
 test('hướng dẫn cho AI ngắn gọn (AGENTS.md phân cấp, đồng bộ 4 agent) và danh sách trắng thư mục gốc không chứa tệp lạc', () => {
