@@ -128,8 +128,13 @@ export class Photo {
     try {
       const [w, h] = await readImageExtent(blob);
       const tooBig = w * h > MOST;
+      // Thu nhỏ ngay ở bộ giải mã để ảnh 50MP không cấp phát ~192 MB RGBA vượt trần 100 MB RAM.
+      const resize = w > 0 && h > 0 && Math.max(w, h) > MAX_SIDE && Math.min(w, h) * MAX_SIDE >= Math.max(w, h)
+        ? /** @type {ImageBitmapOptions} */ (w >= h ? { resizeWidth: MAX_SIDE, resizeQuality: 'high' } : { resizeHeight: MAX_SIDE, resizeQuality: 'high' })
+        : undefined;
       if (!tooBig) {
-        try { bmp = await createImageBitmap(blob); } catch { bmp = null; }
+        try { bmp = resize ? await createImageBitmap(blob, resize) : await createImageBitmap(blob); }
+        catch { try { bmp = resize && id === this.job ? await createImageBitmap(blob) : null; } catch { bmp = null; } }
       }
       if (id !== this.job) return; // người dùng đã chọn ảnh khác
       if (tooBig) throw new UserError(`Ảnh này quá lớn, ${int(w)}×${int(h)} điểm. Hãy chụp màn hình phần chart rồi dùng ảnh đó.`);
