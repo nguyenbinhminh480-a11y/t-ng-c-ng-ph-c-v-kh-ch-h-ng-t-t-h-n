@@ -1,7 +1,7 @@
 // Lõi kiểm tra tức thời sau khi sửa tệp (dùng chung cho Claude Code, Cursor và Git pre-commit).
 // Chạy oxlint + tsc đúng tầng cho .js/.mjs/.cjs, ruff cho .py, và auditKernelSource cho scan.c.
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { auditKernelSource } from '../kernel/build.mjs';
 import { auditRustKernelSource } from '../kernel/rust-build.mjs';
@@ -124,12 +124,13 @@ export function checkEditedFile(filePath, opts = {}) {
 
   if (/\.(?:[cm]?js)$/.test(rel) && !rel.startsWith('web/vendor/') && !rel.startsWith('tests/bench/vendor/')) {
     if (existsSync(OXLINT_BIN)) {
-      const lint = runTool(OXLINT_BIN, ['-c', '.oxlintrc.json', '--deny-warnings', '--report-unused-disable-directives-severity=error', rel], rootDir);
+      const lint = runTool(OXLINT_BIN, ['-c', '.oxlintrc.json', '--deny-warnings', '--report-unused-disable-directives-severity=error', ...(autofix ? ['--fix'] : []), rel], rootDir);
       if (!lint.ok) errors.push(`[oxlint ${rel}]\n${lint.output}`);
     }
     const cfg = tsconfigForFile(rel);
     if (cfg && existsSync(TSC_BIN)) {
-      const tc = runTool(process.execPath, [TSC_BIN, '-p', cfg, '--noEmit', '--pretty', 'false'], rootDir);
+      mkdirSync(path.join(rootDir, '.cache', 'tsc'), { recursive: true });
+      const tc = runTool(process.execPath, [TSC_BIN, '-p', cfg, '--noEmit', '--incremental', '--tsBuildInfoFile', path.join(rootDir, '.cache', 'tsc', `${cfg}.tsbuildinfo`), '--pretty', 'false'], rootDir);
       if (!tc.ok) {
         const lines = tc.output.split('\n').filter(Boolean);
         const focused = lines.filter(l => l.includes(rel));

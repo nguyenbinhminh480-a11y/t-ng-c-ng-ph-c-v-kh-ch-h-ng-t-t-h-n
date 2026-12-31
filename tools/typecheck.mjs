@@ -1,12 +1,13 @@
 // Kiểm kiểu TypeScript nghiêm ngặt (TS 7) trên cả bốn môi trường: tầng thuần core (ES2024), trình duyệt (DOM), Worker/SW, và công cụ Node ESM.
 //     node tools/typecheck.mjs
 import { spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { extractIssues, formatAgentReport } from './agent-report.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const TSC_BIN = path.join(ROOT, 'node_modules', 'typescript', 'bin', 'tsc');
+const CACHE_DIR = path.join(ROOT, '.cache', 'tsc');
 
 export const PROJECTS = /** @type {const} */ ([
   { name: 'core', config: 'tsconfig.core.json' },
@@ -21,7 +22,7 @@ export const PROJECTS = /** @type {const} */ ([
 function checkProject(config) {
   return new Promise(resolve => {
     let output = '';
-    const child = spawn(process.execPath, [TSC_BIN, '-p', config, '--pretty', 'false'], {
+    const child = spawn(process.execPath, [TSC_BIN, '-p', config, '--incremental', '--tsBuildInfoFile', path.join(CACHE_DIR, `${config}.tsbuildinfo`), '--pretty', 'false'], {
       cwd: ROOT,
       env: { ...process.env, FORCE_COLOR: '0', NO_COLOR: '1' },
     });
@@ -41,6 +42,7 @@ export async function runTypecheck() {
   if (!existsSync(TSC_BIN)) {
     throw new Error(`Thiếu trình biên dịch TypeScript tại ${TSC_BIN}. Hãy chạy npm ci.`);
   }
+  mkdirSync(CACHE_DIR, { recursive: true });
   const results = await Promise.all(PROJECTS.map(p => checkProject(p.config)));
   const passed = results.filter(r => r.ok).length;
   return { ok: passed === results.length, passed, total: results.length, results };
