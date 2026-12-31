@@ -1,6 +1,7 @@
 // Adapter Claude Code PostToolUse cho Write / Edit / MultiEdit:
 // Chạy oxlint + tsc đúng tầng (hoặc ruff / scan.c SAST) và trả lỗi rõ dòng ngay sau khi sửa.
 import { readFileSync } from 'node:fs';
+import { recordEditOutcome } from './circuit-breaker.mjs';
 import { checkEditedFile } from './file-check.mjs';
 import { ROOT } from './gates.mjs';
 
@@ -12,14 +13,17 @@ export function evaluatePostEdit(input, opts = {}) {
   const filePath = String(toolInput['file_path'] ?? toolInput['path'] ?? '');
   if (!filePath) return null;
 
-  const res = checkEditedFile(filePath, { rootDir: opts.rootDir ?? ROOT });
+  const rootDir = opts.rootDir ?? ROOT;
+  const res = checkEditedFile(filePath, { rootDir, autofix: true });
+  const cb = recordEditOutcome({ rootDir, rel: res.rel, ok: res.ok, errors: res.errors });
   if (!res.ok) {
+    const msg = cb.tripped ? `${cb.card}\n\n${res.errors.join('\n')}` : `Kiểm tra tức thời phát hiện lỗi tại ${res.rel}:\n${res.errors.join('\n')}`;
     return {
       decision: 'block',
-      reason: `Kiểm tra tức thời phát hiện lỗi tại ${res.rel}:\n${res.errors.join('\n')}`,
+      reason: msg,
       hookSpecificOutput: {
         hookEventName: 'PostToolUse',
-        additionalContext: res.errors.join('\n'),
+        additionalContext: msg,
       },
     };
   }

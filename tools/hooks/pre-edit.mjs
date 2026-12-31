@@ -1,11 +1,13 @@
 // Adapter Claude Code PreToolUse cho Write / Edit / MultiEdit:
-// Mô phỏng bản vá trong RAM, chạy đủ 7 cổng (< 200 ms), từ chối qua permissionDecision: "deny" (exit 0)
+// Mô phỏng bản vá trong RAM, chạy đủ 12 cổng (< 200 ms), từ chối qua permissionDecision: "deny" (exit 0)
 // và bơm thẻ @scar qua additionalContext khi chạm 13 tệp trọng yếu.
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
+import { readCircuitState } from './circuit-breaker.mjs';
 import { INVARIANT_GUARD_FILES, ROOT, applyEditPatch, checkFileEdit, toRelPath } from './gates.mjs';
 import { checkImagePathPolicy } from './image-guard.mjs';
+import { appendTelemetryEvent, extractGateIds } from './telemetry.mjs';
 
 /** Đọc JSON từ stdin (hoặc trả {} nếu rỗng). */
 function readStdinJson() {
@@ -37,6 +39,16 @@ export function dirtyFiles(rootDir) {
  * @param {Record<string, unknown>} input @param {{ rootDir?: string, stagedFiles?: readonly string[] }} [opts] */
 export function evaluatePreEdit(input, opts = {}) {
   const rootDir = opts.rootDir ?? ROOT;
+  const circuit = readCircuitState(rootDir);
+  if (circuit.tripped) {
+    return {
+      hookSpecificOutput: {
+        hookEventName: 'PreToolUse',
+        permissionDecision: 'deny',
+        permissionDecisionReason: circuit.card,
+      },
+    };
+  }
   const toolName = String(input['tool_name'] ?? 'Write');
   const toolInput = typeof input['tool_input'] === 'object' && input['tool_input'] !== null
     ? /** @type {Record<string, unknown>} */ (input['tool_input'])
@@ -47,6 +59,7 @@ export function evaluatePreEdit(input, opts = {}) {
   const rel = toRelPath(filePath, rootDir);
   const imgCheck = checkImagePathPolicy(rel);
   if (!imgCheck.ok) {
+    appendTelemetryEvent({ kind: 'hook_block', harness: 'claude', rel, gates: extractGateIds(imgCheck.violations) }, rootDir);
     return {
       hookSpecificOutput: {
         hookEventName: 'PreToolUse',
@@ -89,6 +102,7 @@ export function evaluatePreEdit(input, opts = {}) {
   }
 
   if (!res.ok) {
+    appendTelemetryEvent({ kind: 'hook_block', harness: 'claude', rel, gates: extractGateIds(res.violations) }, rootDir);
     return {
       hookSpecificOutput: {
         hookEventName: 'PreToolUse',

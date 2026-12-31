@@ -3,37 +3,32 @@ import { UserError } from '../core/candles.js';
 import { clearRegisteredScratchCaches } from '../core/match-hits.js';
 import { DISPOSE, Scope as LifeScope } from '../core/scope.js';
 import { Feeds, Live } from '../service/live.js';
-import { Pool } from '../service/pool.js';
 import { Store } from '../service/store.js';
-import { $, attr, h, hide, numberBox, put } from './dom.js';
+import { $, h, hide, numberBox, put } from './dom.js';
 import { resetInk } from './draw.js';
 import { Finder } from './finder.js';
-import { TFS, findLabel, summarizeConfig, summarizeStores } from './format.js';
+import { TFS, summarizeStores } from './format.js';
 import { intake } from './intake.js';
 import { LiveSample } from './live-sample.js';
+import {
+  UNOPENED_PHOTO,
+  createPools,
+  loadPhotoModule,
+  releaseStoreBundle,
+  renderMatchView,
+  resetClosedMatchView,
+  updateFindGate,
+} from './match-view.js';
 import { clear, fail } from './notice.js';
 import { bindPopover, closePopovers } from './popover.js';
 import { Results } from './results.js';
 import { Scope } from './scope.js';
 
+export { prewarmMatchData } from './match-view.js';
+
 const FEED_LABEL = 'nến trực tiếp', PHOTO_LABEL = 'đọc ảnh', SETTLE_MS = 600;
-const PHOTO_CHUNK_RE = /^\.\/(?:photo-sample|chunks\/photo-sample-[\w-]+)\.js$/;
 /** @param {unknown} v */
 const okAhead = v => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;
-
-/** @param {number} attempt @returns {Promise<{ PhotoSample: PhotoSampleCtor }>} */
-function loadPhotoModule(attempt) {
-  if (!attempt) return import('./photo-sample.js');
-  const el = document.querySelector?.('script[data-photo]'), raw = el?.getAttribute('data-photo') ?? '';
-  const url = PHOTO_CHUNK_RE.test(raw)
-    ? new URL(raw, new URL(el?.getAttribute('src') || 'js/', document.baseURI))
-    : new URL('./photo-sample.js', import.meta.url);
-  url.searchParams.set('r', String(attempt));
-  return /** @type {Promise<{ PhotoSample: PhotoSampleCtor }>} */ (import(url.href));
-}
-
-/** @type {PhotoSourceLike} */
-const UNOPENED_PHOTO = { blank: true, filled: false, ready: false, err: null, summary: '', show() {}, quit: () => false, take: () => null };
 
 export class MatchScreen {
   #life = new LifeScope();
@@ -120,18 +115,7 @@ export class MatchScreen {
     this.finder.forget();
     this.live?.destroy?.(); this.live = null;
     this.scope.close();
-    put($('scope-summary'), '');
-    put($('lv-num'), '');
-    put($('lv-unit'), '');
-    put($('lv-move'), '');
-    put($('lv-left'), '');
-    hide($('lv-now'), true);
-    const dot = $('lv-state');
-    attr(dot, 'data-state', 'init');
-    attr(dot, 'title', 'Đang kết nối…');
-    if (dot.firstElementChild) put(dot.firstElementChild, 'Đang kết nối…');
-    const canvas = /** @type {HTMLCanvasElement} */ ($('lv-chart'));
-    canvas.getContext?.('2d')?.clearRect(0, 0, canvas.width, canvas.height);
+    resetClosedMatchView();
     this.onFollow();
     this.draw();
   }
@@ -189,7 +173,7 @@ export class MatchScreen {
       const inst = new PhotoSample(this.reader, {
         onChange: (err, fresh) => this.#onPhotoRead(err, fresh),
         onSpan: () => { if (!this.locked && this.mode === 'photo') { this.finder.forget(); this.photo.setMatches?.(null); } this.draw(); },
-        onWait: () => this.#updateFindGate(),
+        onWait: () => updateFindGate(Boolean(this.scope?.stores), Boolean(this.source?.ready)),
         onFind: () => { if (!this.locked && this.mode === 'photo' && this.scope.stores && this.photo.ready) void this.finder.start(); },
         onStop: () => this.finder.stop(),
         onViewHits: () => {
@@ -248,41 +232,20 @@ export class MatchScreen {
   }
 
   draw() {
-    const isLive = this.mode === 'live';
-    const noSample = !isLive && !this.photo.filled;
-    const note = isLive ? (this.finder?.note ?? '') : '';
-    attr($('view-match'), 'data-mode', this.mode);
-    /** @type {Array<[string[], boolean]>} */
-    const visibility = [
-      [['by-live', 'cfg-live', 'cfg-auto'], !isLive],
-      [['by-photo'], isLive],
-      [['cfg-photo'], isLive || noSample],
-      [['scope', 'go'], noSample],
-      [['lv-auto-badge'], !isLive || !this.finder?.active],
-      [['lv-auto-note'], !note],
-    ];
-    for (const [ids, off] of visibility) {
-      for (const id of ids) hide($(id), off);
-    }
-    put($('lv-auto-note'), note);
-    this.#updateFindGate();
-    this.#aheadBox?.();
-    if (!this.scope.stores) return;
-
-    this.scope.draw();
-    put($('scope-summary'), summarizeConfig(this.source?.summary ?? '', this.scope.summary, this.ahead));
-    const [text, size, ariaLabel] = findLabel(this.scope.bytes);
-    const findBtn = $('find');
-    if (findBtn.getAttribute('aria-label') !== ariaLabel) {
-      attr(findBtn, 'aria-label', ariaLabel);
-      findBtn.replaceChildren(text, ...(size ? [' ', h('small', null, size)] : []));
-    }
-  }
-
-  #updateFindGate() {
-    const disabled = !this.scope?.stores || !this.source?.ready;
-    const findBtn = /** @type {HTMLButtonElement} */ ($('find'));
-    if (findBtn.disabled !== disabled) findBtn.disabled = disabled;
+    renderMatchView({
+      mode: this.mode,
+      photoFilled: this.photo.filled,
+      finderNote: this.finder?.note ?? '',
+      finderActive: Boolean(this.finder?.active),
+      hasStores: Boolean(this.scope?.stores),
+      sourceReady: Boolean(this.source?.ready),
+      sourceSummary: this.source?.summary ?? '',
+      scopeSummary: this.scope?.summary ?? '',
+      scopeBytes: this.scope?.bytes ?? 0,
+      ahead: this.ahead,
+      onAheadBox: this.#aheadBox,
+      onScopeDraw: () => this.scope.draw(),
+    });
   }
 
   paint() {
@@ -290,29 +253,6 @@ export class MatchScreen {
     this.live?.show();
     this.results.paint();
   }
-}
-
-const PREWARM_ASSET = 'BTC';
-const PREWARM_TF = '5m';
-
-/** @param {PoolOpts} worker */
-function createPools(worker) {
-  const cores = navigator.hardwareConcurrency || 2;
-  const pool = new Pool(Math.min(4, (navigator.deviceMemory ?? 8) <= 2 ? 1 : cores - 1), { ...worker, rescue: true });
-  const reader = new Pool(1, worker);
-  const openBlock = (/** @type {BlockPart} */ part, /** @type {BlockCutSpan[]} */ spans) => (
-    /** @type {Promise<BlockCutResult>} */ (pool.run('cut', [part, spans], true))
-  );
-  return { pool, reader, openBlock };
-}
-
-/** @param {{ worker: PoolOpts, dataUrl: URL, prefetchLive?: boolean }} cfg @returns {Promise<PrewarmedMatchData>} */
-export async function prewarmMatchData({ worker, dataUrl, prefetchLive = false }) {
-  const { pool, reader, openBlock } = createPools(worker);
-  const stores = await Store.open(dataUrl, TFS, openBlock);
-  const feeds = new Feeds(stores);
-  if (prefetchLive && stores[PREWARM_ASSET]) void feeds.of(PREWARM_ASSET, PREWARM_TF).poll().catch(() => undefined);
-  return { pool, reader, openBlock, stores, feeds };
 }
 
 /** @param {{ prefs: MatchScreenOpts['prefs'], demo: () => Promise<Blob | null>, free: () => number, worker: PoolOpts, dataUrl: URL, rescue: () => Promise<boolean>, isSignedIn: () => boolean, prewarmed?: Promise<PrewarmedMatchData> | null, onOnline?: (cb: () => void) => (() => void) | void, onReady?: (rt: { stop: () => void, resume: (reopen: boolean) => void, destroy: () => void, [DISPOSE]: () => void }) => void }} cfg */
@@ -329,12 +269,6 @@ export async function bootMatchScreen({ prefs, demo, free, worker, dataUrl, resc
   const renderStatus = () => {
     if (activeStores) put($('status'), summarizeStores(Object.values(activeStores), live?.ok ?? null, match.live?.feed.stale ?? false));
   };
-  /** @param {Record<string, StoreLike> | null | undefined} stores @param {PrewarmedMatchData['feeds'] | null | undefined} feeds */
-  const releaseBundle = (stores, feeds) => {
-    feeds?.destroy?.();
-    const shelves = new Set(Object.values(stores ?? {}).map(s => s.shelf).filter(Boolean));
-    for (const shelf of shelves) shelf?.destroy?.();
-  };
 
   if (typeof MutationObserver === 'function') {
     life.observe(new MutationObserver(() => { resetInk(); if (!match.locked) match.paint(); }))
@@ -347,15 +281,15 @@ export async function bootMatchScreen({ prefs, demo, free, worker, dataUrl, resc
     const gen = ++openGen;
     const stale = () => gen !== openGen || match.locked || life.disposed || !isSignedIn();
     const initial = fresh ? null : pendingWarm;
-    if (fresh && pendingWarm) releaseBundle(pendingWarm.stores, pendingWarm.feeds);
+    if (fresh && pendingWarm) releaseStoreBundle(pendingWarm.stores, pendingWarm.feeds);
     pendingWarm = null;
     openingFresh = fresh;
     opening = (async () => {
       try {
         const stores = initial?.stores ?? await Store.open(dataUrl, TFS, openBlock);
-        if (stale()) { releaseBundle(stores, initial?.feeds); return; }
+        if (stale()) { releaseStoreBundle(stores, initial?.feeds); return; }
         const feeds = initial?.feeds ?? new Feeds(stores);
-        releaseBundle(activeStores !== stores ? activeStores : null, activeFeeds !== feeds ? activeFeeds : null);
+        releaseStoreBundle(activeStores !== stores ? activeStores : null, activeFeeds !== feeds ? activeFeeds : null);
         activeStores = stores; activeFeeds = feeds;
         match.open(stores, (asset, tf) => feeds.of(asset, tf), {
           canRefresh: () => live?.ok === true && !live.cooling,
@@ -388,8 +322,8 @@ export async function bootMatchScreen({ prefs, demo, free, worker, dataUrl, resc
     if (life.disposed || !isSignedIn()) return;
     if (reopen) {
       ++openGen; opening = null; openingFresh = false; opened = false; started = false;
-      if (pendingWarm) { releaseBundle(pendingWarm.stores, pendingWarm.feeds); pendingWarm = null; }
-      releaseBundle(activeStores, activeFeeds); activeFeeds = null; activeStores = null;
+      if (pendingWarm) { releaseStoreBundle(pendingWarm.stores, pendingWarm.feeds); pendingWarm = null; }
+      releaseStoreBundle(activeStores, activeFeeds); activeFeeds = null; activeStores = null;
       match.close();
       put($('status'), 'Đang mở dữ liệu nến…');
     }
@@ -403,8 +337,8 @@ export async function bootMatchScreen({ prefs, demo, free, worker, dataUrl, resc
   const destroy = () => {
     stop();
     live?.destroy(); live = null;
-    if (pendingWarm) { releaseBundle(pendingWarm.stores, pendingWarm.feeds); pendingWarm = null; }
-    releaseBundle(activeStores, activeFeeds); activeFeeds = null; activeStores = null;
+    if (pendingWarm) { releaseStoreBundle(pendingWarm.stores, pendingWarm.feeds); pendingWarm = null; }
+    releaseStoreBundle(activeStores, activeFeeds); activeFeeds = null; activeStores = null;
     match.destroy();
     life.destroy();
   };
@@ -418,5 +352,3 @@ export async function bootMatchScreen({ prefs, demo, free, worker, dataUrl, resc
   }
   return rt;
 }
-
-

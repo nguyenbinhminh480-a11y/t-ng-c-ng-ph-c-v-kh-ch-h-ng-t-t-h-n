@@ -7,7 +7,7 @@ Tài liệu tóm lược ở thư mục gốc cho mọi phiên làm việc (ngư
 Ứng dụng trong `web/` chạy tĩnh 100% (không backend, không DB máy chủ, không thư viện runtime). Mọi tệp trong `web/js/` (trừ 4 điểm vào ghép tầng `web/js/guard.js`, `web/js/main.js`, `web/js/worker.js`, `web/sw.js`) chỉ được phụ thuộc xuống tầng dưới và không có phụ thuộc vòng:
 
 ```text
-ui/ (21 tệp)  ──►  service/ (9 tệp)  ──►  io/ (12 tệp)  ──►  core/ (28 tệp)
+ui/ (24 tệp)  ──►  service/ (10 tệp)  ──►  io/ (12 tệp)  ──►  core/ (28 tệp)
 ```
 
 | Tầng | Trách nhiệm | Được gọi | Cấm tuyệt đối | Cưỡng chế tự động |
@@ -40,7 +40,7 @@ Mọi thay đổi đều đi qua một cửa duy nhất `tools/check.mjs`, khóa
 | **C / WASM SIMD + SAST** | `tools/kernel/scan.c` + `tools/kernel/build.mjs` | `clang-18 --target=wasm32 -std=gnu17 -O2 -msimd128 -nostdlib -ffreestanding -Wall -Wextra -Werror -Wundef -Wstrict-prototypes -Wimplicit-fallthrough -Wformat=2 -Wwrite-strings -Wl,--strip-all`; cổng SAST `auditKernelSource` cấm `#pragma ... diagnostic ignored`/`NOLINT`/`cppcheck-suppress` và hàm C không an toàn; tái lập từng byte trong job `nguon` (Node 24 + Clang 18) | `node tools/kernel/build.mjs --audit` |
 | **Đóng gói sản xuất** | `tools/build-web.mjs` + `tools/stamp.mjs` | `esbuild` mục tiêu `es2024`/`chrome120`/`safari17.4`/`firefox128`, tree-shaking, code splitting, source map tách rời v3, đầu ra tất định từng byte, quét SAST JS/HTML/CSS/SW/manifest/worker, 0 cảnh báo, khóa trần 4 trụ cột `tests/moc.json` | `npm run build` |
 | **Kiểm thử & E2E** | `tests/rules.test.js`, `tests/test_build.py`, `tests/e2e.cjs`, `tests/bench/run.mjs` | Unit/integration JS (tách theo miền `<= 500` dòng kèm `tests/helpers/`) + khóa gói `package-lock.json` + Python thường (`py`) & Python `-O` (`pyopt`) + E2E trình duyệt trên cả `web/` và bản đóng gói `dist/` + bộ đọc ảnh `moc` + tái lập từng byte WASM/vendor (`nguon` trong `.github/workflows/check.yml`) | `npm test` · `npm run check` |
-| **Hàng rào kiến trúc** | `tools/arch-guard.mjs` + `tools/arch-baseline.json` + `tools/hooks/gates.mjs` | Cơ chế bánh cóc Ratchet LOC (`web/js <= 400`, `tools <= 400`, `tests <= 500`, `types <= 300`), cấm gian lận test (`.skip`/`.only`/giảm `assert.*`), kích hoạt kiểm kiểu TS 7 ngay khi sửa `types/`, 9 cổng pre-edit/pre-commit/stop-gate; lịch sử quyết định tại `docs/adr/README.md` và khuôn mẫu mở rộng tại `docs/FEATURE_BLUEPRINT.md` | `npm run arch` · `npm run fast` |
+| **Hàng rào kiến trúc** | `tools/arch-guard.mjs` + `tools/arch-baseline.json` + `tools/hooks/gates.mjs` | Cơ chế bánh cóc Ratchet LOC (`web/js <= 400`, `tools <= 400`, `tests <= 500`, `types <= 300`), cấm gian lận test (`.skip`/`.only`/giảm `assert.*`/khóa test), khóa manifest dependency (Cổng 12), kích hoạt kiểm kiểu TS 7 ngay khi sửa `types/`, 12 cổng pre-edit/pre-commit/stop-gate; lịch sử quyết định tại `docs/adr/README.md` và khuôn mẫu mở rộng tại `docs/FEATURE_BLUEPRINT.md` | `npm run arch` · `npm run fast` |
 
 ## 4. Cổng đa ngôn ngữ 2026 (C/C++ & Rust — Polyglot Gate)
 

@@ -250,14 +250,20 @@ function parityCheck() {
         `const bytes = readFileSync(${JSON.stringify(wasmFile)});`,
         'const realInst = WebAssembly.instantiate;',
         'WebAssembly.instantiate = (_buf, imports) => realInst(bytes, imports);',
+        'WebAssembly.instantiateStreaming = (_res, imports) => realInst(bytes, imports);',
         '',
       ].join('\n'),
     );
     const repoRoot = path.resolve(import.meta.dirname, '../..');
-    execFileSync(process.execPath, ['--import', loaderFile, '--test', 'tests/kernel.test.js', 'tests/match.test.js'], {
-      cwd: repoRoot,
-      stdio: 'inherit',
-    });
+    execFileSync(
+      process.execPath,
+      ['--import', loaderFile, '--test', 'tests/kernel.test.js', 'tests/match.test.js', 'tests/diff-polyglot.test.js'],
+      {
+        cwd: repoRoot,
+        stdio: 'inherit',
+        env: { ...process.env, MINHNO1_RUST_WASM: wasmFile },
+      },
+    );
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -292,9 +298,10 @@ function benchCompare() {
         "const { prepare } = await import(path.join(REPO, 'web/js/core/score.js'));",
         "const cRaw = inflateSync(Buffer.from(CODE, 'base64'));",
         'const instantiateRaw = async raw => {',
-        '  const orig = WebAssembly.instantiate;',
+        '  const orig = WebAssembly.instantiate, origStream = WebAssembly.instantiateStreaming;',
         '  WebAssembly.instantiate = (_buf, imports) => orig(raw, imports);',
-        '  try { return await make(); } finally { WebAssembly.instantiate = orig; }',
+        '  WebAssembly.instantiateStreaming = (_res, imports) => orig(raw, imports);',
+        '  try { return await make(); } finally { WebAssembly.instantiate = orig; WebAssembly.instantiateStreaming = origStream; }',
         '};',
         'const kC = await instantiateRaw(cRaw), kRs = await instantiateRaw(rsRaw);',
         "const manifest = JSON.parse(readFileSync(path.join(REPO, 'web/data/manifest.json'), 'utf8'));",
@@ -350,15 +357,16 @@ function isDirectRun() {
 }
 
 if (isDirectRun()) {
-  if (process.argv.includes('--parity')) {
-    parityCheck();
-  } else if (process.argv.includes('--bench')) {
-    benchCompare();
-  } else if (process.argv.includes('--check')) {
-    checkRustBuild();
-  } else {
+  const runCheck = process.argv.includes('--check');
+  const runParity = process.argv.includes('--parity');
+  const runBench = process.argv.includes('--bench');
+  if (!runCheck && !runParity && !runBench) {
     const res = auditRustCrate();
     console.log(`SAST Rust Edition 2024 đạt: tools/kernel/rust/ (${res.files} tệp, 0 đường tắt, 0 Relaxed SIMD)`);
+  } else {
+    if (runCheck) checkRustBuild();
+    if (runParity) parityCheck();
+    if (runBench) benchCompare();
   }
 }
 

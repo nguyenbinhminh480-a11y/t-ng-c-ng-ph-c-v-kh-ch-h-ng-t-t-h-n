@@ -7,6 +7,7 @@ import { spawn } from 'node:child_process';
 import { readdirSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import path from 'node:path';
+import { extractIssues, formatAgentReport } from './agent-report.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const PIP = 'pip install --require-hashes -r tools/requirements.txt', NPM = 'npm ci', PW = 'npm run browser';
@@ -129,7 +130,9 @@ function step(name, silent, shard, outJson) {
 
 if (import.meta.filename === process.argv[1]) {
   const rawArgs = process.argv.slice(2);
-  const asJson = rawArgs.includes('--json') || rawArgs.includes('--format=json');
+  const asAgent = rawArgs.includes('--agent');
+  const asJson = !asAgent && (rawArgs.includes('--json') || rawArgs.includes('--format=json'));
+  const silent = asAgent || asJson;
   const shardArg = rawArgs.find(a => a.startsWith('--shard='))?.slice(8) ?? '';
   const outJson = rawArgs.find(a => a.startsWith('--out-json='))?.slice(11) ?? '';
   const shard = shardArg ? parseShardSpec(shardArg) : null;
@@ -138,23 +141,23 @@ if (import.meta.filename === process.argv[1]) {
   const odd = names.filter(n => !Object.hasOwn(STEPS, n));
   if (odd.length) {
     const msg = `Không có bước ${odd.join(', ')}. Các bước: ${Object.keys(STEPS).join(', ')}`;
-    if (asJson) console.log(JSON.stringify({ ok: false, error: msg }, null, 2));
+    if (asAgent) console.log(formatAgentReport({ cmd: 'check', ok: false, ms: 0, failedSteps: odd, issues: extractIssues('check', msg) }));
+    else if (asJson) console.log(JSON.stringify({ ok: false, error: msg }, null, 2));
     else console.error(msg);
     process.exit(2);
   }
   const t0 = Date.now();
-  const results = await Promise.all(chosen.filter(name => !STEPS[name]?.heavy).map(name => step(name, asJson, shard, outJson)));
-  for (const heavyName of chosen.filter(name => STEPS[name]?.heavy)) results.push(await step(heavyName, asJson, shard, outJson));
-  const bad = results.filter(r => !r.ok).length;
-  if (asJson) {
-    console.log(JSON.stringify({
-      ok: bad === 0,
-      failedCount: bad,
-      durationMs: Date.now() - t0,
-      steps: results,
-    }, null, 2));
+  const results = await Promise.all(chosen.filter(name => !STEPS[name]?.heavy).map(name => step(name, silent, shard, outJson)));
+  for (const heavyName of chosen.filter(name => STEPS[name]?.heavy)) results.push(await step(heavyName, silent, shard, outJson));
+  const bad = results.filter(r => !r.ok);
+  const ms = Date.now() - t0;
+  if (asAgent) {
+    const issues = bad.flatMap(r => extractIssues(r.step, r.output || r.summary));
+    console.log(formatAgentReport({ cmd: 'check', ok: bad.length === 0, ms, failedSteps: bad.map(r => r.step), issues }));
+  } else if (asJson) {
+    console.log(JSON.stringify({ ok: bad.length === 0, failedCount: bad.length, durationMs: ms, steps: results }, null, 2));
   } else {
-    console.log(bad ? `HỎNG ${bad}/${results.length} bước, sau ${secs(Date.now() - t0)}` : `ĐẠT cả ${results.length} bước trong ${secs(Date.now() - t0)}`);
+    console.log(bad.length ? `HỎNG ${bad.length}/${results.length} bước, sau ${secs(ms)}` : `ĐẠT cả ${results.length} bước trong ${secs(ms)}`);
   }
-  process.exitCode = bad ? 1 : 0;
+  process.exitCode = bad.length ? 1 : 0;
 }

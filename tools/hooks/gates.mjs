@@ -1,5 +1,5 @@
 // Lõi cổng kiểm duyệt dùng chung cho Claude Code, Cursor, Antigravity và Git pre-commit (< 200 ms, đồng bộ).
-// Canh 11 cổng bất biến (Ratchet LOC, Named Exports, Anti-Tampering, Scope Guard, Proof Escalation, Crypto Anti-Downgrade).
+// Canh 12 cổng bất biến (Ratchet LOC, Named Exports, Anti-Tampering, Scope Guard, Proof Escalation, Crypto, Manifest Lock).
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import {
@@ -12,6 +12,8 @@ import {
 } from '../arch-guard.mjs';
 import { checkCapacityEscalation, checkCryptoAntiDowngrade } from '../proof-gate.mjs';
 import { checkImagePathPolicy } from './image-guard.mjs';
+import { checkDependencyManifestLock, checkImmutableTestLock } from './policy-gates.mjs';
+import { TASK_SPEC_REL, checkTaskSpecEdit, loadTaskSpec } from './task-spec.mjs';
 
 export const ROOT = path.resolve(import.meta.dirname, '../..');
 
@@ -247,7 +249,7 @@ function checkTestIntegrity(rel, content, diskContent, allowRelax) {
   return errors;
 }
 
-/** Chạy toàn bộ 9 cổng bất biến trên một thao tác sửa tệp.
+/** Chạy toàn bộ 12 cổng bất biến trên một thao tác sửa tệp.
  * @param {{
  *   filePath: string,
  *   content: string,
@@ -257,6 +259,9 @@ function checkTestIntegrity(rel, content, diskContent, allowRelax) {
  *   allowInvariantCoedit?: boolean,
  *   allowGeneratedSync?: boolean,
  *   allowTestRelax?: boolean,
+ *   allowDependencyEdit?: boolean,
+ *   allowTaskSpecEdit?: boolean,
+ *   lockTests?: boolean,
  *   skipLocCheck?: boolean,
  *   scopeFiles?: string,
  *   scaleTarget?: string,
@@ -273,6 +278,11 @@ export function checkFileEdit(opts) {
   /** @type {string[]} */
   const violations = [];
 
+  if (rel === TASK_SPEC_REL) {
+    const specErrs = checkTaskSpecEdit(content, diskContent, opts.allowTaskSpecEdit !== undefined ? { allowEdit: opts.allowTaskSpecEdit } : {});
+    return { ok: specErrs.length === 0, rel, violations: specErrs, scarContext: '' };
+  }
+
   // Cổng 2: chặn tệp gốc ngoài danh sách trắng và tên gói ẩn trong package-lock.json
   const top = rel.split('/')[0] ?? '';
   if (!top || top === '..' || !ROOT_ALLOWLIST.has(top)) {
@@ -287,16 +297,12 @@ export function checkFileEdit(opts) {
   const isCodeFile = /\.(?:[cm]?js|ts|py|c|h|rs)$/.test(rel);
   if (inCodeTree && isCodeFile) {
     const bypass = content.match(BYPASS_ALL_RE);
-    if (bypass) {
-      violations.push(`Cổng 1 (${rel}): chứa đường tắt né kiểm tra bị cấm "${bypass[0]}".`);
-    }
+    if (bypass) violations.push(`Cổng 1 (${rel}): chứa đường tắt né kiểm tra bị cấm "${bypass[0]}".`);
     if (rel.endsWith('.rs')) {
       const testIdx = content.search(/^#\[\s*cfg\s*\(\s*test\s*\)\s*\]/m);
       const prodRust = testIdx === -1 ? content : (() => { let out = '', i = 0; while (i < content.length) { const m = content.slice(i).match(/^#\[\s*cfg\s*\(\s*test\s*\)\s*\]/m); if (!m || m.index === undefined) { out += content.slice(i); break; } out += content.slice(i, i + m.index); i += m.index + m[0].length; let d = 0, open = false; while (i < content.length) { const c = content[i], nx = content[i + 1]; if (c === '/' && nx === '/') { while (i < content.length && content[i] !== '\n') i++; continue; } if (c === '/' && nx === '*') { i += 2; for (let bd = 1; i < content.length && bd > 0;) { if (content[i] === '/' && content[i + 1] === '*') { bd++; i += 2; } else if (content[i] === '*' && content[i + 1] === '/') { bd--; i += 2; } else i++; } continue; } if (c === '"') { i++; while (i < content.length && content[i] !== '"') i += content[i] === '\\' ? 2 : 1; i++; continue; } if (c === "'" && nx === '\\' && content[i + 3] === "'") { i += 4; continue; } if (c === "'" && content[i + 2] === "'") { i += 3; continue; } i++; if (c === '{') { d++; open = true; } else if (c === '}') { if (open && --d === 0) break; } else if (c === ';' && !open) break; } } return out; })();
       const rustHit = prodRust.match(RUST_BYPASS_RE);
-      if (rustHit) {
-        violations.push(`Cổng 1 (${rel}): chứa đường tắt hoặc lời gọi hoảng loạn Rust bị cấm "${rustHit[0]}".`);
-      }
+      if (rustHit) violations.push(`Cổng 1 (${rel}): chứa đường tắt hoặc lời gọi hoảng loạn Rust bị cấm "${rustHit[0]}".`);
     }
     if (rel.startsWith('web/')) {
       const sink = content.match(WEB_SINK_RE);
@@ -329,10 +335,8 @@ export function checkFileEdit(opts) {
     }
   }
 
-  // Cổng 5: kiểm an toàn web/sw.js
+  // Cổng 5 & Cổng 6: kiểm an toàn web/sw.js, LICENSE font, unicode-range và tệp sinh tự động
   if (rel === 'web/sw.js') violations.push(...checkServiceWorker(content));
-
-  // Cổng 6: khoá web/vendor/fonts/LICENSE, unicode-range trong web/style.css và tệp sinh tự động
   if (rel === 'web/vendor/fonts/LICENSE') violations.push('Cổng 6: cấm sửa tay web/vendor/fonts/LICENSE.');
   if (rel === 'web/style.css' && /@font-face\b/.test(content)) {
     const blocks = content.match(/@font-face\s*\{[^}]*\}/g) ?? [];
@@ -347,17 +351,25 @@ export function checkFileEdit(opts) {
     violations.push(`Cổng 6 (${rel}): tệp sinh tự động từ AGENTS.md — hãy sửa AGENTS.md rồi chạy node tools/sync-agents.mjs.`);
   }
 
-  // Cổng 7: chống gian lận bài kiểm thử (.skip/.only) toàn tests/ và bảo vệ assert/SCAR-AUTH-01
+  const taskSpecRes = loadTaskSpec(rootDir);
+  if (!taskSpecRes.ok) violations.push(taskSpecRes.error);
+  const taskSpec = taskSpecRes.ok ? taskSpecRes.spec : null;
+
+  // Cổng 7: chống gian lận bài kiểm thử (.skip/.only), bảo vệ assert và Immutable Test Lock
   if (rel.startsWith('tests/')) {
     const allowRelax = opts.allowTestRelax ?? process.env['ALLOW_TEST_RELAX'] === '1';
     violations.push(...checkTestIntegrity(rel, content, diskContent, allowRelax));
+    const lockTests = opts.lockTests ?? (process.env['MINHNO1_LOCK_TESTS'] === '1' || taskSpec?.lock_existing_tests === true);
+    violations.push(...checkImmutableTestLock(rel, diskContent, {
+      lockTests,
+      allowInvariantCoedit: allowCoedit,
+      ...(taskSpec?.writable_tests ? { writableTests: taskSpec.writable_tests } : {}),
+    }));
   }
 
-  // Cổng 8: chặn tệp ảnh ngoài danh sách trắng cố định (4 ảnh web/ + 9 ảnh tests/fixtures/) và thư mục rác ảnh
+  // Cổng 8, 9, 10, 11, 12
   const imgPolicy = checkImagePathPolicy(rel);
   if (!imgPolicy.ok) violations.push(...imgPolicy.violations);
-
-  // Cổng 9: cơ chế bánh cóc kích thước tệp (Ratchet LOC) và cấm export default (TC 5)
   if (inCodeTree) {
     violations.push(...checkNamedExports(rel, content));
     if (!opts.skipLocCheck) {
@@ -365,13 +377,12 @@ export function checkFileEdit(opts) {
       if (baseline) violations.push(...checkSingleFileLoc(rel, content, baseline));
     }
   }
-
-  // Cổng 10: Hợp đồng Phạm vi tùy chọn (chặn sửa lan ngoài MINHNO1_SCOPE_FILES khi được kích hoạt)
-  const scopeSpec = opts.scopeFiles ?? process.env['MINHNO1_SCOPE_FILES'];
+  const scopeSpec = opts.scopeFiles ?? process.env['MINHNO1_SCOPE_FILES'] ?? (taskSpec?.scope_files?.length ? taskSpec.scope_files.join(',') : undefined);
   if (scopeSpec) violations.push(...checkScopeContract(rel, scopeSpec));
-
-  // Cổng 11: Crypto-Agility & Anti-Downgrade (auth.js, vault.js, tls/cert.mjs)
-  violations.push(...checkCryptoAntiDowngrade(rel, content, rootDir));
+  violations.push(
+    ...checkCryptoAntiDowngrade(rel, content, rootDir),
+    ...checkDependencyManifestLock(rel, opts.allowDependencyEdit !== undefined ? { allowDependencyEdit: opts.allowDependencyEdit } : {}),
+  );
 
   const scarContext = extractScarContext(rel, diskContent ?? content);
   return { ok: violations.length === 0, rel, violations, scarContext };

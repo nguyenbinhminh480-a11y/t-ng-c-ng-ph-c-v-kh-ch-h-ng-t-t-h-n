@@ -14,6 +14,7 @@ export const ROOT = path.resolve(import.meta.dirname, '..');
  *   runWeb: boolean,
  *   runAnh: boolean,
  *   runNguon: boolean,
+ *   runRustParity: boolean,
  *   runDeploy: boolean,
  *   docsOnly: boolean,
  *   reason: string,
@@ -27,6 +28,7 @@ const FULL_TRIGGER_RE = /^(?:package(?:-lock)?\.json|tools\/assets\.json|\.githu
 const DEPLOY_TRIGGER_RE = /^(?:web\/.+|tools\/build-web(?:\.mjs|\/.+)|tools\/stamp\.mjs|tools\/assets\.json|tools\/kernel\/.+|package(?:-lock)?\.json|\.github\/workflows\/pages\.yml)$/;
 const ANH_TRIGGER_RE = /^(?:web\/js\/core\/(?:reader(?:\.js|\/.+)|match(?:-[\w-]+)?\.js|score\.js|kernel\.js|fft\.js|codec\.js|frame\.js|candles\.js|context\.js|ds\.js)|tools\/kernel\/.+|tests\/bench\/.+|tests\/moc\.json|tools\/assets\.json|package(?:-lock)?\.json|\.github\/workflows\/check\.yml)$/;
 const NGUON_TRIGGER_RE = /^(?:tools\/kernel\/.+|tools\/vendor(?:\.py|\.json)|tools\/requirements-fonts\.txt|web\/vendor\/.+|tests\/bench\/vendor\/.+|\.github\/workflows\/check\.yml)$/;
+const RUST_PARITY_TRIGGER_RE = /^(?:tools\/kernel\/rust\/.+|tools\/kernel\/rust-build\.mjs|\.github\/workflows\/check\.yml)$/;
 const PY_TRIGGER_RE = /(?:\.py$|^ruff\.toml$|^tools\/requirements(?:-[\w-]+)?\.txt$|^tests\/conformance\/.+|^\.github\/workflows\/check\.yml$)/;
 const WEB_TRIGGER_RE = /^(?:web\/.+|tools\/build-web(?:\.mjs|\/.+)|tools\/stamp\.mjs|tools\/serve\.mjs|tools\/assets\.json|tools\/install-browser\.mjs|tests\/e2e(?:\.cjs|\/.+)|tests\/site\.cjs|tests\/fake-binance\.js|tests\/fixtures\/.+|package(?:-lock)?\.json|\.github\/workflows\/check\.yml)$/;
 
@@ -41,6 +43,7 @@ function fullPlan(reason, changedCount) {
     runWeb: true,
     runAnh: true,
     runNguon: true,
+    runRustParity: true,
     runDeploy: true,
     docsOnly: false,
     reason,
@@ -82,6 +85,7 @@ export function planCi(changedFiles, opts = {}) {
       runWeb: false,
       runAnh: false,
       runNguon: false,
+      runRustParity: false,
       runDeploy: false,
       docsOnly: true,
       reason: 'chỉ thay đổi tài liệu/hướng dẫn AI',
@@ -92,6 +96,7 @@ export function planCi(changedFiles, opts = {}) {
   const runDeploy = files.some(rel => DEPLOY_TRIGGER_RE.test(rel));
   const runAnh = files.some(rel => ANH_TRIGGER_RE.test(rel));
   const runNguon = files.some(rel => NGUON_TRIGGER_RE.test(rel));
+  const runRustParity = files.some(rel => RUST_PARITY_TRIGGER_RE.test(rel));
   const runPy = files.some(rel => PY_TRIGGER_RE.test(rel));
   const runWeb = runDeploy || files.some(rel => WEB_TRIGGER_RE.test(rel));
 
@@ -101,6 +106,7 @@ export function planCi(changedFiles, opts = {}) {
   if (runWeb) tags.push('web');
   if (runAnh) tags.push('anh');
   if (runNguon) tags.push('nguon');
+  if (runRustParity) tags.push('rust-parity');
   if (runPy) tags.push('py');
 
   return {
@@ -111,6 +117,7 @@ export function planCi(changedFiles, opts = {}) {
     runWeb,
     runAnh,
     runNguon,
+    runRustParity,
     runDeploy,
     docsOnly: false,
     reason: tags.length ? `chạy chọn lọc (${tags.join(', ')})` : 'chỉ thay đổi công cụ/kiểm thử JS nội bộ',
@@ -148,6 +155,7 @@ export function formatGithubOutputs(plan) {
     `run_web=${plan.runWeb}`,
     `run_anh=${plan.runAnh}`,
     `run_nguon=${plan.runNguon}`,
+    `run_rust_parity=${plan.runRustParity}`,
     `run_deploy=${plan.runDeploy}`,
     `docs_only=${plan.docsOnly}`,
     `changed_count=${plan.changedCount}`,

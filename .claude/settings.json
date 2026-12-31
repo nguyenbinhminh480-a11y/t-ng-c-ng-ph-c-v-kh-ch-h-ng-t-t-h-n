@@ -3,6 +3,11 @@
     "deny": [
       "Read(./.env)",
       "Read(./.env.*)",
+      "Read(./web/data/**)",
+      "Read(./web/vendor/**)",
+      "Read(./tests/bench/anh/**)",
+      "Read(./tests/bench/khac/**)",
+      "Read(./tools/kernel/rust/target/**)",
       "Edit(./web/vendor/fonts/LICENSE)",
       "Write(./web/vendor/fonts/LICENSE)",
       "Edit(./public/**)",
@@ -73,6 +78,17 @@
           {
             "type": "command",
             "command": "node tools/hooks/pre-compact.mjs"
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "matcher": "compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node tools/hooks/pre-compact.mjs --session-start"
           }
         ]
       }

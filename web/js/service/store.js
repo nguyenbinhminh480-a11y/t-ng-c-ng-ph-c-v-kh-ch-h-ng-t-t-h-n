@@ -5,37 +5,16 @@
 // @reflex Chặn MAX_GAP và đặt lại t.kept khi danh mục đổi | Canh: tests/store-gap.test.js
 // @scar SCAR-STORE-03 | Đau: máy hết chỗ vẫn báo đã lưu sẵn | Bẫy: nuốt lỗi QuotaExceeded
 // @reflex Ghi nhận lỗi đĩa và giữ cờ full từ load() | Canh: tests/store-tail.test.js
-import { cut, recall, remember } from '../io/blocks.js';
+import { cut } from '../io/blocks.js';
 import { FINAL_MS, PAGE, klines, now, parseKlines, sync } from '../io/binance.js';
-import * as db from '../io/db.js';
-import { late, pull, until } from '../io/net.js';
-import { ErrorCode, MAX_GAP, OHLC, TailBuffer, UserError, isErrorCode } from '../core/candles.js';
-import { catalog } from '../core/catalog.js';
+import { late, until } from '../io/net.js';
+import { ErrorCode, OHLC, TailBuffer, isErrorCode } from '../core/candles.js';
 import { nests, slot, timeOf, weave } from '../core/frame.js';
-import { LEFT, RIGHT } from '../core/match-hits.js';
-import { note, oops } from './journal.js';
 import { Shelf } from './shelf.js';
+import { applyKlinePage, buildScanJobs, checkKlineGap, fetchMenu, indexShelfSizes, recallTail, rememberTail } from './store-cache.js';
 
 const { STRIDE } = OHLC;
 const EIGHT = '8h';
-/** @param {string} msg */
-const warnCatalog = msg => note(msg, { bad: true });
-
-/** @param {string | URL} base @param {readonly string[]} tfs @param {boolean} [opening] */
-async function menu(base, tfs, opening = false) {
-  const { href } = new URL('manifest.json', base);
-  const old = opening ? await recall(href) : null;
-  try {
-    const job = pull(href, { cache: 'no-cache' }, !old);
-    const text = new TextDecoder().decode(await (old ? late(job, 6000) : job));
-    const man = catalog(text, tfs, warnCatalog);
-    void remember(href, text);
-    return man;
-  } catch (e) {
-    if (!old || isErrorCode(e, ErrorCode.OLD)) throw e;
-    return catalog(old, tfs, warnCatalog);
-  }
-}
 
 export class Store {
   block = 0;
@@ -60,7 +39,7 @@ export class Store {
 
   /** @param {string | URL} base @param {readonly string[]} tfs @param {(part: BlockPart, spans: BlockCutSpan[]) => Promise<BlockCutResult>} [open] */
   static async open(base, tfs, open = cut) {
-    const man = await menu(base, tfs, true);
+    const man = await fetchMenu(base, tfs, true);
     /** @type {Record<string, Store>} */
     const all = Object.fromEntries(Object.keys(man.assets).map(a => [a, new Store(base, man, a)]));
     const shelf = new Shelf(base);
@@ -74,30 +53,17 @@ export class Store {
       s.open = open;
       s.renew = seen => (s.built !== seen ? Promise.resolve(true) : renewAll());
     }
-    await Store.#shelve(all);
+    await indexShelfSizes(all);
     return all;
   }
 
   /** @param {Record<string, Store>} all @param {string | URL} base @param {readonly string[]} tfs */
   static async #renew(all, base, tfs) {
-    const man = await menu(base, tfs);
+    const man = await fetchMenu(base, tfs);
     if (Object.values(all).every(s => s.built === man.built)) return false;
     for (const [a, store] of Object.entries(all)) if (man.assets[a]) store.#adopt(man);
-    await Store.#shelve(all);
+    await indexShelfSizes(all);
     return true;
-  }
-
-  /** @param {Record<string, Store>} all */
-  static async #shelve(all) {
-    const every = Object.values(all);
-    const shelf = every[0]?.shelf;
-    if (!shelf) return;
-    /** @type {Map<string, number>} */
-    const sizes = new Map();
-    for (const s of every) {
-      for (const [tf, m] of Object.entries(s.tf)) m.blocks.forEach((x, b) => sizes.set(s.url(tf, b), x.bytes));
-    }
-    await shelf.look(sizes);
   }
 
   /** @param {string} tf */
@@ -264,7 +230,8 @@ export class Store {
   async sessions(ms, signal) {
     const short = () => this.count(EIGHT) < this.slot(EIGHT, ms);
     try {
-      if (short()) await until(this.recall(EIGHT), signal); if (short()) await until(this.refresh(EIGHT, 9000).catch(() => {}), signal);
+      if (short()) await until(this.recall(EIGHT), signal);
+      if (short()) await until(this.refresh(EIGHT, 9000).catch(() => {}), signal);
       if (short()) return null;
       return { start: this.timeOf(EIGHT, 0), px: (await this.range(EIGHT, 0, this.count(EIGHT), signal)).px };
     } catch (e) {
@@ -345,37 +312,6 @@ export class Store {
   /** @param {string} tf @param {RawKlinesResponse} got */
   read(tf, { raw, asked }) { return parseKlines(raw, this.digits, asked, t => this.timeOf(tf, this.slot(tf, t)) === t); }
 
-  /** @param {string} tf @param {readonly KlineRow[]} page @param {number} floor @param {number} gap */
-  #checkGap(tf, page, floor, gap) {
-    let at = this.count(tf);
-    for (const r of page) {
-      const i = this.slot(tf, r.t);
-      if (i < floor) continue;
-      gap += Math.max(0, i - at);
-      if (gap > MAX_GAP) throw new UserError('Khoảng trống dữ liệu từ Binance quá lớn');
-      if (!r.closed && i === at) break;
-      at = i + 1;
-    }
-    return gap;
-  }
-
-  /** @param {string} tf @param {readonly KlineRow[]} page @param {number} floor */
-  #applyPage(tf, page, floor) {
-    const meta = this.#meta(tf);
-    const t = this.#tail(tf);
-    t.form = null;
-    for (const r of page) {
-      const i = this.slot(tf, r.t);
-      if (i < floor) continue;
-      while (this.count(tf) < i) t.appendFlat(t.px.at(-1) ?? meta.close);
-      if (!r.closed && i === this.count(tf)) {
-        t.form = r;
-        break;
-      }
-      t.setClosed(i - meta.count, r.px, r.idle);
-    }
-  }
-
   /** @param {string} tf */
   async #pull(tf) {
     await this.recall(tf);
@@ -383,6 +319,8 @@ export class Store {
     const snap = t.snapshot();
     const prevCount = this.#meta(tf).count;
     let gap = 0;
+    /** @param {number} ts */
+    const slotOf = ts => this.slot(tf, ts);
     try {
       for (;;) {
         const from = Math.max(this.#meta(tf).count, this.count(tf) - 1);
@@ -390,8 +328,8 @@ export class Store {
         const page = this.read(tf, got);
         if (this.count(tf) < from) continue;
         const floor = Math.max(from, this.#meta(tf).count);
-        gap = this.#checkGap(tf, page, floor, gap);
-        this.#applyPage(tf, page, floor);
+        gap = checkKlineGap(this.count(tf), page, floor, gap, slotOf);
+        applyKlinePage(this.#meta(tf), t, () => this.count(tf), page, floor, slotOf);
         t.asked = t.form ? got.asked : -Infinity;
         if (t.form || page.length < PAGE || Math.max(this.#meta(tf).count, this.count(tf) - 1) <= from) break;
       }
@@ -400,80 +338,29 @@ export class Store {
       if (t.form && this.slot(tf, t.form.t) !== this.count(tf)) t.form = null;
       throw err;
     }
-    this.#remember(tf);
+    rememberTail(this.asset, tf, this.digits, this.#meta(tf), t, i => this.timeOf(tf, i));
   }
 
   /** @param {string} tf */
   recall(tf) {
-    return this.#tail(tf).past ??= this.#recall(tf).catch(e => {
-      oops(e, `đọc đuôi nến ${this.asset}/${tf}`);
-    });
-  }
-
-  /** @param {string} tf */
-  async #recall(tf) {
-    const raw = await db.get('tail', `${this.asset}/${tf}`);
-    const meta = this.#meta(tf);
-    this.#tail(tf).loadPersisted(raw, this.digits, meta.close, t => {
-      const i = this.slot(tf, t);
-      return this.timeOf(tf, i) === t ? meta.count - i : null;
-    });
-  }
-
-  /** @param {string} tf */
-  #remember(tf) {
-    const t = this.#tail(tf);
-    const n = t.closedCount;
-    if (!n || n === t.kept) return;
-    const prev = t.kept;
-    t.kept = n;
-    const rec = { t: this.timeOf(tf, this.#meta(tf).count), digits: this.digits, px: Int32Array.from(t.px), idle: Uint8Array.from(t.idle) };
-    db.put('tail', rec, `${this.asset}/${tf}`).catch(() => {
-      if (t.kept === n) t.kept = prev;
-    });
+    return recallTail(this.asset, tf, this.digits, this.#meta(tf), this.#tail(tf), ts => this.slot(tf, ts), i => this.timeOf(tf, i));
   }
 
   /** @param {string} tf @param {string[]} [tfs] @returns {ScanJobSpec[]} */
   jobs(tf, tfs = [tf]) {
-    const meta = this.#meta(tf);
-    const blockCount = this.#blockCount(tf);
-    const last = blockCount - 1;
-    const roots = this.needs(tfs);
-    const active = Object.keys(this.tf).filter(f => roots.includes(f) || tfs.includes(f));
-    /** @param {string} f */
-    const via = f => (roots.includes(f) ? undefined : this.#finer(f, active).at(-1));
-    /** @param {string} f @returns {string} */
-    const rootOf = f => {
-      const v = via(f);
-      return v ? rootOf(v) : f;
-    };
-    const root = rootOf(tf);
-    const into = active
-      .filter(f => f !== tf && rootOf(f) === tf)
-      .map(f => {
-        const g = this.#grid(f);
-        return { tf: f, of: /** @type {string} */ (via(f)), start: g.start, step: g.step };
-      });
-    const feedOnly = !tfs.includes(tf);
-    const short = meta.count - last * this.block <= this.overlap;
-    const tail = feedOnly ? undefined : this.#tail(tf).toCandleTail();
-    return Array.from({ length: blockCount }, (_, b) => {
-      const first = b * this.block;
-      const n = Math.min(this.block + this.overlap, meta.count - first);
-      const starts = b === last ? undefined : this.block;
-      const open = (b > 0 ? LEFT : 0) | (b < last ? RIGHT : 0);
-      const tailArg = !feedOnly && (b === last || (short && b === last - 1)) ? tail : undefined;
-      if (root === tf) {
-        const { url, hash } = this.#part(tf, b);
-        return {
-          store: this, tf, first, n, starts: feedOnly ? 0 : starts, open: feedOnly ? 0 : open,
-          tail: tailArg, url, hash, grid: this.#grid(tf), into, ...(feedOnly && { feedOnly: true }),
-        };
-      }
-      return {
-        store: this, tf, first, n, starts, open, tail: tailArg,
-        root, under: this.#under(root, tf, first, first + n).list, seam: this.#seam(tf),
-      };
-    });
+    return buildScanJobs(this, {
+      block: this.block,
+      overlap: this.overlap,
+      tf: this.tf,
+      meta: k => this.#meta(k),
+      blockCount: k => this.#blockCount(k),
+      needs: list => this.needs(list),
+      finer: (k, list) => this.#finer(k, list),
+      grid: k => this.#grid(k),
+      tail: k => this.#tail(k),
+      part: (k, b) => this.#part(k, b),
+      under: (f, k, from, to) => this.#under(f, k, from, to),
+      seam: k => this.#seam(k),
+    }, tf, tfs);
   }
 }

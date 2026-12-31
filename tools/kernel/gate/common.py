@@ -59,9 +59,65 @@ def run(
     return proc.returncode, proc.stdout, proc.stderr
 
 
+_AGENT_MODE = {"enabled": False, "cmd": "rust-gate"}
+
+
+def set_agent_mode(enabled: bool, cmd: str = "rust-gate") -> None:
+    """Bật/tắt chế độ đầu ra --agent JSON 1 dòng gọn."""
+    _AGENT_MODE["enabled"] = enabled
+    _AGENT_MODE["cmd"] = cmd
+
+
+def compact_agent_payload(payload: dict[str, Any], cmd: str = "rust-gate", max_issues: int = 5) -> dict[str, Any]:
+    """Rút gọn payload của rust_agent_gate về chuẩn --agent (1 dòng xanh hoặc tối đa 5 lỗi gốc khi đỏ)."""
+    status = str(payload.get("status", "")).upper()
+    if status == "PASS":
+        return {"status": "ok", "cmd": cmd, "ms": int(payload.get("duration_ms", 0))}
+    raw_issues: list[dict[str, Any]] = []
+    for key in ("clippy_errors", "clippy_warnings", "escape_hatches", "regressions", "violations"):
+        items = payload.get(key)
+        if isinstance(items, list):
+            raw_issues.extend(
+                {
+                    "file": str(item.get("file", item.get("metric", cmd))),
+                    "line": int(item.get("line", 1)),
+                    "rule_id": str(item.get("code", item.get("pattern", key))),
+                    "what_failed": str(item.get("message", item.get("reason", item)))[:220],
+                    "fix_hint": "Sửa đúng lỗi Rust gốc trên; cấm thêm #[allow(...)] hay .unwrap().",
+                }
+                for item in items
+                if isinstance(item, dict)
+            )
+    if not raw_issues:
+        reason = str(payload.get("reason") or payload.get("halt_code") or "Rust gate thất bại")
+        raw_issues.append(
+            {
+                "file": cmd,
+                "line": 1,
+                "rule_id": str(payload.get("halt_code", status or "FAIL")),
+                "what_failed": reason[:220],
+                "fix_hint": "Kiểm tra điều kiện dừng (halt_code) từ rust_agent_gate.py.",
+            },
+        )
+    shown = raw_issues[:max_issues]
+    return {
+        "status": "fail",
+        "cmd": cmd,
+        "ms": int(payload.get("duration_ms", 0)),
+        "failed_steps": [str(payload.get("halt_code") or cmd)],
+        "total_errors": len(raw_issues),
+        "shown": len(shown),
+        "issues": shown,
+    }
+
+
 def emit(payload: dict[str, Any], exit_code: int = 0) -> NoReturn:
     """In JSON có cấu trúc ra stdout và thoát với mã xác định."""
-    print(json.dumps(payload, indent=2, ensure_ascii=False))
+    if _AGENT_MODE["enabled"]:
+        compact = compact_agent_payload(payload, cmd=str(_AGENT_MODE["cmd"]))
+        print(json.dumps(compact, separators=(",", ":"), ensure_ascii=False))
+    else:
+        print(json.dumps(payload, indent=2, ensure_ascii=False))
     sys.exit(exit_code)
 
 

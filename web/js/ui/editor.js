@@ -1,21 +1,12 @@
 // Mô hình chỉnh sửa nến (CandleDocument) tách khỏi khung phóng to Canvas/DOM (Editor).
 import { DISPOSE, Scope } from '../core/scope.js';
-import { $, holdPointer, put, track, WAY } from './dom.js';
-import { fit } from './draw.js';
-import { FONT, MARKS, outline } from './photo-marks.js';
+import { $, put } from './dom.js';
+import { computeEditorLens, handleEditorKey, renderEditorLoupe, startEditorDrag } from './editor-gesture.js';
 
 const MAX_UNDO = 50;
 const MIN_CANDLES = 5;
-const LABEL_HEIGHT = 20;
 
-/** Đẩy hai nhãn sát nhau ra hai phía để không đè chữ; vạch giá giữ nguyên toạ độ.
- * @param {number} a @param {number} b @returns {[number, number]} */
-const separateLabels = (a, b) => {
-  const shift = Math.max(0, LABEL_HEIGHT + 2 - (b - a)) / 2;
-  return [a - shift, b + shift];
-};
-
-/** @typedef {{ c: ReadChartCandle, k: number, ox: number, oy: number, w: number, h: number }} EditorLens */
+/** @typedef {import('./editor-gesture.js').EditorLens} EditorLens */
 
 /** Mô hình nghiệp vụ chỉnh sửa chuỗi nến đọc từ ảnh: giữ bất biến OHLC và lịch sử hoàn tác độc lập với DOM. */
 export class CandleDocument {
@@ -155,8 +146,12 @@ export class Editor {
     this.box = /** @type {HTMLCanvasElement} */ ($('loupe'));
     this.reset();
 
-    this.#scope.on(this.box, 'pointerdown', /** @param {PointerEvent} e */ e => this.#grab(e));
-    this.#scope.on(this.box, 'keydown', /** @param {KeyboardEvent} e */ e => this.#tune(e));
+    const gestureOps = {
+      computeLens: () => computeEditorLens(this.candle, this.sheet.pitch, this.box),
+      changed: () => this.#changed(),
+    };
+    this.#scope.on(this.box, 'pointerdown', /** @param {PointerEvent} e */ e => startEditorDrag(e, this, gestureOps));
+    this.#scope.on(this.box, 'keydown', /** @param {KeyboardEvent} e */ e => handleEditorKey(e, this, gestureOps));
     /** @param {Event} e */
     const stopPinch = e => { if (e.cancelable) e.preventDefault(); };
     for (const ev of ['gesturestart', 'gesturechange', 'gestureend']) this.#scope.on(this.box, ev, stopPinch, { passive: false });
@@ -261,152 +256,10 @@ export class Editor {
     this.select(this.sel);
   }
 
-  /** Tính khung phóng to quanh nến đang chọn; trả null nếu khung 0x0 để tránh chia 0.
-   * @returns {EditorLens | null} */
-  #lens() {
-    const c = this.candle;
-    if (!c) return null;
-    const { pitch } = this.sheet;
-    const w = this.box.clientWidth;
-    const h = this.box.clientHeight;
-    const tall = Math.max(c.h - c.l, pitch * 3) * 1.5;
-    const k = Math.min(h / tall, w / (pitch * 5));
-    if (!Number.isFinite(k) || !(k > 0)) return null;
-    return { c, k, ox: c.x - w / 2 / k, oy: -(c.h + c.l) / 2 - h / 2 / k, w, h };
-  }
-
   draw() {
     if (this.sel < 0) return;
-    const lens = this.lens || this.#lens();
-    const { image, width } = this.sheet;
-    if (!lens || !image) return;
-
-    const { c, k, ox, oy, w, h } = lens;
-    const { g } = fit(this.box);
-    const showFocus = this.box.matches(':focus-visible');
-    const levels = this.doc.levelsOf(c);
-    const ys = /** @type {[number, number, number, number]} */ (levels.map(([, v]) => (-v - oy) * k));
-    const [highTag, lowTag] = separateLabels(ys[0], ys[3]);
-    const [topTag, botTag] = separateLabels(ys[1], ys[2]);
-    const tagYs = [highTag, topTag, botTag, lowTag];
-
-    g.imageSmoothingEnabled = false;
-    g.clearRect(0, 0, w, h);
-    g.drawImage(image, -ox * k, -oy * k, image.width * k, image.height * k);
-    outline(g, c, width, { k, ox, oy, line: 2 });
-    g.font = `600 ${FONT}`;
-    g.textBaseline = 'middle';
-
-    levels.forEach(([label], idx) => {
-      const y = /** @type {number} */ (ys[idx]);
-      const tagY = /** @type {number} */ (tagYs[idx]);
-      const isLeft = idx === 1 || idx === 2;
-      const x = isLeft ? 8 : w - 8;
-      const active = showFocus && idx === this.level;
-      g.strokeStyle = active ? MARKS.chosen : MARKS.read;
-      g.lineWidth = active ? 2 : 1;
-      g.setLineDash([4, 4]);
-      g.beginPath();
-      g.moveTo(isLeft ? 0 : w / 2, y);
-      g.lineTo(isLeft ? w / 2 : w, y);
-      g.stroke();
-      g.setLineDash([]);
-      const tw = g.measureText(label).width + 12;
-      g.fillStyle = active ? MARKS.chosen : MARKS.read;
-      g.fillRect(isLeft ? x - 4 : x - tw + 4, tagY - LABEL_HEIGHT / 2, tw, LABEL_HEIGHT);
-      g.fillStyle = MARKS.text;
-      g.textAlign = isLeft ? 'left' : 'right';
-      g.fillText(label, isLeft ? x + 2 : x - 2, tagY);
-    });
-
-    const activeLevel = levels[this.level];
-    if (activeLevel) {
-      put($('say'), `Đang chỉnh vạch ${activeLevel[0]}. Kéo vạch, hoặc dùng phím mũi tên: lên, xuống để dời, trái, phải để sang vạch khác. Enter để về ảnh, Esc để xong.`);
-    }
-  }
-
-  /** @param {PointerEvent} e */
-  #grab(e) {
-    if (this.sel < 0 || !e.isPrimary || e.button) return;
-    const lens = this.#lens();
+    const lens = this.lens || computeEditorLens(this.candle, this.sheet.pitch, this.box);
     if (!lens) return;
-    e.preventDefault();
-    holdPointer(this.box, e.pointerId);
-    this.nudge = null;
-    const snap = this.doc.save(this.sel);
-    this.lens = lens;
-
-    const { c, k, oy, w } = lens;
-    const rect = this.box.getBoundingClientRect();
-    const up = c.c >= c.o;
-    const levels = this.doc.levelsOf(c);
-    const stillActive = () => this.candle === c && this.lens === lens;
-    /** @param {PointerEvent} ev */
-    const priceAt = ev => -((ev.clientY - rect.top) / k + oy);
-    const p0 = priceAt(e);
-    /** @param {0 | 1 | 2 | 3} idx */
-    const dist = idx => Math.abs(levels[idx][1] - p0);
-    const [topIdx, botIdx] = /** @type {[0 | 1 | 2 | 3, 0 | 1 | 2 | 3]} */ (
-      e.clientX - rect.left > w / 2 ? [0, 3] : [1, 2]
-    );
-    const picked = /** @type {0 | 1 | 2 | 3} */ (
-      p0 >= levels[topIdx][1] || (p0 > levels[botIdx][1] && dist(topIdx) <= dist(botIdx)) ? topIdx : botIdx
-    );
-    this.level = picked;
-
-    track(
-      this.box,
-      e,
-      moveEv => {
-        if (!stillActive()) return;
-        this.doc.adjustLevel(c, up, picked, levels[picked][1] + priceAt(moveEv) - p0);
-        this.redraw();
-      },
-      how => {
-        if (!stillActive()) {
-          if (this.lens === lens) this.lens = null;
-          return;
-        }
-        this.lens = null;
-        if (how === 'cancel') {
-          this.doc.cancelSnapshot(snap, this.sel, c);
-          this.redraw();
-          return;
-        }
-        if (how === 'tap') this.doc.adjustLevel(c, up, picked, p0);
-        this.#changed();
-      },
-    );
-  }
-
-  /** @param {KeyboardEvent} e */
-  #tune(e) {
-    const way = WAY[e.key];
-    if (this.sel < 0 || e.ctrlKey || e.metaKey || e.altKey) return;
-    if (e.key === 'Escape' || e.key === 'Enter') {
-      this.nudge = null;
-      if (e.key === 'Escape') this.select(-1);
-      this.leave();
-    } else if (way?.[0]) {
-      this.level = Math.max(0, Math.min(3, this.level + way[0]));
-      this.nudge = null;
-      this.redraw();
-    } else if (way) {
-      const lens = this.#lens();
-      if (!lens) return;
-      const { c, k } = lens;
-      if (!this.nudge) {
-        this.doc.save(this.sel);
-        this.nudge = { up: c.c >= c.o };
-      }
-      const lv = this.doc.levelsOf(c)[this.level];
-      if (!lv) return;
-      const step = (e.shiftKey ? 10 : 1) / k;
-      this.doc.adjustLevel(c, this.nudge.up, this.level, lv[1] - way[1] * step);
-      this.#changed();
-    } else {
-      return;
-    }
-    e.preventDefault();
+    renderEditorLoupe(this.box, lens, this.sheet, this.doc, this.level);
   }
 }

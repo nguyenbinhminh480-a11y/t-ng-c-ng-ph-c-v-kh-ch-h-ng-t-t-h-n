@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { planCi } from '../tools/ci-plan.mjs';
+import { formatGithubOutputs, planCi } from '../tools/ci-plan.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 
@@ -23,9 +23,11 @@ test('planCi: fail-closed bật 100% khi không có danh sách diff, sự kiện
     assert.equal(plan.runWeb, true, label);
     assert.equal(plan.runAnh, true, label);
     assert.equal(plan.runNguon, true, label);
+    assert.equal(plan.runRustParity, true, label);
     assert.equal(plan.runDeploy, true, label);
     assert.equal(plan.docsOnly, false, label);
   }
+  assert.match(formatGithubOutputs(planCi(null, { eventName: 'push' })), /^run_rust_parity=true$/m);
 });
 
 test('planCi: chỉ sửa tài liệu/hướng dẫn AI → docsOnly=true, không chạy web/anh/py/nguon và không deploy Pages', () => {
@@ -38,6 +40,7 @@ test('planCi: chỉ sửa tài liệu/hướng dẫn AI → docsOnly=true, khôn
   assert.equal(plan.runWeb, false);
   assert.equal(plan.runAnh, false);
   assert.equal(plan.runNguon, false);
+  assert.equal(plan.runRustParity, false);
   assert.equal(plan.runDeploy, false);
 });
 
@@ -51,6 +54,7 @@ test('planCi: chỉ sửa test JS hoặc công cụ nội bộ (không đụng b
   assert.equal(plan.runWeb, false);
   assert.equal(plan.runAnh, false);
   assert.equal(plan.runNguon, false);
+  assert.equal(plan.runRustParity, false);
   assert.equal(plan.runDeploy, false);
 });
 
@@ -64,6 +68,7 @@ test('planCi: sửa UI/CSS trong web/ → bật static, js, web, deploy nhưng k
   assert.equal(plan.runDeploy, true);
   assert.equal(plan.runAnh, false);
   assert.equal(plan.runNguon, false);
+  assert.equal(plan.runRustParity, false);
   assert.equal(plan.runPy, false);
 });
 
@@ -79,11 +84,19 @@ test('planCi: sửa lõi đọc ảnh/so khớp hoặc tests/moc.json → bật 
 test('planCi: sửa kernel C/Rust, vendor font, Python hoặc E2E bật đúng từng nhóm chuyên biệt', () => {
   const kernel = planCi(['tools/kernel/scan.c'], { eventName: 'push' });
   assert.equal(kernel.runNguon, true);
+  assert.equal(kernel.runRustParity, false);
   assert.equal(kernel.runAnh, true);
   assert.equal(kernel.runDeploy, true);
 
+  const rustKernel = planCi(['tools/kernel/rust/src/types.rs'], { eventName: 'push' });
+  assert.equal(rustKernel.runNguon, true);
+  assert.equal(rustKernel.runRustParity, true);
+  assert.equal(rustKernel.docsOnly, false);
+  assert.match(formatGithubOutputs(rustKernel), /^run_rust_parity=true$/m);
+
   const font = planCi(['web/vendor/fonts/inter-400.woff2'], { eventName: 'push' });
   assert.equal(font.runNguon, true);
+  assert.equal(font.runRustParity, false);
   assert.equal(font.runDeploy, true);
 
   const py = planCi(['tools/build.py'], { eventName: 'push' });
@@ -111,10 +124,12 @@ test('CLI tools/ci-plan.mjs xuất JSON chuẩn và ghi đủ khóa vào --githu
     assert.equal(parsed.runDeploy, true);
     assert.equal(parsed.runWeb, true);
     assert.equal(parsed.runAnh, false);
+    assert.equal(parsed.runRustParity, false);
     const ghOut = readFileSync(outFile, 'utf8');
     assert.match(ghOut, /^run_deploy=true$/m);
     assert.match(ghOut, /^run_web=true$/m);
     assert.match(ghOut, /^run_anh=false$/m);
+    assert.match(ghOut, /^run_rust_parity=false$/m);
     assert.match(ghOut, /^docs_only=false$/m);
   } finally {
     rmSync(tmpDir, { recursive: true, force: true });

@@ -3,6 +3,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
+import { isCircuitTripped } from './circuit-breaker.mjs';
 import { ROOT } from './gates.mjs';
 
 const OXLINT_BIN = path.join(ROOT, 'node_modules', '.bin', 'oxlint');
@@ -29,6 +30,8 @@ export function evaluateStopGate(input, opts = {}) {
   if (input['stop_hook_active'] === true) return null;
 
   const rootDir = opts.rootDir ?? ROOT;
+  // Khi mạch ngắt Ping-Pong đã bật, nhường dừng sạch để Agent giao Human Escalation Card cho người dùng.
+  if (isCircuitTripped(rootDir)) return null;
   const checks = opts.checks ?? [
     {
       label: 'sync-agents --check',

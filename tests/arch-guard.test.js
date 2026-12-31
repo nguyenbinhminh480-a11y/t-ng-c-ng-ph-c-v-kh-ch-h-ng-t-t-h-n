@@ -77,12 +77,15 @@ test('Cổng 3 (arch-baseline.json) và bash-guard: cấm nới trần, cấm th
   addFile.files['web/js/core/extra.js'] = 410;
   assert.ok(checkArchBaselineRegression(JSON.stringify(addFile), diskText).length > 0);
 
+  const sampleKey = Object.keys(prev.files)[0];
+  assert.ok(sampleKey, 'arch-baseline.json cần còn ít nhất 1 tệp để kiểm thử bánh cóc');
+
   const inflate = structuredClone(prev);
-  inflate.files['web/js/service/store.js'] += 1;
+  inflate.files[sampleKey] += 1;
   assert.ok(checkArchBaselineRegression(JSON.stringify(inflate), diskText).length > 0);
 
   const tighter = structuredClone(prev);
-  tighter.files['web/js/service/store.js'] -= 5;
+  tighter.files[sampleKey] -= 5;
   assert.deepEqual(checkArchBaselineRegression(JSON.stringify(tighter), diskText), []);
 
   // Tích hợp qua checkFileEdit + bash-guard

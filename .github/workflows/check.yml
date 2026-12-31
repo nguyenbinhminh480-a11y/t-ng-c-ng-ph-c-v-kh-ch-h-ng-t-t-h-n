@@ -26,6 +26,7 @@ jobs:
       run_web: ${{ steps.p.outputs.run_web }}
       run_anh: ${{ steps.p.outputs.run_anh }}
       run_nguon: ${{ steps.p.outputs.run_nguon }}
+      run_rust_parity: ${{ steps.p.outputs.run_rust_parity }}
       run_deploy: ${{ steps.p.outputs.run_deploy }}
       docs_only: ${{ steps.p.outputs.docs_only }}
     steps:
@@ -212,7 +213,7 @@ jobs:
     if: needs.plan.outputs.run_nguon == 'true'
     runs-on: ubuntu-24.04 # có sẵn clang 18 và lld 18, đúng bản đã dùng để dịch
     permissions: { contents: read }
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with: { persist-credentials: false }
@@ -222,7 +223,21 @@ jobs:
         with: { python-version: '3.13', cache: pip, cache-dependency-path: tools/requirements-fonts.txt }
       - run: pip install --require-hashes -r tools/requirements-fonts.txt
       - run: python3 tools/vendor.py
-      - run: node tools/kernel/build.mjs --check && node tools/kernel/rust-build.mjs --audit
+      - run: node tools/kernel/build.mjs --check
+      - if: needs.plan.outputs.run_rust_parity != 'true'
+        run: node tools/kernel/rust-build.mjs --audit
+      - if: needs.plan.outputs.run_rust_parity == 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: .cache/assets
+          key: assets-candles-${{ hashFiles('tools/assets.json') }}
+      - if: needs.plan.outputs.run_rust_parity == 'true'
+        run: node tools/assets.mjs candles
+      - if: needs.plan.outputs.run_rust_parity == 'true'
+        working-directory: tools/kernel/rust
+        run: rustup show active-toolchain
+      - if: needs.plan.outputs.run_rust_parity == 'true'
+        run: node tools/kernel/rust-build.mjs --check --parity
   gate:
     # Một cổng trạng thái duy nhất cho ruleset nhánh main: tổng hợp kết quả mọi job khi lọc phạm vi + chia lát trên PR.
     name: tổng kiểm tra

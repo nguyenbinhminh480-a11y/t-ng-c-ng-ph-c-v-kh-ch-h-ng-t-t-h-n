@@ -3,16 +3,12 @@
 import { UserError } from '../core/candles.js';
 import { DISPOSE, Scope } from '../core/scope.js';
 import { $, holdPointer, track, WAY } from './dom.js';
-import { fit } from './draw.js';
 import { Editor } from './editor.js';
-import { MARKS, outline } from './photo-marks.js';
 import { int } from './format.js';
+import { buildCropBox, clip, readImageExtent, renderPhotoCanvas, sampleCandleColor } from './photo-crop.js';
 import { closePopovers } from './popover.js';
 
-/** @param {number} v @param {number} hi */
-const clip = (v, hi) => Math.max(0, Math.min(hi, v));
 const MAX_SIDE = 2400;
-const PICK_RADIUS_PX = 4;
 const MOST = 60e6; // MOST điểm ảnh: ảnh chụp 50 triệu điểm của điện thoại vẫn mở được
 const MEM_ERR = 'Trình duyệt không đủ bộ nhớ để mở ảnh này.';
 /** @type {Record<'null' | 'crop' | 'pick', readonly string[]>} */
@@ -22,25 +18,6 @@ const HINT = {
   pick: ['Chạm vào thân nến TĂNG, rồi chạm vào thân nến GIẢM.', 'Đã nhận màu tăng · chạm vào thân nến GIẢM.'],
 };
 const KEYS = ' Phím mũi tên dời dấu cộng, giữ Shift đi nhanh, Enter chọn, Esc huỷ.';
-
-/** Khổ ảnh, xem từ phần đầu tệp chứ chưa mở hẳn: một tệp 25 KB có thể mở ra 200 triệu điểm, tốn 800 MB và làm chết trang trên điện thoại.
- * @param {Blob} blob @returns {Promise<[number, number]>} */
-async function extent(blob) {
-  let url = '';
-  try {
-    const img = new Image();
-    url = URL.createObjectURL(blob);
-    await new Promise(ok => {
-      img.onload = img.onerror = ok;
-      img.src = url;
-    });
-    return [img.naturalWidth, img.naturalHeight];
-  } catch {
-    return [0, 0]; // không xem được thì để bước mở hẳn quyết định
-  } finally {
-    if (url) URL.revokeObjectURL(url);
-  }
-}
 
 /** @typedef {'crop' | 'pick' | null} PhotoMode */
 
@@ -149,7 +126,7 @@ export class Photo {
     let c = null;
     this.#wait(true);
     try {
-      const [w, h] = await extent(blob);
+      const [w, h] = await readImageExtent(blob);
       const tooBig = w * h > MOST;
       if (!tooBig) {
         try { bmp = await createImageBitmap(blob); } catch { bmp = null; }
@@ -326,15 +303,9 @@ export class Photo {
   }
 
   /** Vùng đang khoanh, từ góc đầu tới điểm này. Vùng cũ còn nguyên cho tới khi khoanh xong. @param {[number, number]} pt */
-  #frame([x, y]) {
+  #frame(pt) {
     if (!this.draft || !this.image) return;
-    const { draft, image: { width: W, height: H } } = this;
-    const [a, b] = draft.from;
-    const l = clip(Math.min(x, a), W);
-    const r = clip(Math.max(x, a), W);
-    const t = clip(Math.min(y, b), H);
-    const u = clip(Math.max(y, b), H);
-    draft.box = { x: l, y: t, w: r - l, h: u - t };
+    this.draft.box = buildCropBox(this.draft.from, pt, this.image.width, this.image.height);
     this.draw();
   }
   #cut() {
@@ -350,35 +321,9 @@ export class Photo {
   /** @param {number} x @param {number} y */
   #pick(x, y) {
     if (!this.image) return;
-    const ctx = this.image.getContext('2d');
-    if (!ctx) return;
-    // Màu hay gặp nhất quanh điểm chạm (cắt đúng trong biên ảnh, đo khoảng cách từ đúng pixel chạm).
-    const { width: W, height: H } = this.image;
-    const cx = Math.round(clip(x, W - 1));
-    const cy = Math.round(clip(y, H - 1));
-    const x0 = Math.max(0, cx - PICK_RADIUS_PX);
-    const y0 = Math.max(0, cy - PICK_RADIUS_PX);
-    const w = Math.min(W, cx + PICK_RADIUS_PX + 1) - x0;
-    const h = Math.min(H, cy + PICK_RADIUS_PX + 1) - y0;
-    const d = ctx.getImageData(x0, y0, w, h).data;
-    /** @type {Map<number, { n: number, c: RgbTuple }>} */
-    const seen = new Map();
-    const tx = cx - x0;
-    const ty = cy - y0;
-    for (let py = 0, i = 0; py < h; py++) {
-      for (let px = 0; px < w; px++, i += 4) {
-        if (d[i + 3] === 0) continue;
-        /** @type {RgbTuple} */
-        const c = [/** @type {number} */ (d[i]), /** @type {number} */ (d[i + 1]), /** @type {number} */ (d[i + 2])];
-        const key = (c[0] >> 4) << 8 | (c[1] >> 4) << 4 | (c[2] >> 4);
-        const s = seen.get(key) || { n: 0, c };
-        s.n += 1 / (1 + Math.hypot(px - tx, py - ty));
-        seen.set(key, s);
-      }
-    }
-    const top = [...seen.values()].sort((a, b) => b.n - a.n)[0];
-    if (!top) return;
-    this.picks.push(top.c);
+    const picked = sampleCandleColor(this.image, x, y);
+    if (!picked) return;
+    this.picks.push(picked);
     if (this.picks.length < 2) {
       this.#ask(1);
       return;
@@ -393,45 +338,16 @@ export class Photo {
 
   draw() {
     if (!this.image) return;
-    const { image, candles, cursor } = this;
-    const cw = this.canvas.parentElement?.clientWidth ?? 0;
-    if (!cw) return;
-    const cssH = cw * image.height / image.width;
-    this.canvas.style.height = `${cssH}px`;
-    const { g, w } = fit(this.canvas, cssH);
-    const k = w / image.width;
-    const H = image.height * k;
-    g.drawImage(image, 0, 0, w, H);
-    const aim = $('aim');
-    aim.hidden = !cursor;
-    if (cursor) {
-      aim.style.left = `${cursor[0] * k}px`;
-      aim.style.top = `${cursor[1] * k}px`;
-    }
-    const box = this.draft?.box ?? this.crop;
-    if (box) {
-      const { x, y, w: a, h: b } = box;
-      g.fillStyle = MARKS.dim;
-      g.beginPath();
-      g.rect(0, 0, w, H);
-      g.rect(x * k, y * k, a * k, b * k);
-      g.fill('evenodd');
-      g.strokeStyle = MARKS.text;
-      g.lineWidth = 1.5;
-      g.strokeRect(x * k, y * k, a * k, b * k);
-    }
-    if (!candles.length) return;
-    if (/** @type {HTMLInputElement} */ ($('show-marks')).checked) {
-      candles.forEach((c, i) => outline(g, c, this.width, { k, line: i === this.editor.sel ? 2.5 : 1 }));
-    }
-    const last = candles.length - 1;
-    const [a, b] = this.span ?? [0, last];
-    const half = this.pitch / 2;
-    g.fillStyle = MARKS.dim;
-    const leftC = candles[Math.min(a, last)];
-    const rightC = candles[b];
-    if (a > 0 && leftC) g.fillRect(0, 0, (leftC.x - half) * k, H);
-    if (b < last && rightC) g.fillRect((rightC.x + half) * k, 0, w, H);
-    this.editor.draw();
+    const drewCandles = renderPhotoCanvas(this.canvas, {
+      image: this.image,
+      candles: this.candles,
+      cursor: this.cursor,
+      box: this.draft?.box ?? this.crop,
+      width: this.width,
+      pitch: this.pitch,
+      span: this.span,
+      selected: this.editor.sel,
+    });
+    if (drewCandles) this.editor.draw();
   }
 }
