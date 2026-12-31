@@ -401,7 +401,7 @@ git commit -m "Thêm PR Proof Pack 3 phút và telemetry trung thực trong .cac
 - Produces (`tools/arch-map.mjs`):
   - CLI bổ sung: `node tools/arch-map.mjs --shared-utils [--json]`
 
-- [ ] **Step 1: Viết bài test thất bại `tests/arch-map-polyglot.test.js`**
+- [x] **Step 1: Viết bài test thất bại `tests/arch-map-polyglot.test.js`**
 
 ```js
 // tests/arch-map-polyglot.test.js — các kịch bản bắt buộc:
@@ -412,12 +412,12 @@ git commit -m "Thêm PR Proof Pack 3 phút và telemetry trung thực trong .cac
 // 5. Hiệu năng: buildArchMap(ROOT) chạy < 150 ms.
 ```
 
-- [ ] **Step 2: Chạy test xác nhận thất bại**
+- [x] **Step 2: Chạy test xác nhận thất bại**
 
 Run: `node --test tests/arch-map-polyglot.test.js`
 Expected: FAIL vì `arch-map.mjs` chưa quét `.c`/`.rs` và chưa trích `imports`/`exports` cho Python.
 
-- [ ] **Step 3: Cài đặt `tools/arch-map-polyglot.mjs`, nối vào `tools/arch-map.mjs` và viết 3 Skill miền trọng yếu**
+- [x] **Step 3: Cài đặt `tools/arch-map-polyglot.mjs`, nối vào `tools/arch-map.mjs` và viết 3 Skill miền trọng yếu**
 
 1. Cài đặt `tools/arch-map-polyglot.mjs` (thuần regex tĩnh 0 phụ thuộc: Python `from`/`import`/`def`/`class`/`# @scar`; C `scan.c` hàm exported WASM + `#include`; Rust `mod`/`use crate::`/`pub (const)? fn`/`// @scar`).
 2. Cập nhật `tools/arch-map.mjs`: đưa `.c` và `.rs` dưới `tools/kernel/` vào `codeFiles`, gọi `parsePolyglotNode()` cho tệp không phải JS, ánh xạ thêm `tests/test_build.py` cho nút Python, và thêm cờ CLI `--shared-utils`.
@@ -426,12 +426,12 @@ Expected: FAIL vì `arch-map.mjs` chưa quét `.c`/`.rs` và chưa trích `impor
    - `.claude/skills/conformance-polyglot/SKILL.md`
    - `.claude/skills/ui-canvas-a11y/SKILL.md`
 
-- [ ] **Step 4: Chạy kiểm định xác nhận xanh**
+- [x] **Step 4: Chạy kiểm định xác nhận xanh**
 
 Run: `node --test tests/arch-map-polyglot.test.js tests/arch-guard.test.js && node --test --test-name-pattern="hướng dẫn cho AI|chống đầu độc" tests/rules.test.js && npm run fast`
 Expected: PASS 100%, `buildArchMap(ROOT) < 150 ms`, tất cả 6 Skill `<= 5.000 byte`.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add tools/arch-map-polyglot.mjs tools/arch-map.mjs .claude/skills/auth-vault-tls/SKILL.md .claude/skills/conformance-polyglot/SKILL.md .claude/skills/ui-canvas-a11y/SKILL.md tests/arch-map-polyglot.test.js

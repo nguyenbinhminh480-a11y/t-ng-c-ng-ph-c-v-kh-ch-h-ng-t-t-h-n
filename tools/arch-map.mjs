@@ -3,6 +3,7 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { capForRel, countLines, loadArchBaseline } from './arch-guard.mjs';
+import { listSharedUtils, parsePolyglotNode } from './arch-map-polyglot.mjs';
 
 export const ROOT = path.resolve(import.meta.dirname, '..');
 
@@ -89,23 +90,25 @@ function layerOf(rel) {
   const m = rel.match(/^web\/js\/(core|io|service|ui)\//);
   if (m?.[1]) return m[1];
   if (rel.startsWith('web/')) return 'entry';
+  if (rel.startsWith('tools/kernel/')) return 'kernel';
   if (rel.startsWith('tools/')) return 'tools';
   if (rel.startsWith('types/')) return 'types';
   if (rel.startsWith('tests/')) return 'tests';
   return 'other';
 }
 
-/** Xây dựng toàn bộ bản đồ kiến trúc từ mã nguồn hiện tại (thuần tĩnh, < 100 ms).
+/** Xây dựng toàn bộ bản đồ kiến trúc từ mã nguồn hiện tại (thuần tĩnh, < 150 ms).
  * @param {string} [rootDir] */
 export function buildArchMap(rootDir = ROOT) {
   const baseline = loadArchBaseline(rootDir);
   const codeFiles = [
     ...walkRel(rootDir, 'web/js').filter(f => f.endsWith('.js')),
     ...(existsSync(path.join(rootDir, 'web/sw.js')) ? ['web/sw.js'] : []),
-    ...walkRel(rootDir, 'tools').filter(f => /\.(?:mjs|js|py)$/.test(f)),
+    ...walkRel(rootDir, 'tools').filter(f => /\.(?:mjs|js|py|c|h|rs)$/.test(f)),
     ...walkRel(rootDir, 'types').filter(f => f.endsWith('.d.ts')),
     ...walkRel(rootDir, 'tests').filter(f => /\.(?:js|mjs|cjs|py)$/.test(f)),
   ].sort();
+  const fileSet = new Set(codeFiles);
 
   const adrFiles = walkRel(rootDir, 'docs/adr').filter(f => f.endsWith('.md') && !f.endsWith('/README.md')).sort();
   /** @type {Record<string, string>} */
@@ -128,6 +131,7 @@ export function buildArchMap(rootDir = ROOT) {
   for (const rel of codeFiles) {
     const text = readFileSync(path.join(rootDir, rel), 'utf8');
     const isJs = /\.(?:[cm]?js)$/.test(rel);
+    const poly = isJs ? null : parsePolyglotNode(rel, text, fileSet);
     const capInfo = capForRel(rel);
     const baseVal = baseline && Object.hasOwn(baseline.files, rel) ? (baseline.files[rel] ?? null) : null;
     nodes[rel] = {
@@ -135,10 +139,10 @@ export function buildArchMap(rootDir = ROOT) {
       lines: countLines(text),
       cap: capInfo ? capInfo.cap : null,
       baseline: baseVal,
-      exports: isJs ? parseExports(text) : [],
-      imports: isJs ? parseImports(rel, text) : [],
+      exports: isJs ? parseExports(text) : (poly?.exports ?? []),
+      imports: isJs ? parseImports(rel, text) : (poly?.imports ?? []),
       importedBy: [],
-      scars: isJs ? parseScars(text) : [],
+      scars: isJs ? parseScars(text) : (poly?.scars ?? []),
       relatedTests: [],
     };
   }
@@ -152,8 +156,8 @@ export function buildArchMap(rootDir = ROOT) {
   }
   for (const node of Object.values(nodes)) node.importedBy.sort();
 
-  // Ánh xạ test 1-1 / bắc cầu cho từng tệp sản xuất và công cụ
-  const testSet = new Set(codeFiles.filter(f => /^tests\/.*\.test\.js$/.test(f)));
+  // Ánh xạ test 1-1 / bắc cầu cho từng tệp sản xuất, công cụ và Python/C/Rust
+  const testSet = new Set(codeFiles.filter(f => /^tests\/.*\.test\.js$/.test(f) || f === 'tests/test_build.py'));
   for (const [rel, node] of Object.entries(nodes)) {
     if (rel.startsWith('tests/')) continue;
     /** @type {Set<string>} */
@@ -173,6 +177,10 @@ export function buildArchMap(rootDir = ROOT) {
         }
       }
     }
+    if (rel.endsWith('.py') && fileSet.has('tests/test_build.py')) hits.add('tests/test_build.py');
+    if ((rel === 'tools/kernel/scan.c' || rel.startsWith('tools/kernel/rust/src/')) && fileSet.has('tests/kernel.test.js')) {
+      hits.add('tests/kernel.test.js');
+    }
     node.relatedTests = [...hits].sort();
   }
 
@@ -183,7 +191,7 @@ export function buildArchMap(rootDir = ROOT) {
   }
 
   return {
-    version: 1,
+    version: 2,
     totalFiles: codeFiles.length,
     countsByLayer,
     baselineCount: baseline ? Object.keys(baseline.files).length : 0,
@@ -221,7 +229,7 @@ export function analyzeImpact(targetRel, rootDir = ROOT) {
   transitive.sort();
 
   const directDependents = node.importedBy.filter(f => !f.startsWith('tests/'));
-  const directTests = node.importedBy.filter(f => /^tests\/.*\.test\.js$/.test(f));
+  const directTests = node.importedBy.filter(f => /^tests\/.*\.test\.js$/.test(f) || f === 'tests/test_build.py');
   const relatedTests = norm.startsWith('tests/') ? [norm] : node.relatedTests;
 
   const baseName = path.posix.basename(norm, path.posix.extname(norm));
@@ -234,6 +242,12 @@ export function analyzeImpact(targetRel, rootDir = ROOT) {
   for (const dep of directDependents) {
     for (const s of map.nodes[dep]?.scars ?? []) scars.add(s);
   }
+
+  const jsOnly = relatedTests.filter(t => t.endsWith('.test.js'));
+  const hasPy = relatedTests.includes('tests/test_build.py');
+  const suggestedCommand = jsOnly.length
+    ? `node --test ${jsOnly.join(' ')}${hasPy ? ' && python3 -m unittest tests/test_build.py' : ''}`
+    : (hasPy ? 'python3 -m unittest tests/test_build.py' : 'npm run fast');
 
   return {
     ok: /** @type {const} */ (true),
@@ -250,15 +264,23 @@ export function analyzeImpact(targetRel, rootDir = ROOT) {
     relatedTypes,
     relatedAdrs,
     scars: [...scars].sort(),
-    suggestedCommand: relatedTests.length
-      ? `node --test ${relatedTests.join(' ')}`
-      : 'npm run fast',
+    suggestedCommand,
   };
 }
 
 if (import.meta.filename === process.argv[1]) {
   const args = process.argv.slice(2);
   const asJson = args.includes('--json') || args.includes('--format=json');
+  if (args.includes('--shared-utils')) {
+    const utils = listSharedUtils(buildArchMap(ROOT));
+    if (asJson) {
+      console.log(JSON.stringify(utils, null, 2));
+    } else {
+      console.log(`Tiện ích dùng chung cốt lõi (${utils.length} mô-đun):`);
+      for (const u of utils) console.log(`  - ${u.file} (${u.layer}, ${u.importedByCount} gọi): ${u.exports.slice(0, 8).join(', ')}`);
+    }
+    process.exit(0);
+  }
   const impactIdx = args.indexOf('--impact');
   if (impactIdx !== -1) {
     const target = args[impactIdx + 1] ?? '';
@@ -290,6 +312,6 @@ if (import.meta.filename === process.argv[1]) {
     for (const [layer, count] of Object.entries(pub.countsByLayer).sort()) {
       console.log(`  - ${layer}: ${count} tệp`);
     }
-    console.log('Dùng: node tools/arch-map.mjs --impact <đường-dẫn> [--json] hoặc --json');
+    console.log('Dùng: node tools/arch-map.mjs --impact <đường-dẫn> [--json] | --shared-utils [--json] | --json');
   }
 }
