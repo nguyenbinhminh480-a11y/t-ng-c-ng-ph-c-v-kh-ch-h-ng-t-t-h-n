@@ -2,6 +2,7 @@
 // Chặn lưu ảnh kiểm định vào trong kho mã nguồn theo nguyên tắc fail-closed (JSON 2026).
 import { readFileSync } from 'node:fs';
 import { checkMcpImageTool } from './image-guard.mjs';
+import { appendTelemetryEvent, extractGateIds } from './telemetry.mjs';
 
 /** Xử lý đầu vào PreToolUse cho công cụ MCP (tách hàm thuần phục vụ kiểm thử đơn vị).
  * @param {Record<string, unknown>} input
@@ -13,6 +14,7 @@ export function evaluatePreMcp(input, opts = {}) {
     : {};
   const res = checkMcpImageTool(toolName, toolInput, opts);
   if (!res.ok) {
+    appendTelemetryEvent({ kind: 'hook_block', harness: 'claude', rel: toolName, gates: extractGateIds(res.violations) }, opts.rootDir);
     return {
       hookSpecificOutput: {
         hookEventName: 'PreToolUse',

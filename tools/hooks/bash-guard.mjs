@@ -42,20 +42,20 @@ export function checkBashCommand(command, opts = {}) {
   if (TMP_PATH_RE.test(normCmd)) {
     violations.push('Cấm dùng /tmp trong lệnh shell; hãy dùng thư mục scratch ngoài repo và dọn sạch sau khi xong.');
   }
-  if (GIT_NO_VERIFY_RE.test(cmd)) {
+  if (GIT_NO_VERIFY_RE.test(normCmd)) {
     violations.push('Cấm chạy git commit --no-verify / -n bỏ qua móc kiểm định.');
   }
-  if (GIT_FORCE_PUSH_RE.test(cmd)) {
+  if (GIT_FORCE_PUSH_RE.test(normCmd)) {
     violations.push('Cấm chạy git push --force / -f.');
   }
-  if (UNMANAGED_INSTALL_RE.test(cmd)) {
+  if (UNMANAGED_INSTALL_RE.test(normCmd)) {
     violations.push('Cấm cài/cập nhật gói không kiểm soát (npm/yarn/pnpm/bun/pip/cargo add); chỉ dùng npm ci --ignore-scripts khi đã duyệt.');
   }
-  if (ENV_DUMP_RE.test(cmd) || DOTENV_PATH_RE.test(normCmd)) {
+  if (ENV_DUMP_RE.test(normCmd) || DOTENV_PATH_RE.test(normCmd)) {
     violations.push('Cổng 12: cấm đọc tệp .env hoặc xuất biến môi trường nhạy cảm qua shell (chỉ cho phép .env.example).');
   }
 
-  if (SHELL_MUTATORS_RE.test(cmd)) {
+  if (SHELL_MUTATORS_RE.test(normCmd)) {
     for (const target of PROTECTED_TARGETS) {
       if (normCmd.includes(target)) {
         violations.push(`Cấm dùng lệnh shell chỉnh/ghi đè tệp được bảo vệ "${target}".`);

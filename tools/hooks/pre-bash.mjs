@@ -1,6 +1,7 @@
 // Adapter Claude Code PreToolUse cho công cụ Bash: chặn lệnh shell lách luật theo giao thức JSON 2026.
 import { readFileSync } from 'node:fs';
 import { checkBashCommand } from './bash-guard.mjs';
+import { appendTelemetryEvent, extractGateIds } from './telemetry.mjs';
 
 /** @param {Record<string, unknown>} input */
 export function evaluatePreBash(input) {
@@ -10,6 +11,7 @@ export function evaluatePreBash(input) {
   const command = String(toolInput['command'] ?? '');
   const res = checkBashCommand(command);
   if (!res.ok) {
+    appendTelemetryEvent({ kind: 'hook_block', harness: 'claude', gates: extractGateIds(res.violations) });
     return {
       hookSpecificOutput: {
         hookEventName: 'PreToolUse',

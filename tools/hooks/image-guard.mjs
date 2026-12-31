@@ -139,7 +139,7 @@ function inspectRepoDestination(rawPath, rootDir, homeDir, violations, isDirWith
  * @returns {{ ok: boolean, violations: string[] }} */
 export function checkBashImageLeak(command, opts = {}) {
   const cmd = String(command ?? '').trim();
-  if (!cmd || !IMAGE_WRITER_RE.test(cmd)) return { ok: true, violations: [] };
+  if (!cmd || !IMAGE_WRITER_RE.test(cmd.replaceAll(/['"\\]/g, ''))) return { ok: true, violations: [] };
 
   const rootDir = opts.rootDir ?? REPO_ROOT;
   const homeDir = opts.homeDir ?? os.homedir();
