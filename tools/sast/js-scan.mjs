@@ -84,6 +84,7 @@ export function scanJsSecurity(code, opts = {}) {
     if (tok.type === 'str' || tok.type === 'tpl_only' || tok.type === 'tpl_head' || (tok.type === 'id' && consts.has(tok.value) && next?.value === '+')) {
       const folded = foldStringExpr(tokens, i, consts);
       const val = folded ? folded.value : tok.value;
+      if (tok.type === 'str' && next?.type === 'punct' && next.value === ':' && prev?.type === 'punct' && (prev.value === '{' || prev.value === ',')) checkFoldedKey(tok.value, 'khóa chuỗi đối tượng');
       if (/javascript:/i.test(val.replaceAll(/[\t\n\r]+/g, ''))) {
         violations.push('Phát hiện chuỗi javascript: bị cấm');
       }

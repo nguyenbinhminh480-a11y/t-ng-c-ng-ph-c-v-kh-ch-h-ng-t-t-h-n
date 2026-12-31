@@ -7,6 +7,7 @@ const REGEX_PRECEDERS = new Set([
   '&&', '||', '??', '&', '|', '^', '==', '!=', '===', '!==', '<', '<=', '>', '>=',
   '+', '-', '*', '/', '%', '**', '=>', '...', 'return', 'throw', 'case', 'in', 'of', 'typeof', 'void', 'delete', 'yield', 'await', 'new',
 ]);
+const ID_RE = /(?:[A-Za-z_$#]|\\u(?:\{[0-9a-fA-F]+\}|[0-9a-fA-F]{4}))(?:[\w$]|\\u(?:\{[0-9a-fA-F]+\}|[0-9a-fA-F]{4}))*/y;
 
 /** Giải mã escape trong chuỗi hoặc mảnh template JS.
  * @param {string} raw @returns {string} */
@@ -165,12 +166,11 @@ export function tokenizeJs(code) {
       tokens.push({ type: 'regex', value: code.slice(start, i), pos: start });
       continue;
     }
-    if (/[A-Za-z_$#]/.test(c)) {
+    if (/[A-Za-z_$#]/.test(c) || (c === '\\' && code[i + 1] === 'u')) {
       const start = i;
-      i++;
-      while (i < len && /[\w$]/.test(code[i] ?? '')) i++;
-      tokens.push({ type: 'id', value: code.slice(start, i), pos: start });
-      continue;
+      ID_RE.lastIndex = start;
+      const hit = code.match(ID_RE)?.[0];
+      if (hit) { tokens.push({ type: 'id', value: hit.includes('\\') ? decodeJsEscapes(hit) : hit, pos: start }); i = ID_RE.lastIndex; continue; }
     }
     if (/[0-9]/.test(c)) {
       const start = i;

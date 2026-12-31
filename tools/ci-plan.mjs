@@ -25,12 +25,12 @@ const ZERO_SHA = /^0+$/;
 const DOCS_ONLY_RE = /^(?:(?:README|CLAUDE|GEMINI|ARCHITECTURE|AGENTS)\.md|(?:web\/js\/(?:core|io|service|ui)|tools|tests)\/AGENTS\.md|(?:docs|\.claude|\.cursor|\.codex|\.agent|\.agents)\/.+|\.github\/CODEOWNERS)$/;
 const KNOWN_FILE_RE = /^(?:(?:web|tools|tests|types|docs|\.github|\.claude|\.cursor|\.codex|\.agent|\.agents|\.githooks)\/.+|(?:README|CLAUDE|GEMINI|ARCHITECTURE|AGENTS)\.md|package(?:-lock)?\.json|tsconfig(?:\.[a-z]+)?\.json|\.oxlintrc\.json|ruff\.toml|\.gitignore|\.env\.example)$/;
 const FULL_TRIGGER_RE = /^(?:package(?:-lock)?\.json|tools\/assets\.json|\.github\/workflows\/check\.yml)$/;
-const DEPLOY_TRIGGER_RE = /^(?:web\/.+|tools\/build-web(?:\.mjs|\/.+)|tools\/stamp\.mjs|tools\/assets\.json|tools\/kernel\/.+|package(?:-lock)?\.json|\.github\/workflows\/pages\.yml)$/;
+const DEPLOY_TRIGGER_RE = /^(?:web\/.+|tools\/(?:build-web|sast)(?:\.mjs|\/.+)|tools\/(?:stamp|make-auth)\.mjs|tools\/assets\.json|tools\/kernel\/.+|package(?:-lock)?\.json|\.github\/workflows\/pages\.yml)$/;
 const ANH_TRIGGER_RE = /^(?:web\/js\/core\/(?:reader(?:\.js|\/.+)|match(?:-[\w-]+)?\.js|score\.js|kernel\.js|fft\.js|codec\.js|frame\.js|candles\.js|context\.js|ds\.js)|tools\/kernel\/.+|tests\/bench\/.+|tests\/moc\.json|tools\/assets\.json|package(?:-lock)?\.json|\.github\/workflows\/check\.yml)$/;
 const NGUON_TRIGGER_RE = /^(?:tools\/kernel\/.+|tools\/vendor(?:\.py|\.json)|tools\/requirements-fonts\.txt|web\/vendor\/.+|tests\/bench\/vendor\/.+|\.github\/workflows\/check\.yml)$/;
 const RUST_PARITY_TRIGGER_RE = /^(?:tools\/kernel\/rust\/.+|tools\/kernel\/rust-build\.mjs|\.github\/workflows\/check\.yml)$/;
 const PY_TRIGGER_RE = /(?:\.py$|^ruff\.toml$|^tools\/requirements(?:-[\w-]+)?\.txt$|^tests\/conformance\/.+|^\.github\/workflows\/check\.yml$)/;
-const WEB_TRIGGER_RE = /^(?:web\/.+|tools\/build-web(?:\.mjs|\/.+)|tools\/stamp\.mjs|tools\/serve\.mjs|tools\/assets\.json|tools\/install-browser\.mjs|tests\/e2e(?:\.cjs|\/.+)|tests\/site\.cjs|tests\/fake-binance\.js|tests\/fixtures\/.+|package(?:-lock)?\.json|\.github\/workflows\/check\.yml)$/;
+const WEB_TRIGGER_RE = /^(?:web\/.+|tools\/build-web(?:\.mjs|\/.+)|tools\/stamp\.mjs|tools\/serve(?:-http)?\.mjs|tools\/assets\.json|tools\/install-browser\.mjs|tests\/e2e(?:\.cjs|\/.+)|tests\/site\.cjs|tests\/fake-binance\.js|tests\/fixtures\/.+|package(?:-lock)?\.json|\.github\/workflows\/check\.yml)$/;
 
 /** Tạo kế hoạch chạy đủ 100% (fail-closed).
  * @param {string} reason @param {number} changedCount @returns {CiPlan} */

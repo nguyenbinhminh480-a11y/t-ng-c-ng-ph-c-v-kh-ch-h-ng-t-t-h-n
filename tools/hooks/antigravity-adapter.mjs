@@ -74,7 +74,7 @@ export function evaluateAntigravityEvent(event, input, opts = {}) {
 
     if (toolName.startsWith('mcp__')) {
       const mcp = checkMcpImageTool(toolName, toolInput, opts);
-      if (!mcp.ok) return { decision: 'deny', reason: mcp.violations.join('\n') };
+      if (!mcp.ok) { appendTelemetryEvent({ kind: 'hook_block', harness: 'antigravity', rel: toolName, gates: extractGateIds(mcp.violations) }, rootDir); return { decision: 'deny', reason: mcp.violations.join('\n') }; }
       return { decision: 'allow' };
     }
 
