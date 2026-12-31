@@ -28,13 +28,13 @@ jobs:
           done
   check: # nhánh chính luôn được kiểm, dù có đăng trang hay không. Bản đang đăng thì đã qua kiểm rồi
     needs: live
-    permissions: { contents: read }
+    permissions: { contents: read, pull-requests: read }
     if: github.event_name != 'schedule' || (needs.live.outputs.yes && !needs.live.outputs.ref)
     uses: ./.github/workflows/check.yml
   build: # chạy mã và tải gói từ ngoài, nên không có quyền ghi gì
     needs: [live, check]
     permissions: { contents: read }
-    if: ${{ !cancelled() && needs.live.outputs.yes && (needs.check.result == 'success' || needs.live.outputs.ref) }} # một việc bị bỏ qua thì mọi việc sau nó cũng bị bỏ qua, trừ khi tự hỏi trạng thái như ở đây
+    if: ${{ !cancelled() && needs.live.outputs.yes && ((needs.check.result == 'success' && (needs.check.outputs.run_deploy == 'true' || github.event_name != 'push')) || needs.live.outputs.ref) }} # một việc bị bỏ qua thì mọi việc sau nó cũng bị bỏ qua, trừ khi tự hỏi trạng thái như ở đây
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     outputs: { version: '${{ steps.s.outputs.version }}' }
@@ -44,18 +44,30 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with: { node-version: 24, cache: npm }
       - run: npm ci --ignore-scripts
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+      - id: day
+        run: echo "day=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+      - id: live_candles
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: web/data
+          key: candles-live-${{ steps.day.outputs.day }}-${{ hashFiles('tools/assets.json') }}
+      - if: github.event_name == 'schedule' || steps.live_candles.outputs.cache-hit != 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: .cache/assets
           key: assets-candles-${{ hashFiles('tools/assets.json') }}
-      - run: node tools/assets.mjs candles
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+      - if: steps.live_candles.outputs.cache-hit != 'true'
+        run: node tools/assets.mjs candles
+      - if: github.event_name == 'schedule' || steps.live_candles.outputs.cache-hit != 'true'
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with: { python-version: '3.13', cache: pip, cache-dependency-path: tools/requirements.txt }
       - name: Nối nến mới rồi so với sàn (hỏng thì trang tự lấy nến mới khi mở)
         continue-on-error: ${{ github.event_name != 'schedule' }} # vừa đổi mã thì vẫn đăng, với kho đang có. Tới lịch thì chỉ có việc này, nên hỏng là phải đỏ để chủ trang nhận thư
+        if: github.event_name == 'schedule' || steps.live_candles.outputs.cache-hit != 'true'
         run: |
           pip install --require-hashes -r tools/requirements.txt
-          python3 tools/build.py update && node --test tests/data.test.js && python3 tools/verify.py || { git checkout -- web/data; git clean -fdxq web/data; node tools/assets.mjs candles --force; exit 1; }
+          PREV_END=$(node -e "const m=JSON.parse(require('node:fs').readFileSync('web/data/manifest.json','utf8'));console.log(Math.max(0,Math.min(...Object.values(m.assets).map(a=>a.tf['1m'].end))-3600000))")
+          python3 tools/build.py update && node --test tests/data.test.js && python3 tools/verify.py --since "$PREV_END" || { git checkout -- web/data; git clean -fdxq web/data; node tools/assets.mjs candles --force; exit 1; }
       - id: s
         name: Đóng gói sản xuất và đóng dấu bản (esbuild + CSP + mã băm từng tệp)
         env:

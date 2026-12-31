@@ -21,7 +21,7 @@ function play(event, told) {
   for (const { name, cond, needs } of jobs) {
     before[name] = new Set(needs.flatMap(n => [n, ...before[n]]));
     const clean = [...before[name]].every(n => done[n] === 'success'), asks = /\b(?:always|cancelled|failure|success)\(\)/.test(cond ?? '');
-    const scope = { github: { event_name: event }, cancelled: () => false, needs: Object.fromEntries(needs.map(n => [n, { result: done[n], outputs: { yes: '', ref: '', ...told[n]?.outputs } }])) };
+    const scope = { github: { event_name: event }, cancelled: () => false, needs: Object.fromEntries(needs.map(n => [n, { result: done[n], outputs: { yes: '', ref: '', run_deploy: '', ...told[n]?.outputs } }])) };
     done[name] = (clean || asks) && (!cond || evaluate(cond, scope)) ? told[name]?.result ?? 'success' : 'skipped';
   }
   return done;
@@ -29,10 +29,11 @@ function play(event, told) {
 const all = r => ({ live: 'success', check: r, build: r, deploy: r, after: r });
 
 test('lịch hằng ngày làm mới nến trên đúng bản đang đăng, nên nhánh chính có đang hỏng thì nến vẫn mới', () => {
-  const on = { outputs: { yes: '1' } }, red = { result: 'failure' }, sha = 'a'.repeat(40);
-  assert.deepEqual(play('push', { live: on }), all('success'), 'đẩy lên nhánh chính: kiểm rồi đăng');
+  const on = { outputs: { yes: '1' } }, deployOn = { outputs: { run_deploy: 'true' } }, deployOff = { outputs: { run_deploy: 'false' } }, red = { result: 'failure' }, sha = 'a'.repeat(40);
+  assert.deepEqual(play('push', { live: on, check: deployOn }), all('success'), 'đẩy sửa mã web lên nhánh chính: kiểm rồi đăng');
+  assert.deepEqual(play('push', { live: on, check: deployOff }), { ...all('skipped'), check: 'success' }, 'đẩy chỉ sửa tài liệu/test không đụng web: chỉ kiểm, bỏ qua đăng trang thừa');
   assert.deepEqual(play('push', { live: on, check: red }), { ...all('skipped'), check: 'failure' }, 'mã hỏng thì không đăng');
-  assert.deepEqual(play('push', {}), { ...all('skipped'), check: 'success' }, 'chưa bật Pages: chỉ kiểm');
+  assert.deepEqual(play('push', { check: deployOn }), { ...all('skipped'), check: 'success' }, 'chưa bật Pages: chỉ kiểm');
   assert.deepEqual(play('schedule', { live: { outputs: { yes: '1', ref: sha } } }), { ...all('success'), check: 'skipped' }, 'tới lịch: mã đã qua kiểm rồi, chỉ nến là mới');
   assert.deepEqual(play('schedule', { live: on }), all('success'), 'tới lịch mà không biết bản nào đang đăng: kiểm nhánh chính rồi mới đăng');
   assert.deepEqual(play('schedule', { live: on, check: red }), { ...all('skipped'), check: 'failure' });

@@ -330,8 +330,12 @@ test('khóa gói (package-lock.json) khớp package.json, ghim mã băm toàn v�
   assert.deepEqual(competing, [], `chỉ dùng một nguồn khóa gói duy nhất là package-lock.json, không giữ khóa trùng: ${competing.join(', ')}`);
 
   const declaredSteps = [...text('tools/check.mjs').matchAll(/^ {2}(?:'([\w-]+)'|([\w-]+)): \{ what:/gm)].map(m => m[1] ?? m[2]);
-  const matrixRaw = text('.github/workflows/check.yml').match(/matrix: \{ steps: \[([^\]]+)\] \}/)?.[1] ?? assert.fail('check.yml thiếu matrix.steps');
-  const ciSteps = matrixRaw.split(/[,\s]+/).filter(Boolean);
+  const checkYml = text('.github/workflows/check.yml');
+  const ciSteps = [...new Set(
+    [...checkYml.matchAll(/node tools\/check\.mjs ([^\n]+)/g)]
+      .flatMap(m => m[1].replaceAll(/\$\{\{[^}]*\}\}/g, '').split(/\s+/).filter(tok => tok && !tok.startsWith('--'))),
+  )];
+  assert.ok(ciSteps.length > 0, 'check.yml thiếu lời gọi node tools/check.mjs');
   assert.deepEqual(declaredSteps.filter(s => !ciSteps.includes(s)), [], 'CI check.yml bỏ sót bước kiểm của tools/check.mjs');
   assert.deepEqual(ciSteps.filter(s => !declaredSteps.includes(s)), [], 'CI check.yml gọi bước kiểm không tồn tại trong tools/check.mjs');
 });
