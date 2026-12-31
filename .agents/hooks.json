@@ -1,7 +1,7 @@
 {
   "PreToolUse": [
     {
-      "matcher": "write_file|edit_file|write_to_file|replace_file_content|multi_replace_file_content|delete_file|view_file|read_file",
+      "matcher": "write_file|edit_file|write_to_file|replace_file_content|multi_replace_file_content|delete_file|view_file|read_file|Read|view_file_outline|view_code_item",
       "command": "node ./tools/hooks/antigravity-adapter.mjs PreToolUse",
       "timeout": 10
     },
@@ -11,7 +11,7 @@
       "timeout": 10
     },
     {
-      "matcher": "^mcp__.*$",
+      "matcher": "^(?:mcp__.*|.*(?:screenshot|capture|save_pdf|pdf_save|print_to_pdf|save_as_pdf|render_image|export_image|generate_image).*)$",
       "command": "node ./tools/hooks/antigravity-adapter.mjs PreToolUse",
       "timeout": 10
     }

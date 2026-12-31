@@ -250,9 +250,11 @@
           { "name": "EventSource", "message": "Cấm EventSource (Luật 1)." },
           { "name": "WebTransport", "message": "Cấm WebTransport (Luật 1)." },
           { "name": "RTCPeerConnection", "message": "Cấm RTCPeerConnection (Luật 1)." },
+          { "name": "RTCDataChannel", "message": "Cấm RTCDataChannel (Luật 1)." },
           { "name": "fetchLater", "message": "Cấm fetchLater (Luật 1: không gửi dữ liệu nền rời máy)." },
           { "name": "SharedWorker", "message": "Cấm SharedWorker (Luật 1 & ranh giới CSP/AuthGate)." },
           { "name": "DOMParser", "message": "Cấm DOMParser (nguy cơ XSS phân tích HTML); dùng h()/put()." },
+          { "name": "XSLTProcessor", "message": "Cấm XSLTProcessor (nguy cơ XSS phân tích XML/XSLT)." },
           { "name": "importScripts", "message": "Cấm importScripts." }
         ],
         "no-restricted-properties": [

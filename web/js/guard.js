@@ -3,7 +3,7 @@
 //    <link rel=preload> được: kiểu đó lấy cả bản trình duyệt đang nhớ tạm, có thể đã cũ. io/net.js dùng câu trả lời này cho lần xin đầu tiên.
 for (const f of document.currentScript?.dataset.next?.split(' ') ?? []) if (f) { const a = document.createElement('link'); a.rel = 'modulepreload'; a.href = `js/${f}.js`; document.head.append(a); }
 const menu = new URL('data/manifest.json', document.baseURI).href;
-window.early = { [menu]: fetch(menu, { cache: 'no-cache', priority: 'low', signal: AbortSignal.timeout(20000) }).catch(() => null) };
+window.early = { [menu]: fetch(menu, { cache: 'no-cache', priority: 'low', redirect: 'error', credentials: 'omit', signal: AbortSignal.timeout(20000) }).catch(() => null) };
 /** 2. Nếu mã chính không tải được, hay hỏng ngay lúc đầu (ví dụ trình duyệt còn giữ vài tệp của bản cũ), thì nói ra thay vì để trang
  *    đứng im ở "Đang mở dữ liệu nến…". Mã chính gọi started() khi đã chạy được.
  * @param {Event} e */

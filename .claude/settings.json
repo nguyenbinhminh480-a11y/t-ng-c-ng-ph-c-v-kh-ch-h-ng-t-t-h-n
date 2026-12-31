@@ -42,7 +42,7 @@
         ]
       },
       {
-        "matcher": "^(?:mcp__playwright|mcp__).*$",
+        "matcher": "^(?:mcp__.*|.*(?:screenshot|capture|save_pdf|pdf_save|print_to_pdf|save_as_pdf|render_image|export_image|generate_image).*)$",
         "hooks": [
           {
             "type": "command",

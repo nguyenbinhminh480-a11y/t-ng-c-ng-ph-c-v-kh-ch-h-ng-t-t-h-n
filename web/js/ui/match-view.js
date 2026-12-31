@@ -26,7 +26,7 @@ export function loadPhotoModule(attempt) {
   if (!attempt) return import('./photo-sample.js');
   const el = document.querySelector?.('script[data-photo]');
   const raw = el?.getAttribute('data-photo') ?? '';
-  const url = PHOTO_CHUNK_RE.test(raw)
+  const url = PHOTO_CHUNK_RE.test(raw) && !/^(?:[a-z][a-z0-9+.-]*:|[/\\]{2})/i.test(el?.getAttribute('src') ?? '')
     ? new URL(raw, new URL(el?.getAttribute('src') || 'js/', document.baseURI))
     : new URL('./photo-sample.js', import.meta.url);
   url.searchParams.set('r', String(attempt));

@@ -69,7 +69,7 @@ export const UNTRACKED_IMAGE_EXEMPT_PREFIXES = [
 /** Chuẩn hoá đường dẫn tương đối kiểu POSIX.
  * @param {string} rel @returns {string} */
 export function normalizeRel(rel) {
-  return rel.replaceAll('\\', '/').replace(/^\.\//, '');
+  const n = path.posix.normalize(rel.replaceAll('\\', '/')).replace(/^\.\//, ''); return n === '.' ? '' : n;
 }
 
 /** @param {string} rel @returns {boolean} */

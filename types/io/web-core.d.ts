@@ -129,6 +129,9 @@ interface RequestInit {
   headers?: Record<string, string> | Headers;
   body?: BodyInit | null;
   cache?: 'default' | 'no-store' | 'reload' | 'no-cache' | 'force-cache' | 'only-if-cached';
+  credentials?: 'omit' | 'same-origin' | 'include';
+  redirect?: 'follow' | 'error' | 'manual';
+  referrerPolicy?: '' | 'no-referrer' | 'same-origin' | 'strict-origin-when-cross-origin';
   signal?: AbortSignal | null;
 }
 

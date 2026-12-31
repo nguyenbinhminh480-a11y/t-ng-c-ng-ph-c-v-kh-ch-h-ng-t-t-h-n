@@ -6,6 +6,7 @@ import path from 'node:path';
 import { auditKernelSource } from '../kernel/build.mjs';
 import { auditRustKernelSource } from '../kernel/rust-build.mjs';
 import { ROOT, toRelPath } from './gates.mjs';
+import { checkImageBlobPolicy } from './image-policy.mjs';
 
 const OXLINT_BIN = path.join(ROOT, 'node_modules', '.bin', 'oxlint');
 const TSC_BIN = path.join(ROOT, 'node_modules', 'typescript', 'bin', 'tsc');
@@ -61,6 +62,7 @@ export function checkEditedFile(filePath, opts = {}) {
   const fixed = [];
 
   if (!existsSync(abs)) return { ok: true, rel, errors, notes, fixed };
+  const img = checkImageBlobPolicy(rel, readFileSync(abs)); if (!img.ok) return { ok: false, rel, errors: img.violations, notes, fixed };
 
   if (autofix && (rel === 'AGENTS.md' || rel.endsWith('/AGENTS.md')) && existsSync(path.join(rootDir, 'tools', 'sync-agents.mjs'))) {
     const sync = runTool(process.execPath, ['tools/sync-agents.mjs'], rootDir);

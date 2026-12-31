@@ -46,7 +46,7 @@ export const ROOT_ALLOWLIST = new Set([
 
 const GENERATED_FILES = new Set(['CLAUDE.md', 'GEMINI.md', '.agent/workflows/kiem-dinh.md']);
 const AI_TEXT_FILE_RE = /^(?:(?:AGENTS|CLAUDE|GEMINI|README|ARCHITECTURE)\.md|(?:web\/js\/(?:core|io|service|ui)|tools|tests)\/AGENTS\.md|(?:\.claude|\.cursor|\.codex|\.agent|\.agents|docs\/bai-hoc)\/.+)$/;
-const CONTROL_PLANE_RE = /^(?:\.claude\/settings(?:\.local)?\.json|\.cursor\/hooks\.json|\.agents\/hooks\.json|\.codex\/config\.toml|\.githooks\/|tools\/(?:hooks|sast)\/|tools\/(?:sast|arch-guard|proof-gate|ci-plan|stamp)\.mjs$|tools\/kernel\/(?:rust-)?build\.mjs$|tools\/build-web\/safety\.mjs$|\.oxlintrc\.json$|tsconfig(?:\.[a-z]+)?\.json$|\.github\/workflows\/)/;
+const CONTROL_PLANE_RE = /^(?:\.claude\/settings(?:\.local)?\.json|\.cursor\/hooks\.json|\.agents\/hooks\.json|\.codex\/config\.toml|\.githooks\/|tools\/(?:hooks|sast)\/|tools\/(?:sast|arch-guard|proof-gate|ci-plan|stamp|check|typecheck|sync-agents)\.mjs$|tools\/kernel\/(?:rust-)?build\.mjs$|tools\/build-web\/safety\.mjs$|\.oxlintrc\.json$|ruff\.toml$|tsconfig(?:\.[a-z]+)?\.json$|\.github\/workflows\/)/;
 
 // Ghép động mẫu từ khoá cấm để bản thân tệp canh không chứa chuỗi đường tắt nguyên văn.
 const BYPASS_ALL_RE = new RegExp(
@@ -61,9 +61,9 @@ const BYPASS_ALL_RE = new RegExp(
 
 const RUST_BYPASS_RE = new RegExp(
   [
-    ['#\\s*!?\\s*\\[\\s*(?:cfg_attr\\s*\\([^\\]]*,\\s*)?(?:al', 'low|ex', 'pect)\\s*\\('].join(''),
-    ['\\.(?:un', 'wrap|ex', 'pect)\\s*\\('].join(''),
-    ['\\b(?:pa', 'nic|to', 'do|unim', 'plemented|unreach', 'able)!\\s*\\('].join(''),
+    ['#\\s*!?\\s*\\[\\s*(?:cfg_attr\\s*\\([^\\]]*,\\s*)?(?:[\\w:]+::)?(?:(?:al', 'low|ex', 'pect)\\s*\\(|al', 'low_internal_unsafe\\b)'].join(''),
+    ['\\.(?:un', 'wrap|ex', 'pect)(?:_unchecked)?\\s*\\('].join(''),
+    ['\\b(?:(?:pa', 'nic|to', 'do|unim', 'plemented|unreach', 'able|asm|global_asm|naked_asm)!\\s*[({\\[]|unreach', 'able_unchecked\\s*\\()'].join(''),
   ].join('|'),
 );
 
@@ -74,7 +74,7 @@ const WEB_SINK_RE = new RegExp(
     ['\\.insertAdjacent', 'HTML\\b'].join(''),
     ['\\.(?:set|parse)', 'HTMLUnsafe\\b|\\bsrc', 'doc\\b'].join(''),
     '\\beval\\s*\\(|\\bnew\\s+Function\\s*\\(|\\bdocument\\.write(?:ln)?\\s*\\(|\\.createContextualFragment\\s*\\(',
-    '\\b(?:DOMParser|XMLHttpRequest|WebSocket(?:Stream)?|WebTransport|RTCPeerConnection|SharedWorker|EventSource|fetchLater)\\b|\\.(?:parseFromString|sendBeacon)\\s*\\(|\\bdocument\\.open\\s*\\(',
+    '\\b(?:DOMParser|XMLHttpRequest|WebSocket(?:Stream)?|WebTransport|RTCPeerConnection|RTCDataChannel|SharedWorker|EventSource|fetchLater|XSLTProcessor)\\b|\\.(?:parseFromString|sendBeacon)\\s*\\(|\\bdocument\\.open\\s*\\(',
   ].join('|'),
 );
 
@@ -132,7 +132,7 @@ export function applyEditPatch(original, toolName, toolInput) {
       return { ok: false, reason: 'Không tìm thấy đoạn old_string trong tệp gốc để mô phỏng vá.' };
     }
     const replaceAll = toolInput['replace_all'] === true;
-    const content = replaceAll ? original.replaceAll(oldStr, newStr) : original.replace(oldStr, () => newStr);
+    const content = replaceAll ? original.replaceAll(oldStr, () => newStr) : original.replace(oldStr, () => newStr);
     return { ok: true, content };
   }
 
@@ -151,7 +151,7 @@ export function applyEditPatch(original, toolName, toolInput) {
       if (typeof oldStr !== 'string' || typeof newStr !== 'string' || !cur.includes(oldStr)) {
         return { ok: false, reason: 'Không khớp old_string trong MultiEdit.' };
       }
-      cur = rec['replace_all'] === true ? cur.replaceAll(oldStr, newStr) : cur.replace(oldStr, () => newStr);
+      cur = rec['replace_all'] === true ? cur.replaceAll(oldStr, () => newStr) : cur.replace(oldStr, () => newStr);
     }
     return { ok: true, content: cur };
   }

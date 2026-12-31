@@ -14,13 +14,13 @@ export const DEPENDENCY_MANIFEST_FILES = Object.freeze(new Set([
   'tools/assets.json',
 ]));
 
-const IMMUTABLE_TEST_RE = /^tests\/(?:.+\.(?:[cm]?js|py)|conformance\/.+\.json|moc\.json)$/;
-const HARD_INVARIANT_TEST_RE = /^(?:tests\/oracle\.js|tests\/moc\.json|tests\/conformance\/.+\.json)$/;
+const IMMUTABLE_TEST_RE = /^tests\/(?:.+\.(?:[cm]?js|py)|(?:conformance|fixtures)\/.+\.json|moc\.json)$/;
+const HARD_INVARIANT_TEST_RE = /^tests\/(?:oracle\.js|moc\.json|conformance\/.+\.json|(?:rules|toolchain|gate-canaries|contracts)\.test\.js)$/;
 
 /** Chuẩn hóa đường dẫn tương đối POSIX.
  * @param {string} rel @returns {string} */
 function normRel(rel) {
-  return rel.split(path.sep).join('/').replace(/^\.\//, '');
+  const n = path.posix.normalize(rel.replaceAll('\\', '/')).replace(/^\.\//, ''); return n === '.' ? '' : n;
 }
 
 /** Cổng 12: chặn sửa mọi tệp manifest dependency khi chưa đặt ALLOW_DEPENDENCY_EDIT=1.

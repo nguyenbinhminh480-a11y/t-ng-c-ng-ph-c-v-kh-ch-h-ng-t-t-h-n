@@ -97,7 +97,7 @@ export function parseHtmlAssets(html) {
       }).replaceAll(/[\t\n\r]+/g, '');
       let k = 0;
       while (k < urlHead.length && urlHead.charCodeAt(k) <= 0x20) k++;
-      if (/^javascript:/i.test(urlHead.slice(k)) || (name === 'content' && /(?:(?:^|[;,\s])url\s*=|^\s*\d+(?:\.\d*)?\s*[;,])\s*['"]?\s*javascript:/i.test(urlHead))) {
+      if (/^(?:java|vb)script:/i.test(urlHead.slice(k)) || (name === 'content' && /(?:(?:^|[;,\s])url\s*=|^\s*\d+(?:\.\d*)?\s*[;,])\s*['"]?\s*(?:java|vb)script:/i.test(urlHead))) {
         hasJavascriptUrl = true;
       }
       if ((name === 'src' || name === 'href' || name === 'xlink:href' || name === 'background' || name === 'action' || name === 'formaction' || name === 'srcset' || name === 'imagesrcset' || name === 'poster' || name === 'ping' || (name === 'data' && tagName === 'object') || (name === 'content' && /(?:(?:^|[;,\s])url\s*=|^\s*\d+(?:\.\d*)?\s*[;,]\s*\S)/i.test(urlHead))) && value && (name === 'srcset' || name === 'imagesrcset' || name === 'ping' || name === 'content' || /^\s*data:\s*(?:text\/(?:html|javascript|css|xml)|application\/(?:javascript|xhtml\+xml))/i.test(urlHead) || (tagName !== 'link' && /^\s*data:\s*image\/svg\+xml/i.test(urlHead)) || !/^\s*(?:data:|#|javascript:)/i.test(urlHead))) {
@@ -107,7 +107,7 @@ export function parseHtmlAssets(html) {
       if (name === 'data-photo') dataPhoto = value;
     }
     if (tagName === 'script' && !hasSrc) inlineScript = true;
-    if ((tagName === 'style' || tagName === 'base' || tagName === 'iframe' || tagName === 'object' || tagName === 'embed') && !inlineHandler) inlineHandler = tagName;
+    if (/^(?:style|base|iframe|fencedframe|frame|frameset|object|embed|applet|foreignobject)$/.test(tagName) && !inlineHandler) inlineHandler = tagName;
     i = p;
   }
 

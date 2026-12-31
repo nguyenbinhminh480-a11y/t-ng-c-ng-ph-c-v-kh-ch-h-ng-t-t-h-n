@@ -45,7 +45,7 @@ const refuse = status => new UserError(`Binance trả lời ${status}`, { status
 /** @param {string} path @returns {Promise<unknown>} */
 async function get(path) {
   if (resting()) throw refuse(429);
-  const res = await fetch(API + path, { signal: AbortSignal.timeout(SLOW) });
+  const res = await fetch(API + path, { signal: AbortSignal.timeout(SLOW), redirect: 'error', credentials: 'omit', referrerPolicy: 'no-referrer' });
   if (slowed(res)) slowDown(retryAfterMs(res));
   if (!res.ok) throw refuse(res.status);
   try {

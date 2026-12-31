@@ -13,7 +13,7 @@ if (trustErr) oops(trustErr, 'chính sách Trusted Types');
 const worker = { url: script('js/worker.js'), here: async () => (await import('./service/jobs.js')).run };
 const dataUrl = new URL('../data/', import.meta.url);
 const demo = async () => {
-  try { const res = await fetch(new URL('../sample.webp', import.meta.url)); return res.ok ? await res.blob() : null; }
+  try { const res = await fetch(new URL('../sample.webp', import.meta.url), { redirect: 'error', credentials: 'omit', signal: AbortSignal.timeout(10_000) }); return res.ok ? await res.blob() : null; }
   catch { return null; }
 };
 const free = () => (thrifty() ? 0 : 5e6);

@@ -25,7 +25,7 @@ async function pull(f) {
   const want = lookupManifest(f);
   if (!want) throw new Error(`${f} không có trong danh mục bản này`);
   for (const cache of /** @type {const} */ (['default', 'reload'])) { // reload: bỏ qua bản trình duyệt đang nhớ tạm
-    const res = await fetch(HOME + f, { cache, redirect: 'error' });
+    const res = await fetch(HOME + f, { cache, redirect: 'error', credentials: 'omit', signal: AbortSignal.timeout(20_000) });
     if (!res.ok) continue;
     const body = await res.arrayBuffer(), sum = new Uint8Array(await crypto.subtle.digest('SHA-256', body));
     if (Array.from(sum.subarray(0, 8), b => b.toString(16).padStart(2, '0')).join('') === want) return new Response(body, { headers: { 'content-type': res.headers.get('content-type') ?? '' } });

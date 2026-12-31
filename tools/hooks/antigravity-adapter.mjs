@@ -77,12 +77,12 @@ export function evaluateAntigravityEvent(event, input, opts = {}) {
       return { decision: 'allow' };
     }
 
-    if (toolName.startsWith('mcp__')) {
+    if (toolName.startsWith('mcp__') || !checkMcpImageTool(toolName, toolInput, opts).ok) {
       const mcp = checkMcpImageTool(toolName, toolInput, opts);
       if (!mcp.ok) { appendTelemetryEvent({ kind: 'hook_block', harness: 'antigravity', rel: toolName, gates: extractGateIds(mcp.violations) }, rootDir); return { decision: 'deny', reason: mcp.violations.join('\n') }; }
       return { decision: 'allow' };
     }
-    if ((toolName === 'view_file' || toolName === 'read_file') && /(?:^|\/)\.env(?:\.(?!example$)[^/]+)?$/i.test(toRelPath(extractFilePath(toolInput), rootDir))) return { decision: 'deny', reason: 'Cổng 12: cấm đọc tệp .env chứa bí mật (chỉ cho phép .env.example).' };
+    if (/^(?:view_file|read_file|Read|view_file_outline|view_code_item)$/.test(toolName) && /(?:^|\/)\.env(?:\.(?!example$)[^/]+)?$/i.test(toRelPath(extractFilePath(toolInput), rootDir))) return { decision: 'deny', reason: 'Cổng 12: cấm đọc tệp .env chứa bí mật (chỉ cho phép .env.example).' };
 
     if (FILE_TOOLS.has(toolName) || (!toolName && extractFilePath(toolInput))) {
       const circuit = readCircuitState(rootDir);
@@ -98,7 +98,7 @@ export function evaluateAntigravityEvent(event, input, opts = {}) {
 
       const abs = path.join(rootDir, rel);
       const diskContent = existsSync(abs) ? readFileSync(abs, 'utf8') : null;
-      const norm = normalizePatchRequest(toolName || 'Write', toolInput);
+      const norm = normalizePatchRequest(toolName || 'Write', (toolInput['Append'] === true || toolInput['append'] === true) && diskContent !== null ? { ...toolInput, content: diskContent + String(toolInput['content'] ?? toolInput['CodeContent'] ?? '') } : toolInput);
       const patched = applyEditPatch(diskContent, norm.name, norm.input);
       if (!patched.ok) {
         return { decision: 'deny', reason: `Không thể kiểm định bản vá trước khi ghi (${rel}): ${patched.reason}` };

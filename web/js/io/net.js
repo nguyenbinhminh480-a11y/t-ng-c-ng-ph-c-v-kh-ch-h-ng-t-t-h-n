@@ -69,7 +69,7 @@ async function once(url, init) {
   try {
     alive();
     const earlyRes = first(url);
-    const res = (earlyRes ? await until(earlyRes, signal) : null) ?? await fetch(url, { ...init, signal });
+    const res = (earlyRes ? await until(earlyRes, signal) : null) ?? await fetch(url, { redirect: 'error', credentials: 'omit', ...init, signal });
     if (res.status === 404) throw stale();
     if (!res.ok) throw new Error(`máy chủ trả lời ${res.status}`);
     if (!res.body) return new Uint8Array(await until(res.arrayBuffer(), signal));
