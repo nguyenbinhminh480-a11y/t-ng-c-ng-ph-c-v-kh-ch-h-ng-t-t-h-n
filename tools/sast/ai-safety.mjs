@@ -21,8 +21,8 @@ export function scanAiTextSafety(rel, text, opts = {}) {
       violations.push(`${rel}: chứa ký tự ẩn zero-width/BOM U+${cp.toString(16).toUpperCase()}`);
       break;
     }
-    if (cp >= 0xe0000 && cp <= 0xe007f) {
-      violations.push(`${rel}: chứa ký tự Unicode Tag ẩn prompt injection U+${cp.toString(16).toUpperCase()}`);
+    if ((cp >= 0xe0000 && cp <= 0xe007f) || (cp >= 0xfe00 && cp <= 0xfe0f) || (cp >= 0xe0100 && cp <= 0xe01ef)) {
+      violations.push(`${rel}: chứa ký tự Unicode Tag/Variation Selector ẩn prompt injection U+${cp.toString(16).toUpperCase()}`);
       break;
     }
   }

@@ -249,6 +249,9 @@
           { "name": "EventSource", "message": "Cấm EventSource (Luật 1)." },
           { "name": "WebTransport", "message": "Cấm WebTransport (Luật 1)." },
           { "name": "RTCPeerConnection", "message": "Cấm RTCPeerConnection (Luật 1)." },
+          { "name": "fetchLater", "message": "Cấm fetchLater (Luật 1: không gửi dữ liệu nền rời máy)." },
+          { "name": "SharedWorker", "message": "Cấm SharedWorker (Luật 1 & ranh giới CSP/AuthGate)." },
+          { "name": "DOMParser", "message": "Cấm DOMParser (nguy cơ XSS phân tích HTML); dùng h()/put()." },
           { "name": "importScripts", "message": "Cấm importScripts." }
         ],
         "no-restricted-properties": [
@@ -262,6 +265,7 @@
           { "object": "document", "property": "write", "message": "Cấm document.write." },
           { "object": "document", "property": "writeln", "message": "Cấm document.writeln." },
           { "property": "createContextualFragment", "message": "Cấm createContextualFragment." },
+          { "property": "parseFromString", "message": "Cấm parseFromString (nguy cơ XSS); dùng h()/put()." },
           { "object": "navigator", "property": "sendBeacon", "message": "Cấm navigator.sendBeacon (Luật 1)." }
         ]
       }

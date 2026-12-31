@@ -16,6 +16,7 @@ const FILE_TOOLS = new Set([
   'edit_file',
   'write_to_file',
   'replace_file_content',
+  'multi_replace_file_content',
   'Write',
   'Edit',
   'MultiEdit',
@@ -34,6 +35,10 @@ function normalizePatchRequest(toolName, toolInput) {
     const newStr = toolInput['new_string'] ?? toolInput['ReplacementContent'];
     const replaceAll = toolInput['replace_all'] === true || toolInput['AllowMultiple'] === true;
     return { name: 'Edit', input: { old_string: oldStr, new_string: newStr, replace_all: replaceAll } };
+  }
+  if (toolName === 'multi_replace_file_content') {
+    const raw = toolInput['ReplacementChunks'] ?? toolInput['edits'];
+    return { name: 'MultiEdit', input: { edits: Array.isArray(raw) ? raw.map(c => (c && typeof c === 'object' ? { old_string: c['old_string'] ?? c['TargetContent'], new_string: c['new_string'] ?? c['ReplacementContent'], replace_all: c['replace_all'] === true || c['AllowMultiple'] === true } : c)) : raw } };
   }
   return { name: toolName, input: toolInput };
 }

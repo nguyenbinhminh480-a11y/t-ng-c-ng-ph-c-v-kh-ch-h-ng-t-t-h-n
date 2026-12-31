@@ -14,6 +14,7 @@ import { checkCapacityEscalation, checkCryptoAntiDowngrade } from '../proof-gate
 import { checkImagePathPolicy } from './image-guard.mjs';
 import { checkDependencyManifestLock, checkImmutableTestLock } from './policy-gates.mjs';
 import { TASK_SPEC_REL, checkTaskSpecEdit, loadTaskSpec } from './task-spec.mjs';
+import { scanAiTextSafety } from '../sast/ai-safety.mjs';
 
 export const ROOT = path.resolve(import.meta.dirname, '../..');
 
@@ -44,6 +45,7 @@ export const ROOT_ALLOWLIST = new Set([
 ]);
 
 const GENERATED_FILES = new Set(['CLAUDE.md', 'GEMINI.md', '.agent/workflows/kiem-dinh.md']);
+const AI_TEXT_FILE_RE = /^(?:(?:AGENTS|CLAUDE|GEMINI|README|ARCHITECTURE)\.md|(?:web\/js\/(?:core|io|service|ui)|tools|tests)\/AGENTS\.md|(?:\.claude|\.cursor|\.codex|\.agent|\.agents|docs\/bai-hoc)\/.+)$/;
 
 // Ghép động mẫu từ khoá cấm để bản thân tệp canh không chứa chuỗi đường tắt nguyên văn.
 const BYPASS_ALL_RE = new RegExp(
@@ -74,7 +76,7 @@ const WEB_SINK_RE = new RegExp(
   ].join('|'),
 );
 
-const TOOLS_SINK_RE = new RegExp(['\\bexec', 'Sync\\b|\\bexec\\s*\\('].join(''));
+const TOOLS_SINK_RE = new RegExp(['\\bexec', 'Sync\\b|\\bexec\\s*\\(|\\bshell', '\\s*:\\s*(?:true|[\'"`])'].join(''));
 
 /** Chuẩn hoá đường dẫn tương đối từ gốc kho mã.
  * @param {string} filePath @param {string} [rootDir] */
@@ -314,6 +316,7 @@ export function checkFileEdit(opts) {
       if (sink) violations.push(`Cổng 1 (${rel}): cấm gọi shell không an toàn trong tools/ ("${sink[0]}"), chỉ dùng execFile/execFileSync.`);
     }
   }
+  if (AI_TEXT_FILE_RE.test(rel)) violations.push(...scanAiTextSafety(rel, content).map(v => `Cổng 1 (AI Safety): ${v}`));
 
   // Cổng 3: chốt tests/moc.json, tools/arch-baseline.json và tools/capacity.json (Proof-Carrying Escalation)
   if (rel === 'tests/moc.json') violations.push(...checkMocRegression(content, diskContent));

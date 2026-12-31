@@ -16,16 +16,17 @@ const PROTECTED_TARGETS = [
   '.claude/rules/',
   '.cursor/rules/',
   '.agent/rules/',
-  '.claude/settings.json', '.cursor/hooks.json', '.agents/hooks.json', '.githooks/', 'tools/hooks/',
+  '.claude/settings.json', '.cursor/hooks.json', '.agents/hooks.json', '.codex/config.toml', 'CLAUDE.md', 'GEMINI.md', '.agent/workflows/kiem-dinh.md', '.githooks/', 'tools/hooks/',
 ];
 const AGENT_STATE_TARGETS = ['.cache/agent/task-spec.json', '.cache/agent/circuit-state.json'];
+const AGENT_STATE_CLI_RE = /\b(?:circuit-breaker\.mjs\b[^\n;|&]*--reset\b|task-spec\.mjs\b[^\n;|&]*--clear\b|pr-proof\.mjs\b[^\n;|&]*--clear-spec\b)/;
 
 const SHELL_MUTATORS_RE = /\b(?:sed\b[^\n;|&]*(?:\s-[a-zA-Z]*i|--in-place\b)|perl\b[^\n;|&]*\s-[a-zA-Z0-9]*i|awk\b[^\n;|&]*\s-i\b|tee\b|cp\b|mv\b|rm\b|ln\b|install\b|rsync\b|unlink\b|shred\b|patch\b|truncate\b|dd\b|git\b[^\n;|&]*\s(?:checkout|restore|apply|reset|clean)\b|node\b[^\n;|&]*(?:\s(?:-[ep]|--(?:eval|print))\b|\s*<<|\s+-(?:\s|$))|python3?\b[^\n;|&]*(?:\s-c\b|\s*<<|\s+-(?:\s|$))|tar\b[^\n;|&]*\s(?:-[a-zA-Z]*x|--extract\b)|unzip\b)|(?:^|[^&])>>?\s*\S/;
 const TMP_PATH_RE = /(?:^|[\s"'=:,(<>])\/(?:var\/)?tmp(?:\/|$|[\s"':;,)|&<>])/;
 const GIT_NO_VERIFY_RE = /\bgit\b[^\n;|&]*(?:\b(?:commit|push|merge|rebase|am|cherry-pick)\b[^\n;|&]*--no-v(?:e(?:r(?:i(?:f(?:y)?)?)?)?)?\b|\bcommit\b[^\n;|&]*\s-[aAsSvqem]*n[mqsSv]?(?:[\s"'=]|$)|core\.hooks[Pp]ath\b)/;
 const GIT_FORCE_PUSH_RE = /\bgit\b[^\n;|&]*\bpush\b[^\n;|&]*(?:--force\b|\s-[a-zA-Z0-9]*f[a-zA-Z0-9]*(?:\s|$)|\s['"]?\+\S)/;
-const UNMANAGED_INSTALL_RE = /\b(?:npm\b[^\n;|&]*\s(?:install|i|add)\b|npm\b(?![^\n;|&]*--ignore-scripts\b)[^\n;|&]*\sci\b|(?:yarn|pnpm|bun)\b[^\n;|&]*\s(?:add|install|i)\b|pip3?\s+install\b|cargo\s+(?:add|update)\b)/;
-const ENV_DUMP_RE = /(?:^|[;&|]\s*)(?:printenv\b|env(?:\s*(?:$|[|;&>])|\s+-[0u]\b)|export\s+-p\b|declare\s+-x\b)/;
+const UNMANAGED_INSTALL_RE = /\b(?:npm\b[^\n;|&]*\s(?:install|i|add|exec|x|update|upgrade|uninstall|rm|remove)\b|npm\b(?![^\n;|&]*--ignore-scripts\b)[^\n;|&]*\sci\b|(?:npx|bunx|uvx|pipx)\b|(?:yarn|pnpm|bun)\b[^\n;|&]*\s(?:add|install|i|dlx)\b|(?:pip3?|uv\s+pip)\s+install\b|cargo\s+(?:add|update)\b)/;
+const ENV_DUMP_RE = /(?:^|(?:[;&|(`]|\b(?:ba|z|da|k)?sh\b[^\n;|&]*\s-[a-z]*c)\s*)(?:printenv\b|env(?:\s*(?:$|[|;&>)`])|\s+-[0u]\b)|export(?:\s*(?:$|[|;&>)`])|\s+-p\b)|(?:declare|typeset)\s+-x\b|compgen\s+-e\b)|\b(?:node|bun|deno)\b[^\n]*\b(?:process|Bun|Deno)(?:\.env|\[env\])|\bpython3?\b[^\n]*\bos\.environ\b|\/proc\/(?:self|\d+)\/environ\b/;
 const DOTENV_PATH_RE = /(?:^|[\s"'=:,(<>/])\.env(?:\.(?!example\b)[A-Za-z0-9_.-]+)?(?=$|[\s"':;,)|&<>])/;
 
 /** Kiểm tra một câu lệnh shell trước khi thực thi.
@@ -78,6 +79,7 @@ export function checkBashCommand(command, opts = {}) {
       }
     }
   }
+  if (!(opts.allowTaskSpecEdit ?? process.env['ALLOW_TASK_SPEC_EDIT'] === '1') && AGENT_STATE_CLI_RE.test(normCmd)) violations.push('Cổng 12: cấm tự chạy --reset/--clear/--clear-spec mở khóa trạng thái Agent khi thiếu ALLOW_TASK_SPEC_EDIT=1.');
 
   const imgLeak = checkBashImageLeak(cmd, opts);
   if (!imgLeak.ok) violations.push(...imgLeak.violations);

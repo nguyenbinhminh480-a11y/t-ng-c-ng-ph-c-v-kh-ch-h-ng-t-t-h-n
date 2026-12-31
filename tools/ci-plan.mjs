@@ -22,7 +22,7 @@ export const ROOT = path.resolve(import.meta.dirname, '..');
  * }} CiPlan */
 
 const ZERO_SHA = /^0+$/;
-const DOCS_ONLY_RE = /^(?:(?:README|CLAUDE|GEMINI|ARCHITECTURE|AGENTS)\.md|(?:web\/js\/(?:core|io|service|ui)|tools|tests)\/AGENTS\.md|(?:docs|\.claude|\.cursor|\.codex|\.agent|\.agents)\/.+|\.github\/CODEOWNERS)$/;
+const DOCS_ONLY_RE = /^(?:(?:README|CLAUDE|GEMINI|ARCHITECTURE|AGENTS)\.md|(?:web\/js\/(?:core|io|service|ui)|tools|tests)\/AGENTS\.md|(?:docs|\.claude\/(?:rules|skills)|\.cursor\/rules|\.agent\/(?:rules|workflows))\/.+|\.github\/CODEOWNERS)$/;
 const KNOWN_FILE_RE = /^(?:(?:web|tools|tests|types|docs|\.github|\.claude|\.cursor|\.codex|\.agent|\.agents|\.githooks)\/.+|(?:README|CLAUDE|GEMINI|ARCHITECTURE|AGENTS)\.md|package(?:-lock)?\.json|tsconfig(?:\.[a-z]+)?\.json|\.oxlintrc\.json|ruff\.toml|\.gitignore|\.env\.example)$/;
 const FULL_TRIGGER_RE = /^(?:package(?:-lock)?\.json|tools\/assets\.json|\.github\/workflows\/check\.yml)$/;
 const DEPLOY_TRIGGER_RE = /^(?:web\/.+|tools\/(?:build-web|sast)(?:\.mjs|\/.+)|tools\/(?:stamp|make-auth)\.mjs|tools\/assets\.json|tools\/kernel\/.+|package(?:-lock)?\.json|\.github\/workflows\/pages\.yml)$/;

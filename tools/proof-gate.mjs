@@ -249,6 +249,7 @@ export function checkCryptoAntiDowngrade(rel, content, rootDir = ROOT) {
     if (!/passBytes\.fill\s*\(\s*0\s*\)/.test(clean)) {
       errors.push(`Cổng 11 (Crypto Anti-Downgrade — ${norm}): bắt buộc xoá trắng bộ đệm mật khẩu (passBytes.fill(0)) sau dẫn xuất khoá.`);
     }
+    if (!/name:\s*'PBKDF2'[^}]*?hash:\s*'SHA-256'/.test(clean) || (clean.match(/\badditionalData\s*:/g)?.length ?? 0) < 2) errors.push(`Cổng 11 (Crypto Anti-Downgrade — ${norm}): bắt buộc giữ PBKDF2-SHA-256 và gắn additionalData (AAD) cho cả encrypt/decrypt AES-GCM.`);
   }
 
   if (norm === 'tools/tls/cert.mjs') {

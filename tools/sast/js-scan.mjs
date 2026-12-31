@@ -8,7 +8,7 @@ const FORBIDDEN_JS_PROPS = new Set([
   'createContextualFragment',
   'writeln',
   'cookie',
-  'importScripts', 'setHTMLUnsafe', 'parseHTMLUnsafe', 'srcdoc',
+  'importScripts', 'setHTMLUnsafe', 'parseHTMLUnsafe', 'srcdoc', 'parseFromString',
 ]);
 
 const FORBIDDEN_JS_IDENTIFIERS = new Set([
@@ -19,7 +19,7 @@ const FORBIDDEN_JS_IDENTIFIERS = new Set([
   'sendBeacon',
   'WebTransport',
   'RTCPeerConnection',
-  'importScripts',
+  'importScripts', 'fetchLater', 'SharedWorker', 'DOMParser',
 ]);
 
 const FORBIDDEN_DOCUMENT_PROPS = new Set(['write', 'writeln', 'cookie']);

@@ -105,6 +105,7 @@ export function parseHtmlAssets(html) {
       if (name === 'data-photo') dataPhoto = value;
     }
     if (tagName === 'script' && !hasSrc) inlineScript = true;
+    if ((tagName === 'style' || tagName === 'base' || tagName === 'iframe' || tagName === 'object' || tagName === 'embed') && !inlineHandler) inlineHandler = tagName;
     i = p;
   }
 

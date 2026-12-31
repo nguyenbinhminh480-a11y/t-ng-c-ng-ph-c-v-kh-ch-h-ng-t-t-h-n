@@ -48,6 +48,8 @@ export async function runPreCommit(opts = {}) {
   if (!staged.length) return { ok: true, errors };
 
   const touchingAgents = staged.some(f => f === 'AGENTS.md' || f.endsWith('/AGENTS.md'));
+  /** @param {string} rel @returns {string | null} */
+  const readHead = rel => { try { return execFileSync('git', ['show', `HEAD:${rel}`], { cwd: rootDir, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] }); } catch { return null; } };
 
   for (const rel of staged) {
     const norm = normalizeRel(rel);
@@ -73,6 +75,7 @@ export async function runPreCommit(opts = {}) {
       rootDir,
       stagedFiles: staged,
       allowGeneratedSync,
+      ...(fromGitIndex ? { diskContent: readHead(norm) } : {}),
     });
     if (!gate.ok) {
       for (const v of gate.violations) {
