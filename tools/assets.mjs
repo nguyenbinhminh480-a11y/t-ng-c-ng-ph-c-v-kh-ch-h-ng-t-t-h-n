@@ -190,7 +190,7 @@ async function ensureCachedArchive(url, pack, cacheFile, localDir) {
           signal: AbortSignal.timeout(120_000),
         });
         if (!res.ok) throw new Error(`HTTP ${res.status} khi tải ${pack.file}`);
-        if (res.url && new URL(res.url).protocol !== 'https:') throw new Error(`${pack.file}: chuyển hướng ngoài HTTPS (${res.url})`);
+        const landed = res.url ? new URL(res.url) : null; if (landed && (landed.protocol !== 'https:' || !/^(?:github\.com|(?:[\w-]+\.)?githubusercontent\.com)$/.test(landed.hostname))) throw new Error(`${pack.file}: chuyển hướng ngoài GitHub HTTPS (${res.url})`);
         const cl = !res.headers.get('content-encoding') ? res.headers.get('content-length') : null; if (cl && Number(cl) !== pack.bytes) throw new Error(`${pack.file}: sai kích thước phản hồi (${cl} != ${pack.bytes})`);
         buf = Buffer.from(await res.arrayBuffer());
         lastErr = null;

@@ -162,6 +162,7 @@ if (import.meta.filename === process.argv[1]) {
     process.exit(0);
   }
   if (args.includes('--record')) {
+    if (args.includes('--clear-spec') && process.env['ALLOW_TASK_SPEC_EDIT'] !== '1') { console.error('Cổng 12: cần đặt ALLOW_TASK_SPEC_EDIT=1 để dùng --clear-spec.'); process.exit(1); }
     const prRaw = valOf('--pr');
     const revRaw = valOf('--review-min');
     recordPrOutcome({

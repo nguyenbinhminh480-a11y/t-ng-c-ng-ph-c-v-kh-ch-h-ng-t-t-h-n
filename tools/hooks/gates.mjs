@@ -1,6 +1,6 @@
 // Lõi cổng kiểm duyệt dùng chung cho Claude Code, Cursor, Antigravity và Git pre-commit (< 200 ms, đồng bộ).
 // Canh 12 cổng bất biến (Ratchet LOC, Named Exports, Anti-Tampering, Scope Guard, Proof Escalation, Crypto, Manifest Lock).
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync, readlinkSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import {
   checkArchBaselineRegression,
@@ -46,7 +46,7 @@ export const ROOT_ALLOWLIST = new Set([
 
 const GENERATED_FILES = new Set(['CLAUDE.md', 'GEMINI.md', '.agent/workflows/kiem-dinh.md']);
 const AI_TEXT_FILE_RE = /^(?:(?:AGENTS|CLAUDE|GEMINI|README|ARCHITECTURE)\.md|(?:web\/js\/(?:core|io|service|ui)|tools|tests)\/AGENTS\.md|(?:\.claude|\.cursor|\.codex|\.agent|\.agents|docs\/bai-hoc)\/.+)$/;
-const CONTROL_PLANE_RE = /^(?:\.claude\/settings(?:\.local)?\.json|\.cursor\/hooks\.json|\.agents\/hooks\.json|\.codex\/config\.toml|\.githooks\/|tools\/(?:hooks|sast)\/|tools\/(?:sast|arch-guard|proof-gate|ci-plan)\.mjs$|tools\/kernel\/(?:rust-)?build\.mjs$|tools\/build-web\/safety\.mjs$|\.oxlintrc\.json$|tsconfig(?:\.[a-z]+)?\.json$|\.github\/workflows\/)/;
+const CONTROL_PLANE_RE = /^(?:\.claude\/settings(?:\.local)?\.json|\.cursor\/hooks\.json|\.agents\/hooks\.json|\.codex\/config\.toml|\.githooks\/|tools\/(?:hooks|sast)\/|tools\/(?:sast|arch-guard|proof-gate|ci-plan|stamp)\.mjs$|tools\/kernel\/(?:rust-)?build\.mjs$|tools\/build-web\/safety\.mjs$|\.oxlintrc\.json$|tsconfig(?:\.[a-z]+)?\.json$|\.github\/workflows\/)/;
 
 // Ghép động mẫu từ khoá cấm để bản thân tệp canh không chứa chuỗi đường tắt nguyên văn.
 const BYPASS_ALL_RE = new RegExp(
@@ -80,11 +80,13 @@ const WEB_SINK_RE = new RegExp(
 
 const TOOLS_SINK_RE = new RegExp(['\\bexec', 'Sync\\b|\\bexec\\s*\\(|\\bshell', '\\s*:\\s*(?:true|[\'"`])'].join(''));
 
+/** @param {string} p @param {number} [n] @returns {string} */
+function real(p, n = 0) { try { return realpathSync(p); } catch { const d = path.dirname(p); return n < 8 && lstatSync(p, { throwIfNoEntry: false })?.isSymbolicLink() ? real(path.resolve(d, readlinkSync(p)), n + 1) : (d === p ? p : path.join(real(d, n + 1), path.basename(p))); } }
 /** Chuẩn hoá đường dẫn tương đối từ gốc kho mã.
  * @param {string} filePath @param {string} [rootDir] */
 export function toRelPath(filePath, rootDir = ROOT) {
   const abs = path.isAbsolute(filePath) ? filePath : path.resolve(rootDir, filePath);
-  return path.relative(rootDir, abs).split(path.sep).join('/');
+  return path.relative(real(rootDir), real(abs)).split(path.sep).join('/');
 }
 
 /** Kiểm tra tệp có thuộc nhóm tệp quy tắc sinh tự động từ AGENTS.md không.

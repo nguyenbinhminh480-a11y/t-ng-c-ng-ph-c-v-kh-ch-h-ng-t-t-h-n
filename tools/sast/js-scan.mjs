@@ -96,7 +96,7 @@ export function scanJsSecurity(code, opts = {}) {
         violations.push('Phát hiện chuỗi javascript: bị cấm');
       }
       if (checkHosts) {
-        for (const m of val.matchAll(/(?:https?|wss?):\/\/(?:[^\s/?#'"`<>\\]*@)?(\[[^\]]+\]|[\w.-]+(?:\\[^\s/?#'"`<>]+)?)/gi)) {
+        for (const m of val.matchAll(/(?:https?|wss?):[/\\]+(?:[^\s/?#'"`<>\\]*@)?(\[[^\]]+\]|[\w.-]+(?:\\[^\s/?#'"`<>]+)?)/gi)) {
           const host = m[1]?.toLowerCase();
           if (host && !allowedHosts.has(host)) {
             violations.push(`Phát hiện địa chỉ ngoài danh sách trắng: ${m[0]}`);

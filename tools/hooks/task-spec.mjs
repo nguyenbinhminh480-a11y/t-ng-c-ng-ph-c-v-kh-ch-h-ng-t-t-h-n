@@ -30,7 +30,7 @@ const FORBIDDEN_PRIVILEGE_KEYS = [
 function asStringList(val) {
   if (val === undefined) return [];
   if (!Array.isArray(val) || !val.every(v => typeof v === 'string')) return null;
-  return val.map(s => s.trim().replaceAll('\\', '/').replace(/^\.\//, '')).filter(Boolean);
+  return val.map(s => path.posix.normalize(s.trim().replaceAll('\\', '/')).replace(/^\.\//, '')).filter(s => s && s !== '.');
 }
 
 /** Kiểm định lược đồ một đối tượng task-spec.json.
@@ -156,6 +156,7 @@ export function clearTaskSpec(rootDir = ROOT) {
 if (import.meta.filename === process.argv[1]) {
   const args = new Set(process.argv.slice(2));
   if (args.has('--clear')) {
+    if (process.env['ALLOW_TASK_SPEC_EDIT'] !== '1') { console.error('Cổng 12: cần đặt ALLOW_TASK_SPEC_EDIT=1 để xóa task-spec.json.'); process.exit(1); }
     const removed = clearTaskSpec(ROOT);
     console.log(removed ? `Đã xóa ${TASK_SPEC_REL}.` : `Không có ${TASK_SPEC_REL} để xóa.`);
     process.exit(0);

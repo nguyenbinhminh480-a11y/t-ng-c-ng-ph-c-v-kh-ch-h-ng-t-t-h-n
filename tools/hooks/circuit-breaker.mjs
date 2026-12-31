@@ -130,6 +130,7 @@ export function recordEditOutcome(opts) {
 if (import.meta.filename === process.argv[1]) {
   const args = new Set(process.argv.slice(2));
   if (args.has('--reset')) {
+    if (process.env['ALLOW_TASK_SPEC_EDIT'] !== '1') { console.error('Cổng 12: cần đặt ALLOW_TASK_SPEC_EDIT=1 để mở khóa ngắt mạch.'); process.exit(1); }
     const removed = resetCircuit(ROOT);
     console.log(removed ? 'Đã mở khóa ngắt mạch (.cache/agent/circuit-state.json).' : 'Mạch đang mở (không có trạng thái ngắt).');
     process.exit(0);

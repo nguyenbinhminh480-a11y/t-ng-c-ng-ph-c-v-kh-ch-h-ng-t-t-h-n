@@ -16,7 +16,7 @@ const PROTECTED_TARGETS = [
   '.claude/rules/',
   '.cursor/rules/',
   '.agent/rules/',
-  '.claude/settings.json', '.claude/settings.local.json', '.cursor/hooks.json', '.agents/hooks.json', '.codex/config.toml', 'CLAUDE.md', 'GEMINI.md', '.agent/workflows/kiem-dinh.md', '.githooks/', 'tools/hooks/', 'tools/sast/', 'tools/sast.mjs', 'tools/ci-plan.mjs', '.oxlintrc.json', '.github/workflows/', 'tsconfig.', 'tests/contracts.test.js',
+  '.claude/settings.json', '.claude/settings.local.json', '.cursor/hooks.json', '.agents/hooks.json', '.codex/config.toml', 'CLAUDE.md', 'GEMINI.md', '.agent/workflows/kiem-dinh.md', '.githooks/', 'tools/hooks/', 'tools/sast/', 'tools/sast.mjs', 'tools/ci-plan.mjs', 'tools/stamp.mjs', '.oxlintrc.json', '.github/workflows/', 'tsconfig.', 'tests/contracts.test.js',
 ];
 const AGENT_STATE_TARGETS = ['.cache/agent/task-spec.json', '.cache/agent/circuit-state.json'];
 const AGENT_STATE_CLI_RE = /\b(?:circuit-breaker\.mjs\b[^\n;|&]*--reset\b|task-spec\.mjs\b[^\n;|&]*--clear\b|pr-proof\.mjs\b[^\n;|&]*--clear-spec\b)/;

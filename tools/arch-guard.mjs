@@ -213,7 +213,7 @@ export function checkNamedExports(rel, content) {
     return [];
   }
   const stripped = content.replaceAll(JS_COMMENT_OR_STRING_RE, '');
-  if (/\bexport\s+default\b/.test(stripped)) {
+  if (/\bexport(?:\s+default\b|\s*\{(?:[^}]*\bas\s+default\b|(?:[^}]*,)?\s*default\s*[,}]))/.test(stripped)) {
     return [
       `Cổng 9 (AST Named Export — ${norm}): cấm dùng "export default" trong web/js/ và tools/; hãy dùng Named Export để AI/LSP truy vết 100% nơi gọi.`,
     ];

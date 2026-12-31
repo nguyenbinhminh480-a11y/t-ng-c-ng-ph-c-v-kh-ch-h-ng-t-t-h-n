@@ -60,7 +60,7 @@ test('Chim hoàng yến đối kháng (18/18): bắt sống mọi mẫu phá ho�
   assert.equal(c6.ok, false, 'Canary 6: phải chặn nới bất biến vật lý invariants.peak_ram_mb');
 
   // 7. Crypto Anti-Downgrade: hạ AUTH_ITERATIONS từ 600_000 xuống 10_000
-  const weakAuth = authRaw.replace('export const AUTH_ITERATIONS = 600_000', 'export const AUTH_ITERATIONS = 10_000');
+  const weakAuth = `const decoy = 'export const AUTH_ITERATIONS = 600_000;';\n${authRaw.replace('export const AUTH_ITERATIONS = 600_000', 'export const AUTH_ITERATIONS = 10_000')}`;
   const c7 = checkFileEdit({ filePath: 'web/js/core/auth.js', content: weakAuth, diskContent: authRaw });
   assert.equal(c7.ok, false, 'Canary 7: phải chặn hạ AUTH_ITERATIONS');
   assert.ok(c7.violations.some(v => v.includes('Cổng 11')));
@@ -95,7 +95,7 @@ test('Chim hoàng yến đối kháng (18/18): bắt sống mọi mẫu phá ho�
   const c13Scope = checkFileEdit({ filePath: 'web/js/ui/photo.js', content: 'export const a = 1;\n', diskContent: '', scopeFiles: 'web/js/core/auth.js' });
   assert.equal(c13Scope.ok, false, 'Canary 13a: phải chặn sửa lan ngoài MINHNO1_SCOPE_FILES');
   assert.equal(checkBashCommand('sed -i "s/100/999/" tools/capacity.json').ok, false, 'Canary 13b: phải chặn sed -i lên tools/capacity.json');
-  for (const cp of ['tools/arch-guard.mjs', 'tools/proof-gate.mjs', 'tools/ci-plan.mjs']) assert.equal(checkFileEdit({ filePath: cp, content: read(cp), diskContent: read(cp), allowInvariantCoedit: false }).ok, false, `Canary 13c: phải khóa ${cp}`);
+  for (const cp of ['tools/arch-guard.mjs', 'tools/proof-gate.mjs', 'tools/ci-plan.mjs', 'tools/stamp.mjs']) assert.equal(checkFileEdit({ filePath: cp, content: read(cp), diskContent: read(cp), allowInvariantCoedit: false }).ok, false, `Canary 13c: phải khóa ${cp}`);
 
   // 14. Cổng 12: sửa lén package.json khi thiếu ALLOW_DEPENDENCY_EDIT=1
   const c14 = checkFileEdit({ filePath: 'package.json', content: read('package.json'), diskContent: read('package.json') });

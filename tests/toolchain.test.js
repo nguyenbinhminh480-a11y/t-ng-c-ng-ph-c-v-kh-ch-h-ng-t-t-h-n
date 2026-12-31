@@ -604,7 +604,7 @@ test('sàn SAST nội bộ (tools/sast.mjs) bắt vượt rào gấp hằng chu�
   assert.equal(html.hasJavascriptUrl, false);
   const badHtml = parseHtmlAssets('<div onclick="evil()"><a href="javascript:void(0)">x</a></div>');
   assert.equal(badHtml.inlineHandler, 'onclick');
-  assert.equal(badHtml.hasJavascriptUrl, true);
+  assert.equal(badHtml.hasJavascriptUrl, true); assert.deepEqual(parseHtmlAssets('<link rel="preload" as="image" imagesrcset="https://evil.example/x.png 1x">').refs, ['https://evil.example/x.png 1x']);
 
   const css = parseCssAssets(`
     /* background: url(fake.png); width: expression(1); */

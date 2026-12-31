@@ -24,7 +24,7 @@ const EXACT_STRING_INVARIANTS = new Set([
   'pqc_group',
 ]);
 
-const JS_COMMENT_RE = /\/\*[^]*?\*\/|(?<![:'"])\/\/.*$/gm;
+const JS_COMMENT_OR_STRING_RE = /\/\*[^]*?\*\/|\/\/[^\n]*|'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|`(?:\\.|[^`\\])*`/g;
 
 /** Đọc cấu hình tools/capacity.json nếu tồn tại.
  * @param {string} [rootDir]
@@ -212,7 +212,7 @@ export function checkCryptoAntiDowngrade(rel, content, rootDir = ROOT) {
     tls_min_version: 'TLSv1.3',
     pqc_group: 'X25519MLKEM768',
   };
-  const clean = content.replaceAll(JS_COMMENT_RE, '');
+  const clean = content.replaceAll(JS_COMMENT_OR_STRING_RE, m => (m[0] === '/' ? '' : /^['"][A-Za-z0-9.:_-]{1,32}['"]$/.test(m) ? m : "''"));
   /** @type {string[]} */
   const errors = [];
 
