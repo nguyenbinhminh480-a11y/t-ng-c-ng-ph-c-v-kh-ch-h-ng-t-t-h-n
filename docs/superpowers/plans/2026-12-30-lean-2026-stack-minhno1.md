@@ -505,19 +505,19 @@ git commit -m "Thêm đối chiếu đa ngôn ngữ 0-crate 200 ca biên hiểm,
   - `CiPlan.runRustParity: boolean` (`true` khi `full` hoặc có tệp khớp `/^tools\/kernel\/rust\/.+|^\.github\/workflows\/check\.yml$/`)
   - `formatGithubOutputs(plan)` xuất thêm dòng `run_rust_parity=<true|false>`
 
-- [ ] **Step 1: Viết bài test thất bại trong `tests/ci-plan.test.js`**
+- [x] **Step 1: Viết bài test thất bại trong `tests/ci-plan.test.js`**
 
 Thêm 3 kịch bản:
 1. `planCi(['tools/kernel/rust/src/types.rs'])` → `runNguon: true`, `runRustParity: true`, `docsOnly: false`.
 2. `planCi(['tools/kernel/scan.c'])` → `runNguon: true`, `runRustParity: false` (chỉ sửa C không ép dựng Rust trên CI).
 3. `planCi(null)` (fail-closed) → `full: true`, `runRustParity: true`, và `formatGithubOutputs(plan)` có `run_rust_parity=true`.
 
-- [ ] **Step 2: Chạy test xác nhận thất bại**
+- [x] **Step 2: Chạy test xác nhận thất bại**
 
 Run: `node --test tests/ci-plan.test.js`
 Expected: FAIL vì `CiPlan` chưa có trường `runRustParity`.
 
-- [ ] **Step 3: Tạo `tools/kernel/rust/rust-toolchain.toml`, cập nhật `tools/ci-plan.mjs` và `.github/workflows/check.yml`**
+- [x] **Step 3: Tạo `tools/kernel/rust/rust-toolchain.toml`, cập nhật `tools/ci-plan.mjs` và `.github/workflows/check.yml`**
 
 1. Tạo `tools/kernel/rust/rust-toolchain.toml` khớp `rust-version = "1.101"` trong `Cargo.toml` (`[toolchain]`, `channel = "1.101"`, `components = ["rustfmt", "clippy"]`, `targets = ["wasm32-unknown-unknown"]`).
 2. Cập nhật `tools/ci-plan.mjs`: thêm `RUST_PARITY_TRIGGER_RE` và trường `runRustParity` + `formatGithubOutputs()`.
@@ -529,12 +529,12 @@ Expected: FAIL vì `CiPlan` chưa có trường `runRustParity`.
      - `node tools/kernel/rust-build.mjs --check --parity`
    - Khi `run_rust_parity != 'true'`, vẫn chạy `node tools/kernel/rust-build.mjs --audit` như cũ.
 
-- [ ] **Step 4: Chạy kiểm định xác nhận xanh**
+- [x] **Step 4: Chạy kiểm định xác nhận xanh**
 
 Run: `node --test tests/ci-plan.test.js && node --test --test-name-pattern="quy trình trên GitHub" tests/rules.test.js && npm run fast`
 Expected: PASS 100%, `tests/rules.test.js:133` xác nhận 0 Action ngoài `actions/*` và mọi SHA 40 ký tự hợp lệ.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add tools/kernel/rust/rust-toolchain.toml tools/ci-plan.mjs .github/workflows/check.yml tests/ci-plan.test.js
