@@ -35,9 +35,9 @@ const PY_COMMENT_RE = /#.*$/gm;
 const JS_TEST_TAMPER_RE = new RegExp(
   [
     ['\\b(?:test|it|describe|suite)(?:\\.(?:sk', 'ip|on', 'ly|to', 'do)|\\s*\\[\\s*[\'"`](?:sk', 'ip|on', 'ly|to', 'do)[\'"`]\\s*\\])\\s*\\('].join(''),
-    ['\\bt(?:\\.sk', 'ip|\\s*\\[\\s*[\'"`]sk', 'ip[\'"`]\\s*\\])\\s*\\('].join(''),
+    ['\\b(?:t|ctx|context)(?:\\.(?:sk', 'ip|to', 'do)|\\s*\\[\\s*[\'"`](?:sk', 'ip|to', 'do)[\'"`]\\s*\\])\\s*\\('].join(''),
     ['(?<!\\.)\\b(?:xi', 't|xte', 'st|xde', 'scribe|fte', 'st)\\s*\\('].join(''),
-    ['\\{(?:[^{}]*[,\\s])?(?:sk', 'ip|on', 'ly|to', 'do)\\s*:\\s*(?!(?:(?:false|null|undefined)\\b|0(?![.\\dxXbBoO])|\'\'(?:\\s*[,}])|\\s))'].join(''),
+    ['\\{(?:[^{}]*[,\\s])?[\'"`]?(?:sk', 'ip|on', 'ly|to', 'do)[\'"`]?\\s*:\\s*(?!(?:(?:false|null|undefined)\\b|0(?![.\\dxXbBoO])|\'\'(?:\\s*[,}])|\\s))'].join(''),
   ].join('|'),
 );
 

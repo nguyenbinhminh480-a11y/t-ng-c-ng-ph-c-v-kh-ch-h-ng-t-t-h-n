@@ -210,7 +210,7 @@ export function auditKernelSource(src) {
       if (FORBIDDEN_C_PRAGMA_RE.test(tok.value)) {
         throw new Error(`scan.c chứa chỉ thị né kiểm tra C bị cấm: ${tok.value}`);
       }
-      if (/^#\s*include(?:_next)?\b/.test(tok.value) && !/^#\s*include\s*<wasm_simd128\.h>\s*$/.test(tok.value)) throw new Error(`scan.c chứa chỉ thị #include ngoài danh sách trắng: ${tok.value}`);
+      if (/^#\s*(?:include(?:_next)?|embed)\b/.test(tok.value) && !/^#\s*include\s*<wasm_simd128\.h>\s*$/.test(tok.value)) throw new Error(`scan.c chứa chỉ thị #include/#embed ngoài danh sách trắng: ${tok.value}`);
       if (/^#\s*define\b/.test(tok.value)) {
         const defBody = tok.value.replace(/^#\s*define\s+/, '');
         const nameMatch = defBody.match(/^([A-Za-z_]\w*)(?:\([^)]*\))?\s*(.*)$/);
@@ -246,7 +246,7 @@ export function auditKernelSource(src) {
     if (tok.type === 'punct' && tok.value === '##') {
       throw new Error('scan.c chứa toán tử nối token ## bị cấm');
     }
-    if (tok.type === 'id' && forbiddenAliases.has(tok.value)) {
+    if (tok.type === 'id' && (forbiddenAliases.has(tok.value) || (/^(?:__)?(?:target|optimize)(?:__)?$/.test(tok.value) && codeTokens[i + 1]?.value === '('))) {
       const next = codeTokens[i + 1];
       if (next?.value !== ':' && codeTokens[i - 1]?.value !== '.' && !(codeTokens[i - 2]?.value === '-' && codeTokens[i - 1]?.value === '>')) {
         throw new Error(`scan.c chứa lời gọi C không an toàn bị cấm trong nhân freestanding: ${tok.value}(`);

@@ -14,7 +14,7 @@ export const RUST_SRC_DIR = path.join(RUST_DIR, 'src');
 
 // Ghép động các mẫu đường tắt bị cấm để bản thân tệp SAST không chứa từ khoá cấm nguyên văn.
 const RUST_ALLOW_OR_EXPECT_RE = new RegExp(
-  ['#\\s*!?\\s*\\[\\s*(?:cfg_attr\\s*\\([^\\]]*,\\s*)?(?:al', 'low|ex', 'pect)\\s*\\('].join(''),
+  ['#\\s*!?\\s*\\[\\s*(?:cfg_attr\\s*\\([^\\]]*,\\s*)?(?:[\\w:]+::)?(?:(?:al', 'low|ex', 'pect)\\s*\\(|al', 'low_internal_unsafe\\b)'].join(''),
 );
 const RUST_PANIC_TRAP_RE = new RegExp(
   [
@@ -25,7 +25,7 @@ const RUST_PANIC_TRAP_RE = new RegExp(
 const RUST_LEGACY_ATTR_RE = new RegExp(
   ['#\\s*\\[\\s*(?:cfg_attr\\s*\\([^\\]]*,\\s*)?(?:no_m', 'angle|export_', 'name)\\b'].join(''),
 );
-const RUST_RELAXED_SIMD_RE = /\b[fi](?:8x16|16x8|32x4|64x2)_relaxed_\w+/;
+const RUST_RELAXED_SIMD_RE = /\b(?:[fi](?:8x16|16x8|32x4|64x2)_relaxed_\w+|relaxed[-_]simd\b)/;
 const RUST_UNSAFE_BLOCK_RE = /\bunsafe\s*(?:\{|(?:impl|extern|trait)\b)/;
 
 /** Tách phần mã sản xuất (trước khối `#[cfg(test)]`) để áp quy tắc 0 đường tắt cho mã ngoài kiểm thử.
@@ -63,7 +63,7 @@ export function auditRustKernelSource(src, label = 'rust') {
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i] ?? '';
     const trimmed = line.trim();
-    if (trimmed.startsWith('//') || !RUST_UNSAFE_BLOCK_RE.test(line)) continue;
+    if (trimmed.startsWith('//') || !(RUST_UNSAFE_BLOCK_RE.test(line) || (/\bunsafe\s*$/.test(trimmed.replace(/\/\/.*$/, '').trim()) && /^\s*(?:\{|(?:impl|extern|trait)\b)/.test(lines[i + 1] ?? '')))) continue;
     let hasSafety = /\/\/\s*SAFETY:/.test(line);
     for (let j = i - 1; !hasSafety && j >= Math.max(0, i - 4); j--) {
       const prev = (lines[j] ?? '').trim();

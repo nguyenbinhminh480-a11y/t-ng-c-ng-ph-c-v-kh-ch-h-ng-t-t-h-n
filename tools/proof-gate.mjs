@@ -141,6 +141,8 @@ export function checkCapacityEscalation(nextText, diskText, opts = {}) {
       errors.push(`Cổng 3 (tools/capacity.json): giá trị capacity.${key}.value không hợp lệ.`);
       continue;
     }
+    const nextRatio = nextEntry['max_step_ratio'];
+    if (typeof nextRatio !== 'number' || !Number.isFinite(nextRatio) || nextRatio <= 0 || nextRatio > maxRatio) errors.push(`Cổng 3 (Anti-Boiling-Frog — ${key}): cấm nới max_step_ratio (${maxRatio} -> ${String(nextRatio)}).`);
     if (newVal <= oldVal) continue;
 
     // Ý định tác vụ (Intent-Bound Escalation): chống Reward Hacking khi đang sửa lỗi thường

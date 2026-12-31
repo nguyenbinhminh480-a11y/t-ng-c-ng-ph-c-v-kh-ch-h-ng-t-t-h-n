@@ -24,7 +24,7 @@ export function h(tag, props, ...kids) {
   if (cls.length) el.className = cls.join(' ');
   for (const [k, v] of Object.entries(props ?? {})) {
     if (v !== null && v !== undefined) {
-      if (k.startsWith('on')) { if (typeof v === 'function') Reflect.set(el, k, v); }
+      if (/^on/i.test(k)) { if (typeof v === 'function') Reflect.set(el, k.toLowerCase(), v); }
       else el.setAttribute(k, String(v));
     }
   }
