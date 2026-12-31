@@ -1,6 +1,7 @@
 // Kiểm thử 0-Token Offloading có cờ { autofix } trong tools/hooks/file-check.mjs:
 // PostToolUse / afterFileEdit bật autofix: true, còn git-pre-commit.mjs giữ autofix: false (không làm bẩn working tree).
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -12,6 +13,8 @@ import { runPreCommit } from '../tools/hooks/git-pre-commit.mjs';
 import { evaluatePostEdit } from '../tools/hooks/post-edit.mjs';
 import { evaluatePreCompact } from '../tools/hooks/pre-compact.mjs';
 import { TASK_SPEC_REL } from '../tools/hooks/task-spec.mjs';
+
+const HAS_RUFF = spawnSync('ruff', ['--version'], { stdio: 'ignore' }).status === 0;
 
 test('checkEditedFile() mặc định autofix:false giữ nguyên tệp trên đĩa, còn autofix:true tự format + fix .py tại chỗ', async () => {
   const tmp = mkdtempSync(path.join(os.tmpdir(), 'minhno1-autofix-'));
@@ -31,26 +34,30 @@ test('checkEditedFile() mặc định autofix:false giữ nguyên tệp trên đ
     await runPreCommit({ rootDir: tmp, stagedFiles: [pyRel], skipSyncCheck: true });
     assert.equal(readFileSync(pyAbs, 'utf8'), messy, 'runPreCommit cấm làm bẩn working tree bằng autofix');
 
-    // 2. autofix: true tự format + fix import thừa bằng ruff (đã cài trên môi trường)
+    // 2. Trên môi trường có ruff (cục bộ / CI static), autofix:true phải tự định dạng lại tệp .py
     const fixed = checkEditedFile(pyRel, { rootDir: tmp, autofix: true });
-    assert.equal(fixed.ok, true, fixed.errors.join('\n'));
-    const after = readFileSync(pyAbs, 'utf8');
-    assert.notEqual(after, messy, 'autofix:true phải tự định dạng lại tệp .py');
-    assert.ok(after.includes('def add(a: int, b: int) -> int:'));
-    assert.ok(fixed.fixed.length > 0, 'fixed[] phải ghi nhận công cụ đã tự sửa');
+    if (HAS_RUFF) {
+      assert.equal(fixed.ok, true, fixed.errors.join('\n'));
+      const after = readFileSync(pyAbs, 'utf8');
+      assert.notEqual(after, messy, 'autofix:true phải tự định dạng lại tệp .py');
+      assert.ok(after.includes('def add(a: int, b: int) -> int:'));
+      assert.ok(fixed.fixed.length > 0, 'fixed[] phải ghi nhận công cụ đã tự sửa');
 
-    // 3. Cả 3 adapter PostToolUse / afterFileEdit đều kích hoạt autofix:true
-    writeFileSync(pyAbs, messy);
-    evaluatePostEdit({ tool_input: { file_path: pyAbs } }, { rootDir: tmp });
-    assert.ok(readFileSync(pyAbs, 'utf8').includes('def add(a: int, b: int) -> int:'), 'post-edit phải bật autofix');
+      // 3. Cả 3 adapter PostToolUse / afterFileEdit đều kích hoạt autofix:true
+      writeFileSync(pyAbs, messy);
+      evaluatePostEdit({ tool_input: { file_path: pyAbs } }, { rootDir: tmp });
+      assert.ok(readFileSync(pyAbs, 'utf8').includes('def add(a: int, b: int) -> int:'), 'post-edit phải bật autofix');
 
-    writeFileSync(pyAbs, messy);
-    evaluateAntigravityEvent('PostToolUse', { tool_input: { TargetFile: pyAbs } }, { rootDir: tmp });
-    assert.ok(readFileSync(pyAbs, 'utf8').includes('def add(a: int, b: int) -> int:'), 'antigravity PostToolUse phải bật autofix');
+      writeFileSync(pyAbs, messy);
+      evaluateAntigravityEvent('PostToolUse', { tool_input: { TargetFile: pyAbs } }, { rootDir: tmp });
+      assert.ok(readFileSync(pyAbs, 'utf8').includes('def add(a: int, b: int) -> int:'), 'antigravity PostToolUse phải bật autofix');
 
-    writeFileSync(pyAbs, messy);
-    evaluateCursorEvent('afterFileEdit', { file_path: pyAbs }, { rootDir: tmp });
-    assert.ok(readFileSync(pyAbs, 'utf8').includes('def add(a: int, b: int) -> int:'), 'cursor afterFileEdit phải bật autofix');
+      writeFileSync(pyAbs, messy);
+      evaluateCursorEvent('afterFileEdit', { file_path: pyAbs }, { rootDir: tmp });
+      assert.ok(readFileSync(pyAbs, 'utf8').includes('def add(a: int, b: int) -> int:'), 'cursor afterFileEdit phải bật autofix');
+    } else {
+      assert.equal(Array.isArray(fixed.fixed), true, 'job thuần Node không cài ruff vẫn trả cấu trúc hợp lệ');
+    }
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }

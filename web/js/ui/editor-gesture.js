@@ -26,9 +26,16 @@ export function computeEditorLens(c, pitch, box) {
   return { c, k, ox: c.x - w / 2 / k, oy: -(c.h + c.l) / 2 - h / 2 / k, w, h };
 }
 
+/** @typedef {{
+ *   levelsOf(c: ReadChartCandle): [[string, number], [string, number], [string, number], [string, number]],
+ *   save(sel: number): CandleDocSnapshot,
+ *   adjustLevel(c: ReadChartCandle, up: boolean, levelIdx: number, value: number): void,
+ *   cancelSnapshot(snap: CandleDocSnapshot | undefined, index: number, target: ReadChartCandle): void,
+ * }} CandleDocLike */
+
 /** Kết xuất ảnh phóng to, khung nến và 4 vạch giá có nhãn không chồng lên kính lúp.
  * @param {HTMLCanvasElement} box @param {EditorLens} lens @param {PhotoSheetLike} sheet
- * @param {import('./editor.js').CandleDocument} doc @param {number} activeIdx */
+ * @param {CandleDocLike} doc @param {number} activeIdx */
 export function renderEditorLoupe(box, lens, sheet, doc, activeIdx) {
   const { image, width } = sheet;
   if (!image) return;
@@ -83,7 +90,7 @@ export function renderEditorLoupe(box, lens, sheet, doc, activeIdx) {
  *   lens: EditorLens | null,
  *   nudge: { up: boolean } | null,
  *   box: HTMLCanvasElement,
- *   doc: import('./editor.js').CandleDocument,
+ *   doc: CandleDocLike,
  *   readonly candle: ReadChartCandle | undefined,
  *   redraw(): void,
  *   select(index: number): void,

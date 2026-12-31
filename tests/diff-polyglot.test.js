@@ -126,11 +126,14 @@ export function buildPolyglotCorpus() {
  * @param {Uint8Array} raw */
 async function instantiateRawWasm(raw) {
   const orig = WebAssembly.instantiate;
+  const origStream = WebAssembly.instantiateStreaming;
   WebAssembly.instantiate = (_buf, imports) => orig(raw, imports);
+  WebAssembly.instantiateStreaming = (_res, imports) => orig(raw, imports);
   try {
     return await make();
   } finally {
     WebAssembly.instantiate = orig;
+    WebAssembly.instantiateStreaming = origStream;
   }
 }
 

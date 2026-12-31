@@ -118,7 +118,7 @@ export function rememberTail(asset, tf, digits, meta, tail, timeOf) {
  * }} StoreJobContext */
 
 /** Lập danh sách công việc quét theo từng khối (hỗ trợ cả khối gốc vật lý lẫn khung dẫn xuất gộp từ khung mịn).
- * @param {import('./store.js').Store} store @param {StoreJobContext} ctx @param {string} tf @param {string[]} tfs @returns {ScanJobSpec[]} */
+ * @param {StoreLike} store @param {StoreJobContext} ctx @param {string} tf @param {string[]} tfs @returns {ScanJobSpec[]} */
 export function buildScanJobs(store, ctx, tf, tfs) {
   const meta = ctx.meta(tf);
   const blockCount = ctx.blockCount(tf);

@@ -226,7 +226,7 @@ test('hợp đồng tên kho lưu trữ phía trình duyệt (OPFS, Cache, Index
   const dbJs = read('web/js/io/db.js');
   const prefsJs = read('web/js/io/prefs.js');
   const vaultJs = read('web/js/io/vault.js');
-  const storeJs = read('web/js/service/store.js');
+  const storeJs = `${read('web/js/service/store.js')}\n${read('web/js/service/store-cache.js')}`;
   const swJs = read('web/sw.js');
 
   // OPFS khối nến
