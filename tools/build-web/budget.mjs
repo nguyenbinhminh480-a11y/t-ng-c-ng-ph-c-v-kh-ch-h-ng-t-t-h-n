@@ -178,11 +178,12 @@ export function formatBudgetSummaryMarkdown(report) {
  *   allFiles: string[],
  *   staticPreloads: string[],
  *   postUnlockChunks: string[],
+ *   workerChunks?: string[],
  *   lazyChunks: string[],
  *   version: string | null,
  * }} input
  * @returns {Promise<BuildReport>} */
-export async function measureAndAssertDist({ outDir, webDir, allFiles, staticPreloads, postUnlockChunks, lazyChunks, version }) {
+export async function measureAndAssertDist({ outDir, webDir, allFiles, staticPreloads, postUnlockChunks, workerChunks = ['js/worker.js'], lazyChunks, version }) {
   const runtimeFiles = allFiles.filter(f => !f.endsWith('.map'));
   const measuredEntries = await Promise.all(runtimeFiles.map(async rel => {
     const buf = await readFile(path.join(outDir, rel));
@@ -195,7 +196,7 @@ export async function measureAndAssertDist({ outDir, webDir, allFiles, staticPre
   const assetFiles = runtimeFiles.filter(f => !f.endsWith('.js') && !f.endsWith('.woff2'));
   const gateJsFiles = ['js/guard.js', 'js/main.js', ...staticPreloads.map(f => `js/${f}.js`)];
   const gateFiles = new Set(['index.html', 'style.css', ...gateJsFiles, ...fontFiles]);
-  const postUnlockFiles = new Set([...postUnlockChunks, 'js/worker.js']);
+  const postUnlockFiles = new Set([...postUnlockChunks, ...workerChunks.filter(f => !gateFiles.has(f))]);
   const mainThreadJsFiles = new Set([...gateJsFiles, ...postUnlockChunks]);
 
   /** @type {ByteTriplet[]} */
@@ -219,7 +220,7 @@ export async function measureAndAssertDist({ outDir, webDir, allFiles, staticPre
     gateCritical: sumGroup(gateFiles, runtimeTable),
     postUnlock: sumGroup(postUnlockFiles, runtimeTable, postUnlockExtras),
     mainThreadJsParse: sumGroup(mainThreadJsFiles, runtimeTable),
-    worker: sumGroup(['js/worker.js'], runtimeTable),
+    worker: sumGroup(workerChunks, runtimeTable),
     lazyChunks: sumGroup(lazyChunkRels, runtimeTable),
     fonts: sumGroup(fontFiles, runtimeTable),
     assets: sumGroup(assetFiles, runtimeTable),

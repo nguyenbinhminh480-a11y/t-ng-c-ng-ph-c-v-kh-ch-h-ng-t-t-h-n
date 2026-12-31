@@ -106,8 +106,8 @@ async function buildJs(label, opts) {
 }
 
 /** Xác minh ranh giới đồ thị gói chính, màn hình chính và worker; trả về danh sách chunk cho mỗi pha.
- * @param {esbuild.Metafile} mainMeta @param {esbuild.Metafile} workerMeta @param {string} outDir */
-function verifyBundleBoundaries(mainMeta, workerMeta, outDir) {
+ * @param {esbuild.Metafile} mainMeta @param {string} outDir */
+function verifyBundleBoundaries(mainMeta, outDir) {
   const mainMetaEntry = Object.entries(mainMeta.outputs)
     .find(([outPath]) => toPosix(outPath).endsWith('/js/main.js') || toPosix(outPath) === 'js/main.js');
   if (!mainMetaEntry) throw new Error('Không tìm thấy tệp đầu ra js/main.js trong metafile');
@@ -116,7 +116,7 @@ function verifyBundleBoundaries(mainMeta, workerMeta, outDir) {
   const fullGraphSet = new Set(collectReachableGraph(mainMeta, mainKey, true).map(toPosix));
   for (const outPath of Object.keys(mainMeta.outputs)) {
     const norm = toPosix(outPath);
-    if (norm.endsWith('.js') && !fullGraphSet.has(norm)) {
+    if (norm.endsWith('.js') && norm !== 'js/worker.js' && !norm.endsWith('/js/worker.js') && !fullGraphSet.has(norm)) {
       throw new Error(`Phát hiện gói JS mồ côi không thể tới từ js/main.js: ${norm}`);
     }
   }
@@ -136,10 +136,11 @@ function verifyBundleBoundaries(mainMeta, workerMeta, outDir) {
       }
     }
   }
-  const workerMetaEntry = Object.entries(workerMeta.outputs)
+  const workerMetaEntry = Object.entries(mainMeta.outputs)
     .find(([outPath]) => toPosix(outPath).endsWith('/js/worker.js') || toPosix(outPath) === 'js/worker.js');
   if (!workerMetaEntry) throw new Error('Không tìm thấy tệp đầu ra js/worker.js trong metafile');
-  for (const inputPath of Object.keys(workerMetaEntry[1].inputs)) {
+  const workerFullKeys = collectReachableGraph(mainMeta, workerMetaEntry[0], true);
+  for (const inputPath of workerFullKeys.flatMap(k => Object.keys(mainMeta.outputs[k]?.inputs ?? {}))) {
     const normalized = toPosix(inputPath);
     if (WORKER_UI_PATTERN.test(normalized)) {
       throw new Error(`Gói worker bị lẫn tầng giao diện: ${normalized}`);
@@ -160,11 +161,12 @@ function verifyBundleBoundaries(mainMeta, workerMeta, outDir) {
     .filter(k => !staticGraphSet.has(k))
     .map(k => toPosix(path.relative(outDir, path.resolve(ROOT, k))))
     .sort();
+  const workerChunks = workerFullKeys.filter(k => !/\/js\/chunks\/reader-/.test(toPosix(k))).map(k => toPosix(path.relative(outDir, path.resolve(ROOT, k)))).sort();
   const lazyChunks = Object.keys(mainMeta.outputs)
     .map(toPosix)
     .filter(p => p.includes('/js/chunks/') && p.endsWith('.js') && !staticGraphSet.has(p))
     .sort();
-  return { jsDirRel, staticPreloads, postUnlockChunks, lazyChunks };
+  return { jsDirRel, staticPreloads, postUnlockChunks, lazyChunks, workerChunks, workerFiles: workerFullKeys.map(k => toPosix(path.relative(outDir, path.resolve(ROOT, k)))) };
 }
 
 /** Đóng gói toàn bộ ứng dụng web vào thư mục đích.
@@ -191,21 +193,15 @@ export async function buildWeb(options = {}) {
   }
   const swBody = swSource.slice(0, startIdx) + swSource.slice(endIdx + SW_ANCHOR_END.length);
 
-  const [mainResult, workerResult, , , cssResult] = await Promise.all([
+  const [mainResult, , , cssResult] = await Promise.all([
     buildJs('main', {
-      entryPoints: [path.join(WEB_DIR, 'js/main.js')],
+      entryPoints: [path.join(WEB_DIR, 'js/main.js'), path.join(WEB_DIR, 'js/worker.js')],
       outdir: path.join(outDir, 'js'),
       entryNames: '[name]',
       chunkNames: 'chunks/[name]-[hash]',
       format: 'esm',
       splitting: true,
       ...(authOverride ? { plugins: [createAuthInjectPlugin(authOverride)] } : {}),
-    }),
-    buildJs('worker', {
-      entryPoints: [path.join(WEB_DIR, 'js/worker.js')],
-      outfile: path.join(outDir, 'js/worker.js'),
-      format: 'esm',
-      splitting: false,
     }),
     buildJs('guard', {
       entryPoints: [path.join(WEB_DIR, 'js/guard.js')],
@@ -238,7 +234,7 @@ export async function buildWeb(options = {}) {
   assertZeroWarnings('css', cssResult);
   assertPureBrowserMetafile('css', cssResult.metafile, { allowCssUrlTokens: true });
 
-  const { jsDirRel, staticPreloads, postUnlockChunks, lazyChunks } = verifyBundleBoundaries(mainResult.metafile, workerResult.metafile, outDir);
+  const { jsDirRel, staticPreloads, postUnlockChunks, lazyChunks, workerChunks, workerFiles } = verifyBundleBoundaries(mainResult.metafile, outDir);
 
   const nextAttrPattern = /(<script src="js\/guard\.js" data-next=")[^"]*(")/;
   if (!nextAttrPattern.test(rawHtml)) throw new Error('web/index.html thiếu thẻ guard.js với thuộc tính data-next');
@@ -263,7 +259,7 @@ export async function buildWeb(options = {}) {
   const fileSet = new Set(allFiles);
   const finalHtml = await readFile(path.join(outDir, 'index.html'), 'utf8');
   await Promise.all([
-    assertEmittedJsSafety(outDir, allFiles.filter(f => f.endsWith('.js'))),
+    assertEmittedJsSafety(outDir, allFiles.filter(f => f.endsWith('.js')), new Set(workerFiles)),
     assertEmittedWorkerIsolation(outDir),
     assertEmittedSwContract(outDir, stampOutput),
     assertEmittedManifestSafety(outDir, fileSet),
@@ -278,6 +274,7 @@ export async function buildWeb(options = {}) {
     allFiles,
     staticPreloads,
     postUnlockChunks,
+    workerChunks,
     lazyChunks,
     version,
   });

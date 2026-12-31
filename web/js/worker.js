@@ -1,6 +1,7 @@
 // Điểm vào của worker: nhận việc, trả kết quả. Việc gì, làm ra sao thì xem service/jobs.js.
 import { isUserFacing } from './core/candles.js';
-import { clearJobCache, gifts, run } from './service/jobs.js';
+/** @type {Promise<typeof import('./service/jobs.js')> | null} */ let jobs = null;
+const loadJobs = () => (jobs ??= import('./service/jobs.js').catch(e => { jobs = null; throw e; }));
 
 const IDLE_CLEANUP_MS = 30_000;
 /** @type {ReturnType<typeof setTimeout> | null} */
@@ -19,7 +20,7 @@ const scheduleIdleCleanup = () => {
   bumpIdleCleanup();
   idleTimer = setTimeout(() => {
     idleTimer = null;
-    if (active === 0) clearJobCache();
+    if (active === 0 && jobs) void jobs.then(j => j.clearJobCache(), () => {});
   }, IDLE_CLEANUP_MS);
 };
 
@@ -29,7 +30,7 @@ self.onmessage = async ({ data }) => {
   active++;
   bumpIdleCleanup();
   try {
-    const ok = await run(req);
+    const { gifts, run } = await loadJobs(), ok = await run(req);
     const xfer = typeof ok === 'object' && ok !== null ? gifts(/** @type {{ folds?: Record<string, FoldRun>, runs?: FoldRun[], hits?: ScanHit[] }} */ (ok)) : [];
     self.postMessage({ id: req.id, ok }, xfer);
   } catch (e) {

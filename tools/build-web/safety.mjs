@@ -63,12 +63,12 @@ export function collectReachableGraph(metafile, entryKey, includeDynamic = false
 }
 
 /** Quét an toàn SAST mức lexer + gấp hằng chuỗi trên toàn bộ tệp JS xuất ra.
- * @param {string} outDir @param {string[]} jsFiles */
-export async function assertEmittedJsSafety(outDir, jsFiles) {
+ * @param {string} outDir @param {string[]} jsFiles @param {ReadonlySet<string>} [workerSet] */
+export async function assertEmittedJsSafety(outDir, jsFiles, workerSet = new Set(['js/worker.js'])) {
   await Promise.all(jsFiles.map(async rel => {
     const code = await readFile(path.join(outDir, rel), 'utf8');
     const violations = scanJsSecurity(code, {
-      worker: rel === 'js/worker.js',
+      worker: workerSet.has(rel),
       allowDynamicImport: rel.startsWith('js/chunks/match-screen-'),
       allowedHosts: ALLOWED_HOSTS,
     });
