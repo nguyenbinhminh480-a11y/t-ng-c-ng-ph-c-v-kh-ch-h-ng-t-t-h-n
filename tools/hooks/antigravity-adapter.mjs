@@ -19,15 +19,15 @@ const FILE_TOOLS = new Set([
   'multi_replace_file_content',
   'Write',
   'Edit',
-  'MultiEdit',
+  'MultiEdit', 'delete_file',
 ]);
 const SHELL_TOOLS = new Set(['run_command', 'Bash', 'shell']);
 
 /** Chuẩn hóa tên công cụ & tham số ghi/sửa của Antigravity về hợp đồng applyEditPatch() của gates.mjs.
  * @param {string} toolName @param {Record<string, unknown>} toolInput */
 function normalizePatchRequest(toolName, toolInput) {
-  if (toolName === 'write_file' || toolName === 'write_to_file' || toolName === 'Write') {
-    const content = toolInput['content'] ?? toolInput['CodeContent'];
+  if (toolName === 'write_file' || toolName === 'write_to_file' || toolName === 'Write' || toolName === 'delete_file') {
+    const content = toolName === 'delete_file' ? '' : (toolInput['content'] ?? toolInput['CodeContent']);
     return { name: 'Write', input: { content } };
   }
   if (toolName === 'replace_file_content' || toolName === 'edit_file' || toolName === 'Edit') {
@@ -82,6 +82,7 @@ export function evaluateAntigravityEvent(event, input, opts = {}) {
       if (!mcp.ok) { appendTelemetryEvent({ kind: 'hook_block', harness: 'antigravity', rel: toolName, gates: extractGateIds(mcp.violations) }, rootDir); return { decision: 'deny', reason: mcp.violations.join('\n') }; }
       return { decision: 'allow' };
     }
+    if ((toolName === 'view_file' || toolName === 'read_file') && /(?:^|\/)\.env(?:\.(?!example$)[^/]+)?$/i.test(toRelPath(extractFilePath(toolInput), rootDir))) return { decision: 'deny', reason: 'Cổng 12: cấm đọc tệp .env chứa bí mật (chỉ cho phép .env.example).' };
 
     if (FILE_TOOLS.has(toolName) || (!toolName && extractFilePath(toolInput))) {
       const circuit = readCircuitState(rootDir);

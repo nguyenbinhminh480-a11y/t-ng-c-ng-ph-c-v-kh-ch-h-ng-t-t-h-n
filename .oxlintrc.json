@@ -246,6 +246,7 @@
           "error",
           { "name": "XMLHttpRequest", "message": "Cấm XMLHttpRequest; chỉ dùng fetch tới Binance/chính trang." },
           { "name": "WebSocket", "message": "Cấm WebSocket (Luật 1)." },
+          { "name": "WebSocketStream", "message": "Cấm WebSocketStream (Luật 1)." },
           { "name": "EventSource", "message": "Cấm EventSource (Luật 1)." },
           { "name": "WebTransport", "message": "Cấm WebTransport (Luật 1)." },
           { "name": "RTCPeerConnection", "message": "Cấm RTCPeerConnection (Luật 1)." },

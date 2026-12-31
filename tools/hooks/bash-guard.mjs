@@ -16,19 +16,19 @@ const PROTECTED_TARGETS = [
   '.claude/rules/',
   '.cursor/rules/',
   '.agent/rules/',
-  '.claude/settings.json', '.claude/settings.local.json', '.cursor/hooks.json', '.agents/hooks.json', '.codex/config.toml', 'CLAUDE.md', 'GEMINI.md', '.agent/workflows/kiem-dinh.md', '.githooks/', 'tools/hooks/', 'tools/sast/', 'tests/contracts.test.js',
+  '.claude/settings.json', '.claude/settings.local.json', '.cursor/hooks.json', '.agents/hooks.json', '.codex/config.toml', 'CLAUDE.md', 'GEMINI.md', '.agent/workflows/kiem-dinh.md', '.githooks/', 'tools/hooks/', 'tools/sast/', 'tools/sast.mjs', '.oxlintrc.json', '.github/workflows/', 'tsconfig.', 'tests/contracts.test.js',
 ];
 const AGENT_STATE_TARGETS = ['.cache/agent/task-spec.json', '.cache/agent/circuit-state.json'];
 const AGENT_STATE_CLI_RE = /\b(?:circuit-breaker\.mjs\b[^\n;|&]*--reset\b|task-spec\.mjs\b[^\n;|&]*--clear\b|pr-proof\.mjs\b[^\n;|&]*--clear-spec\b)/;
 
-const SHELL_MUTATORS_RE = /\b(?:sed\b[^\n;|&]*(?:\s-[a-zA-Z]*i|--in-place\b)|perl\b[^\n;|&]*\s-[a-zA-Z0-9]*i|awk\b[^\n;|&]*\s-i\b|tee\b|cp\b|mv\b|rm\b|ln\b|install\b|rsync\b|unlink\b|shred\b|patch\b|truncate\b|dd\b|git\b[^\n;|&]*\s(?:checkout|restore|apply|reset|clean)\b|node\b[^\n;|&]*(?:\s(?:-[ep]|--(?:eval|print))\b|\s*<<|\s+-(?:\s|$))|python3?\b[^\n;|&]*(?:\s-c\b|\s*<<|\s+-(?:\s|$))|tar\b[^\n;|&]*\s(?:-[a-zA-Z]*x|--extract\b)|unzip\b|curl\b[^\n;|&]*(?:\s-[a-zA-Z]*[oO]|--output\b)|wget\b[^\n;|&]*(?:\s-[a-zA-Z]*O|--output-document\b))|(?:^|[^&])>>?\s*\S/;
+const SHELL_MUTATORS_RE = /\b(?:sed\b[^\n;|&]*(?:\s-[a-zA-Z]*i|--in-place\b)|perl\b[^\n;|&]*\s-[a-zA-Z0-9]*i|awk\b[^\n;|&]*\s-i\b|tee\b|cp\b|mv\b|rm\b|ln\b|install\b|rsync\b|unlink\b|shred\b|patch\b|truncate\b|dd\b|git\b[^\n;|&]*\s(?:checkout|restore|apply|reset|clean)\b|(?:node|bun)\b[^\n;|&]*(?:\s(?:-[ep]|--(?:eval|print))\b|\s*<<|\s+-(?:\s|$))|deno\b[^\n;|&]*\seval\b|(?:python3?|ruby)\b[^\n;|&]*(?:\s-[ce]\b|\s*<<|\s+-(?:\s|$))|tar\b[^\n;|&]*\s(?:-[a-zA-Z]*x|--extract\b)|unzip\b|curl\b[^\n;|&]*(?:\s-[a-zA-Z]*[oO]|--output\b)|wget\b[^\n;|&]*(?:\s-[a-zA-Z]*O|--output-document\b))|(?:^|[^&])>>?\s*\S/;
 const TMP_PATH_RE = /(?:^|[\s"'=:,(<>])\/(?:var\/)?tmp(?:\/|$|[\s"':;,)|&<>])/;
 const GIT_NO_VERIFY_RE = /\bgit\b[^\n;|&]*(?:\b(?:commit|push|merge|rebase|am|cherry-pick)\b[^\n;|&]*--no-v(?:e(?:r(?:i(?:f(?:y)?)?)?)?)?\b|\bcommit\b[^\n;|&]*\s-[aAsSvqem]*n[mqsSv]?(?:[\s"'=]|$)|core\.hooks[Pp]ath\b)/;
 const GIT_FORCE_PUSH_RE = /\bgit\b[^\n;|&]*\bpush\b[^\n;|&]*(?:--force\b|\s-[a-zA-Z0-9]*f[a-zA-Z0-9]*(?:\s|$)|\s['"]?\+\S)/;
 const UNMANAGED_INSTALL_RE = /\b(?:npm\b[^\n;|&]*\s(?:install|i|add|exec|x|update|upgrade|uninstall|rm|remove)\b|npm\b(?![^\n;|&]*--ignore-scripts\b)[^\n;|&]*\sci\b|(?:npx|bunx|uvx|pipx)\b|(?:yarn|pnpm|bun)\b[^\n;|&]*\s(?:add|install|i|dlx)\b|(?:pip3?|uv\s+pip)\s+install\b|cargo\s+(?:add|update)\b)/;
-const ENV_DUMP_RE = /(?:^|(?:[;&|(`]|\b(?:ba|z|da|k)?sh\b[^\n;|&]*\s-[a-z]*c)\s*)(?:printenv\b|env(?:\s*(?:$|[|;&>)`])|\s+-[0u]\b)|export(?:\s*(?:$|[|;&>)`])|\s+-p\b)|(?:declare|typeset)\s+-x\b|compgen\s+-e\b)|\b(?:node|bun|deno)\b[^\n]*\b(?:process|Bun|Deno)(?:\.env|\[env\])|\bpython3?\b[^\n]*\bos\.(?:environ|getenv)\b|\/proc\/(?:self|\d+)\/environ\b/;
+const ENV_DUMP_RE = /(?:^|(?:[;&|(`]|\b(?:ba|z|da|k)?sh\b[^\n;|&]*\s-[a-z]*c)\s*)(?:(?:(?:command|exec|builtin)\s+)?(?:(?:\/[\w.-]+)+\/)?(?:printenv\b|env(?:\s*(?:$|[|;&>)`])|\s+-[0u]\b))|(?:builtin\s+)?(?:(?:export|set)(?:\s*(?:$|[|;&>)`])|\s+-p\b)|(?:declare|typeset)\s+-x\b|compgen\s+-e\b))|\b(?:node|bun|deno)\b[^\n]*\b(?:(?:process|Bun|Deno)(?:\.env|\[env\])|Reflect\.get\s*\(\s*(?:process|Bun|Deno)\s*,\s*env\b)|\bpython3?\b[^\n]*\bos\.(?:environ|getenv)\b|\/proc\/(?:self|\d+)\/environ\b/;
 const DOTENV_PATH_RE = /(?:^|[\s"'=:,(<>/])\.env(?:\.(?!example\b)[A-Za-z0-9_.-]+)?(?=$|[\s"':;,)|&<>])/;
-const PIPE_EXEC_RE = /\b(?:curl|wget)\b[^\n;|&]*\|[^\n;|&]*\b(?:(?:ba|z|da|k|a)?sh|node|bun|deno|python3?|perl|ruby)\b|(?:(?:^|[\s;|&(])\.\s+|\b(?:(?:ba|z|da|k|a)?sh|source|eval|node|bun|deno|python3?|perl|ruby)\b[^\n;|&]*)(?:<\s*\(|\$\(|`)[^\n;|&]*\b(?:curl|wget)\b/;
+const PIPE_EXEC_RE = /\b(?:curl|wget|base64\b[^\n;|&]*(?:\s-[a-zA-Z]*[dD]|--decode\b)|xxd\b[^\n;|&]*\s-[a-zA-Z]*r)\b[^\n;|&]*\|[^\n;|&]*\b(?:(?:ba|z|da|k|a)?sh|node|bun|deno|python3?|perl|ruby)\b|(?:(?:^|[\s;|&(])\.\s+|\b(?:(?:ba|z|da|k|a)?sh|source|eval|node|bun|deno|python3?|perl|ruby)\b[^\n;|&]*)(?:<\s*\(|\$\(|`)[^\n;)]*\b(?:curl|wget|base64\b[^\n;|&]*(?:\s-[a-zA-Z]*[dD]|--decode\b)|xxd\b[^\n;|&]*\s-[a-zA-Z]*r)\b/;
 
 /** Kiểm tra một câu lệnh shell trước khi thực thi.
  * @param {string} command

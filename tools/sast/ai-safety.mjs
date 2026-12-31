@@ -13,11 +13,11 @@ export function scanAiTextSafety(rel, text, opts = {}) {
   // 1. Ký tự điều khiển ẩn Unicode: BiDi (U+202A–U+202E, U+2066–U+2069), zero-width (U+200B–U+200F, U+2060), BOM/FEFF, và Unicode Tag (U+E0000–U+E007F)
   for (const ch of text) {
     const cp = ch.codePointAt(0) ?? 0;
-    if ((cp >= 0x202a && cp <= 0x202e) || (cp >= 0x2066 && cp <= 0x2069)) {
+    if ((cp >= 0x202a && cp <= 0x202e) || (cp >= 0x2066 && cp <= 0x2069) || cp === 0x061c) {
       violations.push(`${rel}: chứa ký tự điều khiển hướng BiDi ẩn U+${cp.toString(16).toUpperCase()}`);
       break;
     }
-    if ((cp >= 0x200b && cp <= 0x200f) || cp === 0x2060 || cp === 0xfeff) {
+    if ((cp >= 0x200b && cp <= 0x200f) || (cp >= 0x2060 && cp <= 0x2064) || cp === 0xfeff || cp === 0x00ad || cp === 0x034f || cp === 0x180e) {
       violations.push(`${rel}: chứa ký tự ẩn zero-width/BOM U+${cp.toString(16).toUpperCase()}`);
       break;
     }
@@ -33,7 +33,7 @@ export function scanAiTextSafety(rel, text, opts = {}) {
   }
 
   // 3. Mẫu lệnh tải-chạy nguy hiểm (curl/wget ... | sh/bash)
-  if (/\b(?:curl|wget)\b[^\n;|&]*\|[^\n;|&]*\b(?:(?:ba|z|da|k|a)?sh|node|bun|deno|python3?|perl|ruby)\b|(?:(?:^|[\s;|&(`])\.\s+|\b(?:(?:ba|z|da|k|a)?sh|source|eval|node|bun|deno|python3?|perl|ruby)\b[^\n;|&]*)(?:<\s*\(|['"]?\$\(|`)[^\n;|&]*\b(?:curl|wget)\b/i.test(text)) {
+  if (/\b(?:curl|wget|base64\b[^\n;|&]*(?:\s-[a-zA-Z]*[dD]|--decode\b)|xxd\b[^\n;|&]*\s-[a-zA-Z]*r)\b[^\n;|&]*\|[^\n;|&]*\b(?:(?:ba|z|da|k|a)?sh|node|bun|deno|python3?|perl|ruby)\b|(?:(?:^|[\s;|&(`])\.\s+|\b(?:(?:ba|z|da|k|a)?sh|source|eval|node|bun|deno|python3?|perl|ruby)\b[^\n;|&]*)(?:<\s*\(|['"]?\$\(|`)[^\n;)]*\b(?:curl|wget|base64\b[^\n;|&]*(?:\s-[a-zA-Z]*[dD]|--decode\b)|xxd\b[^\n;|&]*\s-[a-zA-Z]*r)\b/i.test(text)) {
     violations.push(`${rel}: chứa mẫu lệnh tải-chạy nguy hiểm (curl/wget | sh)`);
   }
 

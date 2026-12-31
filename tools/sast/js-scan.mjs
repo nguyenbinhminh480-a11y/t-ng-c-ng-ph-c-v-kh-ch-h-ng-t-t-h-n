@@ -19,7 +19,7 @@ const FORBIDDEN_JS_IDENTIFIERS = new Set([
   'sendBeacon',
   'WebTransport',
   'RTCPeerConnection',
-  'importScripts', 'fetchLater', 'SharedWorker', 'DOMParser',
+  'importScripts', 'fetchLater', 'SharedWorker', 'DOMParser', 'WebSocketStream',
 ]);
 
 const FORBIDDEN_DOCUMENT_PROPS = new Set(['write', 'writeln', 'cookie']);
@@ -51,7 +51,7 @@ export function scanJsSecurity(code, opts = {}) {
 
   /** @param {string} name @param {string} ctx */
   const checkFoldedKey = (name, ctx) => {
-    if (name === 'constructor' || FORBIDDEN_JS_PROPS.has(name) || FORBIDDEN_JS_IDENTIFIERS.has(name) || FORBIDDEN_GLOBAL_FUNCS.has(name) || FORBIDDEN_DOCUMENT_PROPS.has(name)) {
+    if (name === 'constructor' || FORBIDDEN_JS_PROPS.has(name) || FORBIDDEN_JS_IDENTIFIERS.has(name) || FORBIDDEN_GLOBAL_FUNCS.has(name) || FORBIDDEN_DOCUMENT_PROPS.has(name) || TIMER_FUNCS.has(name)) {
       violations.push(`Phát hiện sink bị cấm qua ${ctx}: "${name}"`);
     }
     if (worker && WORKER_DOM_NAMES.has(name)) {
@@ -91,6 +91,7 @@ export function scanJsSecurity(code, opts = {}) {
       const folded = foldStringExpr(tokens, i, consts);
       const val = folded ? folded.value : tok.value;
       if (tok.type === 'str' && next?.type === 'punct' && next.value === ':' && prev?.type === 'punct' && (prev.value === '{' || prev.value === ',')) checkFoldedKey(tok.value, 'khóa chuỗi đối tượng');
+      if ((folded && (folded.next > i + 1 || tok.type === 'id')) || (tok.type === 'str' && prev?.value === '[' && next?.value === ',')) checkFoldedKey(val, 'chuỗi ghép động');
       if (/(?:javascript:|data:\s*(?:text\/(?:html|javascript)|application\/(?:javascript|ecmascript)))/i.test(val.replaceAll(/[\t\n\r]+/g, ''))) {
         violations.push('Phát hiện chuỗi javascript: bị cấm');
       }
@@ -109,7 +110,7 @@ export function scanJsSecurity(code, opts = {}) {
       if (tok.value === 'constructor' || FORBIDDEN_JS_PROPS.has(tok.value) || FORBIDDEN_GLOBAL_FUNCS.has(tok.value) || FORBIDDEN_JS_IDENTIFIERS.has(tok.value)) {
         violations.push(`Phát hiện thuộc tính nguy hiểm .${tok.value}`);
       }
-      if (owner?.type === 'id' && owner.value === 'document' && FORBIDDEN_DOCUMENT_PROPS.has(tok.value)) {
+      if (owner?.type === 'id' && owner.value === 'document' && (FORBIDDEN_DOCUMENT_PROPS.has(tok.value) || tok.value === 'open')) {
         violations.push(`Phát hiện document.${tok.value}`);
       }
       if (owner?.type === 'id' && ((owner.value === 'Reflect' && (tok.value === 'get' || tok.value === 'set' || tok.value === 'defineProperty' || tok.value === 'getOwnPropertyDescriptor')) || (owner.value === 'Object' && (tok.value === 'defineProperty' || tok.value === 'getOwnPropertyDescriptor'))) && next?.value === '(') {
@@ -155,7 +156,7 @@ export function scanJsSecurity(code, opts = {}) {
       if (worker && WORKER_DOM_NAMES.has(tok.value)) {
         violations.push(`Worker tham chiếu môi trường trang: ${tok.value}`);
       }
-      if (TIMER_FUNCS.has(tok.value) && next?.type === 'punct' && next.value === '?.' && tokens[i + 2]?.value === '(') {
+      if (TIMER_FUNCS.has(tok.value) && next?.type === 'punct' && (next.value === '?.' || next.value === ')') && tokens[i + 2]?.value === '(') {
         const a = foldStringExpr(tokens, i + 3, consts);
         if (a && (tokens[a.next]?.value === ',' || tokens[a.next]?.value === ')')) {
           violations.push(`Phát hiện ${tok.value} nhận chuỗi thực thi mã`);
