@@ -51,7 +51,7 @@ export function scanJsSecurity(code, opts = {}) {
 
   /** @param {string} name @param {string} ctx */
   const checkFoldedKey = (name, ctx) => {
-    if (FORBIDDEN_JS_PROPS.has(name) || FORBIDDEN_JS_IDENTIFIERS.has(name) || FORBIDDEN_GLOBAL_FUNCS.has(name) || FORBIDDEN_DOCUMENT_PROPS.has(name)) {
+    if (name === 'constructor' || FORBIDDEN_JS_PROPS.has(name) || FORBIDDEN_JS_IDENTIFIERS.has(name) || FORBIDDEN_GLOBAL_FUNCS.has(name) || FORBIDDEN_DOCUMENT_PROPS.has(name)) {
       violations.push(`Phát hiện sink bị cấm qua ${ctx}: "${name}"`);
     }
     if (worker && WORKER_DOM_NAMES.has(name)) {
@@ -81,7 +81,7 @@ export function scanJsSecurity(code, opts = {}) {
       }
     }
 
-    if (tok.type === 'str' || tok.type === 'tpl_only' || tok.type === 'tpl_head' || (tok.type === 'id' && consts.has(tok.value) && next?.value === '+')) {
+    if (tok.type === 'str' || tok.type === 'tpl_only' || tok.type === 'tpl_head' || (tok.type === 'id' && consts.has(tok.value))) {
       const folded = foldStringExpr(tokens, i, consts);
       const val = folded ? folded.value : tok.value;
       if (tok.type === 'str' && next?.type === 'punct' && next.value === ':' && prev?.type === 'punct' && (prev.value === '{' || prev.value === ',')) checkFoldedKey(tok.value, 'khóa chuỗi đối tượng');
@@ -100,7 +100,7 @@ export function scanJsSecurity(code, opts = {}) {
 
     if (tok.type === 'id' && prev?.type === 'punct' && (prev.value === '.' || prev.value === '?.')) {
       const owner = tokens[i - 2];
-      if (FORBIDDEN_JS_PROPS.has(tok.value) || FORBIDDEN_GLOBAL_FUNCS.has(tok.value) || FORBIDDEN_JS_IDENTIFIERS.has(tok.value)) {
+      if (tok.value === 'constructor' || FORBIDDEN_JS_PROPS.has(tok.value) || FORBIDDEN_GLOBAL_FUNCS.has(tok.value) || FORBIDDEN_JS_IDENTIFIERS.has(tok.value)) {
         violations.push(`Phát hiện thuộc tính nguy hiểm .${tok.value}`);
       }
       if (owner?.type === 'id' && owner.value === 'document' && FORBIDDEN_DOCUMENT_PROPS.has(tok.value)) {
@@ -125,7 +125,7 @@ export function scanJsSecurity(code, opts = {}) {
     }
 
     if (tok.type === 'punct' && tok.value === '[') {
-      const isMemberAccess = prev && (prev.type === 'id' || (prev.type === 'punct' && (prev.value === ')' || prev.value === ']' || prev.value === '?.' || prev.value === '{' || prev.value === ',')));
+      const isMemberAccess = prev && (prev.type === 'id' || prev.type === 'str' || prev.type === 'tpl_only' || prev.type === 'tpl_tail' || prev.type === 'num' || (prev.type === 'punct' && (prev.value === ')' || prev.value === ']' || prev.value === '?.' || prev.value === '{' || prev.value === ',')));
       if (isMemberAccess) {
         const folded = foldStringExpr(tokens, i + 1, consts);
         if (folded && tokens[folded.next]?.type === 'punct' && tokens[folded.next]?.value === ']') {
