@@ -10,6 +10,8 @@ import { evaluateCursorEvent } from '../tools/hooks/cursor-adapter.mjs';
 import { checkEditedFile } from '../tools/hooks/file-check.mjs';
 import { runPreCommit } from '../tools/hooks/git-pre-commit.mjs';
 import { evaluatePostEdit } from '../tools/hooks/post-edit.mjs';
+import { evaluatePreCompact } from '../tools/hooks/pre-compact.mjs';
+import { TASK_SPEC_REL } from '../tools/hooks/task-spec.mjs';
 
 test('checkEditedFile() mặc định autofix:false giữ nguyên tệp trên đĩa, còn autofix:true tự format + fix .py tại chỗ', async () => {
   const tmp = mkdtempSync(path.join(os.tmpdir(), 'minhno1-autofix-'));
@@ -49,6 +51,29 @@ test('checkEditedFile() mặc định autofix:false giữ nguyên tệp trên đ
     writeFileSync(pyAbs, messy);
     evaluateCursorEvent('afterFileEdit', { file_path: pyAbs }, { rootDir: tmp });
     assert.ok(readFileSync(pyAbs, 'utf8').includes('def add(a: int, b: int) -> int:'), 'cursor afterFileEdit phải bật autofix');
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('pre-compact.mjs hỗ trợ SessionStart(compact) và tự tái bơm tóm tắt .cache/agent/task-spec.json', () => {
+  const tmp = mkdtempSync(path.join(os.tmpdir(), 'minhno1-compact-'));
+  try {
+    mkdirSync(path.join(tmp, '.cache', 'agent'), { recursive: true });
+    writeFileSync(
+      path.join(tmp, TASK_SPEC_REL),
+      JSON.stringify({
+        task_id: 'fix-store-race',
+        scope_files: ['web/js/service/store.js', 'tests/asks.test.js'],
+        accept_cmd: 'node tools/affected.mjs --agent',
+        lock_existing_tests: true,
+      }),
+    );
+    const out = evaluatePreCompact({ rootDir: tmp, eventName: 'SessionStart' });
+    assert.equal(out.hookSpecificOutput.hookEventName, 'SessionStart');
+    assert.ok(out.hookSpecificOutput.additionalContext.includes('fix-store-race'));
+    assert.ok(out.hookSpecificOutput.additionalContext.includes('web/js/service/store.js'));
+    assert.ok(out.hookSpecificOutput.additionalContext.includes('node tools/affected.mjs --agent'));
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }

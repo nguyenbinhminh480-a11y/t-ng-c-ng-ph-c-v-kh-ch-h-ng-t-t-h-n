@@ -15,7 +15,7 @@ Con số không nhúc nhích thì thay đổi đó vô ích, dù nghe hợp lý 
 | Khả năng báo trước giá | `node tests/bench/forecast.mjs 6000` (5 phút) | 51% | Khoảng 1,5 điểm |
 | Số lời gọi sàn trong một ngày, một lượt tìm mỗi nến 5 phút | `node --test --test-name-pattern="hỏi sàn không quá mốc" tests/asks.test.js` (6 giây) | 3.453, trần trong `tests/moc.json` | Không: sàn giả, giờ giả |
 | Dung lượng trang | `npm test` | Trần trong `tests/moc.json` | Không |
-| Dung lượng kho nến | `npm test` | 21,9 bit mỗi nến, trần trong `tests/moc.json` | Không: cùng nến thì cùng số byte |
+| Dung lượng kho nến | `npm test` | 16,0 bit mỗi nến, trần trong `tests/moc.json` | Không: cùng nến thì cùng số byte |
 
 1. **Đo trước khi sửa.** Commit hoặc cất mọi việc khác, để bản đã commit là bản gốc đem so.
 2. **Xem tận mắt ba ca hỏng.** Với ảnh: `node tests/bench/run.mjs moc` in tên những ảnh chưa đúng, `node tests/bench/run.mjs moc 2-56` in chi tiết một ảnh, còn chính ảnh đó nằm ở `tests/bench/anh/2-56.webp`.
@@ -27,5 +27,5 @@ Con số không nhúc nhích thì thay đổi đó vô ích, dù nghe hợp lý 
    - Tốc độ: `git worktree add --detach ../minhno1-goc HEAD && WEB=../minhno1-goc/web node tests/bench/speed.cjs; git worktree remove ../minhno1-goc`
 6. **Bỏ thử từng phần của thay đổi.** Bỏ phần nào mà số không đổi thì xoá hẳn phần đó.
 7. **Tốt lên:** ghi mốc mới vào `tests/moc.json` và `README.md`, chạy `npm run check`, commit kèm số trước và sau.
-   **Không tốt lên:** bỏ thay đổi, thêm một dòng kèm số đo vào mục "Đã thử, không ăn thua" của `docs/bai-hoc.md`.
+   **Không tốt lên:** bỏ thay đổi, thêm một dòng kèm số đo vào mục "Đã thử, không ăn thua" của chuyên đề tương ứng trong `docs/bai-hoc/INDEX.md`.
 8. **Hai lần liền không tốt lên:** giả thuyết sai ở tầng khác. Quay lại bước 2 với những ca khác. Lần thứ ba vẫn vậy thì dừng, báo người dùng con số đang có và điều đã học được.

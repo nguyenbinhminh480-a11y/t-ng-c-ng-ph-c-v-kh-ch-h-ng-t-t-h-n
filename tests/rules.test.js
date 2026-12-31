@@ -361,7 +361,13 @@ test('hướng dẫn cho AI ngắn gọn (AGENTS.md phân cấp, đồng bộ 4 
   assert.match(syncOut, /đồng bộ/i, 'tools/sync-agents.mjs --check phải xác nhận đồng bộ 100%');
   const skills = files('.claude/skills').filter(f => f.endsWith('/SKILL.md'));
   assert.ok(skills.length);
-  for (const f of skills) { const [, name, about] = text(f).match(/^---\nname: ([a-z0-9-]+)\ndescription: (.+)\n---\n/) ?? assert.fail(`${f}: thiếu name hoặc description`); assert.equal(name, f.split('/').at(-2)); assert.ok(about.length <= 1024); }
+  for (const f of skills) {
+    const raw = text(f);
+    const [, name, about] = raw.match(/^---\nname: ([a-z0-9-]+)\ndescription: (.+)\n---\n/) ?? assert.fail(`${f}: thiếu name hoặc description`);
+    assert.equal(name, f.split('/').at(-2));
+    assert.ok(about.length <= 1024);
+    assert.ok(Buffer.byteLength(raw, 'utf8') <= 5000, `${f} nặng ${Buffer.byteLength(raw, 'utf8')} byte, phải <= 5.000 byte`);
+  }
 
   // Danh sách trắng thư mục gốc: chặn public/, .ruff_cache/ và mọi tệp/thư mục lạc ngoài quy ước kho.
   const ALLOWED_ROOT = new Set([
@@ -380,7 +386,7 @@ test('chống đầu độc tệp hướng dẫn/cấu hình cho cả 4 AI Agent
     'AGENTS.md', 'CLAUDE.md', 'GEMINI.md', 'README.md',
     'web/js/core/AGENTS.md', 'web/js/io/AGENTS.md', 'web/js/service/AGENTS.md', 'web/js/ui/AGENTS.md',
     'tools/AGENTS.md', 'tests/AGENTS.md',
-    ...['.claude', '.cursor', '.codex', '.agent', 'docs/bai-hoc']
+    ...['.claude', '.cursor', '.codex', '.agent', '.agents', 'docs/bai-hoc']
       .filter(d => existsSync(at(d)))
       .flatMap(d => files(d)),
   ].filter(f => existsSync(at(f)));

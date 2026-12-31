@@ -293,29 +293,29 @@ git commit -m "Thêm ngắt mạch Ping-Pong cơ học 3 pha và nâng bộ Chim
 - Produces (`tools/hooks/pre-compact.mjs`):
   - `evaluatePreCompact(opts?: { rootDir?: string, eventName?: 'PreCompact' | 'SessionStart' }): { hookSpecificOutput: { hookEventName: string, additionalContext: string } }`
 
-- [ ] **Step 1: Viết bài test thất bại trong `tests/rules.test.js` và `tests/hooks.test.js`**
+- [x] **Step 1: Viết bài test thất bại trong `tests/rules.test.js` và `tests/hooks.test.js`**
 
 1. Trong `tests/rules.test.js:364`: thêm assertion `Buffer.byteLength(text(f), 'utf8') <= 5000` cho mọi `.claude/skills/*/SKILL.md` và thêm `'.agents'` vào danh sách quét của `scanAiTextSafety()` (`tests/rules.test.js:383`).
 2. Trong `tests/hooks.test.js`: thêm test cho `evaluatePreCompact({ rootDir: tmp, eventName: 'SessionStart' })` xác nhận khi có `.cache/agent/task-spec.json` trong `tmp`, `additionalContext` chứa đúng `task_id`, `scope_files` và `accept_cmd`, còn khi không có `task-spec.json` vẫn trả đủ 6 luật bất biến.
 
-- [ ] **Step 2: Chạy test xác nhận thất bại**
+- [x] **Step 2: Chạy test xác nhận thất bại**
 
 Run: `node --test --test-name-pattern="hướng dẫn cho AI|chống đầu độc" tests/rules.test.js && node --test tests/hooks.test.js`
 Expected: FAIL vì `.claude/skills/bao-tri-rust-2024/SKILL.md` hiện nặng 11.121 byte (`> 5000`) và `evaluatePreCompact` chưa hỗ trợ `SessionStart` + `task-spec.json`.
 
-- [ ] **Step 3: Ép gọn 2 Skill, cập nhật `pre-compact.mjs` và `.claude/settings.json`**
+- [x] **Step 3: Ép gọn 2 Skill, cập nhật `pre-compact.mjs` và `.claude/settings.json`**
 
 1. Rút gọn `.claude/skills/bao-tri-rust-2024/SKILL.md` xuống `<= 4.800 byte` (giữ trọn bất biến Fail-Closed, form 1-shot 4 dòng, 5 lệnh `just`/`rust_agent_gate.py`, điều kiện dừng `HALT`/báo cáo Pha 5; loại phần diễn giải trùng lặp giữa mục 2 và mục 3).
 2. Sửa `.claude/skills/cai-thien-so-do/SKILL.md` dòng 18 (`16,0 bit mỗi nến`) và dòng 30 (`docs/bai-hoc/INDEX.md`).
 3. Cập nhật `tools/hooks/pre-compact.mjs` đọc `loadTaskSpec(rootDir)` để nối thêm khối `TÁC VỤ ĐANG MỞ` ngắn gọn (`<= 6` dòng) khi có `task-spec.json`, hỗ trợ cờ CLI `--session-start` xuất `hookEventName: 'SessionStart'`.
 4. Cập nhật `.claude/settings.json`: thêm `Read(./web/data/**)`, `Read(./web/vendor/**)`, `Read(./tests/bench/anh/**)`, `Read(./tests/bench/khac/**)`, `Read(./tools/kernel/rust/target/**)` vào `permissions.deny`; đăng ký hook `SessionStart` với `matcher: "compact"` gọi `node tools/hooks/pre-compact.mjs --session-start`.
 
-- [ ] **Step 4: Chạy kiểm định xác nhận xanh**
+- [x] **Step 4: Chạy kiểm định xác nhận xanh**
 
 Run: `wc -c .claude/skills/*/SKILL.md && node --test --test-name-pattern="hướng dẫn cho AI|chống đầu độc" tests/rules.test.js && node --test tests/hooks.test.js && npm run fast`
 Expected: Mọi `SKILL.md <= 5.000 byte`, toàn bộ test đạt 100%, 0 lỗi `npm run fast`.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add .claude/skills/bao-tri-rust-2024/SKILL.md .claude/skills/cai-thien-so-do/SKILL.md .claude/settings.json tools/hooks/pre-compact.mjs tests/rules.test.js tests/hooks.test.js
