@@ -1,5 +1,6 @@
 // Adapter Cursor hooks gọi 3 lõi dùng chung (bash-guard.mjs, gates.mjs, file-check.mjs, stop-gate.mjs).
 // Hỗ trợ 3 sự kiện: beforeShellExecution, afterFileEdit, stop.
+import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { checkBashCommand } from './bash-guard.mjs';
@@ -45,7 +46,8 @@ export function evaluateCursorEvent(event, input, opts = {}) {
     const content = typeof input['content'] === 'string'
       ? input['content']
       : (existsSync(abs) ? readFileSync(abs, 'utf8') : '');
-    const gate = checkFileEdit({ filePath: rel, content, rootDir, stagedFiles: rel.startsWith('web/') || rel.startsWith('tools/') || INVARIANT_GUARD_FILES.has(rel) ? dirtyFiles(rootDir) : [] });
+    const diskContent = typeof input['content'] !== 'string' && existsSync(path.join(rootDir, '.git')) ? (() => { try { return execFileSync('git', ['show', `HEAD:${rel}`], { cwd: rootDir, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] }); } catch { return null; } })() : undefined;
+    const gate = checkFileEdit({ filePath: rel, content, rootDir, ...(diskContent !== undefined ? { diskContent } : {}), stagedFiles: rel.startsWith('web/') || rel.startsWith('tools/') || INVARIANT_GUARD_FILES.has(rel) ? dirtyFiles(rootDir) : [] });
     if (!gate.ok) appendTelemetryEvent({ kind: 'hook_block', harness: 'cursor', rel, gates: extractGateIds(gate.violations) }, rootDir);
     const lint = existsSync(abs) ? checkEditedFile(rel, { rootDir, autofix: true }) : { ok: true, errors: [], notes: [], fixed: [] };
     const allErrors = [...gate.violations, ...lint.errors];

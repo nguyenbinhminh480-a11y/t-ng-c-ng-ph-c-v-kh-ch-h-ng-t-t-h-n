@@ -46,6 +46,7 @@ export const ROOT_ALLOWLIST = new Set([
 
 const GENERATED_FILES = new Set(['CLAUDE.md', 'GEMINI.md', '.agent/workflows/kiem-dinh.md']);
 const AI_TEXT_FILE_RE = /^(?:(?:AGENTS|CLAUDE|GEMINI|README|ARCHITECTURE)\.md|(?:web\/js\/(?:core|io|service|ui)|tools|tests)\/AGENTS\.md|(?:\.claude|\.cursor|\.codex|\.agent|\.agents|docs\/bai-hoc)\/.+)$/;
+const CONTROL_PLANE_RE = /^(?:\.claude\/settings(?:\.local)?\.json|\.cursor\/hooks\.json|\.agents\/hooks\.json|\.codex\/config\.toml|\.githooks\/|tools\/hooks\/)/;
 
 // Ghép động mẫu từ khoá cấm để bản thân tệp canh không chứa chuỗi đường tắt nguyên văn.
 const BYPASS_ALL_RE = new RegExp(
@@ -325,6 +326,7 @@ export function checkFileEdit(opts) {
 
   // Cổng 4: chặn sửa đồng thời mã sản xuất và tệp canh bất biến nếu chưa xác nhận
   const allowCoedit = opts.allowInvariantCoedit ?? process.env['ALLOW_INVARIANT_COEDIT'] === '1';
+  if (!allowCoedit && CONTROL_PLANE_RE.test(rel)) violations.push(`Cổng 4 (${rel}): cấm AI tự sửa hạ tầng móc kiểm soát/sandbox khi chưa đặt ALLOW_INVARIANT_COEDIT=1.`);
   if (!allowCoedit && opts.stagedFiles && opts.stagedFiles.length > 0) {
     const allTouched = new Set([...opts.stagedFiles.map(f => toRelPath(f, rootDir)), rel]);
     let hasProd = false;
