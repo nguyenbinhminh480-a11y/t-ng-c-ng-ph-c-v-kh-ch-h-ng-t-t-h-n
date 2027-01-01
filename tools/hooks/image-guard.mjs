@@ -236,7 +236,7 @@ export function checkBashImageLeak(command, opts = {}) {
     // 4. Chặn lệnh sinh/chụp ảnh trực tiếp (playwright screenshot, ffmpeg, convert, magick, node -e, python -c, curl, wget)
     const isImageGenerator = /^(?:playwright|chromium|chrome|ffmpeg|convert|magick|import|scrot|curl|wget)$/.test(bin)
       || (bin === 'npx' && argv.some(a => /playwright|screenshot/i.test(a)))
-      || (/^(?:node|python3?|bun|deno|ruby|perl)$/.test(bin) && argv.some(a => /^(?:-[epc]|eval|--(?:eval|print)(?:=|$))/.test(a)));
+      || (/^(?:node|python3?|bun|deno|ruby|perl)$/.test(bin) && argv.some(a => /^(?:-[a-zA-Z]*[epc]|eval|--(?:eval|print)(?:=|$))/.test(a)));
     if (isImageGenerator) {
       for (const tok of argv.slice(1)) {
         // Quét cả token trực tiếp lẫn chuỗi trích dẫn bên trong node -e / python3 -c

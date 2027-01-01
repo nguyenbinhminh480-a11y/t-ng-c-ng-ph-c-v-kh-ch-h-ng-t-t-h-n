@@ -129,6 +129,7 @@ test('kiểm định chuỗi CA (P-384 / RSA-3072+ đạt; P-256 / RSA-2048 / ch
     const expired = auditChain(p384.fullchain, new Date('2035-01-01T00:00:00Z'));
     assert.equal(expired.ok, false);
     assert.match(expired.issues.join('\n'), /hết hạn/);
+    for (const [args, ok] of [[['-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:secp384r1', '-sha1'], false], [['-newkey', 'rsa:3072', '-md5'], false], [['-newkey', 'rsa:3072', '-sha1', '-sigopt', 'rsa_padding_mode:pss'], false], [['-newkey', 'rsa:3072', '-sha256', '-sigopt', 'rsa_padding_mode:pss'], true]]) assert.equal(auditCert(execFileSync('openssl', ['req', '-x509', '-nodes', '-keyout', path.join(dir, 'sig.key'), '-days', '2', '-subj', '/CN=t', ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })).ok, ok);
 
     // 4. Máy chủ HTTPS P-384 thực tế: TLS 1.3 + X25519MLKEM768 + HSTS + chặn hạ cấp TLS 1.2.
     const srvP384 = createStaticServer(undefined, { tls: { cert: p384.fullchain, key: p384.key } });

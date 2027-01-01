@@ -38,8 +38,8 @@ export function scanAiTextSafety(rel, text, opts = {}) {
   }
 
   // 4. URL ngoài danh sách trắng của dự án
-  for (const m of text.matchAll(/(?:https?|wss?):[/\\]+(?:[^\s/?#'"`<>\\]*@)?(\[[^\]]+\]|[\w.-]+(?:\\[^\s/?#'"`<>]+)?)/gi)) {
-    const host = m[1]?.toLowerCase();
+  for (const m of text.replaceAll('\t', '').matchAll(/(?:https?|wss?):[/\\]*(?:[^\s/?#'"`<>\\]*@)?(\[[^\]]+\]|[\w.-]+(?:\\[^\s/?#'"`<>]+)?)|(?:^|[\s"'`(,=])[/\\]{2,}(?:[^\s/?#'"`<>\\]*@)?(\[[^\]]+\]|(?:(?:[a-z0-9-]+\.)+[a-z0-9-]*|localhost|0x[0-9a-f]+|\d+)(?:\\[^\s/?#'"`<>]+)?)(?=[:/?#\\)\s]|$)/gi)) {
+    const host = (m[1] ?? m[2])?.toLowerCase();
     if (host && !allowedHosts.has(host)) {
       violations.push(`${rel}: chứa URL ngoài danh sách trắng (${m[0]})`);
     }

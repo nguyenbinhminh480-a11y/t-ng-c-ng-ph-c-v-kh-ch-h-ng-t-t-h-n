@@ -4,7 +4,7 @@
 //     node tools/kernel/rust-build.mjs --bench    đo đối chứng xen kẽ C scan.c vs Rust Edition 2024 WASM trên kho nến thật
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { resolveScratchRoot } from './build.mjs';
 
@@ -82,15 +82,15 @@ export function auditRustKernelSource(src, label = 'rust') {
 /** Kiểm định manifest `Cargo.toml` của nhân Rust (Edition 2024+, 0 crate ngoài, cấu hình release gọn).
  * @param {string} tomlSrc */
 export function auditRustManifest(tomlSrc) {
-  if (!/^\s*edition\s*=\s*"2024"\s*$/m.test(tomlSrc)) {
-    throw new Error('Cargo.toml phải khoá edition = "2024".');
-  }
-  if (/^\s*(?:\[\s*(?:[^\]\n]*\.)?\s*(?:(?:(?:dev|build)-)?dependencies|patch|replace|workspace)(?:\s*\.[^\]]+)?\s*\]|(?:[^#=\n]*\.)?\s*(?:(?:(?:dev|build)-)?dependencies|patch|replace)\s*[.=]|build\s*=(?!\s*false\b)|proc-macro\s*=\s*true\b)/m.test(tomlSrc)) {
-    throw new Error('Cargo.toml của nhân WASM không được thêm crate phụ thuộc ngoài khi chưa phê duyệt.');
-  }
-  if (!/^\s*lto\s*=\s*true\s*$/m.test(tomlSrc) || !/^\s*panic\s*=\s*"abort"\s*$/m.test(tomlSrc)) {
-    throw new Error('Cargo.toml phải bật lto = true và panic = "abort" cho [profile.release].');
-  }
+  const secs = new Map(['package', 'lib', 'profile.release'].map(s => [s, /** @type {Map<string, string>} */ (new Map())]));
+  tomlSrc.split(/\r?\n/).map(l => l.replace(/^\s*#.*$/, '').trim()).filter(Boolean).reduce((sec, line) => {
+    const hdr = /^\[\s*([A-Za-z0-9_.-]+)\s*\](?:\s*#.*)?$/.exec(line), kv = /^([A-Za-z0-9_-]+)\s*=\s*([^\n{}#]+?)\s*(?:#.*)?$/.exec(line);
+    if (hdr) { const next = secs.get(hdr[1] ?? ''); if (!next) throw new Error(`Cargo.toml của nhân WASM không được thêm crate phụ thuộc ngoài hay mục [${hdr[1]}].`); return next; }
+    if (!kv || !sec || /"""|'''|\\/.test(line) || sec.has(kv[1] ?? '') || /^(?:(?:(?:dev|build)[-_])?dependencies|patch|replace|workspace|proc[-_]macro|path)$/.test(kv[1] ?? '')) throw new Error(`Cargo.toml của nhân WASM không được thêm crate phụ thuộc ngoài: ${line}`);
+    return sec.set(kv[1] ?? '', kv[2] ?? '');
+  }, secs.get(''));
+  if (secs.get('package')?.get('edition') !== '"2024"') throw new Error('Cargo.toml phải khoá edition = "2024".');
+  if (secs.get('package')?.get('build') !== 'false' || secs.get('profile.release')?.get('lto') !== 'true' || secs.get('profile.release')?.get('panic') !== '"abort"') throw new Error('Cargo.toml phải khoá build = false, lto = true và panic = "abort".');
 }
 
 /** Kiểm tra nhị phân `.wasm` bảo đảm 0 opcode Relaxed SIMD (`0xfd 0x100..=0x113`) và 0 chuỗi hoảng loạn Rust.
@@ -161,6 +161,7 @@ function collectRustFiles(dir, prefix = '') {
  * @returns {{ files: number }} */
 export function auditRustCrate() {
   auditRustManifest(readFileSync(RUST_MANIFEST, 'utf8'));
+  if (existsSync(path.join(RUST_DIR, 'build.rs'))) throw new Error('Cấm đặt build.rs trong crate nhân Rust WASM.');
   const rsFiles = collectRustFiles(RUST_SRC_DIR);
   if (!rsFiles.includes('lib.rs') || !rsFiles.includes('types.rs')) {
     throw new Error('Crate Rust thiếu src/lib.rs hoặc src/types.rs.');

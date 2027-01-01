@@ -29,7 +29,7 @@ export function stripHtmlComments(html) {
  *   hasJavascriptUrl: boolean,
  * }} */
 export function parseHtmlAssets(html) {
-  const clean = stripHtmlComments(html);
+  const clean = html;
   /** @type {string[]} */
   const refs = [];
   /** @type {string[]} */
@@ -44,7 +44,8 @@ export function parseHtmlAssets(html) {
   while (i < clean.length) {
     const open = clean.indexOf('<', i);
     if (open === -1) break;
-    const tagMatch = clean.slice(open + 1).match(/^([A-Za-z][A-Za-z0-9:-]*)/);
+    if (clean.startsWith('<!--', open)) { const cm = /^<!--(?:>|->|[\s\S]*?--!?>)/.exec(clean.slice(open)); i = cm ? open + cm[0].length : clean.length; continue; }
+    const tagMatch = clean.slice(open + 1).match(/^(\/?[A-Za-z][A-Za-z0-9:-]*)/);
     if (!tagMatch) { i = open + 1; continue; }
     const tagName = (tagMatch[1] ?? '').toLowerCase();
     let p = open + 1 + tagName.length;
@@ -82,6 +83,7 @@ export function parseHtmlAssets(html) {
       }
       attrs.push({ name: attrName, value });
     }
+    if (tagName.startsWith('/')) { i = p; continue; }
 
     for (const { name, value } of attrs) {
       if (name === 'src' && value.trim() && !/^\s*(?:data:|#|javascript:)/i.test(value.replaceAll(/[\t\n\r]+/g, ''))) hasSrc = true;
@@ -108,6 +110,7 @@ export function parseHtmlAssets(html) {
     }
     if (tagName === 'script' && !hasSrc) inlineScript = true;
     if (/^(?:style|base|iframe|fencedframe|frame|frameset|object|embed|applet|foreignobject)$/.test(tagName) && !inlineHandler) inlineHandler = tagName;
+    if (/^(?:title|textarea|script|xmp|noembed|noframes)$/.test(tagName)) { const end = clean.slice(p).search(new RegExp(`</${tagName}[\\s/>]`, 'i')); p = end === -1 ? clean.length : p + end; }
     i = p;
   }
 
@@ -163,13 +166,14 @@ export function parseCssAssets(css) {
   if (/\bexpression\s*\(/i.test(clean)) violations.push('CSS chứa expression(...) bị cấm');
   if (/javascript:/i.test(clean.replaceAll(/[\t\n\r]+/g, ''))) violations.push('CSS chứa javascript: bị cấm');
   if (/@import(?:\s|['"(]|url\s*\()/i.test(clean)) violations.push('CSS chứa @import bị cấm');
-  if (/\b(?:-webkit-)?image-set\s*\([^)]*['"]/i.test(clean.replaceAll(/\b(?:url|type)\s*\([^)]*\)/gi, ''))) violations.push('CSS chứa image-set chuỗi URL bị cấm');
+  if (/\b(?:-webkit-)?image-set\s*\([^)]*['"]/i.test(clean.replaceAll(/"(?:\\.|[^"\\\n\r\f])*"|'(?:\\.|[^'\\\n\r\f])*'|\b(?:url|type)\s*\((?:[^()"']|"(?:\\.|[^"\\\n\r\f])*"|'(?:\\.|[^'\\\n\r\f])*')*\)/gi, m => (m[0] === '"' || m[0] === "'" ? m : '')))) violations.push('CSS chứa image-set chuỗi URL bị cấm');
 
   let idx = 0;
   while (idx < clean.length) {
-    const m = clean.slice(idx).match(/\burl\s*\(/i);
+    const m = clean.slice(idx).match(/"(?:\\.|[^"\\\n\r\f])*"|'(?:\\.|[^'\\\n\r\f])*'|\burl\s*\(/i);
     if (!m || m.index === undefined) break;
     let p = idx + m.index + m[0].length;
+    if (m[0][0] === '"' || m[0][0] === "'") { idx = p; continue; }
     while (p < clean.length && /\s/.test(clean[p] ?? '')) p++;
     let val;
     const q = clean[p];

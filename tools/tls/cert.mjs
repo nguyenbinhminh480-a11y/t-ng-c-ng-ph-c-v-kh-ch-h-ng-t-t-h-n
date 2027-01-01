@@ -23,6 +23,13 @@ const EC_LABELS = {
   secp384r1: 'ECDSA P-384',
   secp521r1: 'ECDSA P-521',
 };
+const WEAK_SIG_OIDS = new Map([['2a864886f70d010102', 'MD2-RSA'], ['2a864886f70d010104', 'MD5-RSA'], ['2a864886f70d010105', 'SHA-1-RSA'], ['2b0e03021d', 'SHA-1-RSA'], ['2a8648ce380403', 'SHA-1-DSA'], ['2a8648ce3d0401', 'SHA-1-ECDSA']]);
+/** @param {Buffer} b @param {number} o @param {number[]} tags */
+const derIn = (b, o, ...tags) => tags.reduce((/** @type {{ s: number, e: number } | null} */ c, tag) => {
+  const lb = c ? (b[c.s + 1] ?? 0) : 0, n = lb < 0x80 ? 0 : lb & 0x7f, ns = (c?.s ?? 0) + 2 + n;
+  if (!c || ns > c.e || b[c.s] !== tag || (lb >= 0x80 && (!n || n > 4))) return null;
+  const ne = ns + (lb < 0x80 ? lb : b.readUIntBE(c.s + 2, n)); return ne <= c.e ? { s: ns, e: ne } : null;
+}, { s: o, e: b.length });
 
 /** @typedef {{ ok: boolean, subject: string, issuer: string, validFrom: string, validTo: string, daysLeft: number | null, keyType: string, keyDetail: string, isSelfSigned: boolean, issues: string[], warnings: string[] }} CertAudit */
 /** @typedef {{ ok: boolean, deadline: string, daysToDeadline: number, minDaysLeft: number | null, certs: CertAudit[], issues: string[], warnings: string[] }} ChainAudit */
@@ -132,6 +139,8 @@ export function auditCert(certInput, now = new Date(), { warnDays = WARN_EXPIRY_
   } else {
     issues.push(`Thuật toán khóa công khai không được chấp nhận: ${keyType}.`);
   }
+  const tbs = derIn(cert.raw, 0, 0x30, 0x30), oid = tbs && derIn(cert.raw, tbs.e, 0x30, 0x06), sigHex = oid ? cert.raw.subarray(oid.s, oid.e).toString('hex') : '', pssHo = sigHex === '2a864886f70d01010a' && oid ? derIn(cert.raw, oid.e, 0x30, 0xa0, 0x30, 0x06) : null;
+  const weakSig = WEAK_SIG_OIDS.get(sigHex) ?? (sigHex === '2a864886f70d01010a' && (!pssHo || /^(?:2b0e03021a|2a864886f70d020[25])$/.test(cert.raw.subarray(pssHo.s, pssHo.e).toString('hex'))) ? 'RSASSA-PSS (SHA-1/MD5)' : ''); if (weakSig) issues.push(`Thuật toán chữ ký chứng chỉ ${weakSig} đã bị loại bỏ theo TLS 1.3 (cấm MD2/MD5/SHA-1).`);
 
   const validFrom = new Date(cert.validFrom);
   const validTo = new Date(cert.validTo);

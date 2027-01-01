@@ -92,12 +92,13 @@ export function scanJsSecurity(code, opts = {}) {
       const val = folded ? folded.value : tok.value;
       if (tok.type === 'str' && next?.type === 'punct' && next.value === ':' && prev?.type === 'punct' && (prev.value === '{' || prev.value === ',')) checkFoldedKey(tok.value, 'khóa chuỗi đối tượng');
       if ((folded && (folded.next > i + 1 || tok.type === 'id')) || (tok.type === 'str' && prev?.value === '[' && next?.value === ',')) checkFoldedKey(val, 'chuỗi ghép động');
-      if (/(?:(?:java|vb)script:|data:\s*(?:text\/(?:html|javascript|xml)|application\/(?:javascript|ecmascript|xhtml\+xml)|image\/svg\+xml))/i.test(val.replaceAll(/[\t\n\r]+/g, ''))) {
+      const urlVal = val.replaceAll(/[\t\n\r]+/g, '');
+      if (/(?:(?:java|vb)script:|data:\s*(?:text\/(?:html|javascript|xml)|application\/(?:javascript|ecmascript|xhtml\+xml)|image\/svg\+xml))/i.test(urlVal)) {
         violations.push('Phát hiện chuỗi javascript: bị cấm');
       }
       if (checkHosts) {
-        for (const m of val.matchAll(/(?:https?|wss?):[/\\]+(?:[^\s/?#'"`<>\\]*@)?(\[[^\]]+\]|[\w.-]+(?:\\[^\s/?#'"`<>]+)?)/gi)) {
-          const host = m[1]?.toLowerCase();
+        for (const m of urlVal.matchAll(/(?:https?|wss?):[/\\]*(?:[^\s/?#'"`<>\\]*@)?(\[[^\]]+\]|[\w.-]+(?:\\[^\s/?#'"`<>]+)?)|(?:^|[\s"'`(,=])[/\\]{2,}(?:[^\s/?#'"`<>\\]*@)?(\[[^\]]+\]|(?:(?:[a-z0-9-]+\.)+[a-z0-9-]*|localhost|0x[0-9a-f]+|\d+)(?:\\[^\s/?#'"`<>]+)?)(?=[:/?#\\]|$)/gi)) {
+          const host = (m[1] ?? m[2])?.toLowerCase();
           if (host && !allowedHosts.has(host)) {
             violations.push(`Phát hiện địa chỉ ngoài danh sách trắng: ${m[0]}`);
           }
@@ -113,10 +114,11 @@ export function scanJsSecurity(code, opts = {}) {
       if (owner?.type === 'id' && owner.value === 'document' && (FORBIDDEN_DOCUMENT_PROPS.has(tok.value) || tok.value === 'open')) {
         violations.push(`Phát hiện document.${tok.value}`);
       }
-      if (tok.value === 'setAttribute' && next?.value === '(') { const attr = foldStringExpr(tokens, i + 2, consts); if (attr && /^(?:on[a-z]+|srcdoc|innerhtml|outerhtml|style)$/i.test(attr.value)) violations.push(`Phát hiện setAttribute("${attr.value}") bị cấm`); }
-      if (owner?.type === 'id' && ((owner.value === 'Reflect' && (tok.value === 'get' || tok.value === 'set' || tok.value === 'defineProperty' || tok.value === 'getOwnPropertyDescriptor')) || (owner.value === 'Object' && (tok.value === 'defineProperty' || tok.value === 'getOwnPropertyDescriptor'))) && next?.value === '(') {
+      const argStart = next?.value === '(' ? i + 2 : next?.value === '?.' && tokens[i + 2]?.value === '(' ? i + 3 : 0;
+      if (tok.value === 'setAttribute' && argStart) { const attr = foldStringExpr(tokens, argStart, consts); if (attr && /^(?:on[a-z]+|srcdoc|innerhtml|outerhtml|style)$/i.test(attr.value)) violations.push(`Phát hiện setAttribute("${attr.value}") bị cấm`); }
+      if (owner?.type === 'id' && ((owner.value === 'Reflect' && (tok.value === 'get' || tok.value === 'set' || tok.value === 'defineProperty' || tok.value === 'getOwnPropertyDescriptor')) || (owner.value === 'Object' && (tok.value === 'defineProperty' || tok.value === 'getOwnPropertyDescriptor'))) && argStart) {
         let depth = 1;
-        let p = i + 2;
+        let p = argStart;
         while (p < tokens.length && depth > 0) {
           const pt = tokens[p];
           if (pt?.value === '(' || pt?.value === '[' || pt?.value === '{') depth++;
@@ -138,6 +140,8 @@ export function scanJsSecurity(code, opts = {}) {
         const folded = foldStringExpr(tokens, i + 1, consts);
         if (folded && tokens[folded.next]?.type === 'punct' && tokens[folded.next]?.value === ']') {
           checkFoldedKey(folded.value, 'truy cập thuộc tính động [...]');
+          const host = prev.value === '?.' ? tokens[i - 2] : prev;
+          if (folded.value === 'setAttribute' || (host?.type === 'id' && ((host.value === 'Reflect' && /^(?:get|set|defineProperty|getOwnPropertyDescriptor)$/.test(folded.value)) || (host.value === 'Object' && /^(?:defineProperty|getOwnPropertyDescriptor)$/.test(folded.value))))) violations.push(`Phát hiện truy cập động ["${folded.value}"] bị cấm`);
         }
       }
       continue;
