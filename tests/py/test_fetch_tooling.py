@@ -100,14 +100,15 @@ class ToolingSecurityHardening(unittest.TestCase):
             def __exit__(self, *args):
                 return False
 
-            def read(self):
+            def read(self, *_args):
                 return b"tampered-tarball"
 
         with (
-            mock.patch.object(vendor.urllib.request, "urlopen", return_value=_FakeResp()),
+            mock.patch.object(vendor.urllib.request, "build_opener", return_value=mock.Mock(open=mock.Mock(return_value=_FakeResp()))) as build_mock,
             self.assertRaisesRegex(ValueError, "khác với mã đã ghi"),
         ):
             vendor.package("pkg@1.0.0", "sha512-WRONG")
+        self.assertRaisesRegex(ValueError, "không hợp lệ", build_mock.call_args.args[0]().redirect_request, vendor.urllib.request.Request("https://registry.npmjs.org/a"), None, 302, "", {}, "http://169.254.169.254/meta")
 
     def test_bitstamp_minutes_validates_ohlc_and_atomic_npz(self):
         with tempfile.TemporaryDirectory() as d:
@@ -182,7 +183,7 @@ class ToolingSecurityHardening(unittest.TestCase):
             fetch._s3_page("<!doctype html><ListBucketResult/>")
 
     def test_vendor_package_rejects_traversal_and_bad_url(self):
-        with mock.patch.object(vendor.urllib.request, "urlopen") as open_mock:
+        with mock.patch.object(vendor.urllib.request, "build_opener") as open_mock:
             for bad in ("../evil@1.0.0", "pkg/../../evil@1.0.0", "pkg@1.0.0?x=1", "pkg@1.0.0#frag", "@1.0.0", "pkg@"):
                 with self.assertRaisesRegex(ValueError, "không hợp lệ"):
                     vendor.package(bad, "sha512-x")

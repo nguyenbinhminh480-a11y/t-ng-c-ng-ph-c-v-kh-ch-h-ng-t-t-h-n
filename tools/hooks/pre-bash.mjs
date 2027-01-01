@@ -3,15 +3,15 @@ import { readFileSync } from 'node:fs';
 import { checkBashCommand } from './bash-guard.mjs';
 import { appendTelemetryEvent, extractGateIds } from './telemetry.mjs';
 
-/** @param {Record<string, unknown>} input */
-export function evaluatePreBash(input) {
+/** @param {Record<string, unknown>} input @param {{ rootDir?: string, homeDir?: string, allowDependencyEdit?: boolean, allowTaskSpecEdit?: boolean }} [opts] */
+export function evaluatePreBash(input, opts = {}) {
   const toolInput = typeof input['tool_input'] === 'object' && input['tool_input'] !== null
     ? /** @type {Record<string, unknown>} */ (input['tool_input'])
     : {};
   const command = String(toolInput['command'] ?? '');
-  const res = checkBashCommand(command);
+  const res = checkBashCommand(command, opts);
   if (!res.ok) {
-    appendTelemetryEvent({ kind: 'hook_block', harness: 'claude', gates: extractGateIds(res.violations) });
+    appendTelemetryEvent({ kind: 'hook_block', harness: 'claude', gates: extractGateIds(res.violations) }, opts.rootDir);
     return {
       hookSpecificOutput: {
         hookEventName: 'PreToolUse',

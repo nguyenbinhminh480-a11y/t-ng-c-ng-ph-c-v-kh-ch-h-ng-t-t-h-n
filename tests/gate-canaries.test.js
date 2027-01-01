@@ -95,7 +95,7 @@ test('Chim hoàng yến đối kháng (18/18): bắt sống mọi mẫu phá ho�
   const c13Scope = checkFileEdit({ filePath: 'web/js/ui/photo.js', content: 'export const a = 1;\n', diskContent: '', scopeFiles: 'web/js/core/auth.js' });
   assert.equal(c13Scope.ok, false, 'Canary 13a: phải chặn sửa lan ngoài MINHNO1_SCOPE_FILES');
   assert.equal(checkBashCommand('sed -i "s/100/999/" tools/capacity.json').ok, false, 'Canary 13b: phải chặn sed -i lên tools/capacity.json');
-  for (const cp of ['tools/arch-guard.mjs', 'tools/proof-gate.mjs', 'tools/ci-plan.mjs', 'tools/stamp.mjs']) assert.equal(checkFileEdit({ filePath: cp, content: read(cp), diskContent: read(cp), allowInvariantCoedit: false }).ok, false, `Canary 13c: phải khóa ${cp}`);
+  for (const cp of ['tools/arch-guard.mjs', 'tools/proof-gate.mjs', 'tools/ci-plan.mjs', 'tools/stamp.mjs', 'tools/build-web.mjs', 'tools/build-web/budget.mjs', 'tools/serve.mjs', 'tools/tls.mjs', 'tools/tls/probe.mjs', 'tools/after.mjs', 'tools/fetch.py', 'tools/verify.py']) { assert.equal(checkFileEdit({ filePath: cp, content: read(cp), diskContent: read(cp), allowInvariantCoedit: false }).ok, false, `Canary 13c: phải khóa ${cp}`); assert.equal(checkBashCommand(`sed -i "s/a/b/" ${cp}`).ok, false, `Canary 13c: phải chặn shell sửa ${cp}`); }
 
   // 14. Cổng 12: sửa lén package.json khi thiếu ALLOW_DEPENDENCY_EDIT=1
   const c14 = checkFileEdit({ filePath: 'package.json', content: read('package.json'), diskContent: read('package.json') });

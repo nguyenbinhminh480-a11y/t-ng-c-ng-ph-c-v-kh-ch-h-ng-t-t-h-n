@@ -46,7 +46,7 @@ export const ROOT_ALLOWLIST = new Set([
 
 const GENERATED_FILES = new Set(['CLAUDE.md', 'GEMINI.md', '.agent/workflows/kiem-dinh.md']);
 const AI_TEXT_FILE_RE = /^(?:(?:AGENTS|CLAUDE|GEMINI|README|ARCHITECTURE)\.md|(?:web\/js\/(?:core|io|service|ui)|tools|tests)\/AGENTS\.md|(?:\.claude|\.cursor|\.codex|\.agent|\.agents|docs\/bai-hoc)\/.+)$/;
-const CONTROL_PLANE_RE = /^(?:\.claude\/settings(?:\.local)?\.json|\.cursor\/hooks\.json|\.agents\/hooks\.json|\.codex\/config\.toml|\.githooks\/|tools\/(?:hooks|sast)\/|tools\/(?:sast|arch-guard|proof-gate|ci-plan|stamp|check|typecheck|sync-agents|serve-http|assets)\.mjs$|tools\/kernel\/(?:(?:rust-)?build\.mjs|rust\/rust-toolchain\.toml)$|tools\/tls\/cert\.mjs$|tools\/build-web\/safety\.mjs$|\.oxlintrc\.json$|ruff\.toml$|tsconfig(?:\.[a-z]+)?\.json$|\.github\/workflows\/)/;
+const CONTROL_PLANE_RE = /^(?:\.claude\/settings(?:\.local)?\.json|\.cursor\/hooks\.json|\.agents\/hooks\.json|\.codex\/config\.toml|\.githooks\/|tools\/(?:hooks|sast)\/|tools\/(?:sast|arch-guard|proof-gate|ci-plan|stamp|check|typecheck|sync-agents|serve|serve-http|assets|build-web|tls|after)\.mjs$|tools\/(?:fetch|verify)\.py$|tools\/kernel\/(?:(?:rust-)?build\.mjs|rust\/rust-toolchain\.toml)$|tools\/tls\/(?:cert|probe)\.mjs$|tools\/build-web\/(?:safety|budget)\.mjs$|\.oxlintrc\.json$|ruff\.toml$|tsconfig(?:\.[a-z]+)?\.json$|\.github\/workflows\/)/;
 
 // Ghép động mẫu từ khoá cấm để bản thân tệp canh không chứa chuỗi đường tắt nguyên văn.
 const BYPASS_ALL_RE = new RegExp(

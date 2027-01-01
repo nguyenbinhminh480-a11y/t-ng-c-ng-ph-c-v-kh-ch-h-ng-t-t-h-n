@@ -63,3 +63,8 @@ test('kiểm trang sau khi đăng hỗ trợ bản đóng gói esbuild (dist/) �
     rmSync(tmp, { recursive: true, force: true });
   }
 });
+test('kiểm trang sau khi đăng từ chối 302 trước khi nối sang đích ngoài (chống SSRF & khớp sw.js)', async () => {
+  let hits = 0; const sink = await new site.Host('.').open(), hop = await new site.Host('.').open();
+  sink.srv.on('request', () => { hits++; }); hop.srv.removeAllListeners('request').on('request', (q, r) => { r.writeHead(302, { location: new URL(q.url, sink.url).href }).end(); });
+  try { await assert.rejects(version(hop.url)); assert.equal(hits, 0, 'không được gửi yêu cầu nào sang đích 302'); } finally { site.close(); }
+});

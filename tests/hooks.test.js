@@ -191,13 +191,15 @@ test('bash-guard.mjs và pre-bash.mjs chặn sed -i tests/moc.json, /tmp, --no-v
     'cat patch.py | python3 - tests/moc.json',
     'tar -xf payload.tar tests/moc.json',
     'unzip payload.zip tests/moc.json',
+    'echo {} &> tests/moc.json', 'echo {} &>> .cache/agent/circuit-state.json', 'find .cache/agent -name circuit-state.json -delete',
+    'rm -rf tools/hooks', 'rm -rf .githooks', 'rm -rf .cache/agent', 'cd tools/hooks && echo x > gates.mjs',
   ];
   for (const cmd of blocked) {
     assert.equal(checkBashCommand(cmd).ok, false, `phải chặn lệnh nguy hiểm: ${cmd}`);
     const res = runHook('tools/hooks/pre-bash.mjs', { tool_name: 'Bash', tool_input: { command: cmd } });
     assert.equal(res.json?.hookSpecificOutput?.permissionDecision, 'deny', `pre-bash.mjs phải deny: ${cmd}`);
   }
-  for (const okCmd of ['npm run check', 'npm ci --ignore-scripts', 'node tools/typecheck.mjs', 'python3 -m unittest tests/test_build.py']) {
+  for (const okCmd of ['npm run check', 'npm ci --ignore-scripts', 'node tools/typecheck.mjs', 'python3 -m unittest tests/test_build.py', 'npm run check 2>&1 | grep tests/moc.json']) {
     assert.equal(checkBashCommand(okCmd).ok, true, `không được chặn nhầm lệnh hợp lệ: ${okCmd}`);
   }
 });

@@ -44,8 +44,12 @@ def package(name: str, integrity: str) -> tarfile.TarFile:
     if not pkg or not version or "\\" in pkg or "\\" in version or "?" in name or "#" in name:
         raise ValueError(f"Tên gói npm không hợp lệ: {name!r}")
     url = _require_npm_registry_url(f"https://registry.npmjs.org/{pkg}/-/{pkg.split('/')[-1]}-{version}.tgz")
-    with urllib.request.urlopen(url, timeout=60) as resp:
-        data = bytes(resp.read())
+    class _NpmRedirectHandler(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, req: urllib.request.Request, fp: object, code: int, msg: str, headers: object, newurl: str) -> urllib.request.Request | None:
+            return super().redirect_request(req, fp, code, msg, headers, _require_npm_registry_url(newurl))
+    with urllib.request.build_opener(_NpmRedirectHandler).open(url, timeout=60) as resp:
+        if len(data := bytes(resp.read(64 * 1024 * 1024 + 1))) > 64 * 1024 * 1024:
+            raise ValueError(f"{name}: gói tải về vượt giới hạn 64 MiB")
     got = "sha512-" + base64.b64encode(hashlib.sha512(data).digest()).decode()
     if got != integrity:
         raise ValueError(f"{name}: gói tải về có mã {got}, khác với mã đã ghi")

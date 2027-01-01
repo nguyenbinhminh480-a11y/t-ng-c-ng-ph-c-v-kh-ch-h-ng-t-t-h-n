@@ -184,13 +184,16 @@ async function ensureCachedArchive(url, pack, cacheFile, localDir) {
     buf = Buffer.alloc(0);
     for (let attempt = 0; attempt < 4; attempt++) {
       try {
-        const res = await fetch(url, {
-          headers: { 'user-agent': 'minhno1-assets' },
-          redirect: 'follow',
-          signal: AbortSignal.timeout(120_000),
-        });
+        let cur = new URL(url), res;
+        for (let hop = 0; ; hop++) {
+          if (cur.protocol !== 'https:' || cur.username || cur.password || !/^(?:github\.com|(?:[\w-]+\.)?githubusercontent\.com)$/.test(cur.hostname)) throw new Error(`${pack.file}: chuyển hướng ngoài GitHub HTTPS (${cur.href})`);
+          res = await fetch(cur, { headers: { 'user-agent': 'minhno1-assets' }, redirect: 'manual', credentials: 'omit', signal: AbortSignal.timeout(120_000) });
+          const loc = res.status >= 300 && res.status < 400 ? res.headers.get('location') : null;
+          if (!loc || hop >= 5) break;
+          await res.body?.cancel();
+          cur = new URL(loc, cur);
+        }
         if (!res.ok) throw new Error(`HTTP ${res.status} khi tải ${pack.file}`);
-        const landed = res.url ? new URL(res.url) : null; if (landed && (landed.protocol !== 'https:' || !/^(?:github\.com|(?:[\w-]+\.)?githubusercontent\.com)$/.test(landed.hostname))) throw new Error(`${pack.file}: chuyển hướng ngoài GitHub HTTPS (${res.url})`);
         const cl = !res.headers.get('content-encoding') ? res.headers.get('content-length') : null; if (cl && Number(cl) !== pack.bytes) throw new Error(`${pack.file}: sai kích thước phản hồi (${cl} != ${pack.bytes})`);
         if (res.body) { /** @type {Uint8Array[]} */ const chunks = []; let got = 0; for await (const c of res.body) { if ((got += c.byteLength) > pack.bytes) throw new Error(`${pack.file}: phản hồi vượt quá ${pack.bytes} byte`); chunks.push(c); } buf = Buffer.concat(chunks, got); } else buf = Buffer.from(await res.arrayBuffer());
         lastErr = null;

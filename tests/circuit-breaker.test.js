@@ -12,6 +12,7 @@ import {
   resetCircuit,
 } from '../tools/hooks/circuit-breaker.mjs';
 import { evaluateCursorEvent } from '../tools/hooks/cursor-adapter.mjs';
+import { evaluatePreBash } from '../tools/hooks/pre-bash.mjs';
 import { evaluatePreEdit } from '../tools/hooks/pre-edit.mjs';
 import { evaluateStopGate } from '../tools/hooks/stop-gate.mjs';
 
@@ -77,6 +78,9 @@ test('Review Focus: khi mạch đã ngắt, PreToolUse khóa cứng còn Stop ch
       { rootDir: tmp },
     );
     assert.equal(agyDeny?.decision, 'deny');
+    assert.match(evaluatePreBash({ tool_input: { command: 'sed -i "s/1/2/" web/js/core/scope.js' } }, { rootDir: tmp })?.hookSpecificOutput.permissionDecisionReason ?? '', /NGẮT MẠCH/);
+    assert.match(evaluatePreBash({ tool_input: { command: 'echo x &> web/js/core/scope.js' } }, { rootDir: tmp })?.hookSpecificOutput.permissionDecisionReason ?? '', /NGẮT MẠCH/);
+    assert.equal(evaluateCursorEvent('beforeShellExecution', { command: 'node -e "1"' }, { rootDir: tmp }).permission, 'deny');
 
     // Stop (Claude Code + Antigravity + Cursor) chủ động nhường dù check đang đỏ
     const failChecks = [{ label: 'oxlint', run: () => 'vẫn còn lỗi' }];
