@@ -177,32 +177,36 @@ function tag({ w, h, d }, bg, past) {
  * Chart đi ngang cũng xếp thành hàng mỏng, nên phải đủ ba dấu hiệu: không hở quãng nào dài, các mẩu cùng một dáng, các nét cùng một màu.
  * @param {MaskState} m */
 export function dropPriceLine({ w, h, on, n, lab, ink, run }) {
-  const T = Math.max(4, Math.round(h / 250)), thin = new Uint32Array(h), form = new Uint16Array(w); // mẩu dọc cao tới T điểm là mỏng; thin: mỗi hàng có bao nhiêu điểm thuộc mẩu mỏng
+  const T = Math.max(4, Math.round(h / 250)), thin = new Uint32Array(h), form = new Uint16Array(w), span = T + 1, formCounts = new Uint32Array(span * span + 1); // mẩu dọc cao tới T điểm là mỏng; thin: mỗi hàng có bao nhiêu điểm thuộc mẩu mỏng
   // run: chiều cao của mẩu dọc chứa điểm này. Đi xuống để đếm, đi lên để chia đều con số cuối cùng cho cả mẩu.
   for (let j = 0; j < n; j++) { const i = /** @type {number} */ (on[j]); run[i] = i >= w && lab[i - w] ? /** @type {number} */ (run[i - w]) + 1 : 1; }
   for (let j = n - 1; j >= 0; j--) { const i = /** @type {number} */ (on[j]); if (i + w < lab.length && lab[i + w]) run[i] = /** @type {number} */ (run[i + w]); }
   for (let j = 0, y = 0; j < n; j++) { const i = /** @type {number} */ (on[j]); if (/** @type {number} */ (run[i]) <= T) { while (i >= (y + 1) * w) y++; thin[y] = /** @type {number} */ (thin[y]) + 1; } }
   for (let y = 0; y < h; y++) if (/** @type {number} */ (thin[y]) > w * 0.12) {
-    /** @type {Map<number, number>} */
-    const forms = new Map(); let all = 0, blank = 0, gap = 0, wide = 0; // form: dáng của mẩu mỏng ở mỗi cột, tức là nó nhô lên trên và thò xuống dưới hàng này mấy điểm
+    formCounts.fill(0); let all = 0, blank = 0, gap = 0, wide = 0; // form: dáng của mẩu mỏng ở mỗi cột, tức là nó nhô lên trên và thò xuống dưới hàng này mấy điểm
+    const maxGap = w / 12;
     for (let x = 0; x < w; x++) {
       const i = y * w + x, tall = /** @type {number} */ (run[i]); form[x] = 0;
-      if (!lab[i]) { blank++; wide = Math.max(wide, ++gap); continue; }
+      if (!lab[i]) { blank++; wide = Math.max(wide, ++gap); if (wide > maxGap) break; continue; }
       gap = 0; if (tall > T) continue;
       let up = 0; while (i >= (up + 1) * w && lab[i - (up + 1) * w]) up++;
-      const f = 1 + up * (T + 1) + tall - 1 - up; form[x] = f; forms.set(f, (forms.get(f) ?? 0) + 1); all++;
+      const f = 1 + up * span + tall - 1 - up; form[x] = f; formCounts[f] = /** @type {number} */ (formCounts[f]) + 1; all++;
     }
-    if (!all || wide > w / 12) continue;
-    const usual = [...forms].reduce((a, b) => b[1] > a[1] ? b : a)[0] - 1, up = Math.floor(usual / (T + 1)), down = usual % (T + 1);
+    if (!all || wide > maxGap) continue;
+    let bestF = 1, bestCount = 0;
+    for (let f = 1; f < formCounts.length; f++) { const cnt = /** @type {number} */ (formCounts[f]); if (cnt > bestCount) { bestCount = cnt; bestF = f; } }
+    const usual = bestF - 1, up = Math.floor(usual / span), down = usual % span;
     /** @param {number} f */
-    const alike = f => f > 0 && Math.abs(Math.floor((f - 1) / (T + 1)) - up) <= 1 && Math.abs((f - 1) % (T + 1) - down) <= 1;
+    const alike = f => f > 0 && Math.abs(Math.floor((f - 1) / span) - up) <= 1 && Math.abs((f - 1) % span - down) <= 1;
+    let alikeCount = 0;
+    for (let x = 0; x < w; x++) if (alike(/** @type {number} */ (form[x]))) alikeCount++;
+    if (alikeCount < all * 0.75) continue;
     /** @type {Array<{ x: number, n: number, one: number }>} */
     const dashes = []; let last = -2; // từng nét liền: bắt đầu ở cột nào, dài mấy điểm, trong đó mấy điểm mang nhãn 1
     for (let x = 0; x < w; x++) if (alike(/** @type {number} */ (form[x]))) {
       if (last !== x - 1) dashes.push({ x, n: 0, one: 0 });
       const d = /** @type {{ x: number, n: number, one: number }} */ (dashes[dashes.length - 1]); d.n++; if (lab[y * w + x] === 1) d.one++; last = x;
     }
-    if (dashes.reduce((s, d) => s + d.n, 0) < all * 0.75) continue;
     const long = dashes.map(d => d.n).sort((a, b) => a - b)[Math.floor(dashes.length * 0.75)] ?? 0, full = dashes.filter(d => d.n >= long * 0.6); // nét cụt ở mép nến hay vụn của JPEG thì không xét màu
     if (long >= 3 && Math.min(full.filter(d => d.one >= d.n * 0.8).length, full.filter(d => d.one <= d.n * 0.2).length) > full.length * 0.2) continue;
     // Vạch chỉ có một màu. Vạch đứt nét thì nét nào dài hơn hẳn là thân một cây nến phẳng nằm đúng trên vạch.
@@ -213,30 +217,41 @@ export function dropPriceLine({ w, h, on, n, lab, ink, run }) {
 }
 
 /** Gom các điểm cùng nhãn dính nhau thành mảnh: m.blobs, mảnh nào có điểm cao nhất thì đứng trước. m.rows: số điểm mỗi hàng; m.head, m.foot: hàng đầu, hàng cuối có điểm ở mỗi cột.
- * @param {MaskState} m */
-export function gather(m) {
+ * Khi maxBlobs hữu hạn và chắc chắn số mảnh vượt quá maxBlobs, dừng sớm và đặt m.blobs = null.
+ * @param {MaskState} m @param {number} [maxBlobs] */
+export function gather(m, maxBlobs = Infinity) {
   const { w, h, on, n, lab, rows, head, foot } = m; rows.fill(0); head.fill(h); foot.fill(-1);
   // Vệt là các điểm cùng nhãn liền nhau trên một hàng. Hai vệt chạm nhau thì về chung một mảnh, mang số của vệt đứng trước.
   const from = new Int32Array(n), to = new Int32Array(n), own = new Int32Array(n);
   /** @param {number} r */
   const root = r => { while (own[r] !== r) r = own[r] = /** @type {number} */ (own[/** @type {number} */ (own[r])]); return r; };
-  let runs = 0;
+  let runs = 0, merges = 0;
   for (let j = 0, y = -1, a = 0, b = 0; j < n;) { // [a, b): những vệt ở các hàng trên còn có thể chạm
     const s = /** @type {number} */ (on[j]), k = lab[s]; if (!k) { j++; continue; }
-    if (s >= (y + 1) * w) { y = (s / w) | 0; b = runs; }
+    if (s >= (y + 1) * w) {
+      if (b - merges > maxBlobs) { m.blobs = null; return; }
+      y = (s / w) | 0; b = runs;
+    }
     const edge = (y + 1) * w; let e = s;
     for (; j < n && on[j] === e && e < edge && lab[e] === k; j++, e++) { const x = e - y * w; if (/** @type {number} */ (foot[x]) < 0) head[x] = y; foot[x] = y; }
     from[runs] = s; to[runs] = e; own[runs] = runs; rows[y] = /** @type {number} */ (rows[y]) + e - s;
     while (a < b && /** @type {number} */ (to[a]) <= s - w) a++;
-    for (let q = a; q < b && /** @type {number} */ (from[q]) < e - w; q++) if (lab[/** @type {number} */ (from[q])] === k) { const f = root(q), g = root(runs); if (f < g) own[g] = f; else own[f] = g; }
+    for (let q = a; q < b && /** @type {number} */ (from[q]) < e - w; q++) if (lab[/** @type {number} */ (from[q])] === k) {
+      const f = root(q), g = root(runs);
+      if (f !== g) { if (f < g) own[g] = f; else own[f] = g; merges++; }
+    }
     runs++;
   }
+  if (runs - merges > maxBlobs) { m.blobs = null; return; }
   /** @type {MaskBlob[]} */
   const blobs = [];
   const at = new Int32Array(runs); // vệt đứng đầu này là của mảnh thứ mấy
   for (let r = 0; r < runs; r++) {
     const s = /** @type {number} */ (from[r]), e = /** @type {number} */ (to[r]), y = (s / w) | 0, x0 = s - y * w, x1 = e - 1 - y * w, f = root(r);
-    if (f === r) { at[r] = blobs.length; blobs.push({ k: /** @type {number} */ (lab[s]), n: e - s, x0, x1, y0: y, y1: y, w: 0, h: 0 }); continue; }
+    if (f === r) {
+      if (blobs.length >= maxBlobs) { m.blobs = null; return; }
+      at[r] = blobs.length; blobs.push({ k: /** @type {number} */ (lab[s]), n: e - s, x0, x1, y0: y, y1: y, w: 0, h: 0 }); continue;
+    }
     const blob = /** @type {MaskBlob} */ (blobs[/** @type {number} */ (at[f])]); blob.n += e - s; blob.y1 = y; if (x0 < blob.x0) blob.x0 = x0; if (x1 > blob.x1) blob.x1 = x1;
   }
   for (const b of blobs) { b.w = b.x1 - b.x0 + 1; b.h = b.y1 - b.y0 + 1; }

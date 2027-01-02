@@ -251,6 +251,9 @@ class UnitsAndUpdate(unittest.TestCase):
             build._commit_staged(alt_stage, alt_mpath, [("ETH", "1h", alt_meta)], {})
             self.assertTrue((alt_root / alt_meta["blocks"][0]["file"]).exists())
             self.assertTrue(alt_mpath.exists())
+            bad_meta = {**alt_meta, "blocks": [{"file": "../escape.bin", "bytes": 1, "hash": "0" * 16}]}
+            with self.assertRaisesRegex(ValueError, "không an toàn"):
+                build._commit_staged(alt_stage, alt_mpath, [("ETH", "1h", bad_meta)], {})
 
     def test_update_derives_higher_tfs_from_base_without_extra_api_calls(self):
         """build.main() chế độ update chỉ gọi API cho khung nền 1m/5m/1h và tự gộp khung dẫn xuất trong RAM, bảo toàn seam."""

@@ -77,7 +77,7 @@ function* readings(m, v, bg, { pair, edges: rims, shared }, vivid, least) {
   /** điểm cao nhất có thể có với chừng này nến và chừng này điểm mang màu nến; nhích lên một chút để sai số làm tròn không bỏ nhầm @param {number} n @param {number} mass */
   const most = (n, mass) => m.purity ** 2 * Math.min(1, n / 12) * Math.sqrt(n * (mass + 1)) * (1 + 1e-9);
   m.shared = shared; if (!label(m, v.d, bg, pair, vivid, rims, all => most(v.w / 2.4 + 2, all) >= least)) return; // hai nến cách nhau ít nhất 2,5 cột
-  dropPriceLine(m); gather(m);
+  dropPriceLine(m); gather(m, SHREDS);
   if (!m.blobs || m.blobs.length > SHREDS) return;
   let band = candleBand(m);
   if (band && dropVolume(m, band)) { gather(m); band = candleBand(m); }

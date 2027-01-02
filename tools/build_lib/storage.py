@@ -84,6 +84,19 @@ def write_series(
     }
 
 
+_BLOCK_FILE_RE = re.compile(r"[a-z0-9]+/[a-z0-9]+-\d+\.bin")
+
+
+def _safe_block_path(base: pathlib.Path, rel: Any) -> pathlib.Path:
+    """Xác thực tên tệp khối và bảo đảm đường dẫn đã chuẩn hoá nằm trọn bên trong base."""
+    if not isinstance(rel, str) or not _BLOCK_FILE_RE.fullmatch(rel):
+        raise ValueError(f"tên tệp khối không an toàn: {rel!r}")
+    resolved = (base / rel).resolve()
+    if resolved == base or not resolved.is_relative_to(base):
+        raise ValueError(f"tên tệp khối không an toàn: {rel!r}")
+    return resolved
+
+
 def read_blocks(
     blocks: Sequence[dict[str, Any]],
     *,
@@ -93,9 +106,7 @@ def read_blocks(
     """Các khối liên tiếp -> (ohlc, idle), đã bỏ phần chồng."""
     base, parts = out_dir.resolve(), []
     for b in blocks:
-        path = (base / b["file"]).resolve() if isinstance(b["file"], str) and re.fullmatch(r"[a-z0-9]+/[a-z0-9]+-\d+\.bin", b["file"]) else None
-        if path is None or path == base or not path.is_relative_to(base):
-            raise ValueError(f"tên tệp khối không an toàn: {b['file']!r}")
+        path = _safe_block_path(base, b["file"])
         raw = path.read_bytes()
         if isinstance(b["bytes"], bool) or len(raw) != b["bytes"] or codec.stamp(raw) != b["hash"]:
             raise ValueError(f"{b['file']}: tệp khối hỏng kích thước hoặc mã băm")
@@ -291,10 +302,8 @@ def commit_staged(
     try:
         for a, tf, meta in updates:
             for b in meta["blocks"]:
-                src = (stage_base / b["file"]).resolve() if isinstance(b["file"], str) and re.fullmatch(r"[a-z0-9]+/[a-z0-9]+-\d+\.bin", b["file"]) else None
-                dst = (target_root / b["file"]).resolve() if src is not None else None
-                if src is None or dst is None or not src.is_relative_to(stage_base) or not dst.is_relative_to(target_root) or dst == target_root:
-                    raise ValueError(f"tên tệp khối không an toàn: {b['file']!r}")
+                src = _safe_block_path(stage_base, b["file"])
+                dst = _safe_block_path(target_root, b["file"])
                 if not src.exists():
                     continue
                 dst.parent.mkdir(parents=True, exist_ok=True)
