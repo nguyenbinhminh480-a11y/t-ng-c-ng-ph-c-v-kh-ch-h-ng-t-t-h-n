@@ -2,7 +2,7 @@
 // @scar SCAR-SW-01 | Đau: tra MANIFEST[f] dính prototype key | Bẫy: đọc thẳng MANIFEST[f]
 // @reflex Luôn tra qua lookupManifest() có Object.hasOwn | Canh: tests/publish.test.js
 // @scar SCAR-SW-02 | Đau: giữ content-encoding/length cũ gây lỗi giải mã | Bẫy: sao chép nguyên Headers
-// @reflex Chỉ truyền content-type + CSP mới hoặc xoá header mã hoá | Canh: tests/publish.test.js
+// @reflex Chỉ truyền content-type + CSP mới hoặc xoá header mã hoá; cấm COOP, Origin-Agent-Cluster ở index.html: GitHub Pages không gửi được nên rời bản cũ là đổi tiến trình, mất history.state | Canh: tests/publish.test.js, tests/e2e/tabs-dist-a11y.cjs
 // @scar SCAR-SW-03 | Đau: trộn tệp hai bản khi deploy dở dang | Bẫy: bỏ kiểm SHA-256
 // @reflex Đối chiếu đủ 8 byte đầu SHA-256 từng tệp với MANIFEST | Canh: tests/publish.test.js
 // Không đụng tới nến (io/blocks.js lo) và không đụng tới sàn. tools/stamp.mjs điền lúc đăng: FILES là đường dẫn -> mã băm của nội dung,
@@ -61,7 +61,7 @@ const take = async f => await box().then(c => c.match(key(f))).catch(() => null)
  * @param {string} f */
 const seal = async f => {
   const res = await take(f), html = f === 'index.html', headers = { 'content-type': res.headers.get('content-type') ?? '', 'x-content-type-options': 'nosniff', 'cross-origin-resource-policy': 'same-origin' };
-  if (html || f === 'js/worker.js') Object.assign(headers, { 'content-security-policy': html ? `${CSP ? `${CSP}; ` : ''}frame-ancestors 'none'` : CSP, 'cross-origin-embedder-policy': 'require-corp' }, html ? { 'cross-origin-opener-policy': 'same-origin', 'referrer-policy': 'no-referrer', 'permissions-policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=(), bluetooth=(), hid=(), serial=(), display-capture=(), browsing-topics=()', 'x-frame-options': 'DENY', 'origin-agent-cluster': '?1' } : {});
+  if (html || f === 'js/worker.js') Object.assign(headers, { 'content-security-policy': html ? `${CSP ? `${CSP}; ` : ''}frame-ancestors 'none'` : CSP, 'cross-origin-embedder-policy': 'require-corp' }, html ? { 'referrer-policy': 'no-referrer', 'permissions-policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=(), bluetooth=(), hid=(), serial=(), display-capture=(), browsing-topics=()', 'x-frame-options': 'DENY' } : {});
   return new Response(res.body, { headers });
 };
 sw.onfetch = e => {

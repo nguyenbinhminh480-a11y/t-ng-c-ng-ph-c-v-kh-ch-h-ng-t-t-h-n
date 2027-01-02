@@ -45,7 +45,7 @@ export class Results {
         }
       }, { rootMargin: '200px 0px' }));
     }
-    steer(list, this.#view, { foot: FOOT, paint: () => this.paint(), signal: this.#scope.signal });
+    steer(list, this.#view, { foot: FOOT, paint: moving => this.paint(moving), signal: this.#scope.signal });
     this.#scope.add(() => { this.#stop?.abort(); this.#stop = null; });
   }
 
@@ -144,14 +144,14 @@ export class Results {
     return list.length;
   }
 
-  /** Chỉ vẽ những hình đang giao khung nhìn theo IntersectionObserver; thẻ ngoài khung nhìn tự vẽ khi cuộn tới. */
-  paint() {
+  /** moving: đang vuốt dở thì chỉ vẽ những hình đang giao khung nhìn; đứng yên thì vẽ trọn cả 20 hình, để mọi hình luôn cùng một chỗ và cùng cỡ màn. @param {boolean} [moving] */
+  paint(moving = false) {
     if (!this.found) return;
     const { hits, n, sample } = this.found;
     const list = $('hits');
     const all = this.#canvases;
     const firstW = (this.#visible.values().next().value ?? all[0])?.clientWidth ?? Number.NaN;
-    const useVisible = this.#visible.size > 0;
+    const useVisible = moving && this.#visible.size > 0;
     /** @type {Array<[HTMLCanvasElement, DisplayHit]>} */
     const todo = [];
     for (let idx = 0; idx < all.length; idx++) {

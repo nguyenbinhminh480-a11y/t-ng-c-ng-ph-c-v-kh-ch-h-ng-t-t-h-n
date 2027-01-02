@@ -8,9 +8,9 @@ import { analyzeImpact, buildArchMap } from '../tools/arch-map.mjs';
 const ROOT = path.resolve(import.meta.dirname, '..');
 
 test('arch-map.mjs phủ Python, C (scan.c) và Rust (minhno1-kernel) với thời gian < 150 ms', () => {
-  const t0 = performance.now();
+  const t0 = process.cpuUsage(); // thời gian chip như tests/cpu.js: máy bận thì đồng hồ treo tường dài gấp ba, số này gần như đứng yên
   const map = buildArchMap(ROOT);
-  const elapsed = performance.now() - t0;
+  const { user, system } = process.cpuUsage(t0), elapsed = (user + system) / 1000;
   assert.ok(elapsed < 150, `buildArchMap mất ${elapsed.toFixed(1)} ms, phải < 150 ms`);
 
   assert.ok(map.nodes['tools/kernel/scan.c'], 'phải lập chỉ mục tools/kernel/scan.c');

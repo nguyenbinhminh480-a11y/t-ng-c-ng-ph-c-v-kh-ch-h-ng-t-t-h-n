@@ -312,7 +312,7 @@ test('Cổng 8 (Tầng 1 & Tầng 3): chặn ảnh ngoài danh sách trắng ở
   }
   const allowedImgCmds = [
     'cp $HOME/.cache/minhno1-scratch/a.png $HOME/.cache/minhno1-scratch/b.png',
-    'npx playwright screenshot http://127.0.0.1:8000 $HOME/.cache/minhno1-scratch/ui.png',
+    'playwright screenshot http://127.0.0.1:8000 $HOME/.cache/minhno1-scratch/ui.png',
     'ls -la tests/fixtures/1.png',
   ];
   for (const cmd of allowedImgCmds) {
@@ -349,7 +349,7 @@ test('Cổng 8 (Tầng 1 & Tầng 3): chặn ảnh ngoài danh sách trắng ở
   const claudeSettings = JSON.parse(readFileSync(at('.claude/settings.json'), 'utf8'));
   assert.ok(claudeSettings.permissions.deny.includes('Write(./public/**)'));
   assert.ok(claudeSettings.permissions.deny.includes('Write(./screenshots/**)'));
-  assert.ok(claudeSettings.hooks.PreToolUse.some(h => h.matcher.includes('mcp__playwright')));
+  assert.ok(claudeSettings.hooks.PreToolUse.some(h => new RegExp(h.matcher).test('mcp__playwright__browser_take_screenshot')));
 
   // 7. Git pre-commit (runPreCommit) chặn cả ảnh rác .png lẫn ảnh đổi đuôi .dat qua magic bytes
   const scratchRepo = path.join(os.homedir(), '.minhno1-scratch', `precommit-img-${process.pid}-${Date.now()}`);
