@@ -48,7 +48,7 @@ const go = (path, body = {}, limit = undefined) => call('POST', `/session/${id}$
 try {
   // Bật trình điều khiển trước, vì lúc iPhone giả lập vừa bật xong thì máy bận rất lâu.
   await insist('trình điều khiển đã sẵn sàng', () => call('GET', '/status'), 120000); const udid = KIND === 'iphone' ? phone() : null;
-  ({ sessionId: id } = await insist('đã nối được với Safari', () => call('POST', '/session', { capabilities: { alwaysMatch: { browserName: 'Safari', ...(udid ? { platformName: 'iOS', 'safari:useSimulator': true, 'safari:deviceUDID': udid } : {}) } } }), 300000));
+  ({ sessionId: id } = await insist('đã nối được với Safari', () => call('POST', '/session', { capabilities: { alwaysMatch: { browserName: 'Safari', ...(udid ? { platformName: 'iOS', 'safari:useSimulator': true, 'safari:deviceUDID': udid } : {}) } } }), 600000)); // máy GitHub bận: 13 lượt nối được sau 36 đến 293 giây, hai lượt quá 300
   // Hỏi trang 100 mili giây một lần. Một câu hỏi mà lâu mới có lời đáp là trang đứng im: mã của nó, hay lời gọi sang tiến trình khác của Safari, đang chiếm luồng chính.
   const until = async (what, f, ms = 90000) => {
     const t = Date.now(), sec = ms => (ms / 1000).toFixed(1); let still = 0;
@@ -123,7 +123,7 @@ try {
   await until('có nến trên chart', () => /\d/.test(document.getElementById('lv-num').textContent)); assert.equal(await run(() => document.getElementById('lv-now').hidden), true);
   await drag('#lv-chart', 120, 6); await until('vuốt ngang thì chart đi về quá khứ', () => !document.getElementById('lv-now').hidden, 10000); assert.equal(await scrolled(), 0, 'vuốt ngang mà trang cuộn');
   await tap('#lv-now'); await until('chạm nút thì về nến mới nhất', () => document.getElementById('lv-now').hidden, 10000);
-  const live = async () => { await press('find'); await until('tìm theo nến trực tiếp, ra 20 đoạn', () => document.querySelectorAll('#hits li').length === 20); log((await hits())[0]); };
+  const live = async () => { await press('find'); await until('tìm theo nến trực tiếp, ra 20 đoạn', () => document.querySelectorAll('#hits li').length === 20 && !document.getElementById('find').hidden); log((await hits())[0]); };
   await live();
   const first = await photo(); assert.equal(new Set(first).size, 20, first.join('\n')); await run(site.ran); assert.equal(await until('biết lượt tìm vừa rồi chạy bằng gì', () => window.ran), 'WebAssembly');
   assert.ok(await run(() => document.documentElement.scrollWidth <= innerWidth), 'trang bị tràn ngang'); assert.equal(await run(() => document.getElementById('error').hidden ? '' : document.getElementById('error').textContent), '');
@@ -133,9 +133,9 @@ try {
   assert.deepEqual(await photo(), first);
   // Vuốt dọc trên hình kết quả thì trang phải cuộn. Lúc ngón tay đang cuộn trang thật, iPhone giả lập không nghe lệnh nào của trình điều khiển nữa, kể cả lệnh nhấc tay: hai bên chờ nhau mãi.
   // Chính trang cũng không gọi về máy chủ được. Vì vậy việc này đứng cuối cùng, và xét bằng cách chụp màn hình trước và sau khi vuốt xem nội dung đã trôi đi bao xa.
-  // Tìm xong thì trang tự cuộn tới kết quả. Trang đã cuộn thì iPhone giả lập đặt ngón tay cao hơn chỗ cần đúng bằng quãng đã cuộn, có khi ra ngoài màn hình và trang không hay biết gì. Nên về đầu trang rồi mới vuốt.
+  // Tìm xong thì trang tự cuộn tới kết quả. Trang đã cuộn thì iPhone giả lập đặt ngón tay cao hơn chỗ cần đúng bằng quãng đã cuộn, có khi ra ngoài màn hình và trang không hay biết gì. Nên về đầu trang rồi mới vuốt. Nến đóng giữa hai lần chụp thì trang tự tìm lại, thay cả danh sách, hai ảnh không còn gì để so: tắt tự tìm trước đã.
   if (KIND === 'iphone') {
-    await host.open(); await press('src-live'); await until('về biểu đồ trực tiếp', () => document.getElementById('by-photo').hidden && !document.getElementById('find').disabled); await live(); await pause(1500); await run(() => scrollTo({ top: 0, behavior: 'instant' })); await pause(500); assert.equal(await scrolled(), 0);
+    await host.open(); await press('src-live'); await until('về biểu đồ trực tiếp', () => document.getElementById('by-photo').hidden && !document.getElementById('find').disabled); await live(); await run(() => { const auto = document.getElementById('lv-auto'); if (auto.checked) auto.click(); }); await pause(1500); await run(() => scrollTo({ top: 0, behavior: 'instant' })); await pause(500); assert.equal(await scrolled(), 0);
     const [x, y] = await spot('#hits canvas'), before = shoot(udid), k = before.w / await run(() => innerWidth); let after = before, far = 0; await heard();
     // Cả cú vuốt mà chỉ một lần dời thì trang không trôi: iPhone dùng lần dời đầu để nhận ra đây là cú cuộn, từ lần sau mới cuộn theo tay.
     held = true; const path = Array.from({ length: 9 }, (_, k) => [x + k, y - 20 * k]), done = await act(stroke(path, 40), 30000).then(() => 'xong', e => e.message); log(`vuốt dọc trên hình từ ${x},${y} đi 8,-160 qua tám bước: ${done}`);
