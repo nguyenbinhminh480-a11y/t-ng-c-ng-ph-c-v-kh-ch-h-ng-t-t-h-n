@@ -80,6 +80,48 @@ interface ScanSnapshot {
   readonly note?: string | null | undefined;
   readonly error?: string | null | undefined;
   readonly matches?: ScanMatchSummary | null | undefined;
+  /** có thì candles là nến thật, không phải nến đọc từ ảnh */
+  readonly live?: ScanLive | null | undefined;
+}
+
+/** Dãy nến thật mà con AI đang theo. Giờ giấc là chữ do tầng giao diện viết sẵn, vì lõi không đụng tới múi giờ. */
+interface ScanLive {
+  readonly asset: string;
+  readonly tf: string;
+  /** "BTC 5 phút" */
+  readonly name: string;
+  /** giờ mở của nến đang chọn 0/1 */
+  readonly at: string;
+  /** khác null: giá dừng từ lúc này nên không chọn */
+  readonly old: string | null;
+  /** số nến có màu đang giữ */
+  readonly have: number;
+  readonly bits: BitVerdict | null;
+  readonly tally: BitTally;
+  /** câu gợi ý để sang đồng hoặc khung khác */
+  readonly more: readonly string[];
+}
+
+/** Bối cảnh để hiểu câu hỏi nhắc đồng nào, khung nào. */
+interface ScanMarket {
+  readonly assets: readonly string[];
+  readonly frames: readonly string[];
+  /** đồng và khung đang xem, cũng là thứ lấy khi câu hỏi không nhắc */
+  readonly asset: string;
+  readonly tf: string;
+  /** đang xem nến thật */
+  readonly live: boolean;
+  /** đã có ảnh đọc được */
+  readonly photo: boolean;
+}
+
+/** Đi theo dãy nến thật; đồng không có trong kho; hoặc quay về ảnh đã gửi. */
+type ScanTarget = { readonly asset: string; readonly tf: string } | { readonly missing: string } | { readonly photo: true } | null;
+
+interface ScanTable {
+  readonly title: string;
+  readonly head: readonly string[];
+  readonly rows: readonly (readonly string[])[];
 }
 
 interface ScanReasoningStep {
@@ -105,6 +147,7 @@ interface ScanReply {
   readonly answer: string;
   readonly bullets?: readonly string[] | undefined;
   readonly metrics: readonly ScanMetric[];
+  readonly table?: ScanTable | null | undefined;
   readonly suggestions: readonly string[];
   readonly action?: 'search' | 'inspect' | null | undefined;
   readonly disclaimer: string;

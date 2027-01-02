@@ -23,8 +23,8 @@ test('parseKlines nhận đúng nến hợp lệ, kể cả nến phẳng khối
     row(BASE_TIME + STEP, ['100.00', '105.25', '99.50', '104.75'], '42.1'),
   ], 2, clock);
   assert.deepEqual(out, [
-    { t: BASE_TIME, closed: true, idle: 1, px: [10000, 10000, 10000, 10000] },
-    { t: BASE_TIME + STEP, closed: false, idle: 0, px: [10000, 10525, 9950, 10475] },
+    { t: BASE_TIME, closed: true, idle: 1, px: [10000, 10000, 10000, 10000], vol: 0 },
+    { t: BASE_TIME + STEP, closed: false, idle: 0, px: [10000, 10525, 9950, 10475], vol: 42.1 },
   ]);
 });
 

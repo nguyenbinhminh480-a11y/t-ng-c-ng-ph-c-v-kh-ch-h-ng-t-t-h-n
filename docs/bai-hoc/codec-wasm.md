@@ -48,6 +48,10 @@
 - **Giải nén bốn cột trong một vòng lặp lớn:** 11,6 triệu nến mỗi giây trong Node; bốn vòng nhỏ, mỗi vòng một cột, được 21,9. Thêm một phép cộng vào vòng tính mã kiểm cũng đủ làm vòng đó chậm gấp ba.
 - **Quét hai lượt trong nhân WebAssembly (lượt đầu thô, lượt sau kỹ):** 3,7 đến 5,0 ms một khối, bằng đúng một lượt, vì phần đắt là FFT chứ không phải phần tính thẳng.
 - **Giải nén nhanh hẳn lên bằng WebAssembly:** chỉ từ 13,3 xuống 11,9 ms một khối. Mỗi ký hiệu phải đợi ký hiệu trước giải xong (khoảng 20 đến 40 nhịp máy) nên SIMD không giúp gì. Muốn nhanh gấp đôi thì phải đổi định dạng sang nhiều dòng nén chạy song song.
+- **Chọn 0/1 cho nến kế tiếp theo số bài kiểm định đạt (nối thử nến tăng, nến giảm, bên nào giống đồng xu hơn thì chọn):** bộ 100 bài chấm theo nhóm đúng 49,3% trong 49.999 lần trên nến thật 2025–2026 của 5 đồng (khoảng tin cậy 95%: 48,9 đến 49,7%). Đếm thẳng số bài đạt 49,2% trong 7.635 lần. Làm đúng như tệp HTML gốc thì từ 49,3 đến 50,3% trong hơn 180.000 lần, ở cửa sổ 64, 128, 256 nến và cả khi quét nhiều cửa sổ. Trang vẫn chọn vì người dùng yêu cầu, nên luôn ghi tỉ lệ này cạnh lựa chọn.
+- **Tin một kiểu chọn vì nó đúng 53,5% trong 778 lần:** đo lại 36.203 lần thì còn 50,1%. Chia kết quả ra bảy kiểu thì gần như lúc nào cũng có một kiểu trông hơn đồng xu, nên phải đo riêng kiểu đó trên nến khác rồi mới tin.
+- **Dùng luôn bảng p lý thuyết của 72 bài kiểm định:** chuỗi tung đồng xu bị báo lệch từ 0% tới 58,5% tuỳ bài (41.661 chuỗi 999 nến), và chỉ 14% số chuỗi 256 nến đạt trọn 72 bài. Giờ mức đạt của từng bài đo bằng 40.000 chuỗi tung lại từ nến thật, nên bài nào cũng báo nhầm 3,4 đến 5,8%.
+- **Đi ngược nến vừa đóng:** nến thứ ba liền cùng màu, thân lớn hơn 2 lần trung bình, thì nến sau đổi màu 55,3% số lần ở khung 5 phút (33.084 lần) và 56,8% ở khung 15 phút (11.139 lần), đo trên 2025–2026. Thói quen có thật nhưng mỗi lần chỉ lời 0,8 và 1,1 phần vạn, nhỏ hơn phí giao dịch nhiều lần.
 
 ## Bẫy khi chạy thử
 

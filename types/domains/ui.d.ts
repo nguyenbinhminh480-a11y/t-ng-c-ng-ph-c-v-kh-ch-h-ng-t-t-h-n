@@ -55,7 +55,24 @@ type PhotoSourceLike = SampleSourceLike & {
   setSearchState?(busy: boolean, label?: string, ratio?: number): void;
   clear?(): void;
   destroy?(): void;
+  /** dãy nến thật mà con AI đang theo */
+  readonly feed?: LiveFeedLike | null;
+  beat?(ok: boolean | null): Promise<void>;
+  tick?(): void;
 };
+
+interface ScanLiveOpts {
+  /** kho nến đang mở */
+  stores: () => Record<string, StoreLike> | null;
+  /** đồng đang xem ở mục Trực tiếp */
+  asset: () => string | null;
+  /** đã có ảnh đọc được */
+  hasPhoto: () => boolean;
+  /** dãy nến cần hỏi sàn vừa đổi */
+  onFollow: () => void;
+  /** người dùng muốn quay về ảnh đã gửi */
+  onPhoto: () => void;
+}
 
 interface PhotoSampleCallbacks {
   onChange: (err: unknown, fresh: boolean) => void;
@@ -65,6 +82,9 @@ interface PhotoSampleCallbacks {
   onStop?: () => void;
   onOpenScope?: () => void;
   onViewHits?: () => void;
+  stores?: ScanLiveOpts['stores'];
+  asset?: ScanLiveOpts['asset'];
+  onFollow?: ScanLiveOpts['onFollow'];
 }
 
 type PhotoSampleCtor = new (pool: WorkerPoolLike, callbacks: PhotoSampleCallbacks) => PhotoSourceLike;

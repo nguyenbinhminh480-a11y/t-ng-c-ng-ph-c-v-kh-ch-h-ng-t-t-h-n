@@ -7,6 +7,7 @@ Trang web lưu hình dáng chính xác của mọi nến BTC, ETH, BNB, SOL và 
 - **Nến trực tiếp:** chọn đồng, khung (5 phút, 15 phút hay bất kỳ khung nào) và số nến, từ 1 nến. Mẫu là những nến vừa đóng trên Binance; mỗi khi có nến mới đóng, trang tự tìm lại. Ngoài hình nến, trang so cả 13 tín hiệu bối cảnh: nến khung lớn, quét thanh khoản, FVG, đỉnh đáy hôm trước, giờ trong ngày…
 - **Ảnh chart:** dán, chọn hoặc kéo thả ảnh. Trang đọc từng nến và vẽ đè lên ảnh để bạn kiểm tra, sửa.
 - **Kết quả:** 20 đoạn giống nhất trong lịch sử của các đồng và khung đã chọn, kèm ngày giờ, độ giống, những tín hiệu bị lệch và diễn biến sau đó.
+- **AI trên nến thật:** trong khung chat ở mục Quét ảnh, gõ "BTC 5 phút" hay "ETH 15 phút". AI lấy nến thật từ Binance, chấm 100 bài kiểm định và chọn 0 hoặc 1 cho nến đang chạy, kèm tỉ lệ đúng đã đo của chính cách chọn đó.
 - **Chart vuốt được như TradingView:** đoạn dài thì không ép hết vào một khổ hình nữa. Mỗi cây nến giữ bề ngang dễ nhìn (6 điểm, hình chưa vuốt thì không bao giờ dưới 4), vuốt ngang để xem tiếp, chụm để phóng, chạm hai lần để xem trọn, chạm dải thu nhỏ dưới chân hình để nhảy tới. Vuốt một hình kết quả thì cả 20 hình cùng tới chỗ đó để so với nhau. Nến trực tiếp vuốt về quá khứ được tới 20.000 cây; đang xem chỗ nào thì nến mới cũng không kéo đi.
 
 Mọi thao tác trên ảnh và biểu đồ làm được bằng chuột, bằng ngón tay, hoặc chỉ bằng bàn phím: mũi tên trái, phải để chọn nến, Enter để sửa, mũi tên lên, xuống để dời từng mức giá, Esc để thôi; trên chart thì mũi tên trái, phải để dời, phím + và − để phóng, End để về nến mới nhất. Trang nhắc phím ngay tại chỗ cần dùng.
@@ -117,6 +118,17 @@ Không, theo phép đo của chính dự án. Thử ở 5.941 thời điểm b�
 
 Vì vậy trang chỉ cho xem từng đoạn đã diễn ra thế nào, không đếm bao nhiêu đoạn tăng hay giảm và không gợi ý mua bán.
 
+### AI chọn 0/1 trên nến thật
+
+Gõ hoặc bấm tên đồng và khung trong khung chat AI, như "BTC 5 phút". AI lấy nến thật từ Binance, xếp 960 nến đã đóng gần nhất thành chuỗi 0/1 (tăng là 1, giảm là 0, nến đứng giá thì bỏ) rồi chấm chuỗi đó bằng 100 bài kiểm định. Nó nối thử một nến tăng, rồi một nến giảm, và chọn bên có điểm cao hơn. Có nến mới đóng thì câu trả lời tự đổi theo.
+
+**Chọn như vậy không hơn tung đồng xu.** Trên nến thật 2025–2026 của cả 5 đồng, AI chọn đúng 49,3% trong 49.999 lần (khoảng tin cậy 95%: 48,9 đến 49,7%). Kiểm định cho biết chuỗi nến có giống tung đồng xu không, chứ không cho biết nến sau tăng hay giảm. Vì vậy trang luôn ghi tỉ lệ đúng đã đo của đúng đồng và khung đang xem, ngay cạnh lựa chọn.
+
+- 100 bài chia làm 11 nhóm. Điểm của một bên là trung bình tỉ lệ đạt của 11 nhóm, để một kiểu lệch không bị đếm nhiều lần. Trang ghi cả số bài đạt lẫn điểm nhóm của hai bên.
+- Mức đạt của từng bài đo bằng 40.000 chuỗi tung đồng xu. Chuỗi công bằng đạt trung bình 95 bài trên 100, nên rớt vài bài là chuyện thường.
+- AI không chọn khi giá dừng quá một phút, khi chưa đủ 960 nến có màu, hoặc ở khung ngoài 5 và 15 phút, và nói rõ vì sao.
+- 72 bài đầu lấy từ một công cụ khác, 28 bài sau thêm vào để bắt những kiểu lệch mà 72 bài kia hay bỏ sót. Nguồn gốc, những bài phải sửa và các số đo nằm trong `docs/superpowers/specs/2027-01-02-ai-nen-that-100-bai-design.md`.
+
 ### Bộ đọc ảnh chính xác đến đâu
 
 Đo trên 536 ảnh chart vẽ từ nến thật bằng đúng thư viện của TradingView và thư viện kiểu Binance. "Tìm lại đúng" là đưa những nến đọc được đi tìm trong khối dữ liệu chứa đoạn đó (tối đa 262.144 nến) thì đoạn gốc đứng hạng 1.
@@ -153,6 +165,7 @@ node tests/bench/run.mjs moc                      # đo bộ đọc ảnh trên 
 node tests/bench/speed.cjs                        # đo thời gian một lượt tìm, khoảng nửa phút
 node tests/bench/context.mjs                      # đo số tín hiệu bối cảnh khớp với mẫu, khoảng 20 giây
 node tests/bench/forecast.mjs 6000                # đo lại khả năng báo trước giá, khoảng 5 phút
+node tests/bench/bits.mjs trung                   # đo lại tỉ lệ đúng khi AI chọn 0/1, khoảng 15 phút
 python3 tools/build.py update                     # nối nến mới vào web/data
 python3 tools/fetch.py && python3 tools/build.py  # dựng lại kho từ đầu (tải khoảng 2 GB)
 python3 tools/verify.py                           # so mẫu ngẫu nhiên với API của sàn, khoảng 40 giây

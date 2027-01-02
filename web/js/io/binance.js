@@ -91,7 +91,7 @@ export function scaled(raw, digits) {
   const out = base + (tail.length > 0 && (tail[0] ?? '0') >= '5' ? 1 : 0);
   return Number.isSafeInteger(out) ? out : BAD;
 }
-/** Câu trả lời thô của sàn -> [{ t: giờ mở, closed, idle, px: [o, h, l, c] }], giá là số nguyên của 10^-digits USD.
+/** Câu trả lời thô của sàn -> [{ t: giờ mở, closed, idle, px: [o, h, l, c], vol }], giá là số nguyên của 10^-digits USD.
  * clock: giờ sàn chắc chắn đã qua khi sàn đưa ra các số này. Nến đóng sau lúc đó thì coi như còn đang chạy.
  * fits(t): giờ mở này có đúng vạch của khung không.
  * @param {unknown} rows @param {number} digits @param {number} clockMs @param {(t: number) => boolean} [fits] @returns {KlineRow[]} */
@@ -116,7 +116,7 @@ export function parseKlines(rows, digits, clockMs, fits = () => true) {
     if (!(volume >= 0 && volume < Infinity)) throw wrong('Khối lượng nến từ Binance');
     if (volume === 0 && px[1] !== px[2]) throw wrong('Giá nến từ Binance');
     last = t;
-    return { t, closed: end + SETTLE < clockMs, idle: volume === 0 ? 1 : 0, px };
+    return { t, closed: end + SETTLE < clockMs, idle: volume === 0 ? 1 : 0, px, vol: volume };
   });
 }
 

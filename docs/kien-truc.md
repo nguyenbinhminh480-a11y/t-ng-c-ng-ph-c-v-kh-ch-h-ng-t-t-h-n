@@ -10,11 +10,11 @@ Mọi tệp trong `web/js/` (trừ 4 điểm vào ghép tầng) thuộc đúng m
 Điểm vào: web/js/guard.js · web/js/main.js · web/js/worker.js · web/sw.js
                     │
                     ▼
-  ui/       (24 tệp)  Hiển thị DOM qua h(), Canvas 2D, sự kiện người dùng, không gian AI Scan (scan-chat.js)
+  ui/       (26 tệp)  Hiển thị DOM qua h(), Canvas 2D, sự kiện người dùng, không gian AI Scan (scan-chat.js)
                       Được gọi: core, service, ui  |  Cấm: fetch, Storage, BroadcastChannel
                     │
                     ▼
-  service/  (10 tệp)  Điều phối nghiệp vụ, xác thực, worker pool, kho nến, nến trực tiếp
+  service/  (11 tệp)  Điều phối nghiệp vụ, xác thực, worker pool, kho nến, nến trực tiếp, nến thật cho con AI (ai-live.js)
                       Được gọi: core, io, service  |  Cấm: DOM/window, fetch, Storage
                     │
                     ▼
@@ -22,7 +22,7 @@ Mọi tệp trong `web/js/` (trừ 4 điểm vào ghép tầng) thuộc đúng m
                       Được gọi: core, io           |  Cấm: DOM/window
                     │
                     ▼
-  core/     (28 tệp)  Mô hình miền (candles/TailBuffer, context enums), vòng đời Scope (scope.js), hợp đồng động cơ AI thuần hàm (engine.js, scan-ai.js), mật mã thuần hàm, cấu trúc dữ liệu (ds.js: Deque, TopKHeap, SpacingFilter, JobGraph) và thuật toán thuần hàm
+  core/     (41 tệp)  Mô hình miền (candles/TailBuffer, context enums), vòng đời Scope (scope.js), hợp đồng động cơ AI thuần hàm (engine.js, scan-ai.js), bộ 100 bài kiểm định chuỗi 0/1 (bits.js và bits/), mật mã thuần hàm, cấu trúc dữ liệu (ds.js: Deque, TopKHeap, SpacingFilter, JobGraph) và thuật toán thuần hàm
                       Được gọi: core               |  Cấm: DOM, mạng, Storage, timer, Date.now, Math.random
 ```
 
@@ -31,6 +31,7 @@ Mọi tệp trong `web/js/` (trừ 4 điểm vào ghép tầng) thuộc đúng m
 - **Khởi động nhanh & cổng đăng nhập**: `web/js/guard.js` xin sớm danh sách mô-đun (`modulepreload`) và `web/data/manifest.json` (`cache: 'no-cache'`), đồng thời bắt lỗi nạp mã đầu trang. `web/js/main.js` khởi tạo `AuthService` và `AuthGate`, khóa mặc định toàn bộ giao diện chính (`#view-match`) cho đến khi xác thực xong (PBKDF2-HMAC-SHA256 + HKDF-SHA256). Trong lúc người dùng nhập thông tin đăng nhập (khi không bị tạm khóa chống dò mật khẩu), `main.js` tải trước lười mô-đun `web/js/ui/match-screen.js` và gọi `prewarmMatchData()` để khởi tạo lười hai đối tượng `Pool` (`pool` và `reader` — chưa sinh luồng Web Worker thật cho tới khi chạy tác vụ đầu tiên), mở sẵn danh mục công khai `Store.open()`, chỉ mục bộ đệm máy, dựng `Feeds` và (khi không ở chế độ tiết kiệm dữ liệu/tab ẩn) làm nóng một lượt nến công khai `BTC/5m` mà tuyệt đối không đọc tùy chọn mã hóa `localStorage` và không chạm DOM giao diện chính. Ngay sau khi xác thực thành công, `bootMatchScreen()` tái sử dụng trực tiếp gói dữ liệu đã tải trước để dựng `MatchScreen` và kích hoạt `Live` gần như tức thì.
 - **Nến trực tiếp (`LiveSample`)**: `web/js/service/live.js` hỏi Binance 2 giây/lần khi tab đang hiện, chia sẻ lượt hỏi giữa các tab qua `web/js/io/tabs.js` (Web Locks + BroadcastChannel), và dùng nến mới nhất trong kho khi mất mạng.
 - **Ảnh chart & AI Quét ảnh (`PhotoSample` + `ScanChat`, tải lười)**: `web/js/ui/photo-sample.js`, `web/js/ui/scan-chat.js`, `web/js/core/scan-ai.js`, `web/js/ui/photo.js`, `web/js/ui/photo-marks.js`, `web/js/ui/editor.js` và `web/js/core/reader.js` chỉ tải khi người dùng mở chế độ Quét ảnh hoặc thả/dán ảnh. Phần đọc ảnh chạy trong worker riêng (`reader` pool), còn không gian hội thoại & suy luận AI chạy 100% cục bộ tại máy.
+- **AI trên nến thật 5 và 15 phút (`ScanLive` → `AiLive`, tải lười thêm một gói)**: câu hỏi trong khung chat nhắc tới đồng hay khung thì `web/js/ui/scan-live.js` mới tải `web/js/service/ai-live.js` kèm bộ 100 bài `web/js/core/bits.js`. Phần này không có vòng hỏi sàn riêng: ở mục Quét ảnh, `MatchScreen` trỏ `Live` sang dãy nến AI cần, nên mỗi lúc trang vẫn chỉ hỏi một dãy. Nến mới đóng, hoặc sàn sửa nến vừa đóng, thì mới chấm lại, tính từng chặng 8 ms rồi nhường chỗ cho trang. `web/js/core/scan-live.js` viết câu trả lời; tỉ lệ đúng ghi trên thẻ là số đã đo trong `web/js/core/bits/record.js`.
 - **Tìm 20 đoạn giống nhất**: `web/js/ui/finder.js` → `web/js/service/search.js` (mỗi dãy nối nến mới qua `Store.catchUp()`, còn có thể có gì mới thì mới hỏi sàn, xem mục 4.5) → `web/js/core/engine.js` (`resolveEngine`, mặc định `ohlc-hybrid-v1`) → `web/js/service/around.js` (13 tín hiệu bối cảnh cho mẫu trực tiếp) → `web/js/service/pool.js` → `web/js/worker.js` → `web/js/service/jobs.js` → `web/js/core/kernel.js` (WebAssembly SIMD, hoặc fallback JS `web/js/core/match.js` + `web/js/core/fft.js` cho kết quả giống hệt lời giải vét cạn `tests/oracle.js`) → `web/js/ui/results.js`.
 - **Cập nhật phiên bản nguyên tử**: `tools/build-web.mjs --stamp` đóng gói `web/` sang `dist/` rồi gọi `tools/stamp.mjs` đóng dấu CSP, Trusted Types và mã băm SHA-256 từng tệp vào `index.html` và `sw.js` khi đăng GitHub Pages. `web/js/io/edition.js` chỉ đổi bản khi đã tải đủ 100% tệp đúng mã băm.
 

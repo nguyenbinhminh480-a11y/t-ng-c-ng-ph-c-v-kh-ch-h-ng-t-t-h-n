@@ -1,4 +1,4 @@
-// Điều phối chạy bộ kịch bản E2E trình duyệt thật (tách 3 nhóm tại tests/e2e/).
+// Điều phối chạy bộ kịch bản E2E trình duyệt thật (tách 4 nhóm tại tests/e2e/).
 // Cách dùng: node tests/e2e.cjs [thư mục ảnh chụp] [lọc theo tên] [chromium | firefox | webkit]
 const {
   engines, os, path, Host, publish, publishDist, close,
@@ -7,6 +7,7 @@ const {
 const photoEditorTests = require('./e2e/photo-editor.cjs');
 const authLiveSwTests = require('./e2e/auth-live-sw.cjs');
 const tabsDistA11yTests = require('./e2e/tabs-dist-a11y.cjs');
+const aiLiveTests = require('./e2e/ai-live.cjs');
 
 const posArgs = process.argv.slice(2).filter(a => !a.startsWith('--'));
 const shardFlag = process.argv.slice(2).find(a => a.startsWith('--shard='))?.slice(8) ?? process.env.E2E_SHARD ?? '';
@@ -27,6 +28,7 @@ const tests = {
   ...photoEditorTests,
   ...authLiveSwTests,
   ...tabsDistA11yTests,
+  ...aiLiveTests,
 };
 
 // Mỗi nhân một kịch bản một lúc: mở hết cùng lúc thì trang nào cũng chậm và bài thử hỏng oan.

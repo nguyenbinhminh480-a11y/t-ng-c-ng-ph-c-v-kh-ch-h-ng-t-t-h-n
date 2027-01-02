@@ -7,14 +7,14 @@ Tài liệu tóm lược ở thư mục gốc cho mọi phiên làm việc (ngư
 Ứng dụng trong `web/` chạy tĩnh 100% (không backend, không DB máy chủ, không thư viện runtime). Mọi tệp trong `web/js/` (trừ 4 điểm vào ghép tầng `web/js/guard.js`, `web/js/main.js`, `web/js/worker.js`, `web/sw.js`) chỉ được phụ thuộc xuống tầng dưới và không có phụ thuộc vòng:
 
 ```text
-ui/ (24 tệp)  ──►  service/ (10 tệp)  ──►  io/ (12 tệp)  ──►  core/ (28 tệp)
+ui/ (26 tệp)  ──►  service/ (11 tệp)  ──►  io/ (12 tệp)  ──►  core/ (41 tệp)
 ```
 
 | Tầng | Trách nhiệm | Được gọi | Cấm tuyệt đối | Cưỡng chế tự động |
 |---|---|---|---|---|
-| `web/js/core/` | Miền nến, 13 tín hiệu bối cảnh, động cơ AI (`web/js/core/engine.js`), mật mã, cấu trúc dữ liệu, FFT/WASM SIMD, bộ đọc ảnh thuần hàm | `core` | DOM, `window`, mạng, lưu trữ, timer, `Date.now`, `Math.random`, `console`, `node:*` | `tsconfig.core.json` (thuần `ES2024`), `tests/rules.test.js`, `.oxlintrc.json` |
+| `web/js/core/` | Miền nến, 13 tín hiệu bối cảnh, động cơ AI (`web/js/core/engine.js`), bộ 100 bài kiểm định chuỗi 0/1 (`web/js/core/bits.js`), mật mã, cấu trúc dữ liệu, FFT/WASM SIMD, bộ đọc ảnh thuần hàm | `core` | DOM, `window`, mạng, lưu trữ, timer, `Date.now`, `Math.random`, `console`, `node:*` | `tsconfig.core.json` (thuần `ES2024`), `tests/rules.test.js`, `.oxlintrc.json` |
 | `web/js/io/` | Ranh giới ngoại vi: mỗi tệp bọc đúng một API trình duyệt/mạng (`web/js/io/binance.js`, `web/js/io/blocks.js`, `web/js/io/db.js`, `web/js/io/prefs.js`, `web/js/io/vault.js`…) | `core`, `io` | DOM/window (`getElementById`, `querySelector`, `createElement`), `node:*` | `tsconfig.json`, `tsconfig.worker.json`, `tests/rules.test.js` |
-| `web/js/service/` | Điều phối nghiệp vụ, phiên xác thực, worker pool, kho nến, luồng nến trực tiếp | `core`, `io`, `service` | DOM/window, gọi trực tiếp `fetch`/Storage/`BroadcastChannel`, `node:*` | `tsconfig.json`, `tsconfig.worker.json`, `tests/rules.test.js` |
+| `web/js/service/` | Điều phối nghiệp vụ, phiên xác thực, worker pool, kho nến, luồng nến trực tiếp, nến thật cho con AI (`web/js/service/ai-live.js`) | `core`, `io`, `service` | DOM/window, gọi trực tiếp `fetch`/Storage/`BroadcastChannel`, `node:*` | `tsconfig.json`, `tsconfig.worker.json`, `tests/rules.test.js` |
 | `web/js/ui/` | Hiển thị DOM qua `h()`/`put()` (`web/js/ui/dom.js`), Canvas 2D, tương tác bàn phím/cảm ứng | `core`, `service`, `ui` | Gọi trực tiếp `fetch`/Storage/`BroadcastChannel`, mọi XSS sink (`innerHTML`…), `node:*` | `tsconfig.json`, `.oxlintrc.json`, `tests/rules.test.js` |
 
 ## 2. Sáu luật bất biến

@@ -260,13 +260,19 @@ button[aria-pressed=true]{background:var(--main);color:var(--on-main);border-col
 .ai-msg-ai{align-self:stretch;padding:2px 0}
 .ai-thumb-btn{padding:0;min-height:0;border:1px solid var(--line-hi);border-radius:10px;overflow:hidden;background:var(--panel);display:block;width:100%;max-width:260px}
 .ai-thumb{display:block;width:100%;max-height:140px;object-fit:contain;background:var(--panel)}
-.ai-text,.ai-answer,.ai-note{margin:0;overflow-wrap:anywhere}
+.ai-text,.ai-answer,.ai-note,.ai-live{margin:0;overflow-wrap:anywhere}
 .ai-answer{color:var(--ink)}
+.ai-live{font-size:13px;color:var(--soft)}
 .ai-bullets{margin:0;padding-left:18px;display:grid;gap:4px;font-size:13.5px;color:var(--ink)}
-.ai-think{padding:6px 10px;border:1px solid var(--line);border-radius:10px;background:var(--panel);font-size:12px}
-.ai-think summary{cursor:pointer;font-weight:500;color:var(--soft)}
+.ai-think,.ai-groups{padding:6px 10px;border:1px solid var(--line);border-radius:10px;background:var(--panel);font-size:12px}
+.ai-think summary,.ai-groups summary{cursor:pointer;font-weight:500;color:var(--soft)}
 .ai-steps{list-style:none;display:grid;gap:4px;margin:6px 0 0;padding-left:0;color:var(--soft)}
 .ai-steps b,.ai-v{color:var(--ink);font-weight:600}
+.ai-table{width:100%;margin-top:6px;border-collapse:collapse;color:var(--soft)}
+.ai-table th,.ai-table td{padding:3px 0 3px 8px;text-align:right;font-weight:500;white-space:nowrap}
+.ai-table th:first-child{padding-left:0;text-align:left;white-space:normal}
+.ai-table tbody tr{border-top:1px solid var(--line)}
+.ai-table td{color:var(--ink)}
 .ai-metrics,.ai-acts{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
 .ai-metric{padding:3px 8px;border-radius:6px;background:var(--panel);border:1px solid var(--line);font-size:12px;color:var(--soft)}
 .ai-act-btn{min-height:30px;padding:0 10px;border-radius:999px;font-size:12px}
@@ -308,7 +314,7 @@ button[aria-pressed=true]{background:var(--main);color:var(--on-main);border-col
   .ai-input{font-size:16px}
   .photo-meta:has(#readout:not([hidden])) #hint:not(.active){display:none}
 }
-@media(pointer:coarse){input:not([type=file],[type=range],[type=checkbox]),select{font-size:16px}button,.big,label.button,.act-row,#go,#progress,.ai-attach,.ai-send,.ai-input,.ai-hdr-btn,.ai-chip,.ai-act-btn,.ai-starter{min-height:44px}.icon-btn,.scan-btn,.sec-btn,.ai-attach,.ai-send{width:44px;min-width:44px}#unsure,#stop,#fresh .main,#fresh .quiet{min-height:44px}.act-row,#go,#progress{min-height:54px}#swipe span:first-child{display:inline}#swipe span:last-child{display:none}}
+@media(pointer:coarse){input:not([type=file],[type=range],[type=checkbox]),select{font-size:16px}button,.big,label.button,.act-row,#go,#progress,.ai-attach,.ai-send,.ai-input,.ai-hdr-btn,.ai-chip,.ai-act-btn,.ai-starter{min-height:44px}.ai-think summary,.ai-groups summary{padding-block:13px}.icon-btn,.scan-btn,.sec-btn,.ai-attach,.ai-send{width:44px;min-width:44px}#unsure,#stop,#fresh .main,#fresh .quiet{min-height:44px}.act-row,#go,#progress{min-height:54px}#swipe span:first-child{display:inline}#swipe span:last-child{display:none}}
 @media(hover:hover){button:hover:not(:disabled):not([aria-pressed=true]):not(.main):not(.danger),label.button:hover{background:var(--veil);border-color:var(--soft)}button.main:hover:not(:disabled):not([aria-pressed=true]){opacity:.88}button.danger:hover:not(:disabled):not([aria-pressed=true]){background:color-mix(in oklab,var(--down) 88%,var(--ink));border-color:color-mix(in oklab,var(--down) 88%,var(--ink))}button.quiet:hover:not(:disabled):not([aria-pressed=true]){color:var(--ink);background:var(--veil);border-color:transparent}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after,::view-transition-old(root),::view-transition-new(root){transition-duration:0.01ms !important;animation-duration:0.01ms !important;scroll-behavior:auto !important}}
 @media(forced-colors:active){button[aria-pressed=true]{background:Highlight;color:HighlightText;border-color:Highlight;forced-color-adjust:none}button.main{background:ButtonFace;color:ButtonText;border-color:ButtonText}.num-wrap:focus-within{outline:2px solid Highlight;outline-offset:2px;border-color:Highlight}.ai-bar:focus-within{outline:2px solid Highlight;outline-offset:2px;border-color:Highlight}.lv-dot,#hits canvas,#lv-chart,.swatches i,#bar,.ai-pbar{forced-color-adjust:none}}

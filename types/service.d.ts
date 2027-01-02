@@ -35,6 +35,9 @@ interface IoNavigator {
   readonly hardwareConcurrency?: number;
 }
 
+/** Nhường luồng chính rồi được chạy tiếp ngay; trình duyệt cũ chưa có thì dùng setTimeout. */
+declare var scheduler: { yield?: () => Promise<void> } | undefined;
+
 interface PoolJob {
   op: PoolOp;
   args: unknown[] | (() => unknown[]);

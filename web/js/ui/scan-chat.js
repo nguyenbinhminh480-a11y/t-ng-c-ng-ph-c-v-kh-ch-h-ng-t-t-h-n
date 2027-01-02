@@ -2,6 +2,7 @@
 import { createScanAdvisor } from '../core/scan-ai.js';
 import { DISPOSE, Scope } from '../core/scope.js';
 import { h, hide, put } from './dom.js';
+import { scanCard } from './scan-card.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const MAX_HISTORY = 20;
@@ -25,11 +26,6 @@ function icon(d, size = 16, fallback = '') {
   return s;
 }
 
-/** @param {ScanReply} reply */
-function plainReply(reply) {
-  return [reply.answer, ...(reply.bullets ?? []).map(b => `- ${b}`), reply.disclaimer].filter(Boolean).join('\n');
-}
-
 export class ScanChat {
   #scope = new Scope();
   /** @type {HTMLElement | null} */ #root = null;
@@ -49,6 +45,8 @@ export class ScanChat {
   /** @type {() => void} */ #onInspect;
   /** @type {() => void} */ #onViewHits;
   /** @type {(() => void) | null} */ #onReset;
+  /** @type {(text: string) => boolean} */ #onAsk;
+  /** @type {{ question: string, history: ScanHistoryItem[], card: ReturnType<typeof scanCard> } | null} */ #living = null; // thẻ đang đổi theo nến thật
   /** @type {ScanSnapshot | null} */ #snap = null;
   /** @type {ScanHistoryItem[]} */ #history = [];
   /** @type {Set<string>} */ #urls = new Set();
@@ -56,13 +54,13 @@ export class ScanChat {
   #pendingQ = '';
   #searching = false;
 
-  /** @param {{ onPickImage?: (() => void) | undefined, onFind?: (() => void) | undefined, onStop?: (() => void) | undefined, onInspect?: (() => void) | undefined, onViewHits?: (() => void) | undefined, onReset?: (() => void) | undefined, advisor?: ScanAdvisor | undefined }} [opts] */
+  /** @param {{ onPickImage?: (() => void) | undefined, onFind?: (() => void) | undefined, onStop?: (() => void) | undefined, onInspect?: (() => void) | undefined, onViewHits?: (() => void) | undefined, onReset?: (() => void) | undefined, onAsk?: ((text: string) => boolean) | undefined, advisor?: ScanAdvisor | undefined }} [opts] onAsk: trả true là nơi khác sẽ trả lời câu này */
   constructor({
     onPickImage = () => {}, onFind = () => {}, onStop = () => {}, onInspect = () => {},
-    onViewHits = () => {}, onReset, advisor = createScanAdvisor(),
+    onViewHits = () => {}, onReset, onAsk = () => false, advisor = createScanAdvisor(),
   } = {}) {
     this.#onPick = onPickImage; this.#onFind = onFind; this.#onStop = onStop;
-    this.#onInspect = onInspect; this.#onViewHits = onViewHits; this.#onReset = onReset ?? null;
+    this.#onInspect = onInspect; this.#onViewHits = onViewHits; this.#onReset = onReset ?? null; this.#onAsk = onAsk;
     this.#advisor = advisor;
     const root = document.getElementById('scan-ai');
     if (!root) return;
@@ -127,7 +125,7 @@ export class ScanChat {
     this.#endWait();
     this.#renderStatus(snapshot);
     const q = question || (autoReply ? this.#pendingQ : '');
-    if (autoReply) this.#pendingQ = '';
+    if (autoReply && !question) this.#pendingQ = ''; // question là câu hỏi về nến thật, câu gõ kèm ảnh vẫn chờ ảnh đọc xong
     this.#reply(snapshot, q, autoReply, true, false);
   }
 
@@ -152,8 +150,38 @@ export class ScanChat {
     this.#endWait();
     this.#bubble('user', [h('p.ai-text', null, text)]);
     this.#pushHistory({ role: 'user', text });
-    this.#reply(this.#snap, text, true, true, true);
+    if (!this.#onAsk(text)) this.#reply(this.#snap, text, true, true, true);
   }
+
+  /** Dòng chờ dưới câu hỏi. @param {string} text */
+  wait(text) {
+    if (!this.#pending) this.#pending = this.#bubble('ai', [h('p.ai-text', null, text)]);
+    else if (this.#pending.textContent !== text) this.#pending.replaceChildren(h('p.ai-text', null, text));
+  }
+
+  /** Trả lời một câu ngắn, không kèm suy luận. @param {string} text */
+  say(text) {
+    this.#endWait();
+    this.#bubble('ai', [h('p.ai-text', null, text)]);
+    this.#pushHistory({ role: 'ai', text });
+  }
+
+  /** Nến thật đã đổi: viết lại thẻ trả lời gần nhất tại chỗ, không thêm câu nào vào cuộc trò chuyện. @param {ScanSnapshot} snap */
+  refresh(snap) {
+    this.#snap = snap;
+    this.#renderStatus(snap);
+    if (this.#living) this.#living.card.fill(this.#advisor.reason(snap, this.#living.question, this.#living.history));
+  }
+
+  /** Dòng giá trên thẻ đang đổi theo nến thật. @param {string} text */
+  ticker(text) {
+    if (!this.#living) return;
+    put(this.#living.card.line, text);
+    hide(this.#living.card.line, !text);
+  }
+
+  /** Thôi theo nến thật: thẻ gần nhất đứng yên từ đây. */
+  settle() { this.ticker(''); this.#living = null; }
 
   resetConversation() { this.#resetView(true); }
 
@@ -168,7 +196,7 @@ export class ScanChat {
 
   destroy() {
     this.#clearTimers();
-    this.#revoke(); this.#endWait(); this.#snap = null; this.#history = [];
+    this.#revoke(); this.#endWait(); this.#snap = null; this.#history = []; this.#living = null;
     this.#scope.destroy();
     if (this.#root) { this.#root.replaceChildren(); hide(this.#root, true); }
     this.#root = this.#status = this.#log = this.#prog = this.#pbar = this.#ptext = this.#suggest = this.#input = this.#empty = null;
@@ -190,7 +218,8 @@ export class ScanChat {
     const reply = this.#advisor.reason(snap, q, this.#history);
     if (show) {
       this.#dropEmpty();
-      this.#appendReply(reply, open && Boolean(snap?.candles.length));
+      const card = this.#appendReply(reply, open && Boolean(snap?.candles.length));
+      if (snap?.live && card) { this.settle(); this.#living = { question: q, history: [...this.#history], card }; }
       this.#pushHistory({ role: 'ai', text: reply.answer, intent: reply.intent });
       if (runAction && reply.action === 'search' && snap?.candles.length && !this.#searching) this.#onFind();
       if (runAction && reply.action === 'inspect' && snap?.candles.length) this.#onInspect();
@@ -212,7 +241,7 @@ export class ScanChat {
   /** @param {boolean} keepSnap */
   #resetView(keepSnap) {
     this.#clearTimers();
-    this.#revoke(); this.#endWait(); this.#history = [];
+    this.#revoke(); this.#endWait(); this.#history = []; this.#living = null;
     if (!this.#log) return;
     this.#log.replaceChildren();
     const snap = keepSnap && this.#snap?.candles.length ? this.#snap : null;
@@ -225,9 +254,10 @@ export class ScanChat {
     const empty = h('div.ai-empty', null,
       h('div.ai-mark', null, icon('M4 2v12M12 2v12M2.5 5h3v6h-3zM10.5 4h3v5h-3z', 20)),
       h('h2.ai-empty-h', null, 'Phân tích biểu đồ nến cùng AI'),
-      h('p.ai-empty-p', null, '100% tại máy · gửi hoặc dán ảnh để đọc nến, phân tích mẫu hình và đối chiếu 20 đoạn lịch sử.'),
+      h('p.ai-empty-p', null, '100% tại máy · gửi hoặc dán ảnh để đọc nến, phân tích mẫu hình và đối chiếu 20 đoạn lịch sử; hoặc gõ tên đồng và khung để chấm nến thật.'),
       h('div.ai-starters', null,
         h('button.ai-starter', { onclick: () => this.#onPick() }, 'Gửi ảnh biểu đồ'),
+        ...['BTC 5 phút', 'BTC 15 phút'].map(text => h('button.ai-starter', { onclick: () => this.ask(text) }, text)),
         h('button.ai-starter', { onclick: () => this.ask('AI phân tích được gì?') }, 'AI phân tích được gì?'),
         h('button.ai-starter', { onclick: () => this.ask('Mẹo chụp ảnh rõ') }, 'Mẹo chụp ảnh rõ'),
       ),
@@ -240,7 +270,8 @@ export class ScanChat {
   /** @param {ScanSnapshot | null} snap */
   #renderStatus(snap) {
     if (!this.#status) return;
-    put(this.#status, !snap?.candles.length
+    const live = snap?.live;
+    put(this.#status, live ? `${live.name} · ${live.old ? 'mất kết nối' : 'trực tiếp'}` : !snap?.candles.length
       ? (snap?.error ? 'Cần ảnh rõ' : 'Tại máy')
       : `${Math.max(0, snap.span[1] - snap.span[0] + 1)} nến${snap.matches ? ` · ${snap.matches.hitCount} khớp` : ''}`);
   }
@@ -254,22 +285,10 @@ export class ScanChat {
 
   /** @param {ScanReply} reply @param {boolean} [open] */
   #appendReply(reply, open = true) {
-    if (!this.#log) return;
+    if (!this.#log) return null;
     for (const d of this.#log.querySelectorAll('details.ai-think[open]')) d.removeAttribute('open');
-    const think = h('details.ai-think', open ? { open: '' } : null,
-      h('summary', null, `Suy luận · ${reply.steps.length} bước`),
-      h('ol.ai-steps', null, ...reply.steps.map(s => h('li', null, h('b', null, s.title), ' — ', s.detail))),
-    );
-    const bullets = reply.bullets?.length
-      ? h('ul.ai-bullets', null, ...reply.bullets.map(b => h('li', null, b)))
-      : null;
-    const metrics = h('div.ai-metrics', null, ...reply.metrics.map(m => (
-      h('span.ai-metric', null, `${m.label} `, h('b.ai-v', null, m.value))
-    )));
-    const hasCandles = Boolean(this.#snap?.candles.length);
+    const hasCandles = Boolean(this.#snap?.candles.length) && !this.#snap?.live;
     const hasMatches = Boolean(this.#snap?.matches);
-    const copyBtn = h('button.quiet.ai-act-btn', { 'data-ai-act': 'copy' }, 'Sao chép');
-    copyBtn.onclick = () => { void this.#copy(copyBtn, plainReply(reply)); };
     /** @type {Node[]} */ const acts = [];
     if (hasCandles && !hasMatches) acts.push(h('button.main.ai-act-btn', { 'data-ai-act': 'find', onclick: () => this.#onFind() }, 'Đối chiếu 20 đoạn'));
     if (hasMatches) {
@@ -279,15 +298,12 @@ export class ScanChat {
       );
     }
     if (hasCandles) acts.push(h('button.quiet.ai-act-btn', { 'data-ai-act': 'inspect', onclick: () => this.#onInspect() }, 'Chỉnh ảnh'));
+    const copyBtn = h('button.quiet.ai-act-btn', { 'data-ai-act': 'copy' }, 'Sao chép');
     acts.push(copyBtn);
-    this.#bubble('ai', [
-      think,
-      h('p.ai-answer', null, reply.answer),
-      ...(bullets ? [bullets] : []),
-      metrics,
-      h('div.ai-acts', null, ...acts),
-      h('p.ai-note', null, reply.disclaimer),
-    ]);
+    const card = scanCard(reply, { open, acts });
+    copyBtn.onclick = () => { void this.#copy(copyBtn, card.text()); };
+    this.#bubble('ai', card.nodes);
+    return card;
   }
 
   /** @param {HTMLElement} btn @param {string} text */

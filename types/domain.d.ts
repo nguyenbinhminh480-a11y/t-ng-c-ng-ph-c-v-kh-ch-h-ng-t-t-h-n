@@ -4,6 +4,7 @@
 /// <reference path="./domains/candles.d.ts" />
 /// <reference path="./domains/context.d.ts" />
 /// <reference path="./domains/scan.d.ts" />
+/// <reference path="./domains/bits.d.ts" />
 /// <reference path="./domains/store.d.ts" />
 /// <reference path="./domains/reader.d.ts" />
 /// <reference path="./domains/worker.d.ts" />

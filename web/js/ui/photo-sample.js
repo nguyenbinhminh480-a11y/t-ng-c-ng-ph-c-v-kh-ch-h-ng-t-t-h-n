@@ -1,9 +1,10 @@
-// Nguồn mẫu từ ảnh: quản lý ảnh đọc được, ngăn chỉnh ảnh thu gọn (#photo-studio) và hội thoại AI.
+// Nguồn mẫu từ ảnh: quản lý ảnh đọc được, ngăn chỉnh ảnh thu gọn (#photo-studio) và hội thoại AI, kể cả khi AI đang theo nến thật.
 import { $, attr, chips, hide, onChip, put } from './dom.js';
 import { summarizeSpan } from './format.js';
 import { Photo } from './photo.js';
 import { bindPopover } from './popover.js';
 import { ScanChat } from './scan-chat.js';
+import { ScanLive } from './scan-live.js';
 import { summarizeFoundForScan } from '../core/scan-ai.js';
 import { DISPOSE, Scope } from '../core/scope.js';
 import { CTX_LEN, MIN_LEN, contextMeta } from '../core/match-hits.js';
@@ -21,7 +22,7 @@ export class PhotoSample {
   /** @type {unknown} */ err = null; // lỗi của lần đọc gần nhất
 
   /** @param {WorkerPoolLike} pool @param {PhotoSampleCallbacks} callbacks */
-  constructor(pool, { onChange, onSpan, onWait, onFind, onStop, onViewHits }) {
+  constructor(pool, { onChange, onSpan, onWait, onFind, onStop, onViewHits, stores = () => null, asset = () => null, onFollow = () => {} }) {
     this.onChange = onChange; this.onSpan = onSpan;
     this.chat = new ScanChat({
       onPickImage: () => $('file').click(),
@@ -30,8 +31,11 @@ export class PhotoSample {
       onInspect: () => this.setStudio(true),
       onViewHits,
       onReset: () => { this.clear(); this.onChange(null, true); },
+      onAsk: text => this.live.ask(text),
     });
+    this.live = new ScanLive({ chat: this.chat, stores, asset, hasPhoto: () => this.filled, onFollow, onPhoto: () => this.#tell(this.err) });
     this.#scope.add(() => this.chat.destroy());
+    this.#scope.add(() => this.live.destroy());
     this.photo = new Photo(
       pool,
       (err, fresh) => this.#took(err, fresh),
@@ -80,6 +84,11 @@ export class PhotoSample {
   get ready() { return this.filled && !this.photo.reading; }
   get blank() { return !this.photo.image && !this.photo.reading; }
   get summary() { return summarizeSpan(this.span[0], this.span[1], this.count); }
+  /** Dãy nến thật AI đang theo, để trang hỏi sàn. */
+  get feed() { return this.live.feed; }
+  /** @param {boolean | null} ok */
+  beat(ok) { return this.live.beat(ok); }
+  tick() { this.live.tick(); }
 
   /** Mở hoặc thu gọn ngăn Chỉnh ảnh & nến (#photo-studio). @param {boolean} open */
   setStudio(open) {
@@ -97,10 +106,11 @@ export class PhotoSample {
     if (!this.filled) this.#matches = null;
     const fileName = 'name' in blob && typeof blob.name === 'string' && blob.name.trim() ? blob.name.trim() : '';
     const caption = note || (fileName ? `Ảnh biểu đồ: ${fileName}` : 'Ảnh biểu đồ');
+    this.live.stop();
     this.chat.onImageSent(blob, caption);
     try {
       await this.photo.open(blob);
-    } catch (err) { if (seq === this.#openSeq) this.chat.updateSnapshot(this.#snapshot(this.filled ? this.err : err), { autoReply: !this.filled }); throw err; } finally {
+    } catch (err) { if (seq === this.#openSeq) this.#tell(this.filled ? this.err : err, !this.filled); throw err; } finally {
       if (seq === this.#openSeq) this.#note = null;
     }
   }
@@ -116,7 +126,8 @@ export class PhotoSample {
   /** @param {DisplayedFound | null} found @param {number} [total] */
   setMatches(found, total = 0) {
     this.#matches = summarizeFoundForScan(found, total);
-    this.chat.updateSnapshot(this.#snapshot(this.err), { autoReply: Boolean(this.#matches) });
+    if (this.#matches) this.live.stop();
+    this.#tell(this.err, Boolean(this.#matches));
   }
 
   /** @param {boolean} busy @param {string} [label] @param {number} [ratio] */
@@ -130,6 +141,7 @@ export class PhotoSample {
     this.setStudio(false);
     hide($('photo-edit-btn'), true);
     this.photo.clear();
+    this.live.clear();
     this.chat.clear();
     this.span = [0, -1];
     this.err = null;
@@ -187,9 +199,16 @@ export class PhotoSample {
     if (n) this.#cut(fresh ? 0 : a, fresh || b >= n || b === this.#was - 1 ? n - 1 : b, false);
     else { this.span = [0, -1]; put($('span-text'), ''); chips($('lasts'), 'last', [], () => false); }
     this.#was = n;
-    this.chat.updateSnapshot(this.#snapshot(err), { autoReply: fresh || Boolean(err) });
+    this.#tell(err, fresh || Boolean(err));
     this.#note = null;
     this.onChange(err, fresh);
+  }
+
+  /** Đưa tình trạng ảnh cho AI. Đang xem nến thật thì chỉ chen vào khi có câu trả lời mới về ảnh, rồi AI lại theo nến thật. @param {unknown} err @param {boolean} [autoReply] */
+  #tell(err, autoReply = false) {
+    if (this.live.on && !autoReply) return;
+    this.chat.updateSnapshot(this.#snapshot(err), { autoReply });
+    this.live.again();
   }
 
   /** @param {unknown} err @returns {ScanSnapshot} */
@@ -235,7 +254,7 @@ export class PhotoSample {
     const items = [[n, 'Cả ảnh'], ...[60, 40, 20, 10].filter(k => k < n).map(k => /** @type {ChipItem} */ ([k, `${k} cuối`]))];
     chips($('lasts'), 'last', items, k => b === n - 1 && b - a + 1 === Number(k));
     this.photo.setSpan(a, b);
-    if (notifyChat) this.chat.updateSnapshot(this.#snapshot(this.err), { autoReply: false });
+    if (notifyChat) this.#tell(this.err);
     this.onSpan();
   }
 }

@@ -1,4 +1,6 @@
 // Lõi suy luận AI thuần hàm cho mục Quét ảnh: 100% tại máy (Luật 1), xác định, chỉ thống kê cấu trúc (Luật 4).
+import { BIT_FRAMES, BIT_SPAN } from './bits/span.js';
+import { ASKS_BITS, liveLine, liveMetrics, measuredLine, plain, weighReply } from './scan-live.js';
 import { DEFAULT_ENGINE_ID, FEATURE_VECTOR_DIMS, MIN_LEN, extractFeatures } from './score.js';
 
 export const SCAN_AI_DISCLAIMER = 'Thống kê tại máy · không tín hiệu mua/bán.';
@@ -7,11 +9,14 @@ const fr = Object.freeze;
 const ENGINE = fr({ id: DEFAULT_ENGINE_ID, capabilities: fr({ featureDims: FEATURE_VECTOR_DIMS }), extractFeatures });
 const NO_ADVICE = 'Không dự báo giá, không tín hiệu mua/bán.';
 const BASELINE = 'Đi theo số đông 20 đoạn chỉ đạt 51% trên 5.941 mẫu thử.';
+const TRY_LIVE = 'Gõ "BTC 5 phút" hoặc "ETH 15 phút": AI lấy nến thật từ Binance, chấm bộ 100 bài kiểm định rồi chọn 0/1.';
 
-/** @typedef {'advice' | 'search' | 'matches' | 'candle' | 'patterns' | 'structure' | 'recent' | 'trust' | 'wick' | 'volatility' | 'trend' | 'greeting' | 'method' | 'followup' | 'overview'} ScanIntent */
+/** @typedef {'advice' | 'bits' | 'search' | 'matches' | 'candle' | 'patterns' | 'structure' | 'recent' | 'trust' | 'wick' | 'volatility' | 'trend' | 'greeting' | 'method' | 'followup' | 'overview'} ScanIntent */
 /** @type {readonly (readonly [ScanIntent, RegExp])[]} */
 const RULES = [
-  ['advice', /\b(?:mua|long|short|tp|sl|entry)\b|(?<!chao\s)\bban\b(?!\s+(?:la ai|lam duoc|giup duoc|co the|oi|thay|doc|xem|phan tich))|vao lenh|du doan|du bao|tin hieu|chot loi|cat lo|nen lam gi/],
+  ['advice', /\b(?:mua|long|short|tp|sl|entry)\b|(?<!chao\s)\bban\b(?!\s+(?:la ai|lam duoc|giup duoc|co the|oi|thay|doc|xem|phan tich))|vao lenh|chot loi|cat lo|nen lam gi/],
+  ['bits', ASKS_BITS],
+  ['advice', /du doan|du bao|tin hieu/],
   ['search', /(?:chay |tim|quet|doi chieu|so sanh).*(?:20|lich su|kho|ngay|giong)/],
   ['matches', /\b20\b|lich su|giong|thong ke|doi chieu|ket qua|sau do/],
   ['recent', /\d+\s*(?:nen|cay)\s*cuoi|gan day|nua sau|dong luong|xung luc/],
@@ -30,7 +35,7 @@ const RULES = [
 const EXPLORE = ['overview', 'structure', 'patterns', 'wick', 'volatility', 'matches', 'trust'];
 
 /** @param {string} s */
-const norm = s => s.normalize('NFD').replaceAll(/[\u0300-\u036f]/g, '').replaceAll(/[đĐ]/g, 'd').toLowerCase().trim();
+const norm = s => plain(s).toLowerCase();
 /** @param {number} v */
 const f2 = v => (Number.isFinite(v) ? v.toFixed(2) : '0.00');
 /** @param {number} v */
@@ -149,11 +154,11 @@ function inspectSlice(slice, a) {
 
 /** @param {ScanSnapshot} snap @param {string} [question] @param {readonly ScanHistoryItem[]} [history] @param {ScanEngineLike} [engine] @returns {ScanReply} */
 export function reasonScan(snap, question = '', history = [], engine = ENGINE) {
-  const all = snap?.candles ?? [], total = all.length, qNorm = norm(question);
+  const all = snap?.candles ?? [], total = all.length, qNorm = norm(question), live = snap?.live ?? null;
   let intent = detectScanIntent(question, total > 0);
   if (intent === 'followup' && total > 0) {
     const seen = new Set(history.filter(x => x.role === 'ai' && x.intent).map(x => x.intent));
-    intent = EXPLORE.find(k => !seen.has(k)) ?? 'structure';
+    intent = EXPLORE.find(k => !seen.has(k) && !(live && (k === 'matches' || k === 'trust'))) ?? 'structure';
   }
   if (!total) {
     const err = snap?.error;
@@ -161,10 +166,11 @@ export function reasonScan(snap, question = '', history = [], engine = ENGINE) {
       : err ? `Chưa đọc được nến: ${err}`
         : intent === 'greeting' ? 'Chào bạn! Gửi hoặc dán ảnh biểu đồ để phân tích nến và đối chiếu lịch sử tại máy.'
           : intent === 'method' ? `Phân tích 100% tại máy bằng đặc trưng ${engine.capabilities.featureDims}D và đối chiếu 20 đoạn giống nhất trong 42+ triệu nến.`
-            : 'Gửi ảnh biểu đồ bằng nút +, kéo thả hoặc dán (Ctrl+V) để phân tích ngay tại máy.';
+            : intent === 'bits' ? TRY_LIVE
+              : 'Gửi ảnh biểu đồ bằng nút +, kéo thả hoặc dán (Ctrl+V) để phân tích ngay tại máy.';
     const bullets = err
       ? ['Chụp rõ thân/râu nến, tránh chữ hoặc lưới che kín.', 'Có thể gửi ảnh khác hoặc mở Chỉnh ảnh để khoanh vùng.']
-      : ['Ảnh không rời máy · đọc nến, phân tích mẫu hình, cấu trúc và đối chiếu 20 đoạn lịch sử.'];
+      : ['Ảnh không rời máy · đọc nến, phân tích mẫu hình, cấu trúc và đối chiếu 20 đoạn lịch sử.', ...(intent === 'bits' ? [] : [TRY_LIVE])];
     return fr({
       intent, engineId: engine.id,
       steps: fr([{ title: '1. Ảnh', detail: err || 'Sẵn sàng nhận ảnh biểu đồ.' }]),
@@ -174,6 +180,8 @@ export function reasonScan(snap, question = '', history = [], engine = ENGINE) {
       disclaimer: SCAN_AI_DISCLAIMER,
     });
   }
+
+  if (live && (intent === 'bits' || (intent === 'overview' && BIT_FRAMES.includes(live.tf)))) return fr({ intent, engineId: engine.id, ...weighReply(live), disclaimer: SCAN_AI_DISCLAIMER });
 
   const a = Math.max(0, Math.min(total - 1, snap.span[0]));
   const b = Math.max(a, Math.min(total - 1, snap.span[1] >= a ? snap.span[1] : total - 1));
@@ -187,7 +195,7 @@ export function reasonScan(snap, question = '', history = [], engine = ENGINE) {
   const m = snap.matches ?? null, ev = m ? m.upCount + m.downCount + m.flatCount : 0;
   const dir = drift > 0.08 ? 'tăng' : drift < -0.08 ? 'giảm' : 'ngang';
   const vol = st.ratio > 1.2 ? 'mở rộng' : st.ratio < 0.82 ? 'nén' : 'ổn định';
-  const tag = `${n} nến (#${a + 1}–#${b + 1})`;
+  const tag = live ? `${n} nến ${live.name} vừa đóng` : `${n} nến (#${a + 1}–#${b + 1})`;
   const warn = warnings.length ? ` (${warnings.join('; ')})` : gSpan ? ` (${gSpan}/${n} nến cam)` : '';
   const hist = m
     ? `${m.hitCount}/${m.totalScanned} đoạn (${pc(m.bestScore)} ${m.topPair}): ${ev ? `${m.upCount}/${ev} tăng, ${m.downCount}/${ev} giảm` : 'thiếu nến sau'}${m.medianChangePct !== null ? `, TV ${sPct(m.medianChangePct)}` : ''} · 51%`
@@ -202,7 +210,13 @@ export function reasonScan(snap, question = '', history = [], engine = ENGINE) {
 
   if (intent === 'advice') {
     answer = `${NO_ADVICE} ${tag}: xu hướng ${dir} (${st.bull}T/${st.bear}G/${st.doji}D), đóng ${st.closePct}% vùng giá.`;
-    bullets = [`Cấu trúc: ${st.struct}, biên độ ${vol} ${f2(st.ratio)}×.`, BASELINE];
+    bullets = [`Cấu trúc: ${st.struct}, biên độ ${vol} ${f2(st.ratio)}×.`, live ? measuredLine(live) : BASELINE];
+  } else if (intent === 'bits') {
+    answer = `Bộ 100 bài cần ${BIT_SPAN} nến đã đóng kèm khối lượng, ảnh này chỉ có ${n} nến nên không chọn 0/1 được.`;
+    bullets = [TRY_LIVE];
+  } else if (live && (intent === 'search' || intent === 'matches')) {
+    answer = `Mở mục Trực tiếp rồi chọn ${live.name} để xem 20 đoạn giống nhất với nến đang chạy.`;
+    bullets = ['Ở đây AI chấm bộ 100 bài, chọn 0/1 và đọc cấu trúc nến.'];
   } else if (intent === 'search' || (intent === 'matches' && !m)) {
     action = 'search';
     answer = `Đang đối chiếu ${tag} với kho lịch sử để tìm 20 đoạn giống nhất tại máy.`;
@@ -231,7 +245,7 @@ export function reasonScan(snap, question = '', history = [], engine = ENGINE) {
     answer = patList.length ? `Nhận diện ${patList.length} nhóm mẫu hình trong ${tag} (${st.doji} doji):` : `Chưa thấy mẫu hình đảo chiều nổi bật trong ${tag} (${st.bull}T/${st.bear}G/${st.doji}D).`;
     bullets = patList.length ? patList : [`Thân lớn nhất #${st.bP}, râu trên dài nhất #${st.uP}, râu dưới dài nhất #${st.lP}.`];
   } else if (intent === 'structure') {
-    answer = `Cấu trúc ${tag}: ${st.struct}, giá đóng tại ${st.closePct}% biên độ ảnh.`;
+    answer = `Cấu trúc ${tag}: ${st.struct}, giá đóng tại ${st.closePct}% biên độ ${live ? 'cả đoạn' : 'ảnh'}.`;
     bullets = [`Đỉnh cao nhất #${st.hiP}, đáy thấp nhất #${st.loP}.`, `Dốc ${f2(drift)}, hiệu suất đi thẳng ${pc(eff)}.`];
   } else if (intent === 'recent') {
     const req = Number(qNorm.match(/(\d+)\s*(?:nen|cay)\s*cuoi/)?.[1] ?? 0);
@@ -249,6 +263,9 @@ export function reasonScan(snap, question = '', history = [], engine = ENGINE) {
   } else if (intent === 'trend') {
     answer = `Xu hướng ${tag}: ${dir} (${st.bull}T/${st.bear}G/${st.doji}D), đóng ${st.closePct}%, dốc ${f2(drift)}, hiệu suất ${pc(eff)}.`;
     bullets = [`Chuỗi dài nhất: ${st.maxB} tăng / ${st.maxS} giảm · cấu trúc ${st.struct}.`];
+  } else if (live && intent === 'trust') {
+    answer = `Nến ${live.name} lấy thẳng từ Binance, không có nến đoán.`;
+    bullets = [measuredLine(live)];
   } else if (intent === 'trust') {
     answer = `Độ tin cậy ${conf}%${warn}.`;
     bullets = gSpan
@@ -257,23 +274,25 @@ export function reasonScan(snap, question = '', history = [], engine = ENGINE) {
     if (gSpan || warnings.length) action = 'inspect';
   } else if (intent === 'greeting' || intent === 'method') {
     answer = `Đang phân tích ${tag} tại máy bằng đặc trưng ${engine.capabilities.featureDims}D.`;
-    bullets = ['Hỏi được: mẫu hình, cấu trúc, râu nến, biến động, nến #N, 10 nến cuối hoặc đối chiếu 20 đoạn.'];
+    bullets = live
+      ? ['Hỏi được: chọn 0/1, mẫu hình, cấu trúc, râu nến, biến động, nến #N, 10 nến cuối, hoặc gõ đồng và khung khác.']
+      : ['Hỏi được: mẫu hình, cấu trúc, râu nến, biến động, nến #N, 10 nến cuối hoặc đối chiếu 20 đoạn.', TRY_LIVE];
   } else {
     answer = `${tag}: xu hướng ${dir} (${st.bull}T/${st.bear}G/${st.doji}D), đóng ${st.closePct}% vùng giá.${warn}`;
     bullets = [
       `Cấu trúc ${st.struct} · biên độ ${vol} ${f2(st.ratio)}× · râu ${pc(upW)}/${pc(loW)}.`,
       patList.length ? `Mẫu hình: ${patList.slice(0, 2).join(' · ')}.` : `Thân lớn nhất #${st.bP}, chuỗi ${st.maxB}T/${st.maxS}G.`,
-      m ? `Lịch sử: ${hist}.` : 'Bấm "Đối chiếu 20 đoạn" hoặc nhắn "tìm 20 đoạn" để quét lịch sử.',
+      live ? measuredLine(live) : m ? `Lịch sử: ${hist}.` : 'Bấm "Đối chiếu 20 đoạn" hoặc nhắn "tìm 20 đoạn" để quét lịch sử.',
     ];
   }
 
   return fr({
     intent, engineId: engine.id,
     steps: fr([
-      { title: '1. Ảnh', detail: `${n}/${total} nến · tin cậy ${conf}%${warn}` },
+      live ? { title: '1. Nến', detail: `${tag}, lấy thẳng từ Binance` } : { title: '1. Ảnh', detail: `${n}/${total} nến · tin cậy ${conf}%${warn}` },
       { title: '2. 6D', detail: feat ? `dốc ${f2(drift)} · thân ${f2(bodyBias)} · râu ${pc(upW)}/${pc(loW)} · HS ${pc(eff)} · ||v||2=${f2(feat.normL2)}` : `≥${MIN_LEN} nến` },
       { title: '3. Hình thái', detail: `${st.struct} · #${st.bP} · ${f2(st.ratio)}×` },
-      { title: '4. Lịch sử', detail: hist },
+      live ? { title: '4. Bộ 100 bài', detail: liveLine(live) } : { title: '4. Lịch sử', detail: hist },
     ]),
     answer,
     bullets: fr(bullets),
@@ -281,11 +300,11 @@ export function reasonScan(snap, question = '', history = [], engine = ENGINE) {
       { label: 'T/G', value: `${st.bull}/${st.bear}${st.doji ? `/${st.doji}D` : ''}` },
       { label: 'Râu', value: `${pc(upW)}/${pc(loW)}` },
       { label: 'Biên', value: `${f2(st.ratio)}×` },
-      { label: 'Tin cậy', value: `${conf}%` },
+      ...(live ? liveMetrics(live) : [{ label: 'Tin cậy', value: `${conf}%` }]),
       ...(m ? [{ label: 'Khớp', value: `${pc(m.bestScore)} ${m.topPair}` }] : []),
     ]),
     suggestions: fr([
-      !m ? 'Đối chiếu 20 đoạn' : 'Thống kê 20 đoạn',
+      ...(live ? ['Chọn 0/1', ...live.more] : intent === 'bits' ? ['BTC 5 phút', 'BTC 15 phút'] : [!m ? 'Đối chiếu 20 đoạn' : 'Thống kê 20 đoạn']),
       intent !== 'patterns' ? 'Mẫu hình nến' : 'Cấu trúc đỉnh đáy',
       intent !== 'wick' ? 'Râu nến' : 'Biến động',
       gSpan || warnings.length ? 'Kiểm tra nến cam' : (intent !== 'recent' ? '10 nến cuối' : 'Xu hướng'),

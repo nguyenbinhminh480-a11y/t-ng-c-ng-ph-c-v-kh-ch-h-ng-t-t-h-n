@@ -5,6 +5,8 @@ interface KlineRow {
   closed: boolean;
   idle: number;
   px: OhlcTuple;
+  /** khối lượng khớp; nến lấy từ kho hay nến phẳng nối vào chỗ sàn nghỉ thì không có */
+  vol?: number | undefined;
 }
 
 interface RawKlinesResponse {
@@ -130,6 +132,7 @@ interface LiveFeedLike {
   stale: boolean;
   storedErr: unknown;
   shared: number;
+  keep: number;
   readonly latest: KlineRow | undefined;
   readonly dated: number | null;
   readonly left: number | null;

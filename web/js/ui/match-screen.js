@@ -79,7 +79,7 @@ export class MatchScreen {
     this.#life.on(document, 'keydown', /** @param {KeyboardEvent} e */ e => {
       if (!this.locked && e.key === 'Escape' && !e.defaultPrevented && this.photo.quit()) e.preventDefault();
     });
-    const tickId = setInterval(() => { if (!this.locked && this.mode === 'live' && !document.hidden) this.live?.tick(); }, 1000);
+    const tickId = setInterval(() => { if (!this.locked && !document.hidden) (this.mode === 'live' ? this.live : this.photo)?.tick?.(); }, 1000);
     this.#life.add(() => clearInterval(tickId));
     this.#life.add(() => { clearTimeout(this.#calmTimer); this.#calmTimer = undefined; });
     this.draw();
@@ -122,7 +122,8 @@ export class MatchScreen {
 
   /** @returns {SampleSourceLike | null} */
   get source() { return this.mode === 'live' ? this.live : this.photo; }
-  get focus() { return this.mode === 'live' ? this.live?.feed ?? null : null; }
+  /** Dãy nến cần hỏi sàn: của biểu đồ trực tiếp, hoặc của AI khi người dùng hỏi về nến thật. */
+  get focus() { return (this.mode === 'live' ? this.live : this.photo)?.feed ?? null; }
 
   /** @param {Record<string, StoreLike>} stores @param {(asset: string, tf: string) => LiveFeedLike} feedOf
    * @param {{ canRefresh?: () => boolean, onRateLimit?: () => void }} ask */
@@ -180,6 +181,9 @@ export class MatchScreen {
           const behavior = globalThis.matchMedia?.('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth';
           $('hits').parentElement?.scrollIntoView?.({ behavior });
         },
+        stores: () => this.scope.stores,
+        asset: () => this.live?.asset ?? null,
+        onFollow: () => { if (!this.locked) this.onFollow(); },
       });
       if (this.locked || this.#life.disposed || seq !== this.#photoLoadSeq) {
         inst.destroy?.();
@@ -221,7 +225,9 @@ export class MatchScreen {
   /** @param {boolean | null} ok */
   async beat(ok) {
     const { live } = this, turn = ++this.#beatSeq;
-    if (this.locked || !live || this.mode !== 'live') return;
+    if (this.locked) return;
+    if (this.mode === 'photo') { await this.photo.beat?.(ok); return; }
+    if (!live) return;
     const { feed } = live;
     /** @type {unknown} */ let err = null;
     if (!ok || feed.stale) { try { await feed.stored(); } catch (e) { err = e; } }
