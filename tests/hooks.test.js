@@ -1,4 +1,4 @@
-// Kiểm thử toàn diện hệ 7 chốt chặn Lớp 4 trên lõi chung, Claude Code, Cursor, Codex CLI và Git hooks.
+// Kiểm thử toàn diện hệ 12 cổng Lớp 4 trên lõi chung, Claude Code, Cursor, Codex CLI, Antigravity và Git hooks.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -19,12 +19,13 @@ import { cpu } from './cpu.js';
 const ROOT = path.resolve(import.meta.dirname, '..');
 const at = f => path.join(ROOT, f);
 
-/** @param {string} script @param {unknown} payload @param {string[]} [args] */
-function runHook(script, payload, args = []) {
+/** @param {string} script @param {unknown} payload @param {string[]} [args] @param {Record<string, string>} [extraEnv] */
+function runHook(script, payload, args = [], extraEnv = undefined) {
   const stdout = execFileSync(process.execPath, [at(script), ...args], {
     cwd: ROOT,
     input: JSON.stringify(payload),
     encoding: 'utf8',
+    env: extraEnv ? { ...process.env, ...extraEnv } : process.env,
   });
   return { stdout, json: stdout.trim() ? JSON.parse(stdout) : null };
 }
@@ -173,7 +174,7 @@ test('Claude Code PreToolUse pre-edit.mjs trả chuẩn JSON 2026 permissionDeci
   assert.equal(allowDirect?.hookSpecificOutput?.permissionDecision, 'allow');
   assert.ok(allowCpuMs < 200, `thời gian CPU evaluatePreEdit(allow+@scar) là ${allowCpuMs.toFixed(1)}ms, vượt trần 200ms`);
 
-  const allowRes = runHook('tools/hooks/pre-edit.mjs', allowPayload);
+  const allowRes = runHook('tools/hooks/pre-edit.mjs', allowPayload, [], { ALLOW_INVARIANT_COEDIT: '1' });
   assert.ok(authSrc.includes('SCAR-AUTH'));
   assert.equal(allowRes.json?.hookSpecificOutput?.permissionDecision, 'allow');
   assert.match(allowRes.json?.hookSpecificOutput?.additionalContext ?? '', /SCAR-AUTH/);
@@ -204,9 +205,10 @@ test('bash-guard.mjs và pre-bash.mjs chặn sed -i tests/moc.json, /tmp, --no-v
   }
 });
 
-test('stop-gate.mjs tránh vòng lặp vô hạn khi stop_hook_active=true và pre-compact.mjs xuất tóm tắt bất biến', () => {
+test('stop-gate.mjs tránh vòng lặp vô hạn khi stop_hook_active=true, có bước ruff và pre-compact.mjs xuất tóm tắt bất biến', () => {
   const stopRes = runHook('tools/hooks/stop-gate.mjs', { stop_hook_active: true });
   assert.equal(stopRes.stdout.trim(), '');
+  assert.match(readFileSync(at('tools/hooks/stop-gate.mjs'), 'utf8'), /label:\s*'ruff'/);
   const compactRes = runHook('tools/hooks/pre-compact.mjs', {});
   assert.equal(compactRes.json?.hookSpecificOutput?.hookEventName, 'PreCompact');
   assert.match(compactRes.json?.hookSpecificOutput?.additionalContext ?? '', /MINHNO1/);
@@ -409,7 +411,7 @@ test('Antigravity hooks (.agents/hooks.json & antigravity-adapter.mjs): chặn 8
       TargetContent: 'export const HEAD = 6',
       ReplacementContent: 'export const HEAD = 6',
     },
-  }, ['PreToolUse']);
+  }, ['PreToolUse'], { ALLOW_INVARIANT_COEDIT: '1' });
   assert.equal(allowScar.json?.decision, 'allow');
   assert.match(allowScar.json?.additionalContext ?? '', /SCAR-CODEC-01/);
 

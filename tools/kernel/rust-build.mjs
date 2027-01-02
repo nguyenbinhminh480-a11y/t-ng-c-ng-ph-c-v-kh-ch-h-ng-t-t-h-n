@@ -262,7 +262,7 @@ function parityCheck() {
     const repoRoot = path.resolve(import.meta.dirname, '../..');
     execFileSync(
       process.execPath,
-      ['--import', loaderFile, '--test', 'tests/kernel.test.js', 'tests/match.test.js', 'tests/diff-polyglot.test.js'],
+      ['--import', loaderFile, '--test', 'tests/kernel.test.js', 'tests/kernel-rust.test.js', 'tests/match.test.js', 'tests/diff-polyglot.test.js'],
       {
         cwd: repoRoot,
         stdio: 'inherit',

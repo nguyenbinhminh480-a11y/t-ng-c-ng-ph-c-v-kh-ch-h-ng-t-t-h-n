@@ -21,7 +21,7 @@ Kịch bản Node.js (`.mjs`), Python (`.py`) và nhân C/Rust WASM (`tools/kern
 ## Bất biến bắt buộc
 - `build-web.mjs`: xuất tất định, SAST đầu ra, bơm `AUTH_SALT_HEX`/`AUTH_VERIFIER_HEX` (hex chặt), canh `tests/moc.json`.
 - `sync-agents.mjs`: 1 nguồn từ 7 `AGENTS.md`, có `--check`, cấm chú thích HTML.
-- `hooks/`: `gates`, `arch-guard`, `proof-gate`, `arch-map`, `image-guard`, `bash-guard`, `file-check` — 11 cổng (`<= 400` dòng, Named Exports, Scope Guard, Crypto Anti-Downgrade), `< 200 ms`.
+- `hooks/`: `gates`, `arch-guard`, `proof-gate`, `arch-map`, `image-guard`, `bash-guard`, `file-check` — 12 cổng (`<= 400` dòng, Named Exports, Scope Guard, Crypto Anti-Downgrade), `< 200 ms`.
 - `kernel/scan.c`: `-std=gnu17 -Wall -Wextra -Werror`, đạt `tools/kernel/build.mjs --audit`.
 - `kernel/rust/`: Edition 2024, 0 crate/Relaxed SIMD; cổng `tools/kernel/rust_agent_gate.py`/`justfile` (skill `bao-tri-rust-2024`).
 

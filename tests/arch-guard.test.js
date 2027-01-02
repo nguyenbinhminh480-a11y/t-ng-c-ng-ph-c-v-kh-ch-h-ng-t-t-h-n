@@ -68,6 +68,7 @@ test('arch-guard.mjs: kho hiện tại đạt 100%, đếm dòng chuẩn và ch�
 test('Cổng 3 (arch-baseline.json) và bash-guard: cấm nới trần, cấm thêm tệp ngoại lệ mới và chặn shell mutators', () => {
   const diskText = readFileSync(at('tools/arch-baseline.json'), 'utf8');
   const prev = JSON.parse(diskText);
+  assert.equal(Object.keys(prev.files).length, 0, 'tools/arch-baseline.json phải giữ sạch 0 tệp nợ LOC cũ');
 
   const widenCap = structuredClone(prev);
   widenCap.caps.web_js = 450;
@@ -77,19 +78,19 @@ test('Cổng 3 (arch-baseline.json) và bash-guard: cấm nới trần, cấm th
   addFile.files['web/js/core/extra.js'] = 410;
   assert.ok(checkArchBaselineRegression(JSON.stringify(addFile), diskText).length > 0);
 
-  const sampleKey = Object.keys(prev.files)[0];
-  assert.ok(sampleKey, 'arch-baseline.json cần còn ít nhất 1 tệp để kiểm thử bánh cóc');
+  // Kiểm thử cơ chế bánh cóc không cho phình/cho phép thu gọn trên baseline giả lập có tệp cũ
+  const synthBase = { caps: prev.caps, files: { 'tests/legacy-demo.test.js': 520 } };
+  const synthText = JSON.stringify(synthBase);
+  const inflate = structuredClone(synthBase);
+  inflate.files['tests/legacy-demo.test.js'] += 1;
+  assert.ok(checkArchBaselineRegression(JSON.stringify(inflate), synthText).length > 0);
 
-  const inflate = structuredClone(prev);
-  inflate.files[sampleKey] += 1;
-  assert.ok(checkArchBaselineRegression(JSON.stringify(inflate), diskText).length > 0);
-
-  const tighter = structuredClone(prev);
-  tighter.files[sampleKey] -= 5;
-  assert.deepEqual(checkArchBaselineRegression(JSON.stringify(tighter), diskText), []);
+  const tighter = structuredClone(synthBase);
+  tighter.files['tests/legacy-demo.test.js'] -= 5;
+  assert.deepEqual(checkArchBaselineRegression(JSON.stringify(tighter), synthText), []);
 
   // Tích hợp qua checkFileEdit + bash-guard
-  const editDeny = checkFileEdit({ filePath: 'tools/arch-baseline.json', content: JSON.stringify(inflate), diskContent: diskText });
+  const editDeny = checkFileEdit({ filePath: 'tools/arch-baseline.json', content: JSON.stringify(addFile), diskContent: diskText });
   assert.equal(editDeny.ok, false);
   assert.ok(editDeny.violations.some(v => v.includes('Cổng 3')));
 

@@ -1,6 +1,6 @@
-# Kiến trúc & Chuẩn kỹ thuật 2026 — minhno1
+# Kiến trúc & Chuẩn kỹ thuật 2027 — minhno1
 
-Tài liệu tóm lược ở thư mục gốc cho mọi phiên làm việc (người và AI) nắm ngay ranh giới 4 tầng, chuỗi công cụ biên dịch/SAST nghiêm ngặt và các luật bất biến mà không trôi chuẩn. Nguồn chi tiết chuyên sâu nằm ở `docs/kien-truc.md`, `docs/bao-mat.md`, `docs/bai-hoc.md` và `CLAUDE.md`.
+Tài liệu tóm lược ở thư mục gốc cho mọi phiên làm việc (người và AI) nắm ngay ranh giới 4 tầng, chuỗi công cụ biên dịch/SAST nghiêm ngặt và các luật bất biến mà không trôi chuẩn. Nguồn chi tiết chuyên sâu nằm ở `docs/kien-truc.md`, `docs/bao-mat.md`, `docs/bai-hoc/INDEX.md` và `AGENTS.md`.
 
 ## 1. Kiến trúc một chiều 4 tầng
 
@@ -28,7 +28,7 @@ ui/ (24 tệp)  ──►  service/ (10 tệp)  ──►  io/ (12 tệp)  ─�
 
 **Nến nối từ sàn đi qua một cửa.** Lượt tìm chỉ gọi `Store.catchUp()` (`web/js/service/store.js`), nơi duy nhất quyết định dãy nào khỏi hỏi sàn: đã so giờ với sàn, đủ nến đóng tới lúc này, và nến cuối là số chốt (`FINAL_MS` trong `web/js/io/binance.js`). Đủ số nến mà chưa phải số chốt thì vẫn phải hỏi. Trọng tài là `tests/asks.test.js`: cách hỏi ít phải ra đúng nến và đúng 20 đoạn như cách hỏi đủ, với trần 3.453 lời gọi một ngày trong `tests/moc.json`.
 
-## 3. Chuỗi công cụ nghiêm ngặt 2026 & Cổng CI
+## 3. Chuỗi công cụ nghiêm ngặt 2027 & Cổng CI
 
 Mọi thay đổi đều đi qua một cửa duy nhất `tools/check.mjs`, khóa cứng trong `.github/workflows/check.yml` (chạy trên mọi `pull_request`, mọi `push` nhánh phụ, `workflow_dispatch`, và qua `.github/workflows/pages.yml` trên mọi `push` vào `main`).
 
@@ -40,11 +40,11 @@ Mọi thay đổi đều đi qua một cửa duy nhất `tools/check.mjs`, khóa
 | **C / WASM SIMD + SAST** | `tools/kernel/scan.c` + `tools/kernel/build.mjs` | `clang-18 --target=wasm32 -std=gnu17 -O2 -msimd128 -nostdlib -ffreestanding -Wall -Wextra -Werror -Wundef -Wstrict-prototypes -Wimplicit-fallthrough -Wformat=2 -Wwrite-strings -Wl,--strip-all`; cổng SAST `auditKernelSource` cấm `#pragma ... diagnostic ignored`/`NOLINT`/`cppcheck-suppress` và hàm C không an toàn; tái lập từng byte trong job `nguon` (Node 24 + Clang 18) | `node tools/kernel/build.mjs --audit` |
 | **Đóng gói sản xuất** | `tools/build-web.mjs` + `tools/stamp.mjs` | `esbuild` mục tiêu `es2024`/`chrome120`/`safari17.4`/`firefox128`, tree-shaking, code splitting, source map tách rời v3, đầu ra tất định từng byte, quét SAST JS/HTML/CSS/SW/manifest/worker, 0 cảnh báo, khóa trần 4 trụ cột `tests/moc.json` | `npm run build` |
 | **Kiểm thử & E2E** | `tests/rules.test.js`, `tests/test_build.py`, `tests/e2e.cjs`, `tests/bench/run.mjs` | Unit/integration JS (tách theo miền `<= 500` dòng kèm `tests/helpers/`) + khóa gói `package-lock.json` + Python thường (`py`) & Python `-O` (`pyopt`) + E2E trình duyệt trên cả `web/` và bản đóng gói `dist/` + bộ đọc ảnh `moc` + tái lập từng byte WASM/vendor (`nguon` trong `.github/workflows/check.yml`) | `npm test` · `npm run check` |
-| **Hàng rào kiến trúc** | `tools/arch-guard.mjs` + `tools/arch-baseline.json` + `tools/hooks/gates.mjs` | Cơ chế bánh cóc Ratchet LOC (`web/js <= 400`, `tools <= 400`, `tests <= 500`, `types <= 300`), cấm gian lận test (`.skip`/`.only`/giảm `assert.*`/khóa test), khóa manifest dependency (Cổng 12), kích hoạt kiểm kiểu TS 7 ngay khi sửa `types/`, 12 cổng pre-edit/pre-commit/stop-gate; lịch sử quyết định tại `docs/adr/README.md` và khuôn mẫu mở rộng tại `docs/FEATURE_BLUEPRINT.md` | `npm run arch` · `npm run fast` |
+| **Hàng rào kiến trúc** | `tools/arch-guard.mjs` + `tools/arch-baseline.json` + `tools/hooks/gates.mjs` | Cơ chế bánh cóc Ratchet LOC 0 tệp nợ (`web/js <= 400`, `tools <= 400`, `tests <= 500`, `types <= 300`), cấm gian lận test (`.skip`/`.only`/giảm `assert.*`/khóa test), khóa manifest dependency (Cổng 12), kích hoạt kiểm kiểu TS 7 ngay khi sửa `types/`, 12 cổng pre-edit/pre-commit/stop-gate (gồm `ruff`); lịch sử quyết định tại `docs/adr/README.md` và khuôn mẫu mở rộng tại `docs/FEATURE_BLUEPRINT.md` | `npm run arch` · `npm run fast` |
 
-## 4. Cổng đa ngôn ngữ 2026 (C/C++ & Rust — Polyglot Gate)
+## 4. Cổng đa ngôn ngữ 2027 (C/C++ & Rust — Polyglot Gate)
 
-Đường nóng sản xuất hiện đóng gói nhân WASM SIMD bằng C (`tools/kernel/scan.c`), đồng thời kho duy trì nhân **Rust Edition 2024 WASM SIMD128** (`tools/kernel/rust/`, 0 crate ngoài, `#![no_std]` trên `wasm32`) tổ chức theo mô hình **Modular Monolith + Hexagonal Core + Vertical Slice** (`tools/kernel/rust/src/types.rs` thuần `#![forbid(unsafe_code)]`; phần `wasm32` tách thành các lát cắt một chiều `simd.rs`, `state.rs`, `fft_wasm.rs`, `fold_wasm.rs`, `codec_wasm.rs`, `chunk_wasm.rs`, `brief_wasm.rs`, `sieve_wasm.rs` và vỏ 11 hàm ABI `abi.rs`), khóa tự động bởi `tools/kernel/rust_agent_gate.py`, `tools/kernel/rust-build.mjs` và bộ fitness tests trong `tests/kernel.test.js`. Mọi mở rộng hoặc thay thế đường nóng C/Rust đều phải thỏa đồng thời 3 điều kiện: (1) có số đo đối chứng rõ ràng, (2) biên dịch sạch với 0 cảnh báo và tái lập từng byte, và (3) khớp tuyệt đối lời giải vét cạn `tests/oracle.js`:
+Đường nóng sản xuất hiện đóng gói nhân WASM SIMD bằng C (`tools/kernel/scan.c`), đồng thời kho duy trì nhân **Rust Edition 2024 WASM SIMD128** (`tools/kernel/rust/`, 0 crate ngoài, `#![no_std]` trên `wasm32`) tổ chức theo mô hình **Modular Monolith + Hexagonal Core + Vertical Slice** (`tools/kernel/rust/src/types.rs` thuần `#![forbid(unsafe_code)]`; phần `wasm32` tách thành các lát cắt một chiều `simd.rs`, `state.rs`, `fft_wasm.rs`, `fold_wasm.rs`, `codec_wasm.rs`, `chunk_wasm.rs`, `brief_wasm.rs`, `sieve_wasm.rs` và vỏ 11 hàm ABI `abi.rs`), khóa tự động bởi `tools/kernel/rust_agent_gate.py`, `tools/kernel/rust-build.mjs` và bộ fitness tests trong `tests/kernel.test.js` cùng `tests/kernel-rust.test.js`. Mọi mở rộng hoặc thay thế đường nóng C/Rust đều phải thỏa đồng thời 3 điều kiện: (1) có số đo đối chứng rõ ràng, (2) biên dịch sạch với 0 cảnh báo và tái lập từng byte, và (3) khớp tuyệt đối lời giải vét cạn `tests/oracle.js`:
 
 - **C/C++:** `-std=c23`/`-std=c++23 -Wall -Wextra -Wpedantic -Werror -Wconversion -Wshadow -Wundef`, kiểm tĩnh `clang-tidy` (0 `NOLINT`), kiểm thử máy chủ với `-fsanitize=address,undefined`.
 - **Rust:** `#![deny(warnings, clippy::all, clippy::pedantic)]`, `#![forbid(unsafe_code)]` cho lõi miền thuần `types.rs`, mọi khối `unsafe` kèm `// SAFETY:` trực tiếp (cấm kế thừa xuyên `}`), cấm Relaxed SIMD (`BIT_EXACT_GUARD`), ghim `tools/kernel/rust/Cargo.lock` và rà đường tắt trong `tests/toolchain.test.js` + `tools/kernel/rust-build.mjs`.

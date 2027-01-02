@@ -34,8 +34,8 @@ export const INVARIANT_GUARD_FILES = new Set([
 const AUTH_TEST_RE = /^tests\/auth(?:-[\w-]+)?\.test\.js$/;
 const GUARDED_ASSERT_TESTS = new Set([
   'tests/tls.test.js', 'tests/contracts.test.js', 'tests/rules.test.js', 'tests/toolchain.test.js',
-  'tests/hooks.test.js', 'tests/arch-guard.test.js', 'tests/gate-canaries.test.js', 'tests/scale-proof.test.js',
-  'tests/conformance.test.js',
+  'tests/assets-sast.test.js', 'tests/hooks.test.js', 'tests/arch-guard.test.js',
+  'tests/gate-canaries.test.js', 'tests/scale-proof.test.js', 'tests/conformance.test.js',
 ]);
 
 export const ROOT_ALLOWLIST = new Set([
@@ -48,7 +48,7 @@ export const ROOT_ALLOWLIST = new Set([
 
 const GENERATED_FILES = new Set(['CLAUDE.md', 'GEMINI.md', '.agent/workflows/kiem-dinh.md']);
 const AI_TEXT_FILE_RE = /^(?:(?:AGENTS|CLAUDE|GEMINI|README|ARCHITECTURE)\.md|(?:web\/js\/(?:core|io|service|ui)|tools|tests)\/AGENTS\.md|(?:\.claude|\.cursor|\.codex|\.agent|\.agents|docs\/bai-hoc)\/.+)$/;
-const CONTROL_PLANE_RE = /^(?:\.claude\/settings(?:\.local)?\.json|\.cursor\/hooks\.json|\.agents\/hooks\.json|\.codex\/config\.toml|\.githooks\/|tools\/(?:hooks|sast|build_lib)\/|tools\/(?:sast|arch-guard|arch-map(?:-polyglot)?|affected|proof-gate|pr-proof|agent-report|ci-plan|stamp|check|typecheck|sync-agents|serve|serve-http|assets|build-web|tls|after|make-auth|install-browser|codec)\.mjs$|tools\/(?:fetch|verify|vendor|build|codec)\.py$|tools\/kernel\/(?:gate\/|(?:(?:rust-)?build\.mjs|rust_agent_gate\.py|justfile|rust\/(?:rust-toolchain\.toml|build\.rs))$)|tools\/tls\/(?:cert|probe)\.mjs$|tools\/build-web\/(?:safety|budget)\.mjs$|\.oxlintrc\.json$|ruff\.toml$|tsconfig(?:\.[a-z]+)?\.json$|\.github\/workflows\/)/;
+const CONTROL_PLANE_RE = /^(?:\.claude\/settings(?:\.local)?\.json|\.cursor\/hooks\.json|\.agents\/hooks\.json|\.codex\/config\.toml|\.githooks\/|tools\/(?:hooks|sast)\/|tools\/(?:sast|arch-guard|proof-gate|ci-plan|stamp|check|typecheck|sync-agents|build-web|tls|make-auth)\.mjs$|tools\/kernel\/(?:gate\/|(?:(?:rust-)?build\.mjs|rust_agent_gate\.py|justfile|rust\/(?:rust-toolchain\.toml|build\.rs))$)|tools\/tls\/(?:cert|probe)\.mjs$|tools\/build-web\/(?:safety|budget)\.mjs$|\.oxlintrc\.json$|ruff\.toml$|tsconfig(?:\.[a-z]+)?\.json$|\.github\/workflows\/)/;
 
 // Ghép động mẫu từ khoá cấm để bản thân tệp canh không chứa chuỗi đường tắt nguyên văn.
 const BYPASS_ALL_RE = new RegExp(

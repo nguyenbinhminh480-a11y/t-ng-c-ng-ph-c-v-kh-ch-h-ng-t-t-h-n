@@ -17,3 +17,7 @@ updates:
     schedule: { interval: monthly }
     cooldown: { default-days: 7 }
     groups: { tat-ca: { patterns: ['*'] } }
+    # fonttools và brotli được ghim chặt trong tools/requirements-fonts.txt để tái lập từng byte phông chữ (tools/vendor.py).
+    ignore:
+      - dependency-name: fonttools
+      - dependency-name: brotli

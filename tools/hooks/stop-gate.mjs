@@ -8,8 +8,8 @@ import { ROOT } from './gates.mjs';
 
 const OXLINT_BIN = path.join(ROOT, 'node_modules', '.bin', 'oxlint');
 
-/** @param {string} bin @param {readonly string[]} args @param {string} cwd */
-function runStep(bin, args, cwd) {
+/** @param {string} bin @param {readonly string[]} args @param {string} cwd @param {{ optional?: boolean }} [opts] */
+function runStep(bin, args, cwd, opts = {}) {
   try {
     execFileSync(bin, args, {
       cwd,
@@ -19,7 +19,8 @@ function runStep(bin, args, cwd) {
     });
     return null;
   } catch (e) {
-    const err = /** @type {{ stdout?: string | Buffer, stderr?: string | Buffer, message?: string }} */ (e);
+    const err = /** @type {{ code?: string, stdout?: string | Buffer, stderr?: string | Buffer, message?: string }} */ (e);
+    if (opts.optional && err.code === 'ENOENT') return null;
     return `${String(err.stdout ?? '')}\n${String(err.stderr ?? '')}`.trim() || String(err.message ?? e);
   }
 }
@@ -44,9 +45,13 @@ export function evaluateStopGate(input, opts = {}) {
     ...(existsSync(OXLINT_BIN)
       ? [{
           label: 'oxlint',
-          run: () => runStep(OXLINT_BIN, ['-c', '.oxlintrc.json', '--deny-warnings', '--report-unused-disable-directives-severity=error', 'web', 'tools', 'tests'], rootDir),
+          run: () => runStep(OXLINT_BIN, ['-c', '.oxlintrc.json', '--deny-warnings', '--report-unused-disable-directives-severity=error', 'web/js', 'web/sw.js', 'tests', 'tools'], rootDir),
         }]
       : []),
+    {
+      label: 'ruff',
+      run: () => runStep('ruff', ['check', '.'], rootDir, { optional: true }),
+    },
     {
       label: 'typecheck 6/6',
       run: () => runStep(process.execPath, ['tools/typecheck.mjs'], rootDir),

@@ -6,13 +6,5 @@
     "tests": 500,
     "types": 300
   },
-  "files": {
-    "tests/kernel.test.js": 630,
-    "tests/live.test.js": 740,
-    "tests/popover.test.js": 652,
-    "tests/scan-ai.test.js": 526,
-    "tests/scope.test.js": 556,
-    "tests/serve.test.js": 565,
-    "tests/toolchain.test.js": 619
-  }
+  "files": {}
 }

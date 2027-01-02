@@ -181,6 +181,9 @@ export function buildArchMap(rootDir = ROOT) {
     if ((rel === 'tools/kernel/scan.c' || rel.startsWith('tools/kernel/rust/src/')) && fileSet.has('tests/kernel.test.js')) {
       hits.add('tests/kernel.test.js');
     }
+    if (rel.startsWith('tools/kernel/rust/src/') && fileSet.has('tests/kernel-rust.test.js')) {
+      hits.add('tests/kernel-rust.test.js');
+    }
     node.relatedTests = [...hits].sort();
   }
 
