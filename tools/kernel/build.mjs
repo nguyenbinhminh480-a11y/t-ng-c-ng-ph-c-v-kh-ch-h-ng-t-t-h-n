@@ -59,7 +59,7 @@ const FORBIDDEN_C_FUNCS = new Set([
 ]);
 
 const FORBIDDEN_C_COMMENT_BYPASS = new RegExp(['\\b(?:NO', 'LINT(?:NEXTLINE|BEGIN|END)?|cppcheck-suppress)\\b'].join(''));
-const FORBIDDEN_C_PRAGMA_RE = /^#\s*pragma\s+(?:(?:clang|GCC)\s+(?:diagnostic\s+ignored|optimize|target)|GCC\s+system_header)\b/;
+const FORBIDDEN_C_PRAGMA_RE = /^#\s*pragma\s+(?:clang|GCC)\s+(?:diagnostic\s+(?:ignored|warning|remark)|optimize|target|system_header)\b/;
 
 /** @typedef {{ type: 'id' | 'str' | 'char' | 'comment' | 'pp' | 'punct', value: string }} CToken */
 
@@ -197,6 +197,7 @@ export function auditKernelSource(src) {
   const forbiddenAliases = new Set(FORBIDDEN_C_FUNCS);
   /** @type {CToken[]} */
   const codeTokens = [];
+  const isBannedCId = (/** @type {CToken} */ t, /** @type {CToken | undefined} */ next) => forbiddenAliases.has(t.value) || /^wasm_[a-z0-9]+_relaxed_|^__builtin_wasm_relaxed_|^(?:__)?optnone(?:__)?$/.test(t.value) || (/^(?:__)?(?:target|optimize)(?:__)?$/.test(t.value) && next?.value === '(');
 
   for (const tok of tokens) {
     if (tok.type === 'comment') {
@@ -210,7 +211,7 @@ export function auditKernelSource(src) {
       if (FORBIDDEN_C_PRAGMA_RE.test(tok.value)) {
         throw new Error(`scan.c chứa chỉ thị né kiểm tra C bị cấm: ${tok.value}`);
       }
-      if (/^#\s*(?:include(?:_next)?|embed)\b/.test(tok.value) && !/^#\s*include\s*<wasm_simd128\.h>\s*$/.test(tok.value)) throw new Error(`scan.c chứa chỉ thị #include/#embed ngoài danh sách trắng: ${tok.value}`);
+      if (/^#\s*(?:include(?:_next)?|import|embed)\b/.test(tok.value) && !/^#\s*include\s*<wasm_simd128\.h>\s*$/.test(tok.value)) throw new Error(`scan.c chứa chỉ thị #include/#import/#embed ngoài danh sách trắng: ${tok.value}`);
       if (/^#\s*define\b/.test(tok.value)) {
         const defBody = tok.value.replace(/^#\s*define\s+/, '');
         const nameMatch = defBody.match(/^([A-Za-z_]\w*)(?:\([^)]*\))?\s*(.*)$/);
@@ -227,9 +228,9 @@ export function auditKernelSource(src) {
           throw new Error(`scan.c cấm dùng toán tử nối token ## trong #define nhân freestanding: ${tok.value}`);
         }
         // Chặn #define đánh tráo sang hàm bị cấm (vd: #define ALLOC malloc)
-        const rhsTokens = lexC(rhs).filter(t => t.type === 'id');
-        for (const rt of rhsTokens) {
-          if (forbiddenAliases.has(rt.value)) {
+        const rhsTokens = lexC(rhs);
+        for (let j = 0; j < rhsTokens.length; j++) {
+          const rt = rhsTokens[j]; if (rt?.type === 'id' && isBannedCId(rt, rhsTokens[j + 1])) {
             if (macroName) forbiddenAliases.add(macroName);
             throw new Error(`scan.c dùng #define đánh tráo hàm C không an toàn (${rt.value}): ${tok.value}`);
           }
@@ -246,7 +247,7 @@ export function auditKernelSource(src) {
     if (tok.type === 'punct' && tok.value === '##') {
       throw new Error('scan.c chứa toán tử nối token ## bị cấm');
     }
-    if (tok.type === 'id' && (forbiddenAliases.has(tok.value) || /^wasm_[a-z0-9]+_relaxed_|^__builtin_wasm_relaxed_/.test(tok.value) || (/^(?:__)?(?:target|optimize)(?:__)?$/.test(tok.value) && codeTokens[i + 1]?.value === '('))) {
+    if (tok.type === 'id' && isBannedCId(tok, codeTokens[i + 1])) {
       const next = codeTokens[i + 1];
       if (next?.value !== ':' && codeTokens[i - 1]?.value !== '.' && !(codeTokens[i - 2]?.value === '-' && codeTokens[i - 1]?.value === '>')) {
         throw new Error(`scan.c chứa lời gọi C không an toàn bị cấm trong nhân freestanding: ${tok.value}(`);

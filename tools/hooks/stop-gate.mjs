@@ -53,6 +53,7 @@ export function evaluateStopGate(input, opts = {}) {
     },
     { label: 'rust-audit', run: () => runStep(process.execPath, ['tools/kernel/rust-build.mjs', '--audit'], rootDir) },
     { label: 'kernel-audit', run: () => runStep(process.execPath, ['tools/kernel/build.mjs', '--audit'], rootDir) },
+    { label: 'proof-gate', run: () => runStep(process.execPath, ['tools/proof-gate.mjs'], rootDir) },
   ];
 
   /** @type {string[]} */

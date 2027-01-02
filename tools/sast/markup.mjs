@@ -46,7 +46,7 @@ export function parseHtmlAssets(html) {
     if (open === -1) break;
     if (clean.startsWith('<!--', open)) { const cm = /^<!--(?:>|->|[\s\S]*?--!?>)/.exec(clean.slice(open)); i = cm ? open + cm[0].length : clean.length; continue; }
     const tagMatch = clean.slice(open + 1).match(/^(\/?[A-Za-z][A-Za-z0-9:-]*)/);
-    if (!tagMatch) { i = open + 1; continue; }
+    if (!tagMatch) { const next = clean[open + 1]; if (next === '!' || next === '?' || next === '/') { const gt = clean.indexOf('>', open + 2); i = gt === -1 ? clean.length : gt + 1; } else i = open + 1; continue; }
     const tagName = (tagMatch[1] ?? '').toLowerCase();
     let p = open + 1 + tagName.length;
     let hasSrc = false;
@@ -102,14 +102,14 @@ export function parseHtmlAssets(html) {
       if (/^(?:java|vb)script:/i.test(urlHead.slice(k)) || (name === 'content' && /(?:(?:^|[;,\s])url\s*=|^\s*\d+(?:\.\d*)?\s*[;,])\s*['"]?\s*(?:java|vb)script:/i.test(urlHead))) {
         hasJavascriptUrl = true;
       }
-      if ((name === 'src' || name === 'href' || name === 'xlink:href' || name === 'background' || name === 'action' || name === 'formaction' || name === 'srcset' || name === 'imagesrcset' || name === 'poster' || name === 'ping' || (name === 'data' && tagName === 'object') || (name === 'content' && /(?:(?:^|[;,\s])url\s*=|^\s*\d+(?:\.\d*)?\s*[;,]\s*\S)/i.test(urlHead))) && value && (name === 'srcset' || name === 'imagesrcset' || name === 'ping' || name === 'content' || /^\s*data:\s*(?:text\/(?:html|javascript|css|xml)|application\/(?:javascript|xhtml\+xml))/i.test(urlHead) || (tagName !== 'link' && /^\s*data:\s*image\/svg\+xml/i.test(urlHead)) || !/^\s*(?:data:|#|javascript:)/i.test(urlHead))) {
+      if ((name === 'src' || name === 'href' || name === 'xlink:href' || name === 'background' || name === 'action' || name === 'formaction' || name === 'srcset' || name === 'imagesrcset' || name === 'poster' || name === 'ping' || (name === 'data' && tagName === 'object') || (name === 'content' && /(?:(?:^|[;,\s])url\s*=|^\s*\d+(?:\.\d*)?\s*[;,]\s*\S)/i.test(urlHead))) && value && (name === 'srcset' || name === 'imagesrcset' || name === 'ping' || name === 'content' || /^\s*data:\s*(?:text\/(?:html|javascript|css|xml)|application\/(?:javascript|ecmascript|xhtml\+xml))/i.test(urlHead) || (tagName !== 'link' && /^\s*data:\s*image\/svg\+xml/i.test(urlHead)) || !/^\s*(?:data:|#|javascript:)/i.test(urlHead))) {
         refs.push(value);
       }
       if (name === 'data-next') dataNext = value.split(/\s+/).filter(Boolean);
       if (name === 'data-photo') dataPhoto = value;
     }
     if (tagName === 'script' && !hasSrc) inlineScript = true;
-    if (/^(?:style|base|iframe|fencedframe|frame|frameset|object|embed|applet|foreignobject)$/.test(tagName) && !inlineHandler) inlineHandler = tagName;
+    if (/^(?:style|base|iframe|fencedframe|frame|frameset|object|embed|applet|foreignobject|noscript)$/.test(tagName) && !inlineHandler) inlineHandler = tagName;
     if (/^(?:title|textarea|script|xmp|noembed|noframes)$/.test(tagName)) { const end = clean.slice(p).search(new RegExp(`</${tagName}[\\s/>]`, 'i')); p = end === -1 ? clean.length : p + end; }
     i = p;
   }
@@ -128,16 +128,17 @@ export function stripCssComments(css) {
       const q = c;
       out += css[i++];
       while (i < css.length) {
-        if (css[i] === '\\' && i + 1 < css.length) { out += css.slice(i, i + 2); i += 2; continue; }
+        if (css[i] === '\\' && i + 1 < css.length) { const step = css[i + 1] === '\r' && css[i + 2] === '\n' ? 3 : 2; out += css.slice(i, i + step); i += step; continue; }
         const ch = css[i++];
         out += ch;
-        if (ch === q) break;
+        if (ch === q || ch === '\n' || ch === '\r' || ch === '\f') break;
       }
       continue;
     }
+    if (!/[\w-]/.test(css[i - 1] ?? '') && /^url\(\s*[^\s"')}\n\r\f]/i.test(css.slice(i))) { const start = i; i += 4; while (i < css.length && !/[)}]/.test(css[i] ?? '')) i += css[i] === '\\' && i + 1 < css.length ? 2 : 1; out += css.slice(start, i); continue; }
     if (c === '/' && css[i + 1] === '*') {
       const end = css.indexOf('*/', i + 2);
-      i = end === -1 ? css.length : end + 2;
+      out += ' '; i = end === -1 ? css.length : end + 2;
       continue;
     }
     out += css[i++];
@@ -156,7 +157,7 @@ export function parseCssAssets(css) {
     if (!/^[0-9a-f]+$/i.test(b)) return r;
     const cp = Number.parseInt(b, 16);
     if (cp === 0x22 || cp === 0x27 || cp === 0x5c) return `\\${String.fromCodePoint(cp)}`;
-    return cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : '';
+    return cp > 0 && cp <= 0x10ffff && cp !== 0x0a && cp !== 0x0d && cp !== 0x0c ? String.fromCodePoint(cp) : '';
   });
   /** @type {string[]} */
   const urls = [];
@@ -169,6 +170,7 @@ export function parseCssAssets(css) {
   if (/\b(?:-webkit-)?image-set\s*\([^)]*['"]/i.test(clean.replaceAll(/"(?:\\.|[^"\\\n\r\f])*"|'(?:\\.|[^'\\\n\r\f])*'|\b(?:url|type)\s*\((?:[^()"']|"(?:\\.|[^"\\\n\r\f])*"|'(?:\\.|[^'\\\n\r\f])*')*\)/gi, m => (m[0] === '"' || m[0] === "'" ? m : '')))) violations.push('CSS chứa image-set chuỗi URL bị cấm');
 
   let idx = 0;
+  /** @param {number} from */ const findClose = from => { const k = clean.slice(from).search(/[)}]/); return k === -1 ? -1 : from + k; };
   while (idx < clean.length) {
     const m = clean.slice(idx).match(/"(?:\\.|[^"\\\n\r\f])*"|'(?:\\.|[^'\\\n\r\f])*'|\burl\s*\(/i);
     if (!m || m.index === undefined) break;
@@ -180,17 +182,17 @@ export function parseCssAssets(css) {
     if (q === '"' || q === "'") {
       p++;
       const start = p;
-      while (p < clean.length && clean[p] !== q) {
+      while (p < clean.length && clean[p] !== q && clean[p] !== '\n' && clean[p] !== '\r' && clean[p] !== '\f') {
         if (clean[p] === '\\' && p + 1 < clean.length) p += 2;
         else p++;
       }
       val = clean.slice(start, p);
     } else {
       const start = p;
-      const close = clean.indexOf(')', p);
+      const close = findClose(p);
       val = clean.slice(start, close === -1 ? clean.length : close).trim();
     }
-    const close = clean.indexOf(')', p);
+    const close = findClose(p);
     idx = close === -1 ? clean.length : close + 1;
     const vNorm = val.replaceAll(/[\t\n\r]+/g, '');
     if (/^\s*data:\s*(?:text\/(?:html|javascript|css|xml)|application\/(?:javascript|ecmascript|xhtml\+xml)|image\/svg\+xml)/i.test(vNorm)) violations.push('CSS chứa url(data:) nguy hiểm bị cấm');

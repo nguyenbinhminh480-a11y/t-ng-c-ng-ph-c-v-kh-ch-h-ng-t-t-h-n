@@ -28,7 +28,7 @@ export function scanAiTextSafety(rel, text, opts = {}) {
   }
 
   // 2. Chú thích HTML ẩn lệnh <!-- ... --> trong các tệp Markdown / .mdc quy tắc & kỹ năng
-  if ((rel.endsWith('.md') || rel.endsWith('.mdc')) && /<!--|^\s*\[(?:\/\/|#)\]:\s*#/m.test(text)) {
+  if ((rel.endsWith('.md') || rel.endsWith('.mdc')) && /<!--|^\s*\[[^\]]+\]:\s*(?:#|<>|\(\))/m.test(text)) {
     violations.push(`${rel}: chứa chú thích HTML <!-- ... --> bị cấm trong tệp hướng dẫn/quy tắc AI`);
   }
 

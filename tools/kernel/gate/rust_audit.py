@@ -8,15 +8,15 @@ from typing import Any
 from gate.common import run
 
 BANNED_NON_TEST_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
-    (re.compile(r"#!?\s*\[\s*(?:cfg_attr\s*\([^\]]*,\s*)?(?:allow|expect)\s*\("), "#[allow/expect(...)]"),
-    (re.compile(r"\.unwrap\s*\("), ".unwrap()"),
-    (re.compile(r"\.expect\s*\("), ".expect()"),
-    (re.compile(r"\bpanic!\s*\("), "panic!()"),
-    (re.compile(r"\bunreachable!\s*\("), "unreachable!()"),
-    (re.compile(r"\btodo!\s*\("), "todo!()"),
-    (re.compile(r"\bunimplemented!\s*\("), "unimplemented!()"),
+    (re.compile(r"#\s*!?\s*\[\s*(?:cfg_attr\s*\([^\]]*,\s*)?(?:[\w:]+::)?(?:(?:allow|expect)\s*\(|allow_internal_unsafe\b)"), "#[allow/expect(...)]"),
+    (re.compile(r"\.unwrap(?:_unchecked)?\s*\("), ".unwrap()"),
+    (re.compile(r"\.expect(?:_unchecked)?\s*\("), ".expect()"),
+    (re.compile(r"\b(?:panic|asm|global_asm|naked_asm)!\s*[({\[]"), "panic!()"),
+    (re.compile(r"\b(?:unreachable!\s*[({\[]|unreachable_unchecked\s*\()"), "unreachable!()"),
+    (re.compile(r"\btodo!\s*[({\[]"), "todo!()"),
+    (re.compile(r"\bunimplemented!\s*[({\[]"), "unimplemented!()"),
     (re.compile(r"#\s*\[\s*(?:cfg_attr\s*\([^\]]*,\s*)?(?:no_mangle|export_name)\b"), "legacy #[no_mangle/export_name]"),
-    (re.compile(r"\b[fi](?:8x16|16x8|32x4|64x2)_relaxed_\w+"), "Relaxed SIMD (BIT_EXACT_GUARD)"),
+    (re.compile(r"\b(?:[fi](?:8x16|16x8|32x4|64x2)_relaxed_\w+|relaxed[-_]simd\b)"), "Relaxed SIMD (BIT_EXACT_GUARD)"),
 )
 
 CFG_TEST_ATTR_RE = re.compile(r"^#\[\s*cfg\s*\(\s*test\s*\)\s*\]$")

@@ -4,6 +4,7 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { formatAgentReport } from './agent-report.mjs';
 import { checkProofGate } from './proof-gate.mjs';
+import { stripJsCode } from './sast/js-lexer.mjs';
 
 export const ROOT = path.resolve(import.meta.dirname, '..');
 
@@ -28,8 +29,7 @@ const SKIP_DIRS = new Set([
   '__pycache__',
 ]);
 
-const JS_COMMENT_OR_STRING_RE = /'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|`(?:\\[^]|[^\\`])*`|\/\*[^]*?\*\/|\/\/.*$/gm;
-const PY_COMMENT_RE = /#.*$/gm;
+const PY_STR_OR_COMMENT_RE = /[rRbBuUfF]{0,2}(?:"""(?:\\[^]|[^\\])*?"""|'''(?:\\[^]|[^\\])*?'''|"(?:\\(?:\r\n|[^])|[^"\\\n])*"|'(?:\\(?:\r\n|[^])|[^'\\\n])*')|#[^\n]*/g;
 
 // Ghép động mẫu gian lận test để tệp gác cổng không chứa chuỗi bị cấm nguyên văn.
 const JS_TEST_TAMPER_RE = new RegExp(
@@ -43,8 +43,8 @@ const JS_TEST_TAMPER_RE = new RegExp(
 
 const PY_TEST_TAMPER_RE = new RegExp(
   [
-    ['@\\s*(?:unittest\\.(?:sk', 'ip(?:If|Unless)?|expectedFailure)|pytest\\.mark\\.(?:sk', 'ip(?:if)?|xfail))\\b'].join(''),
-    ['\\.sk', 'ipTest\\s*\\('].join(''),
+    ['@\\s*(?:(?:unittest\\.)?(?:sk', 'ip(?:If|Unless)?|expectedFailure)|pytest\\.mark\\.(?:sk', 'ip(?:if)?|xfail))\\b'].join(''),
+    ['(?:\\.sk', 'ipTest|\\bpytest\\.(?:sk', 'ip|xfail))\\s*\\('].join(''),
   ].join('|'),
 );
 
@@ -190,13 +190,13 @@ export function checkTestTampering(rel, content) {
     return [];
   }
   if (/\.(?:js|mjs|cjs)$/.test(norm)) {
-    const stripped = content.replaceAll(JS_COMMENT_OR_STRING_RE, m => (m[0] === '/' ? '' : /^['"`](?:sk(?:ip)|on(?:ly)|to(?:do))['"`]$/.test(m) ? m : m.length > 2 ? "'_'" : "''"));
+    const stripped = stripJsCode(content, v => (/^(?:sk(?:ip)|on(?:ly)|to(?:do))$/.test(v) ? `'${v}'` : v ? "'_'" : "''"));
     const hit = stripped.match(JS_TEST_TAMPER_RE);
     if (hit) {
       return [`Cổng 7 (${norm}): phát hiện lệnh bỏ qua/cô lập bài kiểm thử bị cấm "${hit[0]}".`];
     }
   } else if (norm.endsWith('.py')) {
-    const stripped = content.replaceAll(PY_COMMENT_RE, '');
+    const stripped = content.replaceAll(PY_STR_OR_COMMENT_RE, m => (m[0] === '#' ? '' : "''"));
     const hit = stripped.match(PY_TEST_TAMPER_RE);
     if (hit) {
       return [`Cổng 7 (${norm}): phát hiện lệnh bỏ qua bài kiểm thử Python bị cấm "${hit[0]}".`];
@@ -212,7 +212,7 @@ export function checkNamedExports(rel, content) {
   if (!((norm.startsWith('web/js/') && norm.endsWith('.js')) || (norm.startsWith('tools/') && /\.(?:mjs|js)$/.test(norm)))) {
     return [];
   }
-  const stripped = content.replaceAll(JS_COMMENT_OR_STRING_RE, '');
+  const stripped = stripJsCode(content);
   if (/\bexport(?:\s+default\b|\s*\{(?:[^}]*\bas\s+default\b|(?:[^}]*,)?\s*default\s*[,}]))/.test(stripped)) {
     return [
       `Cổng 9 (AST Named Export — ${norm}): cấm dùng "export default" trong web/js/ và tools/; hãy dùng Named Export để AI/LSP truy vết 100% nơi gọi.`,

@@ -15,6 +15,8 @@ import { checkImagePathPolicy } from './image-guard.mjs';
 import { checkDependencyManifestLock, checkImmutableTestLock } from './policy-gates.mjs';
 import { TASK_SPEC_REL, checkTaskSpecEdit, loadTaskSpec } from './task-spec.mjs';
 import { scanAiTextSafety } from '../sast/ai-safety.mjs';
+import { stripJsCode } from '../sast/js-lexer.mjs';
+import { stripRustCfgTest } from '../kernel/rust-build.mjs';
 
 export const ROOT = path.resolve(import.meta.dirname, '../..');
 
@@ -46,7 +48,7 @@ export const ROOT_ALLOWLIST = new Set([
 
 const GENERATED_FILES = new Set(['CLAUDE.md', 'GEMINI.md', '.agent/workflows/kiem-dinh.md']);
 const AI_TEXT_FILE_RE = /^(?:(?:AGENTS|CLAUDE|GEMINI|README|ARCHITECTURE)\.md|(?:web\/js\/(?:core|io|service|ui)|tools|tests)\/AGENTS\.md|(?:\.claude|\.cursor|\.codex|\.agent|\.agents|docs\/bai-hoc)\/.+)$/;
-const CONTROL_PLANE_RE = /^(?:\.claude\/settings(?:\.local)?\.json|\.cursor\/hooks\.json|\.agents\/hooks\.json|\.codex\/config\.toml|\.githooks\/|tools\/(?:hooks|sast)\/|tools\/(?:sast|arch-guard|proof-gate|ci-plan|stamp|check|typecheck|sync-agents|serve|serve-http|assets|build-web|tls|after|make-auth|install-browser)\.mjs$|tools\/(?:fetch|verify|vendor)\.py$|tools\/kernel\/(?:gate\/|(?:(?:rust-)?build\.mjs|rust_agent_gate\.py|justfile|rust\/(?:rust-toolchain\.toml|build\.rs))$)|tools\/tls\/(?:cert|probe)\.mjs$|tools\/build-web\/(?:safety|budget)\.mjs$|\.oxlintrc\.json$|ruff\.toml$|tsconfig(?:\.[a-z]+)?\.json$|\.github\/workflows\/)/;
+const CONTROL_PLANE_RE = /^(?:\.claude\/settings(?:\.local)?\.json|\.cursor\/hooks\.json|\.agents\/hooks\.json|\.codex\/config\.toml|\.githooks\/|tools\/(?:hooks|sast|build_lib)\/|tools\/(?:sast|arch-guard|arch-map(?:-polyglot)?|affected|proof-gate|pr-proof|agent-report|ci-plan|stamp|check|typecheck|sync-agents|serve|serve-http|assets|build-web|tls|after|make-auth|install-browser|codec)\.mjs$|tools\/(?:fetch|verify|vendor|build|codec)\.py$|tools\/kernel\/(?:gate\/|(?:(?:rust-)?build\.mjs|rust_agent_gate\.py|justfile|rust\/(?:rust-toolchain\.toml|build\.rs))$)|tools\/tls\/(?:cert|probe)\.mjs$|tools\/build-web\/(?:safety|budget)\.mjs$|\.oxlintrc\.json$|ruff\.toml$|tsconfig(?:\.[a-z]+)?\.json$|\.github\/workflows\/)/;
 
 // Ghép động mẫu từ khoá cấm để bản thân tệp canh không chứa chuỗi đường tắt nguyên văn.
 const BYPASS_ALL_RE = new RegExp(
@@ -211,16 +213,16 @@ function checkMocRegression(nextText, diskText) {
 function checkServiceWorker(content) {
   /** @type {string[]} */
   const errors = [];
-  if (/\bnew\s+Headers\s*\(/.test(content)) {
+  const stripped = stripJsCode(content, v => (/^(?:content-encoding|content-length|transfer-encoding)$/i.test(v) ? `'${v}'` : "''"));
+  if (/\bnew\s+Headers\s*\(/.test(stripped)) {
     const requiredDeletes = ['content-encoding', 'content-length', 'transfer-encoding'];
     for (const hdr of requiredDeletes) {
       const re = new RegExp(`\\.delete\\s*\\(\\s*['"\`]${hdr}['"\`]\\s*\\)`, 'i');
-      if (!re.test(content)) {
+      if (!re.test(stripped)) {
         errors.push(`Cổng 5 (web/sw.js): dùng new Headers(...) bắt buộc phải xoá header "${hdr}".`);
       }
     }
   }
-  const stripped = content.replaceAll(/'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|`(?:\\[^]|[^\\`])*`|\/\*[^]*?\*\/|\/\/.*$/gm, m => (m[0] === '/' ? '' : m));
   const lines = stripped.split('\n');
   for (const line of lines) {
     if (!/\bMANIFEST\s*\[/.test(line)) continue;
@@ -237,17 +239,16 @@ function checkServiceWorker(content) {
  * @param {string} rel @param {string} content @param {string | null} diskContent @param {boolean} allowRelax @returns {string[]} */
 function checkTestIntegrity(rel, content, diskContent, allowRelax) {
   const errors = [...checkTestTampering(rel, content)];
-  const JS_COMMENT_STR_RE = /'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|`(?:\\[^]|[^\\`])*`|\/\*[^]*?\*\/|\/\/.*$/gm;
+  const stripped = AUTH_TEST_RE.test(rel) || GUARDED_ASSERT_TESTS.has(rel) ? stripJsCode(content) : '';
   if (AUTH_TEST_RE.test(rel)) {
-    const stripped = content.replaceAll(JS_COMMENT_STR_RE, m => (m[0] === '/' ? '' : m));
     // Cấm gọi .includes() lên biến ciphertext/packed/sealed/enc/raw (SCAR-AUTH-01)
     if (/\b(?:raw|cipher|ciphertext|ct|blob|sealed|packed|encrypted|vaultRaw|storedVal|rawCipher)\w*\??\.includes\s*\(/i.test(stripped)) {
       errors.push(`Cổng 7 (${rel}): cấm dùng .includes() trên bản mã AES-GCM (SCAR-AUTH-01); hãy giải mã vòng tròn.`);
     }
   }
   if (!allowRelax && diskContent !== null && (AUTH_TEST_RE.test(rel) || GUARDED_ASSERT_TESTS.has(rel))) {
-    const prevAsserts = (diskContent.replaceAll(JS_COMMENT_STR_RE, '').match(/\bassert\.[A-Za-z_]\w*\s*\(/g) ?? []).length;
-    const nextAsserts = (content.replaceAll(JS_COMMENT_STR_RE, '').match(/\bassert\.[A-Za-z_]\w*\s*\(/g) ?? []).length;
+    const prevAsserts = (stripJsCode(diskContent).match(/\bassert\.[A-Za-z_]\w*\s*\(/g) ?? []).length;
+    const nextAsserts = (stripped.match(/\bassert\.[A-Za-z_]\w*\s*\(/g) ?? []).length;
     if (nextAsserts < prevAsserts) {
       errors.push(`Cổng 7 (${rel}): cấm xoá/làm yếu assert.* (${prevAsserts} -> ${nextAsserts}).`);
     }
@@ -305,8 +306,7 @@ export function checkFileEdit(opts) {
     const bypass = content.match(BYPASS_ALL_RE);
     if (bypass) violations.push(`Cổng 1 (${rel}): chứa đường tắt né kiểm tra bị cấm "${bypass[0]}".`);
     if (rel.endsWith('.rs')) {
-      const testIdx = content.search(/^#\[\s*cfg\s*\(\s*test\s*\)\s*\]/m);
-      const prodRust = testIdx === -1 ? content : (() => { let out = '', i = 0; while (i < content.length) { const m = content.slice(i).match(/^#\[\s*cfg\s*\(\s*test\s*\)\s*\]/m); if (!m || m.index === undefined) { out += content.slice(i); break; } out += content.slice(i, i + m.index); i += m.index + m[0].length; let d = 0, open = false; while (i < content.length) { const c = content[i], nx = content[i + 1]; if (c === '/' && nx === '/') { while (i < content.length && content[i] !== '\n') i++; continue; } if (c === '/' && nx === '*') { i += 2; for (let bd = 1; i < content.length && bd > 0;) { if (content[i] === '/' && content[i + 1] === '*') { bd++; i += 2; } else if (content[i] === '*' && content[i + 1] === '/') { bd--; i += 2; } else i++; } continue; } if (c === '"') { i++; while (i < content.length && content[i] !== '"') i += content[i] === '\\' ? 2 : 1; i++; continue; } if (c === "'" && nx === '\\' && content[i + 3] === "'") { i += 4; continue; } if (c === "'" && content[i + 2] === "'") { i += 3; continue; } i++; if (c === '{') { d++; open = true; } else if (c === '}') { if (open && --d === 0) break; } else if (c === ';' && !open) break; } } return out; })();
+      const prodRust = stripRustCfgTest(content);
       const rustHit = prodRust.match(RUST_BYPASS_RE);
       if (rustHit) violations.push(`Cổng 1 (${rel}): chứa đường tắt hoặc lời gọi hoảng loạn Rust bị cấm "${rustHit[0]}".`);
     }
@@ -315,7 +315,7 @@ export function checkFileEdit(opts) {
       if (sink) violations.push(`Cổng 1 (${rel}): chứa sink nguy hiểm bị cấm "${sink[0]}".`);
     }
     if (rel.startsWith('tools/') && /\.(?:[cm]?js)$/.test(rel)) {
-      const stripped = content.replaceAll(/'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|`(?:\\[^]|[^\\`])*`|\/\*[^]*?\*\/|\/\/.*$/gm, m => (m[0] === '/' ? '' : m));
+      const stripped = stripJsCode(content);
       const sink = stripped.match(TOOLS_SINK_RE);
       if (sink) violations.push(`Cổng 1 (${rel}): cấm gọi shell không an toàn trong tools/ ("${sink[0]}"), chỉ dùng execFile/execFileSync.`);
     }

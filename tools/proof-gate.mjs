@@ -2,6 +2,7 @@
 // Tách đôi invariants (bất biến vật lý/an toàn khóa cứng) với capacity (năng lực mở rộng có bằng chứng thực nghiệm).
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
+import { stripJsCode } from './sast/js-lexer.mjs';
 
 export const ROOT = path.resolve(import.meta.dirname, '..');
 
@@ -23,8 +24,6 @@ const EXACT_STRING_INVARIANTS = new Set([
   'tls_min_version',
   'pqc_group',
 ]);
-
-const JS_COMMENT_OR_STRING_RE = /\/\*[^]*?\*\/|\/\/[^\n]*|'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|`(?:\\.|[^`\\])*`/g;
 
 /** Đọc cấu hình tools/capacity.json nếu tồn tại.
  * @param {string} [rootDir]
@@ -212,7 +211,7 @@ export function checkCryptoAntiDowngrade(rel, content, rootDir = ROOT) {
     tls_min_version: 'TLSv1.3',
     pqc_group: 'X25519MLKEM768',
   };
-  const clean = content.replaceAll(JS_COMMENT_OR_STRING_RE, m => (m[0] === '/' ? '' : /^['"][A-Za-z0-9.:_-]{1,32}['"]$/.test(m) ? m : "''"));
+  const clean = stripJsCode(content, v => (/^[A-Za-z0-9.:_-]{1,32}$/.test(v) ? `'${v}'` : "''"));
   /** @type {string[]} */
   const errors = [];
 

@@ -584,7 +584,7 @@ test('sàn SAST nội bộ (tools/sast.mjs) bắt vượt rào gấp hằng chu�
     "Function('return 1')()",
     "Reflect.get(globalThis, 'ev' + 'al')('1')",
     "setTimeout('alert(1)', 0)",
-    "const u = './x.js'; import(u);",
+    "const u = './x.js'; import(u);", 'let x=1; x++/2; eval("1"); // /', 'let x=1; x--\n/a\\/*/\neval("1"); /* */', 'if(x==="(")/a\\/*/\neval("1"); /* */', 'if(1)/"/.test("x"); eval("1"); // "', 'if(0){}else/a\\/*/\neval("1"); /* */', 'do/a\\/*/\nwhile(0); eval("1"); /* */', 'export default /a\\/*/\neval("1"); /* */', '{}/a\\/*/\neval("1"); /* */', 'const x=({}/2); eval("1"); // /', ['const x=`$', '{/a\\/*/}`; eval("1"); /* */'].join(''), 'o.return/2; eval("1"); // /',
   ];
   for (const snippet of bypasses) {
     const v = scanJsSecurity(snippet, { worker: snippet.includes('local') });
@@ -604,7 +604,7 @@ test('sàn SAST nội bộ (tools/sast.mjs) bắt vượt rào gấp hằng chu�
   assert.equal(html.hasJavascriptUrl, false);
   const badHtml = parseHtmlAssets('<div onclick="evil()"><a href="javascript:void(0)">x</a></div>');
   assert.equal(badHtml.inlineHandler, 'onclick');
-  assert.equal(badHtml.hasJavascriptUrl, true); assert.deepEqual(parseHtmlAssets('<link rel="preload" as="image" imagesrcset="https://evil.example/x.png 1x">').refs, ['https://evil.example/x.png 1x']);
+  assert.equal(badHtml.hasJavascriptUrl, true); assert.deepEqual(parseHtmlAssets('<link rel="preload" as="image" imagesrcset="https://evil.example/x.png 1x">').refs, ['https://evil.example/x.png 1x']); for (const h of ['<!x <!-- ><script>alert(1)</script> -->', '<?x <!-- ><script>alert(1)</script> -->', '</ <!-- ><script>alert(1)</script> -->', '<noscript><!--</noscript><script>alert(1)</script> -->', '<a href="data:application/ecmascript,alert(1)">x</a>']) { const r = parseHtmlAssets(h); assert.ok(r.inlineScript || r.inlineHandler || r.refs.length > 0, `phải chặn HTML ${h}`); }
 
   const css = parseCssAssets(`
     /* background: url(fake.png); width: expression(1); */

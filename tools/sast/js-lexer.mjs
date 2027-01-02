@@ -5,7 +5,7 @@
 const REGEX_PRECEDERS = new Set([
   '(', '[', '{', ',', ';', ':', '?', '!', '~', '=', '+=', '-=', '*=', '/=', '%=',
   '&&', '||', '??', '&', '|', '^', '==', '!=', '===', '!==', '<', '<=', '>', '>=',
-  '+', '-', '*', '/', '%', '**', '=>', '...', 'return', 'throw', 'case', 'in', 'of', 'typeof', 'void', 'delete', 'yield', 'await', 'new',
+  '+', '-', '*', '/', '%', '**', '>>>', '=>', '...', 'return', 'throw', 'case', 'in', 'of', 'typeof', 'void', 'delete', 'yield', 'await', 'new', 'else', 'do', 'default', 'break', 'continue', 'debugger', 'export',
 ]);
 const ID_RE = /(?:[A-Za-z_$#]|\\u(?:\{[0-9a-fA-F]+\}|[0-9a-fA-F]{4}))(?:[\w$]|\\u(?:\{[0-9a-fA-F]+\}|[0-9a-fA-F]{4}))*/y;
 
@@ -60,8 +60,12 @@ export function tokenizeJs(code) {
 
   const prevAllowsRegex = () => {
     const prev = tokens.at(-1);
-    if (!prev) return true;
-    return prev.type === 'punct' ? REGEX_PRECEDERS.has(prev.value) : prev.type === 'id' && REGEX_PRECEDERS.has(prev.value);
+    if (!prev || prev.type === 'tpl_head' || prev.type === 'tpl_mid') return true;
+    if (prev.type === 'punct' && (prev.value === '++' || prev.value === '--')) return /[\n\r\u2028\u2029]/.test(code.slice(prev.pos, i));
+    if (prev.type === 'punct' && (prev.value === ')' || prev.value === '}')) {
+      const open = prev.value === ')' ? '(' : '{'; let d = 0, j = tokens.length - 1; for (; j >= 0; j--) if (tokens[j]?.type === 'punct') { if (tokens[j]?.value === prev.value) d++; else if (tokens[j]?.value === open && --d === 0) break; }
+      const b = tokens[j - 1]; return open === '(' ? (b?.type === 'id' && /^(?:if|while|for|with)$/.test(b.value) && tokens[j - 2]?.value !== '.' && tokens[j - 2]?.value !== '?.') : (!b || (b.type !== 'tpl_head' && b.type !== 'tpl_mid' && ((b.type !== 'punct' && b.type !== 'id') || /^(?:[;{})]|=>|else|do)$/.test(b.value) || !REGEX_PRECEDERS.has(b.value)))); }
+    return (prev.type === 'punct' || (prev.type === 'id' && tokens.at(-2)?.value !== '.' && tokens.at(-2)?.value !== '?.')) && REGEX_PRECEDERS.has(prev.value);
   };
 
   /** @param {boolean} isContinuation */
@@ -159,7 +163,7 @@ export function tokenizeJs(code) {
         if (ch === '[') inClass = true;
         else if (ch === ']') inClass = false;
         else if (ch === '/' && !inClass) { i++; break; }
-        else if (ch === '\n') break;
+        else if (ch === '\n' || ch === '\r' || ch === '\u2028' || ch === '\u2029') break;
         i++;
       }
       while (i < len && /[a-z]/i.test(code[i] ?? '')) i++;
@@ -189,7 +193,7 @@ export function tokenizeJs(code) {
       continue;
     }
     const two = code.slice(i, i + 2);
-    if (['=>', '&&', '||', '??', '==', '!=', '<=', '>=', '+=', '-=', '*=', '/=', '%=', '?.', '**'].includes(two)) {
+    if (['=>', '&&', '||', '??', '==', '!=', '<=', '>=', '+=', '-=', '*=', '/=', '%=', '?.', '**', '++', '--'].includes(two)) {
       tokens.push({ type: 'punct', value: two, pos: i });
       i += 2;
       continue;
@@ -258,3 +262,7 @@ export function foldStringExpr(tokens, idx, consts) {
   }
   return { value, next };
 }
+/** Gỡ chú thích/chuỗi/regex JS bằng lexer ECMAScript thật. @param {string} code @param {(v: string) => string} [mapStr] @returns {string} */
+export function stripJsCode(code, mapStr = () => "''") {
+  let out = '', last = 0; for (const t of tokenizeJs(code)) { const s = t.type === 'regex' ? '/_/' : t.type === 'str' || t.type === 'tpl_only' ? mapStr(t.value) : t.type.startsWith('tpl_') ? '`' : t.value; const p = out.at(-1) ?? '', c = s[0] ?? ''; out += (/[\n\r\u2028\u2029]/.test(code.slice(last, t.pos)) ? '\n' : (/[\w$]/.test(p) && /[\w$]/.test(c)) || (p === c && '+-/'.includes(c)) ? ' ' : '') + s; last = t.pos + 1; }
+  return out; }

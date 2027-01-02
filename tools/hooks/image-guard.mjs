@@ -84,6 +84,10 @@ function tokenizeShell(cmd) {
       cur += cmd[++i] ?? '';
       continue;
     }
+    if (ch === '\n' || ch === '\r' || ch === '(' || ch === ')' || ch === '`' || (ch === '$' && cmd[i + 1] === '(') || ((ch === '{' || ch === '}') && !cur && (i + 1 >= cmd.length || /[\s;|&)]/.test(cmd[i + 1] ?? '')))) {
+      if (cur) { tokens.push(cur); cur = ''; } tokens.push(';'); if (ch === '$') i++;
+      continue;
+    }
     if (/\s/.test(ch)) {
       if (cur) { tokens.push(cur); cur = ''; }
       continue;
@@ -178,6 +182,7 @@ export function checkBashImageLeak(command, opts = {}) {
     }
     const argv = seg.slice(start);
     const bin = path.basename(argv[0] ?? '');
+    if (/^(?:ba|z|da|k|a)?sh$/.test(bin)) { const ci = argv.findIndex((a, idx) => idx > 0 && /^-[a-zA-Z]*c$/.test(a)); const inner = ci > 0 ? argv[ci + 1] : ''; if (inner && inner.length < cmd.length) violations.push(...checkBashImageLeak(inner, opts).violations); }
 
     // 1. Chặn chuyển hướng > / >> ghi ảnh hoặc ghi vào public/ / screenshots/
     for (let i = 0; i < argv.length; i++) {

@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { IV_BYTES } from '../web/js/core/auth.js';
 import { encode } from '../tools/codec.mjs';
-import { loadCapacityConfig } from '../tools/proof-gate.mjs';
+import { checkCryptoAntiDowngrade, loadCapacityConfig } from '../tools/proof-gate.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 
@@ -18,6 +18,7 @@ test('Ngân sách 3 tầng: tools/capacity.json khớp tuyệt đối bất bi�
   assert.equal(moc['trang']['trần mỗi gói tải lười bản đóng gói, đã nén (KB)'], cap.invariants['lazy_chunk_gzip_kb']);
   assert.ok(Number(cap.invariants['chunk_stream_mb']) <= 8, 'kích thước mảnh stream phải <= 8 MB');
   assert.ok(Number(cap.invariants['peak_ram_mb']) <= 100, 'trần RAM đỉnh phải <= 100 MB');
+  for (const [f, bad] of [['web/js/core/auth.js', 'const a="ok\\\n";const b="export const AUTH_ITERATIONS=600_000;export const IV_BYTES=12;export const MAX_FAILS=5;export const VAULT_PREFIX=\'v1:\';export function timingSafeEqual(){}";\nexport const AUTH_ITERATIONS=1;'], ['web/js/io/vault.js', 'const r=/\'/;const b="\'deriveKey({name:\'AES-GCM\',length:256},false,);timingSafeEqual();passBytes.fill(0);masterBytes?.fill(0);verifyBytes?.fill(0);({name:\'HKDF\',hash:\'SHA-256\'});({name:\'PBKDF2\',hash:\'SHA-256\'});({additionalData:1});({additionalData:2});\'";'], ['tools/tls/cert.mjs', 'const a="ok\\\r\n";const b="export const TLS_MIN_VERSION=\'TLSv1.3\';export const MIN_RSA_BITS=3072;export const PQC_ONLY_GROUP=\'X25519MLKEM768\';";\nexport const TLS_MIN_VERSION=\'TLSv1.0\';']]) { assert.deepEqual(checkCryptoAntiDowngrade(f, readFileSync(path.join(ROOT, f), 'utf8'), ROOT), []); assert.ok(checkCryptoAntiDowngrade(f, bad, ROOT).length > 0, f); }
 });
 
 test('Streaming-First & Bounded Peak Memory: xử lý 64 MB qua mảnh 4 MB (AES-256-GCM) giữ RAM tăng thêm dưới trần vật lý và hỗ trợ AbortSignal', async () => {

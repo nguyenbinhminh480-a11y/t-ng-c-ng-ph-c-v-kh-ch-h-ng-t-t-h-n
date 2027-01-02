@@ -60,6 +60,8 @@ class TestRustAgentGate(unittest.TestCase):
             src_dir.mkdir()
             (src_dir / "lib.rs").write_text(sample, encoding="utf-8")
             hits = rust_agent_gate.check_non_test_escape_hatches(root, ["src/lib.rs"], {"src/lib.rs"})
+            (src_dir / "edge.rs").write_text('#[core::allow(all)]\n#[allow_internal_unsafe]\nx.unwrap_unchecked();\nx.expect_unchecked("a");\npanic!{"x"};\nunreachable_unchecked();\ncore::arch::asm!("nop");\nrelaxed_simd\n', encoding="utf-8")
+            self.assertEqual(len(rust_agent_gate.check_non_test_escape_hatches(root, ["src/edge.rs"], {"src/edge.rs"})), 8)
         self.assertEqual(
             [(h["line"], h["pattern"]) for h in hits],
             [(6, "Relaxed SIMD (BIT_EXACT_GUARD)"), (7, ".unwrap()")],
