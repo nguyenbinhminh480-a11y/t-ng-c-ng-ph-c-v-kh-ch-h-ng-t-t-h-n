@@ -163,7 +163,7 @@ export class Results {
     }
     this.#drawnKey = `${list.clientWidth}@${globalThis.devicePixelRatio || 1}`;
     list.classList.toggle('long', firstW / (n + (hits[0]?.ahead ?? Number.NaN)) < CLEAR);
-    for (const [canvas, hit] of todo) drawHit(canvas, hit, sample, this.#view);
+    for (const [canvas, hit] of todo) { this.#dirty.delete(canvas); drawHit(canvas, hit, sample, this.#view); }
   }
 }
 
